@@ -11,7 +11,7 @@ aliases:
   - RAMメトリクス
   - distinct_seen
 description: 共通Env contract上のCartPole、GridMaze、LunarLander、DropMerge、ImageCls、Atariなどの具象環境の所在をまとめる。
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 # 322 Env個別実装
 
@@ -58,7 +58,7 @@ updated: 2026-11-28
 - 2026-11-19: Envのフォルダをsrc/env/<名前>（英小文字、末尾の数字なし）にし、ターゲットをanet-env-<名前>にそろえた。EnvのテストがRunを組むときは、基盤のテスト用の口の代役のAgentを使う（出典: [RFD0182](../../../memo/0182_source_layout_10rfd.md)、§4.1 D3・D4・D14）。
 - 2026-11-20: 各Envの初期化関数を、何度呼んでも登録を1回だけ行う形にした。Envのテストは、Envのfactoryを直接登録せずに初期化関数を呼ぶ（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§5 D11・§6.5・§6.7）。
 - 2026-11-21: 各Envのエラー・WARN・INFOが示す設定キーを完全キーにし、ImageClsのデータセットの項目を`ImageDataset.[<名前>]`の完全キーで示すようにした（出典: [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md)、§5 D2・D6・D21）。
-- 2026-11-23: 各Envの観測のspecに値の尺度を宣言し、LunarLander・CartPoleのfloatのvectorを`Unscaled`、GridMaze・DropMerge・Atariを`Scaled`とした（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.3 D18）。
+- 2026-11-23: 各Envの観測のspecに値のスケールを宣言し、LunarLander・CartPoleのfloatのvectorを`Unscaled`、GridMaze・DropMerge・Atariを`Scaled`とした（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.3 D18）。
 - 2026-11-23: テストのタグと GridMazeEnv のコメントで使う文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にそろえた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D12・§9.6）
 - 2026-11-28: ImageCls Env の単独テストで画像機能を初期化し、Env の観測検証を例外の有無で確かめる形へ移した（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§4・§5.3・§7）
 

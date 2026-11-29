@@ -40,12 +40,12 @@ Agent、Actor、Learner の共通契約は [110 Agentと学習](110_agents_and_l
 
 ### 2.2 観測の spec
 
-[TensorSpec](../../src/core/base/include/anet/common.hpp) の `shape` は batch 軸を除いた形である。`ToJson` は値の尺度と stack 軸の有無を `scale` と `stack_axis` に出す。[ADR 0085](../adr/0085-tensorspec-carries-value-scale-and-stack-axis-attributes.md) を参照する。
+[TensorSpec](../../src/core/base/include/anet/common.hpp) の `shape` は batch 軸を除いた形である。`ToJson` は値のスケールと stack 軸の有無を `scale` と `stack_axis` に出す。[ADR 0085](../adr/0085-tensorspec-carries-value-scale-and-stack-axis-attributes.md) を参照する。
 
 | 属性 | 意味 |
 |---|---|
-| `scale = Scaled` | 値を作る側または正規化が尺度を決めている。byte 画像や離散値の番号も含む。 |
-| `scale = Unscaled` | 正規化で尺度をそろえる連続値である。整数 dtype と離散のキーには指定できない。 |
+| `scale = Scaled` | 値を作る側または正規化がスケールを決めている。byte 画像や離散値の番号も含む。 |
+| `scale = Unscaled` | 正規化でスケールをそろえる連続値である。整数 dtype と離散のキーには指定できない。 |
 | `has_stack_axis = true` | batch 軸を除いた形の先頭が stack 軸であり、各位置が 1 枚の Frame に対応する。 |
 
 ### 2.3 Frame、Perception、開始の印
@@ -96,7 +96,7 @@ Perception の出力に残る対象キーの spec は stack 軸を持つ。実�
 | `DropKeys` | Perception のデータと spec から `keys` を取り除く。経験受入れでは通す。 |
 | `SetSpec` | `keys` の `scale`、`min_values`、`max_values`、`labels` のうち指定した宣言を変え、値を通す。対象の ForwardKind を設定で絞れる。 |
 
-`SetSpec` は変更する属性だけを検査し、stack 軸があれば除いた 1 枚分の形を使う。範囲値は全要素共通の 1 値か 1 枚の全要素分を指定する。ラベルは `Vector` では全要素分、`Grid` と `Sequence` では 1 枚の先頭次元分を指定する。`Normalize` より前で尺度を変えると、その位置で正規化の対象が変わる。ForwardKind を絞ると、最終 spec が一致していても各依頼の正規化対象が異なることがある。
+`SetSpec` は変更する属性だけを検査し、stack 軸があれば除いた 1 枚分の形を使う。範囲値は全要素共通の 1 値か 1 枚の全要素分を指定する。ラベルは `Vector` では全要素分、`Grid` と `Sequence` では 1 枚の先頭次元分を指定する。`Normalize` より前でスケールを変えると、その位置で正規化の対象が変わる。ForwardKind を絞ると、最終 spec が一致していても各依頼の正規化対象が異なることがある。
 
 ## 5. 静的構造
 
@@ -267,7 +267,7 @@ sequenceDiagram
 
 可視化用の関数は、Agent の共有ロック下で観測を Agent の device に移し、補完後の Forwarder を通す。`FrameStack` は各入力行の同じ Frame を依頼の枚数分に広げる。この Forwarder には lane の履歴がない。
 
-Run の `dot/` に `perception.structure.dot` と `perception.detail.dot` を記録する。図は補完前の `PerceptionFromFrame` のものであり、ForwardKind を題に、入力、設定順の部品、出力を結ぶ。詳細図には各位置の spec の shape、dtype、尺度、stack 軸と、部品の seed・設定など `GetGraphVizDetails` が返す値が載る。
+Run の `dot/` に `perception.structure.dot` と `perception.detail.dot` を記録する。図は補完前の `PerceptionFromFrame` のものであり、ForwardKind を題に、入力、設定順の部品、出力を結ぶ。詳細図には各位置の spec の shape、dtype、スケール、stack 軸と、部品の seed・設定など `GetGraphVizDetails` が返す値が載る。
 
 ## 7. 設定・lifetime・エラー・性能特性
 
@@ -291,7 +291,7 @@ Agent は `frame_stack.*` から枚数とキーを決め、ReplayBuffer と各 P
 | `Normalize` の定数 | `constant.mean`、`constant.std`、`constant.use_clipping`、`constant.clip_range`。平均と標準偏差を指定する場合、各キーの 1 枚分の要素数と一致させる。 |
 | `Normalize` の観測統計 | `running.use_clipping`、`running.clip_range`、`running.use_centering`、`running.epsilon`、`running.use_robust_update`、`running.robust_warmup_count`、`running.robust_std_threshold`、`running.post_process_type`、`running.post_process_threshold`。 |
 | `DropKeys`・`SetSpec` | `keys` は加工するキーの一覧。 |
-| `SetSpec` の尺度 | `scale` は `keep`・`Scaled`・`Unscaled`。 |
+| `SetSpec` のスケール | `scale` は `keep`・`Scaled`・`Unscaled`。 |
 | `SetSpec` の範囲とラベル | `min_values.mode`、`max_values.mode`、`labels.mode` は `keep`・`set`。`set` の値は `min_values.set.values`、`max_values.set.values`、`labels.set.names` で指定する。 |
 | `SetSpec` の対象の種類 | `forward_kinds.mode` は `all`・`listed`。`listed` では `forward_kinds.listed.names` に適用する ForwardKind を指定する。 |
 
@@ -334,7 +334,7 @@ Sample 側では ReplayBuffer の lane ごとの保存領域が単フレーム�
 | [forwarder_test.cpp](../../src/core/base/src/forwarder_test.cpp) | `[forwarder]` で登録と公開インターフェース、`[perception]` で 4 種類の入出力、lane 履歴、統計、設定検査、図を確認する。 |
 | [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp) | `[perception]` で Actor と Replay の観測の往復、窓の終点、Sample spec を確認する。 |
 | [dqn_concrete_test.cpp](../../src/algo/dqn/src/dqn_concrete_test.cpp) | `[perception]` で通常の行動選択、長さ 1 の軸の補完、統計の診断、登録部品が残した開始の印の拒否を確認する。 |
-| [env_test.cpp](../../src/core/base/src/env_test.cpp)、[nn_test.cpp](../../src/core/base/src/nn_test.cpp) | `[forwarder]` で尺度・stack 軸の JSON、観測 spec の検査、Network の出力と capture を確認する。`[perception]` で Network の stack 軸の扱いを確認する。 |
+| [env_test.cpp](../../src/core/base/src/env_test.cpp)、[nn_test.cpp](../../src/core/base/src/nn_test.cpp) | `[forwarder]` でスケール・stack 軸の JSON、観測 spec の検査、Network の出力と capture を確認する。`[perception]` で Network の stack 軸の扱いを確認する。 |
 
 固定設定の比較資材は [RFD0072 検証資材](../../src/core/base/testdata/rfd0072/README.md)、Run のメトリクス比較ツールは [RFD0097 検証資材](../../src/core/base/testdata/rfd0097/README.md) を参照する。
 
@@ -345,6 +345,6 @@ Sample 側では ReplayBuffer の lane ごとの保存領域が単フレーム�
 ## 9. 関連文書
 
 - [110 Agentと学習](110_agents_and_learning.jp.md)・[130 ニューラルネットワーク](130_neural_networks.jp.md)・[150 ReplayBuffer](150_replay_buffer.jp.md)・[200 DQN系Agent](200_dqn_agents.jp.md)
-- [ADR 0084 Forwarder の共通インターフェース](../adr/0084-forwarder-is-common-interface-and-chain-serves-requests-named-by-input-and-product.md)・[ADR 0085 値の尺度と stack 軸](../adr/0085-tensorspec-carries-value-scale-and-stack-axis-attributes.md)・[ADR 0086 Perception の stack 軸](../adr/0086-perception-stack-target-keys-always-carry-stack-axis.md)
+- [ADR 0084 Forwarder の共通インターフェース](../adr/0084-forwarder-is-common-interface-and-chain-serves-requests-named-by-input-and-product.md)・[ADR 0085 値のスケールと stack 軸](../adr/0085-tensorspec-carries-value-scale-and-stack-axis-attributes.md)・[ADR 0086 Perception の stack 軸](../adr/0086-perception-stack-target-keys-always-carry-stack-axis.md)
 - [ADR 0094 依頼ごとの Forwarder](../adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders.md)・[ADR 0095 重ね方と Sample spec](../adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md)・[ADR 0096 stack 軸と照合の責務](../adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism.md)
 - [Agent の基準プロファイル](../../apps/runner/config/agent.txt)・[GridMaze の設定](../../apps/runner/config/GridMaze.txt)・[LunarLander の設定](../../apps/runner/config/LunarLander.txt)

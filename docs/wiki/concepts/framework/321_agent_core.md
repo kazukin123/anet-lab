@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 321_agent_core
 description: Agent、Actor、Learnerの生成・行動・更新と、Agentが所有するResource、更新部品が所有するStateの境界を扱う。
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 # 321 Agent 共通基盤
 
@@ -190,7 +190,7 @@ updated: 2026-11-28
 - 初期化関数は1回しか呼べない形にして、テストを直す形 — 不採用: `InitRL`が中で`InitNN`を呼ぶので`InitRL`を2回呼ぶだけで止まり、`InitNN`を公開する変更とテスト46か所の書き換えが要る（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§5.1）。
 - 同じ型のfactoryなら、重複登録を黙って通す形 — 不採用: 型の照会が要り、同じ型で中身の違う登録を見分けられない（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§5.1）。
 - 強制行動を反映したあとのヒントを、Actorの外で作り直す形 — 不採用（却下）: 行動から作る値が増えるたびに、差し替えの側も増える（出典: [ADR 0083](../../../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)、Considered Options）。
-- RNDの観測の加工をForwarderの並びに載せる形、RNDの正規化の判定を値の尺度の属性に合わせる形 — 範囲外: RNDはbyteの画像をfloatに直して自前の統計で正規化していて、合わせるとAtariの動きが変わる。再開条件: RFD0191の実装が済み、RNDの入力にQの側の並びと同じ部品を当てる構成が要るようになったとき（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§2 のNG3・§6.4 D33・§15）。
+- RNDの観測の加工をForwarderの並びに載せる形、RNDの正規化の判定を値のスケールの属性に合わせる形 — 範囲外: RNDはbyteの画像をfloatに直して自前の統計で正規化していて、合わせるとAtariの動きが変わる。再開条件: RFD0191の実装が済み、RNDの入力にQの側の並びと同じ部品を当てる構成が要るようになったとき（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§2 のNG3・§6.4 D33・§15）。
 - 行動選択用のForwarderの出力のspecを、Actorを作るたびに比べる形 — 不採用: Runの途中で初めて止まりうる。Agentの構築のうちに比べる（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6、§5.4 D21）。
 - 部品が、使われる所ごとの関数と状態を自分で持つ形 — 不採用（却下）: Actorごとに部品を複製することになり、履歴の持ち主が定義と混ざる（出典: [ADR 0084](../../../adr/0084-forwarder-is-common-interface-and-chain-serves-requests-named-by-input-and-product.md)、Considered Options）。
 - Actor のヒント計算に Learner の設定全体を渡す — 不採用: 行動選択に不要な学習方針まで Actor の契約に入り、設定の責務が広がる（出典: [ADR 0036](../../../adr/0036-actor-q-hint-three-columns-munchausen.md)、Considered Options）。

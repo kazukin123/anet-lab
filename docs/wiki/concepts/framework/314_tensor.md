@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 # 314 テンソル処理
 
@@ -24,7 +24,7 @@ updated: 2026-11-28
 - `Forwarder` は TensorDict を受け渡す共通の口で、Network も実装する。`ForwarderBuilder` は依頼と入力 spec を受けて、入出力 spec を持つ `SpecForwarder` を作る。部品の種類は公開の登録口で追加できる（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§1・§5）。
 - Forwarder の部品は基盤の外で書ける拡張点で、`anet/forwarder.hpp` の `ForwarderModule`・`ForwarderModuleFactory` を実装し、`RegisterForwarderModuleFactory` で登録する。変更の要らない依頼の部品は `MakePassThroughForwarder` を使える（出典: [ANETフレームワーク全体概要](../../../design/010_framework_overview.jp.md)、§4.3；[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§5）。
 - 標準の部品は `FrameStack`（重ねる）・`Normalize`（`none`・`constant`・`running`）・`DropKeys`（Perception からキーを除く）・`SetSpec`（spec の宣言を変え、値は通す）の 4 つである。並びは設定の宣言順に組み、各部品が自分に届いた spec を検査する。`running` の統計を更新するのは経験の受入れの依頼だけで、Perception を作る依頼は統計を読むだけである（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§3・§4）。
-- 観測の `TensorSpec` は、値の尺度（`scale`。作る側か正規化が尺度を決めた `Scaled` と、正規化でそろえる連続値の `Unscaled`）と、先頭が stack 軸か（`has_stack_axis`）を宣言する。整数の dtype と離散のキーは `Unscaled` にできない（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§2）。
+- 観測の `TensorSpec` は、値のスケール（`scale`。作る側か正規化がスケールを決めた `Scaled` と、正規化でそろえる連続値の `Unscaled`）と、先頭が stack 軸か（`has_stack_axis`）を宣言する。整数の dtype と離散のキーは `Unscaled` にできない（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§2）。
 
 ## 成立の経緯
 
@@ -49,11 +49,11 @@ updated: 2026-11-28
 - 2026-11-21: `ParseDevice`がキーの名前を必須で受け取り、文法の誤りの文面にそのキーと指定値を書くようにし、報酬スケーラ・観測の正規化・画像の記録のエラーとWARNが示す設定キーを完全キーにした（出典: [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md)、§5 D2・D8・§6.3）。
 - 2026-11-22: RNDのpredictorの補助学習のrolloutをためるため、lane×時間のtensorをキーごとにためてlaneと時間の番号で読む汎用の置き場（`LaneTimeTensorStore`、機能グループ`tensor_store`）を足す仕様を決めた。フレーム積層の履歴とReplayの観測の置き場は載せ替えない（出典: [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md)、§6.1 D2・D56・§8.4）。
 - 2026-11-22: 観測の加工は、共通の口 Forwarder の並びとし、並びへの依頼は「何を渡して何が欲しいか」で名付ける（後に ADR 0094 で、並びが Forwarder を兼ねない形に改めた。出典: [ADR 0084](../../../adr/0084-forwarder-is-common-interface-and-chain-serves-requests-named-by-input-and-product.md)、本文）。
-- 2026-11-22: TensorSpec に、値の尺度と stack 軸の 2 つの属性を持たせる（出典: [ADR 0085](../../../adr/0085-tensorspec-carries-value-scale-and-stack-axis-attributes.md)、本文）。
+- 2026-11-22: TensorSpec に、値のスケールと stack 軸の 2 つの属性を持たせる（出典: [ADR 0085](../../../adr/0085-tensorspec-carries-value-scale-and-stack-axis-attributes.md)、本文）。
 - 2026-11-22: Perception の stack の対象のキーは、1 枚でも必ず stack 軸を持つ（後に ADR 0096 で、軸を足すのは使う側になった。出典: [ADR 0086](../../../adr/0086-perception-stack-target-keys-always-carry-stack-axis.md)、本文）。
 - 2026-11-22: モードで使う設定キーが変わるときは、関心ごとのスコープに mode を置き、設定キーはモードの名前空間に持つ（`Normalize` の設定の形。出典: [ADR 0092](../../../adr/0092-mode-dependent-config-keys-live-in-per-mode-namespaces-under-concern-scopes.md)、本文）。
 - 2026-11-22: 選んだモードや意図した休止で値が結果を変えない設定キーは、知らせずに値域だけを検証する（並びの部品の、選ばれていないモードの設定キーの扱い。出典: [ADR 0091](../../../adr/0091-config-keys-idle-under-chosen-mode-or-intended-pause-are-range-checked-not-notified.md)、本文）。
-- 2026-11-23: 観測の加工（重ねる、正規化、キーを落とす）の定義を、設定で書く Forwarder の並びの 1 つにまとめ、Network の入力 spec と、行動選択・経験の受入れ・Sample・可視化をそこから作るようにした。共通の口・並び・標準の部品を新しい機能グループ `forwarder` に置き、値の尺度と stack 軸を spec の属性にし、forward の持ち帰りの器を `ForwardCapture` に改名して同じヘッダへ移した（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、題・§1.1・§6.3 D17〜D21・D24・D45・§6.4 D25・D26）。
+- 2026-11-23: 観測の加工（重ねる、正規化、キーを落とす）の定義を、設定で書く Forwarder の並びの 1 つにまとめ、Network の入力 spec と、行動選択・経験の受入れ・Sample・可視化をそこから作るようにした。共通の口・並び・標準の部品を新しい機能グループ `forwarder` に置き、値のスケールと stack 軸を spec の属性にし、forward の持ち帰りの器を `ForwardCapture` に改名して同じヘッダへ移した（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、題・§1.1・§6.3 D17〜D21・D24・D45・§6.4 D25・D26）。
 - 2026-11-23: テストのタグで使う文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にそろえた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D12・§9.6）
 - 2026-11-24: Forwarder は依頼ごとに作り、作る側（並びと部品）は Forwarder を兼ねない（出典: [ADR 0094](../../../adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders.md)、本文）。
 - 2026-11-24: 重ねる枚数とキーの設定は Agent 全体に置き、Sample の束の spec は ReplayBuffer が答える（出典: [ADR 0095](../../../adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md)、本文）。

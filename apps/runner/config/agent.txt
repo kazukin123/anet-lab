@@ -190,7 +190,7 @@ DefaultDQNAgent.@baseline : nn_viz.layout ?= LR  # TB LR
 DefaultDQNAgent.@baseline : nn_viz.cluster_branches ?= true
 DefaultDQNAgent.@baseline : nn_viz.float_precision ?= 3
 
-# 観測を重ね、尺度の正規化を適用する順序。
+# 観測を重ね、正規化でスケールをそろえる順序。
 DefaultDQNAgent.@baseline : perception.structure ?= stack > norm
 DefaultDQNAgent.@baseline : perception.block.[stack].type ?= FrameStack
 DefaultDQNAgent.@baseline : frame_stack.count ?= 4

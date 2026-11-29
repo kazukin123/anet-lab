@@ -692,9 +692,9 @@ _Avoid_: 場面, Scene（呼ぶ側の状況の名前）, モード, フェーズ
 観測キーを時刻の順に重ねた枚数の軸。Perception の stack の対象のキーは必ずこの軸を持ち、重ねないときは長さ 1 になる。
 _Avoid_: 時系列の軸, time axis, スタック次元
 
-**値の尺度**（ValueScale）:
-観測キーの値の尺度が決まっているか（Scaled）、決まっていないか（Unscaled）の区分で、値に上下限があるかは表さない。キーを作る側が宣言し、正規化の対象は Unscaled のキーである。
-_Avoid_: Fixed / Unfixed, 正規化フラグ（加工の名前で表さない）
+**値のスケール**（ValueScale）:
+観測キーの値のスケールが決まっているか（Scaled）、決まっていないか（Unscaled）の区分で、値に上下限があるかは表さない。キーを作る側が宣言し、正規化の対象は Unscaled のキーである。
+_Avoid_: 尺度（scale の直訳）, Fixed / Unfixed, 正規化フラグ（加工の名前で表さない）
 
 **probe**:
 可視化のために experience / agent / network いずれかの source から、キーと index を指定して数値列を取り出すデータ抽出子。
