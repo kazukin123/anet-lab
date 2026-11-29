@@ -1049,7 +1049,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
     if (config_.use_per && initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX) {
         estimator = CreateInitialPriorityEstimator(config_);
     }
-    this->replay_buffer_ = anet::rl::CreateReplayBuffer(
+    auto primary_replay = anet::rl::CreateReplayBuffer(
         rep_config, env_spec, batch_env_spec.num_envs, torch::kCPU, false, seed, std::move(estimator));
     const auto& top = config_.top_episode;
     if (top.mode != LearnerConfig::kTopEpisodeNone) {
@@ -1070,9 +1070,8 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
                 << " replaced_episode_count=" << admission.replaced->episode_count;
             LOG::verbose() << line.str();
         };
-        top_episode_memory_ = std::make_shared<TopEpisodeMemory>(
-            std::dynamic_pointer_cast<EpisodeLaneController>(top_episode_replay_), top.episodes, 0, report);
-        auto capture = CreateEpisodeCapturingReplayBuffer(replay_buffer_, top_episode_memory_, batch_env_spec.num_envs,
+        top_episode_memory_ = std::make_shared<TopEpisodeMemory>(top_episode_replay_, top.episodes, 0, report);
+        auto capture = CreateEpisodeCapturingReplayBuffer(std::move(primary_replay), top_episode_memory_, batch_env_spec.num_envs,
             rep_config.capacity / batch_env_spec.num_envs, top.max_episode_length, 0, top.truncation_mode == LearnerConfig::kTopEpisodeTerminal);
         top_episode_count_.emplace(top.batch_size);
         if (top.mode != LearnerConfig::kTopEpisodeTd) top_episode_weight_.emplace(top.mode == LearnerConfig::kTopEpisodeLowerBound
@@ -1081,6 +1080,8 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         mixed_replay_ = CreateMixedReplayBuffer({{.replay = capture, .count = config_.replay_batch_size - selected, .receives_push = true},
             {.replay = top_episode_replay_, .count = selected, .receives_push = false}});
         replay_buffer_ = mixed_replay_;
+    } else {
+        replay_buffer_ = std::move(primary_replay);
     }
     if (config_.use_rb_prefetch) {
         this->replay_buffer_ = std::make_shared<anet::rl::PrefetchingReplayBuffer>(this->replay_buffer_, device_);

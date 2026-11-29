@@ -561,7 +561,7 @@ namespace anet::rl::dqn {
         NetworkModel& model_;
         std::shared_ptr<anet::SpecForwarder> sample_perception_;
         std::shared_ptr<anet::rl::TopEpisodeMemory> top_episode_memory_;
-        std::shared_ptr<anet::rl::ReplayBuffer> top_episode_replay_;
+        std::shared_ptr<anet::rl::EpisodeReplayBuffer> top_episode_replay_;
         std::shared_ptr<anet::rl::MixedReplayBuffer> mixed_replay_;
         std::optional<anet::ProfiledValue<int>> top_episode_count_;
         std::optional<anet::ProfiledValue<float>> top_episode_weight_;

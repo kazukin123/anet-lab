@@ -42,7 +42,7 @@ RFD に沿わない変更は、`impl` として、入力元を「なし」と書
 | 項番 | 確認観点 | 検索対象 | パターン | 期待値 | 規約の所在 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | ヘッダの `using namespace` | 変更ファイルのうち `*.hpp` | `^\s*using\s+namespace\b` | 0 件 | 本書「C++ コード」の規約 |
-| 2 | production の `dynamic_cast` | 変更ファイルのうち `*.cpp` と `*.hpp`（`*_test.cpp` を除く） | `dynamic_cast` | 0 件 | 本書「C++ コード」の規約 |
+| 2 | 本番コードの動的キャスト | 変更ファイルのうち `*.cpp` と `*.hpp`（テスト専用の `*_test.cpp` と `*_test.hpp` を除く） | `\bdynamic(_pointer)?_cast\b` | 0 件 | 本書「C++ コード」の規約 |
 | 3 | TODO の形式 | 変更ファイルのうち `*.cpp` と `*.hpp` | `\bTODO\b`（大文字小文字を区別する） | 0 件 | 本書「コメントと TODO」の規約 |
 | 4 | 共有する契約の非依存 | `docs/process/protocol.md` と `.claude/agents/anet-review-agent.md`（変更ファイルに無くても検索する。課題の仕組みのファイルは対象外） | `rg -n -P -i 'anet(?!-[a-z0-9-]+)'` と `rg -n 'RFD'`。`anet-` で始まる skill・エージェント・アダプタの名前と作業用パスを前者のパターンで除く | どちらも 0 件 | [ADR 0049](../adr/0049-process-contract-kept-project-neutral-anet-specifics-in-registry-and-viewpoints.md) 先頭の注記 |
 | 5 | 実装計画の名前と場所 | `impl-plan` として渡された実装計画のファイル名。`impl-plan` を渡されたときだけ | `^\d{4}_.+_2[0-9]impl\.md$` | 一致する。同じディレクトリに、名前の `_2[0-9]impl.md` を `_10rfd.md` に置き換えた RFD がある | [RFD-IMPLEMENTATION.md](../../.agents/skills/anet-impl-rfd/RFD-IMPLEMENTATION.md) §実装計画ファイル解決 |
@@ -275,7 +275,9 @@ C++ コードは Google C++ スタイルガイドを前提とします。
 - 借用をメンバに保持してよいのは、所有者が借り手も所有している場合（Agent 所有の Resource をモジュールが借りる等）と、同期呼び出しの間だけ生きる値型が運ぶ場合に限る。どちらも「誰の所有を借りるか」をメンバの行末コメントに書く。参照メンバも同じ。
 - 生涯固定の依存はコンストラクタで受けて保持し、呼び出しごとに変わる入力は引数で渡す。途中で差し替える Set/Clear の対は作らない。Resource が特定モジュールの State を指すことは禁止する。
 - wxWidgets の親子所有、`wxLog::SetActiveTarget` の target 移譲、`wxProcess` の終了通知と delete の規約、C API のハンドル（`FILE*`）は、その API の所有規約に従う。コメントは不要。
-- `dynamic_cast` はテストコード内に限定し、production code では使用しない。型ごとの分岐が必要な場合は、仮想関数、明示的な interface、既存 API の拡張、または型情報を持つデータ構造で表現する。`dynamic_cast` を避けるために取り出し口（`GetXxxSource`・`AsXxx` など）を足す前に、基底の型がその interface を持つべきかを見る。
+- 本番コードでは、基底型のポインタや参照を受け取った側が、オブジェクトの実行時型を調べたり、特定の派生型を仮定してキャストしたりして、呼び出す処理や使うインタフェースを選ぶことを禁止する。共通の操作は仮想関数で表し、特定の機能を必要とする処理には、その機能を持つ型を引数か生成結果で渡す。`dynamic_cast` と `dynamic_pointer_cast` はテストコード内に限る。
+  - `typeid(*p)` で派生型ごとに分岐する処理、`IsKindOf` などによる型の照会、`static_cast`・`static_pointer_cast` で派生型を決め打ちする処理も、同じ基準で確認する。
+  - [`NetworkForwardState::Get<T>()`](../../src/core/base/src/nn_impl.hpp) は指定された型 `T` をキーに、同じ型で保存した値を取り出す。[`EnvRepository`](../../src/core/base/src/env.cpp) は `std::get_if` で `variant` に宣言した選択肢を読み分ける。この2つは使ってよい。
 - UI スレッド（GUI のイベントとタイマー）から、学習スレッドが更新の間ずっと持つロックを取らない。学習側の可変状態は、学習スレッドで作った写しか、atomic に公開した値を通して読む。
 - クラス名は、作る側・結果・読み口などの役割を、接尾辞（Provider・Builder・Reader・Result など）で示す。接尾辞は、今の使われ方に合わせる。設定から組み立てる役は Builder（`NetworkBuilder`・`BatchEnvBuilder`）、種類ごとに差し替えて、指定に従って作るだけの役は Factory（`NetworkHeadFactory`・`AgentFactory`）、自分の見せ方を求めに応じて渡す口は Provider（`GraphVizProvider`・`ImageProvider`）とする。接尾辞を選ぶ前に、その接尾辞が公開ヘッダで今どの役の型に付いているかを検索して確かめる。既存のコードで使われている動詞（Create・Capture・On など）は、既存と同じ意味で使う。
 - 関数（メンバ関数・自由関数・ファイルの中の static 関数）の名前は、動詞で始める（`MakeIntrinsicHeadFeatures`）。
@@ -308,7 +310,7 @@ C++ コードは Google C++ スタイルガイドを前提とします。
 | 55 | 借用の保持 | 足した、または変えた生ポインタ・参照のメンバが、所有者が借り手も所有している借用か、同期呼び出しの間だけ生きる値型のどちらかで、誰の所有を借りるかの行末コメントがある。Set/Clear の対で借用を保持していない。所有は `unique_ptr` / `shared_ptr` で表している（フレームワークが所有を規定する場合を除く） | 本節の規約 |
 | 56 | 汎用層の名前 | 足した・変えた共通のヘッダと汎用機構の型・関数・分岐・検証が、特定の Agent・Env・アルゴリズムの名前（鍵、欄、モード）を持たない。個別の実装の値は、その実装が宣言して提供している | [AGENTS.md](../../AGENTS.md) §汎用機構と利用側の責任境界 |
 | 57 | UI スレッドのロック | UI スレッドから、学習スレッドが更新の間ずっと持つロックを取っていない。学習側の可変状態は、学習スレッドで作った写しか、atomic に公開した値を通して読んでいる | 本節の規約 |
-| 58 | interface の取り出し口 | `dynamic_cast` を避けるために取り出し口（`GetXxxSource`・`AsXxx` など）を足した場合、基底の型に interface を持たせない理由が実装計画にある | 本節の規約 |
+| 58 | 型とインタフェースの受け渡し | 基底型を受け取る側が実行時の型照会や派生型の決め打ちで処理やインタフェースを選んでいない。取り出し口（`GetXxxSource`・`AsXxx` など）を追加する場合は、共通の仮想関数や生成時の型の受け渡しで表せない理由が実装計画にある | 本節の規約 |
 | 59 | クラス名と動詞 | 足したクラス名に、役割を表す接尾辞がある。接尾辞が、規約の使い分け（Builder・Factory・Provider）と、今の使われ方に合っている。既存の動詞を使う場合、同じ意味で使っている既存の箇所が実装計画に示されている | 本節の規約 |
 | 60 | 補助クラスの配置 | 外で使わない補助のクラスが、持ち主のクラスの内側（private な入れ子）か、.cpp の無名名前空間にあり、公開ヘッダの名前空間で宣言されていない | 本節の規約 |
 | 63 | include の順 | 新しく書いた `.cpp`・`.hpp` の include が、所在の節の順（自身のヘッダ → 標準 → ミドルウェア → anet 系。anet 系の中は基礎のヘッダが先。テストは先頭が `anet/test/catch.hpp`）に並んでいる。既存のファイルに足した include は、その順の該当する位置にある | 本節の規約 |

@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:50d451e928a8a0f4e5ffaa7aa6b3f51c0d47af1b date:2026-11-29 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:dbd27a2644a349a71e945024e1b8fcefd8b4daaa date:2026-11-30 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -92,6 +92,7 @@ Uniform samplers also expose known PER scalar keys, returning NaN when PER is di
 | `RainbowAgent` | Used by inner `dqn::Learner` |
 | `MuZeroAgent` | Not used; the prototype has its own `MuZeroReplayBuffer` |
 | `ImageClsAgent` | Not used; learns batches directly from Env/dataset |
+| `PPOAgent` | Stores on-policy experience in `LaneTimeTensorStore` and consumes it in a single update |
 
 Concrete Agents decide whether to use the shared interface. ReplayBuffer is not mandatory for all Learners.
 
@@ -389,11 +390,11 @@ The 384-case matrix uses `[.][integrity_assay]`, excluding it from the ordinary 
 
 ### Episode transfer and mixed batches
 
-`EpisodeLaneController` exports the latest completed episode from a lane and replaces a lane in a uniform Replay. When a suffix lacks earlier frames, sampling skips the starts that cannot reconstruct a full stack. Sampling includes the last real transition. Truncation retains its pre-reset observation for bootstrapping. A true terminal carries no bootstrap value.
+`CreateReplayBuffer()` returns an `EpisodeReplayBuffer`, which inherits from `ReplayBuffer` and `EpisodeLaneController`. Ordinary callers can use it as a `ReplayBuffer`. `CreateEpisodeCapturingReplayBuffer()` takes an `EpisodeReplayBuffer` and exports the latest completed episode from the same replay that received the push. `TopEpisodeMemory` takes its destination as an `EpisodeLaneController` and replaces a lane in the uniform replay. When a suffix lacks earlier frames, sampling skips the starts that cannot reconstruct a full stack. Sampling includes the last real transition. Truncation retains its pre-reset observation for bootstrapping. A true terminal carries no bootstrap value.
 
 `EpisodeCapturingReplayBuffer` ranks the retained suffix via `TopEpisodeMemory` before requesting a copy. `CreateMixedReplayBuffer` concatenates samples in component order, fills a shortage from the Push destination and records the source in `replay_index`. Priority updates return to their originating Replay through the opaque item key. The prefetch wrapper surrounds the mixed Replay. [Top episode memory](216_top_episode_memory.en.md)
 
-Each sampling path encodes the source in the returned key, including diagnostic draws from the primary replay. Cross-part updates validate keys before writing and sum the applied and stale counts. When mixing custom replays, all but at most one of the updated parts must support `ReplayPriorityKeyValidator` for the supplied keys. The wrapper updates the remaining part first. Nested wrappers check the underlying destinations.
+Each sampling path encodes the source in the returned key, including diagnostic draws from the primary replay. Before updating multiple PERs, the wrapper calls `ReplayPriorityController::TryValidatePriorityKeys()` on the destinations. It returns `true` after checking the keys, throws for invalid keys, and defaults to `false` for an implementation without preflight support. A previously valid generation that has been overwritten counts as stale at update time. If one destination lacks preflight support, the wrapper updates it first. If two or more lack support, it rejects the request before writing. Nested mixed replays check the underlying destinations and sum the applied and stale counts.
 
 ## 9. Related Documents
 

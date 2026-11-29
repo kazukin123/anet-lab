@@ -389,11 +389,11 @@ RFD0101の段階別比較・短い実Run・7環境全キー比較は[RFD0101検�
 
 ### エピソードのコピーと混合バッチ
 
-`EpisodeLaneController` で終了直後の lane から経験を取り出し、一様 Replay の lane を入れ替える。コピーの先頭より前のフレームを必要とする行を抽選から外し、最後の実遷移まで抽選する。打ち切りではリセット前の観測を保持し、通常の TD が先の価値を計算できる。真の終端では次観測の値を学習目標に使わない。
+`CreateReplayBuffer()` は `ReplayBuffer` と `EpisodeLaneController` を継承する `EpisodeReplayBuffer` を返す。通常の利用側は `ReplayBuffer` として受け取れる。`CreateEpisodeCapturingReplayBuffer()` は `EpisodeReplayBuffer` を受け取るので、Push した本体の lane から終了直後のエピソードを取り出せる。`TopEpisodeMemory` は保存先を `EpisodeLaneController` として受け取り、一様 Replay の lane を入れ替える。コピーの先頭より前のフレームを必要とする行を抽選から外し、最後の実遷移まで抽選する。打ち切りではリセット前の観測を保持し、通常の TD が先の価値を計算できる。真の終端では次観測の値を学習目標に使わない。
 
 `EpisodeCapturingReplayBuffer` は保存可能な末尾の報酬和を `TopEpisodeMemory` に渡し、採用が決まったときにコピーする。`CreateMixedReplayBuffer` は各組から指定件数を引き、不足を Push の受け先で補い、組順に結合して行の出どころを `replay_index` に入れる。優先度更新は経験のキーで元の Replay に届く。先読みは混合 Replay の外側に置く。[上位エピソード記憶](216_top_episode_memory.jp.md)
 
-各抽選経路で返すキーに元の組を符号化し、本体を使う履歴診断でも同じキーを優先度更新へ返せる。複数の PER へ同時に返す場合は全組のキーを先に検査し、適用・失効件数は合計する。同時に更新する組のうち、`ReplayPriorityKeyValidator` で事前に確認できない組は1つまで扱える。その組を最初に更新する。包みが入れ子なら、その内側の更新先まで確認する。
+各抽選経路で返すキーに元の組を符号化し、本体を使う履歴診断でも同じキーを優先度更新へ返せる。複数の PER へ同時に返すときは、更新先の `ReplayPriorityController::TryValidatePriorityKeys()` を先に呼ぶ。検査済みなら `true`、不正なキーなら例外、未対応なら既定の `false` を返す。後から上書きされた古い世代は更新時に失効として数える。未対応の組が1つならその組を最初に更新し、2つ以上なら書き込み前に拒否する。混合 Replay が入れ子なら内側の更新先まで確認し、適用・失効件数を合計する。
 
 ## 9. 関連文書
 

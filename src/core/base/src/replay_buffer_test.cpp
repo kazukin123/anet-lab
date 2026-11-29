@@ -344,6 +344,14 @@ TestReplayConfig MakeConfig(
     return config;
 }
 
+std::shared_ptr<rl::EpisodeReplayBuffer> MakeEpisodeReplay(
+    const TestReplayConfig& config, int64_t num_envs, bool include_mask = false, uint64_t seed = 123,
+    std::unique_ptr<rl::InitialPriorityEstimator> initial_priority_estimator = nullptr)
+{
+    return rl::CreateReplayBuffer(config, MakeEnvSpec(include_mask), num_envs, torch::kCPU, false,
+        seed, std::move(initial_priority_estimator));
+}
+
 TestBuffer MakeBuffer(
     const TestReplayConfig& config,
     int64_t num_envs,
@@ -355,14 +363,7 @@ TestBuffer MakeBuffer(
     out.config = config;
     out.num_envs = num_envs;
     out.capacity_per_env = config.capacity / num_envs;
-    out.rb = rl::CreateReplayBuffer(
-        config,
-        MakeEnvSpec(include_mask),
-        num_envs,
-        torch::kCPU,
-        false,
-        seed,
-        std::move(initial_priority_estimator));
+    out.rb = MakeEpisodeReplay(config, num_envs, include_mask, seed, std::move(initial_priority_estimator));
     return out;
 }
 
@@ -502,9 +503,10 @@ bool WaitForFlag(const std::atomic<bool>& flag, std::chrono::milliseconds timeou
     return flag.load();
 }
 
-class BlockingReplayBuffer : public rl::ReplayBuffer {
+template<class Base>
+class BlockingReplayBufferBase : public Base {
 public:
-    explicit BlockingReplayBuffer(bool block_first_sample = false, bool block_second_sample = true)
+    explicit BlockingReplayBufferBase(bool block_first_sample = false, bool block_second_sample = true)
         : block_first_sample(block_first_sample)
         , block_second_sample(block_second_sample)
     {
@@ -773,6 +775,8 @@ public:
     torch::Tensor tensor_value = torch::tensor({ 2.0f }, torch::TensorOptions().dtype(torch::kFloat32));
     rl::ReplayPriorityUpdateResult priority_update_result;
 };
+
+using BlockingReplayBuffer = BlockingReplayBufferBase<rl::ReplayBuffer>;
 
 void PushTime(
     const TestBuffer& buffer,
@@ -1077,7 +1081,7 @@ TEST_CASE("Mixed replay routes diagnostic keys and validates every priority grou
 
 TEST_CASE("Priority preflight follows capture and nested replay wrappers", "[rfd0201][replay_buffer]")
 {
-    struct OpaqueReplay final : BlockingReplayBuffer, rl::EpisodeLaneController {
+    struct OpaqueReplay final : BlockingReplayBufferBase<rl::EpisodeReplayBuffer> {
         rl::EpisodeExperience ExportLastEpisode(int64_t, int64_t) const override { FAIL("unexpected export"); return {}; }
         void ReplaceLane(int64_t, const rl::EpisodeExperience&, const anet::TensorDict&) override { FAIL("unexpected replacement"); }
         rl::ReplayPriorityUpdateResult UpdatePriorities(const std::vector<int64_t>& keys, const std::vector<float>&) override
@@ -1090,14 +1094,13 @@ TEST_CASE("Priority preflight follows capture and nested replay wrappers", "[rfd
         size_t committed = 0;
     };
     const bool nested = GENERATE(false, true);
-    auto native = MakeBuffer(MakeConfig(24), 1);
-    const auto memory = std::make_shared<rl::TopEpisodeMemory>(
-        std::dynamic_pointer_cast<rl::EpisodeLaneController>(native.rb), 1, 0, nullptr);
+    auto native = MakeEpisodeReplay(MakeConfig(24), 1);
+    const auto memory = std::make_shared<rl::TopEpisodeMemory>(native, 1, 0, nullptr);
     auto custom = std::make_shared<OpaqueReplay>();
-    custom->sample_obs_specs = native.rb->GetSampleObsSpecs();
+    custom->sample_obs_specs = native->GetSampleObsSpecs();
     std::shared_ptr<rl::ReplayBuffer> wrapped = rl::CreateEpisodeCapturingReplayBuffer(custom, memory, 1, 24, 8, 0, false);
     if (nested) wrapped = rl::CreateMixedReplayBuffer({{.replay = wrapped, .count = 1, .receives_push = true}});
-    const auto mixed = rl::CreateMixedReplayBuffer({{.replay = native.rb, .count = 1, .receives_push = true},
+    const auto mixed = rl::CreateMixedReplayBuffer({{.replay = native, .count = 1, .receives_push = true},
         {.replay = wrapped, .count = 1, .receives_push = false}});
     const std::array gammas{0.99f};
     for (int t = 0; t < 8; ++t) mixed->Push(MakeBatch({float(t)}, {float(t + 1)}, {1}, {false}, {false}, {t == 0}), gammas);
@@ -1106,14 +1109,48 @@ TEST_CASE("Priority preflight follows capture and nested replay wrappers", "[rfd
     anet::RandomGenerator random(201);
     REQUIRE(mixed->SampleUniqueUniform(diagnostic, 1, random, gammas));
     const auto native_key = diagnostic.replay_item_keys[0].item<int64_t>();
-    const auto before = native.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL);
+    const auto before = native->GetScalar(rl::ReplayBuffer::PER_TOTAL);
     CHECK_THROWS(mixed->UpdatePriorities({native_key, 5}, {64, 32}));
-    CHECK(native.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+    CHECK(native->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
     CHECK_THROWS(mixed->UpdatePriorities({native_key + 48, 3}, {64, 32}));
     CHECK(custom->committed == 0);
     CHECK(mixed->UpdatePriorities({native_key, 3}, {64, 32}).applied_count == 2);
     CHECK(custom->committed == 1);
-    CHECK(native.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL) > before);
+    CHECK(native->GetScalar(rl::ReplayBuffer::PER_TOTAL) > before);
+}
+
+TEST_CASE("Mixed replay preflights custom replays through their priority interface", "[rfd0201][replay_buffer][mixed_replay]")
+{
+    struct CheckedReplay final : BlockingReplayBuffer {
+        bool TryValidatePriorityKeys(std::span<const int64_t> keys) const override
+        {
+            for (auto key : keys) if (key != 1) throw std::invalid_argument("invalid priority key");
+            return true;
+        }
+    };
+    const bool second_can_validate = GENERATE(false, true);
+    const bool nested = GENERATE(false, true);
+    auto first = std::make_shared<BlockingReplayBuffer>();
+    std::shared_ptr<BlockingReplayBuffer> second = second_can_validate
+        ? std::make_shared<CheckedReplay>() : std::make_shared<BlockingReplayBuffer>();
+    CAPTURE(second_can_validate, nested);
+    std::shared_ptr<rl::ReplayBuffer> source = second;
+    if (nested) source = rl::CreateMixedReplayBuffer({{.replay = second, .count = 1, .receives_push = true}});
+    const auto mixed = rl::CreateMixedReplayBuffer({{.replay = first, .count = 1, .receives_push = true},
+        {.replay = source, .count = 1, .receives_push = false}});
+    // 2 と 3 は両組のキー 1、5 は2組目の不正キー 2。
+    CHECK_THROWS(mixed->UpdatePriorities({2, 5}, {64, 32}));
+    CHECK(first->UpdateCount() == 0);
+    CHECK(second->UpdateCount() == 0);
+    if (second_can_validate) {
+        mixed->UpdatePriorities({2, 3}, {64, 32});
+        CHECK(first->UpdateCount() == 1);
+        CHECK(second->UpdateCount() == 1);
+    } else {
+        CHECK_THROWS(mixed->UpdatePriorities({2, 3}, {64, 32}));
+        CHECK(first->UpdateCount() == 0);
+        CHECK(second->UpdateCount() == 0);
+    }
 }
 
 TEST_CASE("Mixed replay rejects incompatible sampled return and info fields", "[rfd0201][replay_buffer][mixed_replay]")
@@ -1147,12 +1184,11 @@ TEST_CASE("Mixed replay rejects incompatible sampled return and info fields", "[
 
 TEST_CASE("Episode admission ranks copied rewards and replaces the oldest minimum", "[rfd0201][replay_buffer][top_episode]")
 {
-    const auto destination = MakeBuffer(MakeConfig(24, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM), 2);
-    const auto source = MakeBuffer(MakeConfig(16), 1);
-    const auto lane = std::dynamic_pointer_cast<rl::EpisodeLaneController>(destination.rb);
+    const auto destination = MakeEpisodeReplay(MakeConfig(24, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM), 2);
+    const auto source = MakeEpisodeReplay(MakeConfig(16), 1);
     std::vector<rl::TopEpisodeMemory::Admission> events;
-    auto memory = std::make_shared<rl::TopEpisodeMemory>(lane, 2, 0, [&](const auto& e) { events.push_back(e); });
-    auto capture = rl::CreateEpisodeCapturingReplayBuffer(source.rb, memory, 1, 16, 2, 0, false);
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(destination, 2, 0, [&](const auto& e) { events.push_back(e); });
+    auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 1, 16, 2, 0, false);
     const auto push = [&](const std::vector<float>& rewards, bool truncated = false) {
         for (size_t i = 0; i < rewards.size(); ++i) {
             const bool last = i + 1 == rewards.size();
@@ -1182,32 +1218,31 @@ TEST_CASE("Episode admission ranks copied rewards and replaces the oldest minimu
 
 TEST_CASE("Episode capture exports only admissions and numbers each training lane", "[rfd0201][replay_buffer][top_episode]")
 {
-    struct CountingSource : BlockingReplayBuffer, rl::EpisodeLaneController {
-        explicit CountingSource(std::shared_ptr<rl::ReplayBuffer> real)
-            : replay(std::move(real)), lanes(std::dynamic_pointer_cast<rl::EpisodeLaneController>(replay)) {}
+    struct CountingSource : BlockingReplayBufferBase<rl::EpisodeReplayBuffer> {
+        explicit CountingSource(std::shared_ptr<rl::EpisodeReplayBuffer> real)
+            : replay(std::move(real)) {}
 
         void Push(const rl::BatchExperience& batch, std::span<const float> gammas) override {
             replay->Push(batch, gammas);
         }
         rl::EpisodeExperience ExportLastEpisode(int64_t lane, int64_t limit) const override {
             ++exports;
-            return lanes->ExportLastEpisode(lane, limit);
+            return replay->ExportLastEpisode(lane, limit);
         }
         void ReplaceLane(int64_t lane, const rl::EpisodeExperience& episode, const anet::TensorDict& info) override {
-            lanes->ReplaceLane(lane, episode, info);
+            replay->ReplaceLane(lane, episode, info);
         }
 
-        std::shared_ptr<rl::ReplayBuffer> replay;
-        std::shared_ptr<rl::EpisodeLaneController> lanes;
+        std::shared_ptr<rl::EpisodeReplayBuffer> replay;
         mutable int exports = 0;
     };
     const auto config = MakeConfig(32, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM);
-    const auto source = std::make_shared<CountingSource>(MakeBuffer(config, 2).rb);
-    const auto destination = MakeBuffer(config, 1);
+    const auto source = std::make_shared<CountingSource>(MakeEpisodeReplay(config, 2));
+    const auto destination = MakeEpisodeReplay(config, 1);
     std::vector<rl::TopEpisodeMemory::Admission> events;
     auto memory = std::make_shared<rl::TopEpisodeMemory>(
-        std::dynamic_pointer_cast<rl::EpisodeLaneController>(destination.rb), 1, 0, [&](const auto& entry) {
-            CHECK(destination.rb->Size() > 0);
+        destination, 1, 0, [&](const auto& entry) {
+            CHECK(destination->Size() > 0);
             events.push_back(entry);
         });
     auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 2, 16, 2, 0, false);
@@ -1286,17 +1321,15 @@ TEST_CASE("Copied episode rows match replay through true terminals and truncatio
     auto config = MakeConfig(24, 3, 0.997f, 2, rl::ReplaySamplerType::UNIFORM);
     config.reward_component_count = 2;
     config.needs_return_recompute = {false, true};
-    const auto destination = MakeBuffer(config, 1);
-    auto lane = std::dynamic_pointer_cast<rl::EpisodeLaneController>(destination.rb);
-    REQUIRE(lane);
+    const auto destination = MakeEpisodeReplay(config, 1);
     std::vector<rl::TopEpisodeMemory::Admission> accepted;
-    auto memory = std::make_shared<rl::TopEpisodeMemory>(lane, 1, 0,
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(destination, 1, 0,
         [&](const auto& admission) { accepted.push_back(admission); });
     const std::array gammas{0.997f, 0.75f};
     anet::RandomGenerator random(201);
     for (int episode = 1; episode <= 2; ++episode) {
-        const auto source = MakeBuffer(config, 1);
-        auto capture = rl::CreateEpisodeCapturingReplayBuffer(source.rb, memory, 1, 24, max_length, 0, true);
+        const auto source = MakeEpisodeReplay(config, 1);
+        auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 1, 24, max_length, 0, true);
         // 現在観測を固定し、リセット前の次観測と報酬を入れ替えの前後で変える。
         for (int t = 0; t < 5; ++t) {
             const bool last = t == 4;
@@ -1312,11 +1345,11 @@ TEST_CASE("Copied episode rows match replay through true terminals and truncatio
         for (int t = 0; t < 4; ++t) {
             auto batch = MakeBatch({float(100 + t)}, {float(101 + t)}, {0}, {false}, {false}, {t == 0});
             batch.reward = torch::zeros({1, 2});
-            source.rb->Push(batch, gammas);
+            source->Push(batch, gammas);
         }
         rl::ExperienceSamples original, copied;
-        REQUIRE(source.rb->SampleUniqueUniform(original, source.rb->Size(), random, gammas));
-        REQUIRE(destination.rb->SampleUniqueUniform(copied, destination.rb->Size(), random, gammas));
+        REQUIRE(source->SampleUniqueUniform(original, source->Size(), random, gammas));
+        REQUIRE(destination->SampleUniqueUniform(copied, destination->Size(), random, gammas));
         const int first = max_length == 5 ? 0 : 2;
         REQUIRE(copied.actions.size(0) == 5 - first);
         std::set<int> seen;
@@ -4969,7 +5002,7 @@ void Run(
     spec.state_spec.obs_spec[kVectorKey].dtype = torch::kUInt8;
     const auto config = MakeConfig(lanes * capacity, n_step, kGamma, stack,
         per ? rl::ReplaySamplerType::PRIORITIZED : rl::ReplaySamplerType::UNIFORM);
-    auto buffer = rl::CreateReplayBuffer(config, spec, lanes, torch::kCPU, false, seed);
+    std::shared_ptr<rl::ReplayBuffer> buffer = rl::CreateReplayBuffer(config, spec, lanes, torch::kCPU, false, seed);
     if (prefetch) buffer = std::make_shared<rl::PrefetchingReplayBuffer>(buffer, torch::kCPU);
 
     // 初期充填、lane 0の実slot初回wrap前後、各周回後、最終入力を検査する。

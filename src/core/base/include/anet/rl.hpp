@@ -991,6 +991,8 @@ namespace anet::rl {
 
     class ReplayPriorityController {
     public:
+        /// 更新前にキーを検査できれば true、未対応なら false。不正なキーでは例外を送出する。
+        virtual bool TryValidatePriorityKeys(std::span<const int64_t> /*keys*/) const { return false; }
         virtual ReplayPriorityUpdateResult UpdatePriorities(
             const std::vector<int64_t>& item_keys, const std::vector<float>& priorities) = 0;
         //virtual void UpdatePriorities(const std::vector<int64_t>& indices, const std::vector<float>& priorities) override = 0;

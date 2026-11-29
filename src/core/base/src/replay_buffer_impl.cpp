@@ -2684,14 +2684,14 @@ std::optional<std::vector<torch::Tensor>> PrefetchingReplayBuffer::GetTensorVect
 namespace anet::rl {
 
     namespace {
-        template<class Base>
-        class ReplayDelegate : public Base, public ReplayPriorityKeyValidator {
+        template<class Base, class Primary = ReplayBuffer>
+        class ReplayDelegate : public Base {
         public:
-            explicit ReplayDelegate(std::shared_ptr<ReplayBuffer> replay) : primary_(std::move(replay)) {}
+            explicit ReplayDelegate(std::shared_ptr<Primary> replay) : primary_(std::move(replay)) {}
+
             bool TryValidatePriorityKeys(std::span<const int64_t> keys) const override
             {
-                auto validator = std::dynamic_pointer_cast<ReplayPriorityKeyValidator>(primary_);
-                return validator && validator->TryValidatePriorityKeys(keys);
+                return primary_->TryValidatePriorityKeys(keys);
             }
         public:
             const TensorSpecMap& GetSampleObsSpecs() const override { return primary_->GetSampleObsSpecs(); }
@@ -2710,7 +2710,7 @@ namespace anet::rl {
             std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override
             { return primary_->GetTensorVector(key, index); }
         protected:
-            std::shared_ptr<ReplayBuffer> primary_;
+            std::shared_ptr<Primary> primary_;
         };
     }
 
@@ -2840,8 +2840,7 @@ namespace anet::rl {
             const auto grouped = SplitPriorityKeys(keys);
             for (size_t i = 0; i < grouped.size(); ++i) {
                 if (grouped[i].empty()) continue;
-                auto validator = std::dynamic_pointer_cast<ReplayPriorityKeyValidator>(parts_[i].replay);
-                if (!validator || !validator->TryValidatePriorityKeys(grouped[i])) return false;
+                if (!parts_[i].replay->TryValidatePriorityKeys(grouped[i])) return false;
             }
             return true;
         }
@@ -2861,8 +2860,7 @@ namespace anet::rl {
                 std::optional<size_t> opaque;
                 for (size_t j = 0; j < active.size(); ++j) {
                     auto i = active[j];
-                    const auto validator = std::dynamic_pointer_cast<ReplayPriorityKeyValidator>(parts_[i].replay);
-                    if (!validator || !validator->TryValidatePriorityKeys(grouped[i])) {
+                    if (!parts_[i].replay->TryValidatePriorityKeys(grouped[i])) {
                         ANET_CHECK_MSG(!opaque, "Mixed replay part=" << i << " requires key validation for cross-part priority updates");
                         opaque = j;
                     }
@@ -2999,15 +2997,15 @@ namespace anet::rl {
         return stats_;
     }
 
-    class EpisodeCapturingReplayBuffer final : public ReplayDelegate<ReplayBuffer> {
+    class EpisodeCapturingReplayBuffer final : public ReplayDelegate<ReplayBuffer, EpisodeReplayBuffer> {
     public:
-        EpisodeCapturingReplayBuffer(std::shared_ptr<ReplayBuffer> source, std::shared_ptr<TopEpisodeMemory> memory,
+        EpisodeCapturingReplayBuffer(std::shared_ptr<EpisodeReplayBuffer> source, std::shared_ptr<TopEpisodeMemory> memory,
             int64_t lanes, int64_t source_capacity, int64_t max_length, int component, bool include_truncated)
-            : ReplayDelegate(std::move(source)), source_(std::dynamic_pointer_cast<EpisodeLaneController>(primary_)),
-              memory_(std::move(memory)), source_capacity_(source_capacity), limit_(std::min(max_length, source_capacity)),
+            : ReplayDelegate(std::move(source)), memory_(std::move(memory)),
+              source_capacity_(source_capacity), limit_(std::min(max_length, source_capacity)),
               component_(component), include_truncated_(include_truncated)
         {
-            ANET_CHECK_MSG(source_ && memory_ && limit_ > 0 && lanes > 0 && component >= 0,
+            ANET_CHECK_MSG(primary_ && memory_ && limit_ > 0 && lanes > 0 && component >= 0,
                 "Invalid capturing replay: lanes=" << lanes << " max_length=" << max_length);
             lanes_.resize(lanes);
         }
@@ -3043,7 +3041,7 @@ namespace anet::rl {
                 if (!cut[i] || include_truncated_) {
                     auto admission = memory_->Select({.source_lane = static_cast<int64_t>(i), .episode_count = lane.number,
                         .episode_reward_sum = lane.total, .suffix_reward_sum = lane.suffix});
-                    if (admission) memory_->Store(*admission, source_->ExportLastEpisode(i, limit_), gammas[component_]);
+                    if (admission) memory_->Store(*admission, primary_->ExportLastEpisode(i, limit_), gammas[component_]);
                 }
                 ++lane.number;
                 lane.total = lane.suffix = 0;
@@ -3057,7 +3055,6 @@ namespace anet::rl {
             std::deque<float> rewards;
         };
     private:
-        std::shared_ptr<EpisodeLaneController> source_;
         std::shared_ptr<TopEpisodeMemory> memory_;
         int64_t source_capacity_, limit_;
         int component_;
@@ -3066,7 +3063,7 @@ namespace anet::rl {
         std::mutex push_mutex_;
     };
 
-    std::shared_ptr<ReplayBuffer> CreateEpisodeCapturingReplayBuffer(std::shared_ptr<ReplayBuffer> source,
+    std::shared_ptr<ReplayBuffer> CreateEpisodeCapturingReplayBuffer(std::shared_ptr<EpisodeReplayBuffer> source,
         std::shared_ptr<TopEpisodeMemory> memory, int64_t lanes, int64_t source_lane_capacity,
         int64_t max_length, int component, bool include_truncated)
     {
@@ -3076,7 +3073,7 @@ namespace anet::rl {
 
 } // namespace anet::rl
 
-std::shared_ptr<ReplayBuffer> anet::rl::CreateReplayBuffer(
+std::shared_ptr<EpisodeReplayBuffer> anet::rl::CreateReplayBuffer(
     const ReplayBufferConfig& config, const EnvSpec& env_spec, int64_t num_envs,
     torch::Device storage_device, bool pin_memory, std::optional<uint64_t> seed,
     std::unique_ptr<InitialPriorityEstimator> initial_priority_estimator)

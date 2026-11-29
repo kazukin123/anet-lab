@@ -391,7 +391,7 @@ namespace anet::rl {
     // Facade (DefaultReplayBuffer)
     // ======================================================
 
-    class DefaultReplayBuffer final : public ReplayBuffer, public EpisodeLaneController, public ReplayPriorityKeyValidator {
+    class DefaultReplayBuffer final : public EpisodeReplayBuffer {
     public:
         DefaultReplayBuffer(
             const ReplayBufferConfig& config,
