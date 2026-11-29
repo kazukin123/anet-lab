@@ -7,7 +7,7 @@ aliases:
   - self-imitation learning
   - 自己模倣
 description: 過去に得た高い収益を使う方法には、良い軌跡を再利用できる利点と、偶然の高収益を繰り返し学ぶ偏りがある。
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 # 自己模倣による価値学習
 
@@ -21,7 +21,7 @@ updated: 2026-11-28
 
 ### anet の知見
 
-なし
+- 見積もり（Run では未確認）: RFD0201 の既定（更新のバッチ 256 行のうち 32 行を、上位エピソード記憶から一様に引く）を Montezuma の n-step 10 の構成（replay ratio 4、バッチ 256、Replay 2,097,152 遷移・128 lane）に当てると、Replay の遷移は Replay にいる間に平均 3.5 回（上位エピソード記憶なしなら 4 回）引かれる。上位エピソード記憶を 1 ゲームの平均の長さ（44・45 の 1,077・2,229 step）のエピソード 16 本（約 1.7 万〜3.6 万遷移）とすると、その遷移は Replay の遷移の 8〜17 倍の頻度で引かれ、18M exp step 残れば 1 遷移あたり約 250〜520 回になる。引く件数は、下限の損失が働いているか（G が Q を上回るか）に依らない（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.3・§6.1 の D3・D14；[44 の設定](../../../experiments/default-dqn/atari/config/run_20261121-211321_mz_g99ne_n10_rr4_s1.txt)、`DefaultDQNAgent.learner.replay_ratio`・`replay_batch_size`・`replay_capacity`）。
 
 ### 外の事例
 
@@ -32,23 +32,34 @@ updated: 2026-11-28
 - 上位の軌跡を真似る自己模倣は、確率的な環境では過去の上位の軌跡を真似るだけでは最適方策に戻りにくい、と SIDP は 2 本腕のバンディットの例で述べる。GASIL も、決定的な環境を要する点を今後の課題とする（出典: [作業ノート: 自己模倣の記憶の持ち方の事例](../../../../reports/notes/self_imitation_memory.md)、項目 1・2）。
 - 原典の SIL を PPO に足した版は、MuJoCo の 6 課題・10 seed のうち Swimmer・Walker2d・Ant で PPO より良く、報酬を 20 step ごとにまとめて渡す版では PPO との差が大きくなった。PPO の 1 回の更新ごとに SIL の更新を 10 回足し、SIL の損失には新旧の方策の比を使わない（出典: [作業ノート: 自己模倣の記憶の持ち方の事例](../../../../reports/notes/self_imitation_memory.md)、項目 4）。
 - 2022 年以後の SIL の後続には、手続き生成のまれな報酬の環境（MiniGrid・ProcGen）で内的動機づけや再生の多様化と組む手法（Andres ら 2022・2023）と、PPO の上で成功した軌跡を一様に再生する on-policy の手法（Chaudhary ら 2026）がある。どれも要旨だけを読んだ（出典: [作業ノート: 自己模倣の記憶の持ち方の事例](../../../../reports/notes/self_imitation_memory.md)、項目 5）。
+- 記憶の遷移の混ぜ方: SIL（A2C、Atari）は別のバッチで別の最適化の段を足し（80 遷移ごとに 512 件を 4 回、優先度は R − V を [0, 1] に切った値）、Tang は別の記憶から引いたバッチを同じ更新の別の項にする。SAIL・Optimality Tightening・EMDQN・GEM は通常の replay の遷移に収益を持たせ、同じバッチの目標に混ぜるので、引く件数の枠を別に持たない。Tang は優先度つきの抽選と重要度補正の両方がある形が最もよく、優先度なしは下がったと報告する（TD3、状態入力の連続制御）。記憶を減衰させたり、下限を掛ける頻度・時期を変えたりして効果を測った報告は見つからなかった。SIL 本体は、序盤の活用しすぎで準最適に留まったゲームで、後半に SIL の更新を減らすと解消したと述べる（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、§4.1 の表・§4.2・§7）。
+- 上位だけを持つ器の実装の組み方: TorchRL は器・抽選・書き込みを組み合わせて Replay を作り、書き込みの部品 `TensorDictMaxValueWriter` が順位の鍵で上位の要素を残す（軌跡は 1 要素として持つ）。Reverb の Table は抽選と取り除く規則を選べ、MinHeap は最小の優先度の項目を選ぶ（上位 K 本の使い方は書いていない）。SIL の公式実装は ring の Replay を自分で書き、遷移ごとに観測・行動・割引収益だけを持ち、次の観測と終端の旗は持たない（出典: [作業ノート: 自己模倣の記憶の持ち方の事例](../../../../reports/notes/self_imitation_memory.md)、項目 6）。
 - 文献の比較条件: SAIL の論文の Montezuma の値は最終の値で、期間の平均を別に書く（RND-IQN は最終 161、期間の平均 45）。指標は 1M step ごとの 200 回の値で、総学習量は書いていない。Montezuma の値の seed の数は書いておらず、seed は部分集合の比較が 6、全ゲームが 3 とする（出典: [montezuma_published_scores_survey_2026-11-27.md](../../../../reports/survey/montezuma_published_scores_survey_2026-11-27.md)、§3.2）。
 
 ## 横断的知見
 
-なし
+- 補完: anet の 2 つの RFD が持つ器は、別のものである。RFD0173 は「エピソード記憶」「エピソード内の記憶」、RFD0201 は「上位エピソード記憶」と書く。RFD0173 の NGU のエピソード内の記憶は、lane の今のエピソードで見た観測の埋め込みを持ち、新しさを算出してから記録し、終わった lane の分を空にする。算出した内的報酬は収集時の事実として Replay に保存し、記憶そのものは学習の抽選に出さず、checkpoint からの再開でも引き継がない。RFD0201 の上位エピソード記憶は、学習の外的報酬の和で選んだ上位のエピソードの遷移と割引収益を Run を通して持ち、更新のバッチの一部をそこから引く。checkpoint には保存しない。順位と割引収益は外的報酬だけで計算し、内的報酬を足して 1 本の Q で学ぶ構成では構築時に止める。RFD0201 は 2 つの関係を「NGU が見つけ、この仕組みが持ち続ける」分担とする。NGU の原典の記憶はエピソードごとにリセットし、容量 30,000、k=10 である。条件の違い: NGU の記憶の中身は埋め込みのベクトルで、近傍の探索に使う。上位エピソード記憶の中身は Replay と同じ遷移で、一様の抽選に使う（出典: [内的報酬の RFD](../../../memo/0173_intrinsic_reward_novelty_10rfd.md)、§4.6・§4.9；[上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§1・§6.1 の D3・D13・D15・D18；[内的報酬の手法の全体像](../../../../reports/survey/intrinsic_reward_landscape_survey_2026-11-18.md)、§7 の表の NGU の行・NGU の再訪の行）。
+- 補完: 2 つの器の実装は、置き場と共有の範囲が違う。今の RND は facade（`DefaultDQNAgent::UpdateFromBatch`）で、Learner の `UpdateFromBatch` が Replay へ Push するより前に採点する。RFD0173 は、エピソード内の新しさの算出時点と Replay へ保存する中身の変更先の候補に同じ facade を挙げる。RFD0201 は、Replay 本体を包む部品が、Push を Replay 本体へ渡したあとに終わったエピソードを取り出し、2 つ目の Replay として作る上位エピソード記憶の lane へ入れる。Learner はエピソードの終わりを知らせない。2 つの RFD が共有するのはエピソードの終わりの通知の口で、どちらが先に入っても後から入る側が合わせる。RFD0173 は、SIL との将来の共有を理由に新しさの記憶を k 近傍の入れ物へ固定せず、学習用の Replay とエピソード内の記憶を同じ入れ物へ統合することを前提にしない。条件の違い: NGU の記憶は Push の前に毎 step 読み書きし、上位エピソード記憶は Push の後にエピソードの終わりで書き、更新ごとに読む（出典: [default_dqn_agent.cpp](../../../../src/algo/dqn/src/default_dqn_agent.cpp)、`DefaultDQNAgent::UpdateFromBatch`；[内的報酬の RFD](../../../memo/0173_intrinsic_reward_novelty_10rfd.md)、§6・§7.4；[上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D5・D8・§6.2・§13）。
 
 ## 見立て
 
-なし
+- DropMerge に RFD0201 の下限の損失を当てると、上位として選ばれたエピソードは運のよかった回に偏り、その遷移の外的の Q を期待値より高く引き上げる偏りが、Montezuma より強く出るのではないか。 状態: 未検証
+  - 支える事実: (1) SIL 本体・Tang・GEM の下限の理論は決定的な環境を前提にし、1 本の軌跡の収益を下限に使うと、遷移の確率性で収益の分散が大きいときに偏りが入ると指摘されている。記憶して下限を最大化する The Brute は、sticky actions を入れると 5 ゲームすべてで大きく下がった（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、6.1・6.2）。 (2) RFD0201 のグリルの材料は、上位を選ぶと同じ道の中でも運のよかった回を選ぶと書く。対策は、試してから考えるものとして入れていない（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§3 の入れないもの・§14 の 2026-11-28 の会話）。 (3) `dmfb_47b_scr_ctl`（2026-11-01）の実効設定では、`DropMergeEnv.drop_noise` は 0.01、外的の γ は 0.997 だった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、参照 Run；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DropMergeEnv.drop_noise`・`DefaultDQNAgent.learner.gamma`）。
+  - 合わない事実: SAIL は sticky actions のある条件でも AL-DQN に対する改善を保った（改善の幅は sticky なしより小さい）（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、6.3）。
+  - 条件の違い: Montezuma の確率性は sticky actions で、報酬はまれである。DropMerge は合体ごとに点が積まれ（[RFD0085](../../../memo/0085_dropmerge_eval_score_axes_10rfd.md)、2. 現状）、落とす位置にノイズが入る。RFD0201 の目的と受入は Montezuma の n-step 10 の構成で、DropMerge は対象に入っていない（[上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§1・§3）。DropMerge に SIL を当てた記録は無い。
+  - 確かめ方: DropMerge で SIL を有効にした Run を流し、上位エピソード記憶に入ったエピソードの外的報酬の和と、同じ時点の Greedy の評価の平均点を並べる。上位エピソード記憶から引いた遷移の Q̄_ext と G の差が、学習が進んでも縮まらずに残るかを見る（新しい Run が要る）。
+  - 出どころ: AI（開発者の質問を起点、2026-11-29）
 
 ## 分かっていないこと
 
-なし
+- 上位エピソード記憶から引く割合が固定だと、記憶の中身が変わらず引き上げが済んだあとも学習の枠を使い続け、学習の効率が落ちないか。その経験が強調されすぎて局所解に陥らないか。記憶が固定の容量を占め続ける影響は大きくないか（出典: 開発者の発言（2026-11-29））？
 
 ## 撤回・更新
 
-なし
+- 2026-11-29: 「RFD0201 の上位エピソードの記憶は、保存・復元も受け持つ」→「checkpoint には保存しない。延長の Run では空から始まる」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D15）。
+- 2026-11-29: 「順位と割引収益は外的報酬だけで計算し、価値の分解が無効なら構築時に止める」→「内的報酬の無い構成と、価値を分解した構成で使える。内的報酬を足して 1 本の Q で学ぶ構成では構築時に止める」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。
+- 2026-11-29: 「Replay から新しい部品 `TopEpisodeStore` へ写す」→「2 つ目の Replay として作る上位エピソード記憶の lane へ写し、混ぜる包みが Replay 本体の束と 1 つにつなぐ」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D5・D6）。
+- 2026-11-29: 「anet の 2 つの暫定 RFD は、どちらも『エピソード記憶』と書く」→「RFD0201 は『上位エピソード記憶』と書く」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D18）。
 
 ## 関連
 

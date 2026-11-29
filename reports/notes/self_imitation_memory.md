@@ -1,6 +1,6 @@
 # 作業ノート: 自己模倣の記憶の持ち方の事例
 
-自己模倣（SIL とその後続）で、過去の良い軌跡をどう選んで持ち、どう更新に混ぜるかの外の事例。RFD0201（上位エピソードの記憶と SIL の下限損失）の「上位 16 本を持つ」形の先行例と、PPO 系に SIL を載せるときの原典の組み方を確かめるために調べた。
+自己模倣（SIL とその後続）で、過去の良い軌跡をどう選んで持ち、どう更新に混ぜるかの外の事例。RFD0201（上位エピソード記憶と SIL の下限の損失）の「上位 16 本を持つ」形の先行例と、PPO 系に SIL を載せるときの原典の組み方と、上位だけを持つ器の実装の組み方を確かめるために調べた。
 
 ## 1. GASIL は割引収益で上位 K 本の軌跡を持つ
 
@@ -60,3 +60,13 @@
   - Andres・Zha・Del Ser（2023/11）: 自己模倣で再生する遷移の優先度の付け方と、優先度と汎化の要求で失われる多様性を補う変更を提案する。手続き生成のまれな報酬の環境 3 つ（MiniGrid と ProcGen を含む）で試し、MiniGrid-MultiRoom-N12-S10 で最良と主張する。
   - Chaudhary・Behera・Mondal（2026/03）: PPO の上の on-policy の自己模倣で、過去の報酬の高い状態と行動で方策の更新を導く。密な報酬では、最も報酬の高い軌跡の状態の訪れ方の分布へ最適輸送の距離で寄せ、まれな報酬では、成功した自分の軌跡を一様に再生する。MuJoCo、Animal-AI Olympics、PointMaze で試し、自己模倣の比較手法より速く収束したと主張する。要旨は Oh らの SIL を名指ししていない。
 - 出典: Andres ほか "Towards Improving Exploration in Self-Imitation Learning using Intrinsic Motivation." arXiv 2211.16838. https://arxiv.org/abs/2211.16838 。Andres ほか "Enhanced Generalization through Prioritization and Diversity in Self-Imitation Reinforcement Learning over Procedural Environments with Sparse Rewards." arXiv 2311.00426. https://arxiv.org/abs/2311.00426 。Chaudhary ほか "Match or Replay: Self Imitating Proximal Policy Optimization." arXiv 2603.27515. https://arxiv.org/abs/2603.27515
+
+## 6. 上位だけを持つ器は、汎用の Replay の書き込みと入れ替えの規則を差し替えて作る例がある
+
+- 確かめた日: 2026-11-29
+- 確かめた手段: TorchRL の文書、Reverb の README、SIL の公式実装を web 取得で読んだ。
+- 分かったこと:
+  - TorchRL の Replay は、器（storage）・抽選（sampler）・書き込み（writer）を組み合わせて作る。`TensorDictMaxValueWriter` は、順位の鍵（`rank_key`、既定は次の報酬）で上位の要素を残す書き込みで、器と抽選はほかの Replay と同じ部品を使う。多次元の器には使えないので、軌跡は 1 要素として持つ必要がある。満ちたときに最小を外すことは本文に無く、文書の例の動きから読める範囲である。既定の書き込みが古い順の上書きかは、文書では確かめていない。
+  - Reverb の Table は、抽選の規則と取り除く規則（Uniform・Prioritized・FIFO・LIFO・MaxHeap・MinHeap から選ぶ）と最大の件数を持つ。MinHeap は最小の優先度の項目を選ぶので、取り除く規則にすれば最小から外れる。上位 K 本を持つ使い方は README に書いていない。Linux だけに対応する。
+  - SIL の公式実装は、baselines の segment tree と割引の計算だけを借り、Replay（ring で古い slot から上書き）と優先度つきの包みを同じファイルに自分で書く。正の報酬を 1 つでも含むエピソードだけを入れ、入れるときに割引収益を計算し、遷移ごとに観測・行動・割引収益だけを持つ。次の観測と終端の旗は持たない。フレームの重ねも、入れるときに自分で行う。
+- 出典: TorchRL "TensorDictMaxValueWriter" https://docs.pytorch.org/rl/stable/reference/generated/torchrl.data.replay_buffers.TensorDictMaxValueWriter.html 、"Replay Buffers" https://docs.pytorch.org/rl/stable/reference/data_replaybuffers.html 。Reverb README https://github.com/google-deepmind/reverb 。SIL 公式実装 https://github.com/junhyukoh/self-imitation-learning/blob/master/baselines/common/self_imitation.py

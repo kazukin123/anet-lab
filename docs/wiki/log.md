@@ -2035,9 +2035,20 @@
 2026-11-28 ingest docs/design/130_neural_networks.jp.md blob:d7b801752ba655c87203d84c89b5c3282aee4271 → docs/wiki/summary/design/130_neural_networks.jp_summary.md, docs/wiki/concepts/framework/315_nn.md, docs/wiki/concepts/framework/326_ppo.md
 2026-11-28 ingest docs/design/150_replay_buffer.jp.md blob:a46bd90e820356eed4ba576432f4ca7c57b2bcdc → docs/wiki/summary/design/150_replay_buffer.jp_summary.md, docs/wiki/concepts/framework/314_tensor.md, docs/wiki/concepts/framework/318_rl_core.md, docs/wiki/concepts/framework/326_ppo.md
 2026-11-28 ingest docs/design/README.jp.md blob:66411560a61cbe444474f1b3b40e7022aa538295 → docs/wiki/summary/design/README.jp_summary.md
+2026-11-29 query NGU と SIL（RFD0201）はどちらもエピソード記憶を持つが、アルゴリズムと実装の両面でどういう関係か → docs/wiki/concepts/methods/self_imitation.md（横断的知見の 2 項目）（判定: 答えの種がある。根拠: なし）
+2026-11-29 query NGU のエピソード内の記憶は短期、上位エピソードの記憶は中〜長期、Replay は直近の全部を持つ中〜長期という理解で合っているか → なし（判定: 答えの種がある。根拠: なし）
+2026-11-29 query 上位エピソードの記憶と Replay は実装をどこまで共有できるか、案を出して整理する → reports/notes/self_imitation_memory.md（項目 6）（判定: 答えの種がある。根拠: なし）
+2026-11-29 ingest reports/notes/self_imitation_memory.md blob:9f0aeb331b3545447722ea081d74f27ef15a858e → docs/wiki/summary/reports/notes/self_imitation_memory_summary.md, docs/wiki/concepts/methods/self_imitation.md
 2026-11-29 query C++ のクラス宣言の並び・区切り・引数の折り返しはどこまで規約にあり、既存コードの整理はどの課題で扱うか → なし（判定: 答えの種がある。根拠: なし）
+2026-11-29 query 上位エピソードの記憶から引く割合が固定だと、引き上げが済んだあとも学習の枠を使い続けて効率が落ちないか、強調されすぎて局所解に陥らないか、容量の影響は大きくないか → docs/wiki/concepts/methods/self_imitation.md（anet の知見の見積もり、外の事例の混ぜ方）（判定: 答えの種がある。根拠: なし）
+2026-11-29 query 上位エピソードの記憶の割合が固定だと学習の効率・局所解・容量に響かないかという開発者の疑問 → docs/wiki/concepts/methods/self_imitation.md（分かっていないこと）（判定: 発言。根拠: なし）
 2026-11-29 query C++ の機械整形・静的解析の導入に対応する既存課題はあるか → なし（判定: 答えの種がある。根拠: なし）
 2026-11-29 query クラス宣言の区切りの規約は、既存コードへの適用に向けてどこまで整っているか → docs/management/issues/issue-20261115-657248.md（対応方針）（判定: 答えの種がある。根拠: なし）
 2026-11-29 query 項番78に合わせる既存C++宣言の候補と着手順 → docs/management/issues/issue-20261115-657248.md（対応内容）（判定: 答えの種がある。根拠: なし）
 2026-11-29 query 課題657248でクラス宣言の規約を整備し、既存コードへ適用する。RFDは作らない → docs/management/issues/issue-20261115-657248.md（対応方針）（判定: 発言。根拠: なし）
+2026-11-29 query DropMerge に SIL（RFD0201）を当てたらどんな結果が想定されるか。RND より期待できるか → docs/wiki/concepts/methods/self_imitation.md（見立て）, docs/wiki/concepts/subjects/dropmerge.md（関連）（判定: 答えの種がある。根拠: なし）
+2026-11-29 query DropMerge には RND より SIL のほうが効きそうという開発者の見立て → docs/wiki/concepts/subjects/dropmerge.md（見立て）（判定: 発言。根拠: なし）
 2026-11-29 query 項番78を残りの既存C++クラスに適用すると、点検から検証までどれくらいかかるか → なし（判定: 答えの種がある。根拠: なし）
+2026-11-29 writeback docs/memo/0201_top_episode_memory_sil_lower_bound_10rfd.md blob:cc0355a89b29e39423c0712ab339ff726786da73 → docs/wiki/summary/rfd/0201_top_episode_memory_sil_lower_bound_10rfd_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/montezuma_revenge.md, docs/wiki/concepts/subjects/dropmerge.md
+2026-11-29 fix RFD0201 のグリルの結果と食い違う記述（上位エピソード記憶が保存・復元も受け持つ、Montezuma の学習側の打ち切りと長いゲームの見立て、DropMerge の見立ての条件の違い）と、RFD0201 の旧い呼び名を直した → docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/montezuma_revenge.md, docs/wiki/concepts/subjects/dropmerge.md, docs/wiki/summary/rfd/0201_top_episode_memory_sil_lower_bound_10rfd_summary.md
+2026-11-29 ingest reports/notes/self_imitation_memory.md blob:f4512dd17ef255070880188632644c40de513b67 → docs/wiki/summary/reports/notes/self_imitation_memory_summary.md（冒頭の RFD0201 の呼び名だけを直した。サマリの中身は変えていない）

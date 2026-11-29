@@ -7,7 +7,7 @@ aliases:
   - Suika
   - NEET
 description: IQNとQR51の順位はUQE評価とGreedy評価で逆転した。NoisyNetへの探索置換はNEETを抑えたが、batch増加の学習側の上乗せの大部分はノイズ感度の差だった。TempoRLのscratch（分離×合算、1本）はGreedyで無効の対照の下で、新ビルドの対照は旧ビルドより30M以降に低いが、決定的モードでは新旧のexeの学習系列が30Mまで一致した。
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 # DropMerge
 
@@ -93,7 +93,12 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 
 ## 見立て
 
-なし
+- DropMerge には、RND より SIL（RFD0201 の上位エピソード記憶と下限の損失）のほうが効きそうではないか。 状態: 未検証
+  - 支える事実: (1) KFM では内的報酬の割合が大きい群ほど評価の点が低く、割合 0.12 の β 0.03 の群は RND なしの 8 本の範囲の中だった（出典: [kung_fu_master の RND の内的報酬の尺度](../../../experiments/default-dqn/atari/2026-11-11_kfm-rnd-error-scale.md)、現時点のまとめ 2・4）。 (2) RFD0201 の目的は、まれに出た上位のエピソードを Replay の上書きで失わずに学習に使い続けることである（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§1）。DropMerge の 47 系列の評価専用 Run 3 本では、ダブルスイカは 1 局だけだった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、探索ブロック 02 の探索結果）。
+  - 合わない事実: 自己模倣の下限の理論は決定的な環境を前提にし、確率的な環境では 1 本の収益で偏りが入るという指摘があり、`dmfb_47b_scr_ctl` の実効設定では落とす位置にノイズ（`DropMergeEnv.drop_noise` 0.01）が入る → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md#見立て)（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、6.1；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DropMergeEnv.drop_noise`）。
+  - 条件の違い: RFD0201 は、内的報酬の無い構成でも上位エピソード記憶を使えると決めたので、SIL だけを RND なしで DropMerge に当てられる。内的報酬を足して 1 本の Q で学ぶ構成では構築時に止まる（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。RFD0201 は未実装である。DropMerge で RND も SIL も流した記録は無い。
+  - 確かめ方: 同じ実行体で、基準、`run.@rnd`、SIL を有効にした構成を 2 seed ずつ流し、Greedy の評価の平均点、NoDropTimeout で終わった局の割合、ダブルスイカの局数を並べる（新しい Run が要る）。
+  - 出どころ: 開発者の発言（2026-11-29）
 
 ## 分かっていないこと
 
@@ -104,6 +109,7 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 
 ## 撤回・更新
 
+- 2026-11-29: 「RFD0201 の暫定の既定は価値の分解が無効だと構築時に止まり、今の形では SIL だけを RND なしで DropMerge に当てられない」→「内的報酬の無い構成でも使えると決めたので、SIL だけを RND なしで当てられる」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。
 - 2026-10-01: IQNがQR51より劣るという一般化 → UQEとGreedyで比較結果が異なり、評価方策との相互作用があった（出典: [Atariフィードバック](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、現時点のまとめ2）。
 - 2026-10-19: 成熟checkpointのB512/RR2の大幅優位 → 後続の長期比較で初期判断を弱めた（出典: [長期batch/replay](../../../experiments/default-dqn/dropmerge/2026-07-27_longrun-batch-replay.md)、現時点のまとめ11）。
 - 2026-10-18: 停滞区間（170→230M）では B を上げた順に学習側の平均点の水準が上がり、B が停滞に効く → 評価専用 Run の平均点は 3 本（2,032 / 2,027 / 2,038）で差がなく、学習側の差は NoisyNet の揺らぎへの感度の差だった。10/19 に、学習中の評価でも B を上げると同じ水準に早く着き、60M で対照が追いつくと読み直された（出典: [2026-10-15_gradient-noise-batch.md](../../../experiments/default-dqn/dropmerge/2026-10-15_gradient-noise-batch.md)、探索ブロック04 判断更新・探索ブロック05・06・12。Run: run_20261017-185400_dmfb_42a_34a_ctl / run_20261017-235549_dmfb_42d_34a_b512rr2 / run_20261018-074714_dmfb_42h_34a_b1024rr2）。
@@ -124,3 +130,4 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 - [temporal_abstraction](../methods/temporal_abstraction.md#横断的知見)（TempoRL の得と損の出どころを題材で比べた横断的知見）。
 - [temporal_abstraction](../methods/temporal_abstraction.md#見立て)（同じ行動を続ける得が DropMerge で小さいという見立て）。
 - [重みの初期値](../methods/weight_init.md#見立て)（初期値の効き方（SN と Adam の更新幅）の見立て）。
+- [自己模倣による価値学習](../methods/self_imitation.md#見立て)（DropMerge で SIL の下限が運のよい回に偏る見立て）。

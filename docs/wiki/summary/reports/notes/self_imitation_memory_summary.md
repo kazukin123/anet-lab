@@ -5,13 +5,13 @@ material: "[[reports/notes/self_imitation_memory.md|self_imitation_memory]]"
 material_kind: 作業ノート
 concepts:
   - "[[docs/wiki/concepts/methods/self_imitation.md|自己模倣による価値学習]]"
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 # 作業ノート: 自己模倣の記憶の持ち方の事例
 
 ## 元の材料
 
-[作業ノート: 自己模倣の記憶の持ち方の事例](../../../../../reports/notes/self_imitation_memory.md) blob:b2e87c76d76aabc14c12697392ffc59c82d56244
+[作業ノート: 自己模倣の記憶の持ち方の事例](../../../../../reports/notes/self_imitation_memory.md) blob:f4512dd17ef255070880188632644c40de513b67
 
 ## 要点
 
@@ -23,6 +23,7 @@ updated: 2026-11-28
 - RFD0201 の暫定の既定（外的報酬の和で上位 16 本、満ちたら最小を外す）は、物差しと本数の単位が SIDP に近い。
 - 原典の PPO+SIL は、PPO の 1 回の更新ごとに SIL の更新を 10 回（バッチ 512）足し、MuJoCo の 6 課題中 3 課題で PPO より良くなった。遅延報酬の版では PPO との差が大きくなった。SIL の損失に新旧の方策の比は無い。
 - 2022 年以後の後続には、手続き生成の環境で内的動機づけや抽選の多様化と組む手法（Andres ら 2022・2023）と、PPO の上で成功した軌跡を一様に再生する on-policy の手法（Chaudhary ら 2026）がある。要旨だけを読んだ。
+- 上位だけを持つ器は、TorchRL では書き込みの部品（`TensorDictMaxValueWriter`）を差し替えて作り、器と抽選はほかの Replay と共有する。Reverb の Table も抽選と取り除く規則を選べる。SIL の公式実装は、ring の Replay を自分で書き、観測・行動・割引収益だけを持つ。
 
 ## 内容
 
@@ -45,6 +46,10 @@ MuJoCo の 6 課題・10 seed で、Swimmer・Walker2d・Ant が PPO より良�
 ### 5. 2022 年以後の後続
 
 Andres ら（2022）は内的動機づけと、Andres ら（2023）は再生の優先度と多様性の補正と組み、手続き生成のまれな報酬の環境（MiniGrid・ProcGen）で試した。Chaudhary ら（2026）は PPO の上で、密な報酬では最良の軌跡の訪れ方へ最適輸送で寄せ、まれな報酬では成功した軌跡を一様に再生する。どれも要旨だけを読んだ。
+
+### 6. 上位だけを持つ器の組み方
+
+TorchRL の Replay は器・抽選・書き込みの組み合わせで、`TensorDictMaxValueWriter` は順位の鍵で上位の要素を残す（軌跡は 1 要素として持つ）。満ちたときに最小を外すことは文書の例から読める範囲である。Reverb の Table は抽選と取り除く規則を Uniform・Prioritized・FIFO・LIFO・MaxHeap・MinHeap から選ぶ。上位 K 本の使い方は書いていない。SIL の公式実装は、正の報酬を含むエピソードだけを入れ、遷移ごとに観測・行動・割引収益を持ち、次の観測と終端の旗は持たない。
 
 ## 主要な概念
 
