@@ -1,4 +1,4 @@
-<!-- translated-from: README.jp.md blob:7589bd30a5c56610948b677dea596cd81b57468c date:2026-11-25 progress:done -->
+<!-- translated-from: README.jp.md blob:d4e6d0b1d4fa09ef1e3b8efd485cf341ee03f0ad date:2026-11-29 progress:chapter 2/4 -->
 # ANET Documentation
 
 > Primary perspective: overall structure (guide to documents organized by function and workflow)
@@ -77,6 +77,7 @@ These specifications describe component structure, configuration, data structure
 | 210 | [Metrics Viewer](210_metrics_viewer.en.md) | Ingestion, cache DB, range queries, rendering, configuration, dependencies | Metrics Viewer developers |
 | 212 | [RND Novelty and Intrinsic Rewards](212_rnd_lifelong_novelty.en.md) | Basic concepts, algorithm background, scoring, reward composition, implementation, configuration, and metrics | Users studying exploration and Agent developers |
 | 214 | [Extrinsic and Intrinsic Value Decomposition](214_value_decomposition.en.md) | Reward components, heads, combination and TBO, learning, diagnostics, and persistence | DQN Agent and exploration method developers |
+| 216 | [Top Episode Memory and SIL](216_top_episode_memory.en.md) | Admission and replacement, replay mixing, lower-bound loss, and matching end records (RFD0201 design) | DQN Agent developers and experiment users |
 | 220 | [Atari Env (ALE Integration)](220_atari_env.en.md) | AtariEnv, ALE configuration key contracts, preprocessing, presets, AtariView | Env developers and Atari experiment users |
 
 ## 4. Related Documents
