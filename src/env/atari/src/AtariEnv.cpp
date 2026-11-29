@@ -809,7 +809,7 @@ void AtariEnv::RecordGameCompletion(bool truncated)
     log.verbose() << (truncated ? "Game truncated by max_episode_frames." : "Game over.")
         << " game_score=" << static_cast<int64_t>(game_score_)
         << " game_len=" << game_len_
-        << " game_frames=" << ale_->getEpisodeFrameNumber() << ram_suffix.str();
+        << " game_frames=" << ale_->getEpisodeFrameNumber() << " episode_count=" << episode_count_ << ram_suffix.str();
 }
 
 std::shared_ptr<const SingleResetResult> AtariEnv::Reset()
@@ -896,7 +896,11 @@ std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
     }
     // 補助NOOPで終わった場合も、Stepの結果へ入れるゲームの確定値をここで記録する。
     const bool game_ended = real_done || truncated || (life_done && ale_->game_over(false));
-    if (game_ended) RecordGameCompletion(truncated);
+    if (done || truncated) {
+        ++episode_count_;
+        if (game_ended) RecordGameCompletion(truncated);
+        else log.verbose() << "Life lost. episode_count=" << episode_count_ << " lives=" << current_lives_;
+    }
     // RAMも確定値の時点で所有する。途中のstepではNOOPが無く、速報値と同じ時点になる。
     std::map<int64_t, float> ram_values;
     for (const auto& [number, metric] : ram_metrics_) {

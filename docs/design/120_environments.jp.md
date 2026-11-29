@@ -291,6 +291,10 @@ single具象Env testは`VectorizedDiscreteBatchEnv`を通る経路も含む。Im
 
 採番単位・指定seed優先・並行初期化・構築し直し・RunManager経路・共通optional設定・設定値差分の検証手順は[RFD0102検証資材](../../src/core/base/testdata/rfd0102/README.md)を参照する。
 
+### DropMerge の終端ログとエピソード番号
+
+学習 lane ごとに、スポーン位置の閉塞、あふれ、合法な DROP の消失（即時または継続フレーム）、手数上限、無操作の終端または打ち切りの理由を VERBOSE に1行出す。Env 名に含まれる lane と `episode_count` を Learner の採用行の `source_lane`・`episode_count` に合わせると、その局の `episode_score`、`step_count` と落下位置 `x` を読める。
+
 ## 9. 関連文書
 
 - [フレームワーク全体概要](010_framework_overview.jp.md)

@@ -1,6 +1,6 @@
 # 上位エピソード記憶と SIL の下限の損失
 
-上位エピソード記憶は、まれに高い報酬を得た経験を、通常の Replay が上書きしたあとも学習に使うための記憶である。RND が新しい状態を探す手掛かりを作るのに対し、こちらは一度得た経験を再利用する。**実装状況：設計段階。** このページの設定キーはまだ使用できない。実装時に設定例・ログ・測定結果を追記する。[RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) ／ [RND](212_rnd_lifelong_novelty.jp.md)
+上位エピソード記憶は、まれに高い報酬を得た経験を、通常の Replay が上書きしたあとも学習に使うための記憶である。RND が新しい状態を探す手掛かりを作るのに対し、こちらは一度得た経験を再利用する。DQN の `learner.top_episode.mode` で有効にする。[RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) ／ [RND](212_rnd_lifelong_novelty.jp.md)
 
 ## 1. 何を保存するか
 
@@ -64,3 +64,63 @@ TBO が有効なら G を変換し、モデルが出した変換後の Q と比�
 `episodic_life=true` なら、ゲームが続くライフ終了にも番号付きの行を出す。ゲームも終了した場合はゲーム終了行で1回だけ記録する。`false` ではゲーム終了と打ち切りを記録する。抽選した個々の遷移や勾配を追う Trace は追加しない。
 
 `metrics.scalar.@top_episode` の `38_agent_top_episode/03_lb_active` は、上位から引いた行のうち比較目標が Q を上回った割合である。`lower_bound` または `lower_bound_td` の更新で値が **0** の行があれば「上位から引いたが、下限を下回る行はなかった」と読める。この2モードで上位から引かなかった更新では、値の行自体が出ない。`td` では上位から引いたときもこの指標は出ず、行の有無で実抽選を判別できない。性能比較では `lower_bound` を有効にした各 Run の測定区間に、有限な値の行が少なくとも1行あることを確かめる。0 の行も数える。実装前の基準 Run と `mode=none` の Run にはこの条件を課さない。部屋23の特定の経験に勾配が出たかは、この割合からは分からない。
+
+## 5. 実装と検証の記録
+
+通常の Replay だけで学ぶときは既定の `DefaultDQNAgent.learner.top_episode.mode = none` を使う。短い Breakout Run では次を指定した。学習中の報酬尺度と外的 γ を固定し、上位2本の末尾256 stepまでを保存する。
+
+```ini
+DefaultDQNAgent.learner.top_episode.mode = lower_bound
+DefaultDQNAgent.learner.top_episode.episodes = 2
+DefaultDQNAgent.learner.top_episode.max_episode_length = 256
+DefaultDQNAgent.learner.munchausen.enabled = false
+DefaultDQNAgent.reward_scaler.use_dynamic_scaling = false
+DefaultDQNAgent.reward_scaler.use_auto_post_scale = false
+metrics.scalar.$ = metrics.scalar.@min > metrics.scalar.@top_episode
+```
+
+採用・入れ替え・混合・不採用時の補充は [Replay の実装](../../src/core/base/src/replay_buffer_impl.cpp)、抽選後の外的・内的・skip 損失の処理と採用通知は [DQN Learner](../../src/algo/dqn/src/dqn_learner.cpp)、片側 Huber は [DQN の数値計算](../../src/algo/dqn/src/dqn_math.cpp)にある。数値の境界、勾配、先読みの有無は [DQN のテスト](../../src/algo/dqn/src/dqn_learner_test.cpp)、打ち切り直後の観測や入れ替え後の抽選は [Replay のテスト](../../src/core/base/src/replay_buffer_test.cpp)からたどれる。
+
+`tmp_rfd0201_verify1_atari_1`（AtariSmoke-01、実 ROM の Breakout）と `tmp_rfd0201_verify1_dropmerge_1`（DropMerge-01）は各16 lane、8,192 exp step。両方の Run で、学習側の全 lane の番号が1から連続した。Atari は終端189件・採用33件（うち入れ替え31件）、DropMerge は終端256件・採用10件（うち入れ替え8件）。全43件の採用について同じ Run・lane・番号の終端行がちょうど1件あった。以下は各 Run の VERBOSE 記録で、時刻を省いている。
+
+```text
+[V] env.[train].[1]: Life lost. episode_count=1 lives=4
+[V] Top episode admitted: source_lane=1 episode_count=1 slot=0 episode_reward_sum=2 suffix_reward_sum=2
+[V] env.[train].[10]: Life lost. episode_count=1 lives=4
+[V] Top episode replaced: source_lane=10 episode_count=1 slot=0 episode_reward_sum=2 suffix_reward_sum=2 replaced_source_lane=1 replaced_episode_count=1
+
+[V] env.[train].[0]: Episode truncated. Maximum step count exceeded. episode_score=48 step_count=32 x=0.853448 episode_count=1
+[V] Top episode admitted: source_lane=0 episode_count=1 slot=0 episode_reward_sum=0.48 suffix_reward_sum=0.48
+[V] env.[train].[2]: Episode truncated. Maximum step count exceeded. episode_score=129.4 step_count=32 x=0.853448 episode_count=1
+[V] Top episode replaced: source_lane=2 episode_count=1 slot=1 episode_reward_sum=1.294 suffix_reward_sum=1.294 replaced_source_lane=1 replaced_episode_count=1
+```
+
+Atari の `metrics.jsonl` では状態を示す `11_count`（保持本数）、`12_transitions`（抽選可能な遷移数）、`15_replaced`（入れ替え累計）、`16_rank_lost`（写せる末尾で順位が落ちた累計）が各59件。記憶が空のときは `13_return_min` と `14_return_max`（順位に使う和の範囲）は出ない。上位から実際に引いた更新について `01_lb_loss`（上位の行だけの重み付け前の平均）、`03_lb_active` と対応する EMA の `02_lb_loss_ema`・`04_lb_active_ema` が各50件出た。測定条件と判定は[実装メモ](../memo/0201_top_episode_memory_sil_lower_bound_20impl.md)にも記録する。
+
+Atari の短い Run では640 exp stepで保持本数0の値があり、同じ step に活動率の行はない。初めて活動率が出た1,792 exp stepでは0.78125（32行中25行）だった。この Run で活動率0の更新は観測されなかった。
+
+### Breakout の速度測定
+
+AtariSmoke-01 の `run.@v5_iqn_impala_x2` を使用した。共通条件は RTX 5090、Release、128 lane、seed 201、batch 128、replay ratio 1、γ=0.997、先読みあり。各 Run で学習待ち4,096 exp stepの後、204,096 exp stepまでの速度97点の中央値を取った。表中のAは変更前、Bは変更後無効、Cは変更後下限有効。Run 名は `tmp_rfd0201_perf1_` に条件名、アンダースコア、巡の番号を続ける（例 `tmp_rfd0201_perf1_C_1`）。測定順は各巡ともA・B・C。
+
+下限有効では `max_episode_length=16384`、保持16本、1バッチ中32行を指定した。速度の測定、終端ログ照合、テストの再現方法は[受入手順](../../src/core/base/testdata/rfd0201/README.md)にまとめた。
+
+| 巡 | A（変更前）exp step/s | B（無効）exp step/s | C（下限有効）exp step/s | C 保持本数 | C 入れ替え | C 活動率の有限値件数 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 5,290.83 | 6,052.16 | 5,532.83 | 16 | 260 | 1,540 |
+| 2 | 5,754.23 | 6,137.76 | 5,818.65 | 16 | 237 | 1,540 |
+| 3 | 6,064.89 | 6,154.39 | 5,782.12 | 16 | 232 | 1,540 |
+
+無効時の中央値6,137.76は変更前の最小5,290.83を上回り、有効時の中央値5,782.12は変更前の中央値5,754.23の100.48%で、97%の基準を満たした。1巡目の有効 Run で `01`〜`04` は各1,540件、`13_return_min` と `14_return_max` は各1,541件の値を記録した。各有効 Run は16枠を使い切り、測定区間中に上位から抽選した。
+
+### レビュー修正後の再測定
+
+同じ基準実行体と同じ設定で3巡した。Run 名は前表の `perf1` を `perf2` に替えたもの。各 Run の実効設定、自動終了ログ、学習待ち後の速度97点を再検査した。
+
+| 巡 | A（変更前）exp step/s | B（無効）exp step/s | C（下限有効）exp step/s | C 保持本数 | C 入れ替え | C 活動率の有限値件数 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 5,143.78 | 4,809.23 | 5,253.86 | 16 | 245 | 1,540 |
+| 2 | 5,717.28 | 5,654.29 | 5,721.21 | 16 | 265 | 1,540 |
+| 3 | 6,142.08 | 6,305.36 | 5,645.96 | 16 | 248 | 1,540 |
+
+無効時の中央値5,654.29は変更前の最小5,143.78以上。下限有効の中央値5,645.96は変更前の中央値5,717.28の98.75%で、97%の基準を満たした。最初の有効 Run で損失・活動率と各EMAは各1,540件、保持した報酬和の最小・最大は各1,541件だった。

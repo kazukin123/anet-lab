@@ -75,6 +75,8 @@ y_int = R_int + gamma_int^n (1 - done_int) sum(pi_combined * Q_int,target)
 
 ### 3.3 損失、優先度、最適化
 
+上位エピソード記憶から引いた行の下限の損失は外的 Head に掛ける。その行の内的 Head と skip の損失は 0 になる。`feature_gradient=split` でも下限の項は外的側の更新に入る。[上位エピソード記憶](216_top_episode_memory.jp.md)
+
 損失は`L_ext + loss_weight * L_int`、PERの誤差は`abs(delta_ext) + priority_lambda * abs(delta_int)`である。Headごとに既存のTD・QR・IQNの損失と誤差を計算し、PERの下限と上限は足したあとに1回だけ適用する。Huberの折れ目、分位点のκ、TD誤差のclipは共通である。損失の重みは正、優先度の重みは0以上とする。
 
 `feature_gradient=merge`は損失を足して1回backwardし、全体をclipして1つのAdam状態で更新する。`split`は同じforwardのgraphから外的と重み付き内的の勾配を別々に取り、損失ごとにclipし、別々のAdam状態による更新を足す。共有部分のweight decayは外的側で1回、各Headはそれぞれの更新で1回だけ掛ける。Adamが歩幅をそろえるため、splitでは損失の重みの影響が小さくなる。

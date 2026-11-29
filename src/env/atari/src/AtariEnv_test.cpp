@@ -1288,7 +1288,8 @@ TEST_CASE("AtariEnv logs one verbose line per completed game with the completion
         return name + ": " + head
             + " game_score=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_score")))
             + " game_len=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_len")))
-            + " game_frames=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_frames")));
+            + " game_frames=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_frames")))
+            + " episode_count=1";
     };
 
     truncated->Reset();
@@ -1458,7 +1459,7 @@ TEST_CASE("AtariEnv keeps vectorized and thread-pool batch semantics", "[atari][
     CHECK(threaded_step->continue_state.episode_start.all().item<bool>());
 }
 
-TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[atari][rom][life]")
+TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[atari][rom][life][log]")
 {
     const auto rom = FindRom("breakout");
     if (!rom.has_value()) {
@@ -1508,6 +1509,8 @@ TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[
     CHECK(skipped_spec.action_spec.value_labels[1] == "FIRE");
     CHECK_NOTHROW(skipped_spec.state_spec.AssertObservation(skipped_reset->state.obs, false));
 
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
+    int expected_ends = 0;
     bool observed_life_loss = false;
     for (int window = 0; window < 5000 && !observed_life_loss; ++window) {
         const int64_t action = window == 0 ? 1 : 0; // FIREで開始後はNOOPを維持する。
@@ -1527,6 +1530,7 @@ TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[
 
         const auto after_lives = *reference->GetScalar("lives");
         if (!reference_step->next_state.done && after_lives < before_lives) {
+            ++expected_ends;
             observed_life_loss = true;
             CHECK(skipped_step->next_state.done);
             CHECK_FALSE(skipped_step->next_state.truncated);
@@ -1553,6 +1557,7 @@ TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[
     for (int window = 0; window < 25000 && !observed_real_game_over; ++window) {
         const auto step = skipped->Step(1); // FIREを維持して次のlifeを確実に開始する。
         const auto completed_score = *step->GetScalar("game_score");
+        if (step->next_state.done || step->next_state.truncated) ++expected_ends;
         if (step->next_state.done && std::isfinite(completed_score)) {
             observed_real_game_over = true;
             REQUIRE(step->next_state.done);
@@ -1574,6 +1579,17 @@ TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[
     }
 
     CHECK(observed_real_game_over);
+    logs.Flush();
+    int numbered = 0;
+    for (const auto& record : logs.Records()) {
+        CHECK_FALSE(record.message.starts_with("atari-life-reference: Life lost."));
+        if (!record.message.starts_with("atari-life-skipped: ") || record.message.find("episode_count=") == std::string::npos) continue;
+        ++numbered;
+        const auto kind = numbered == expected_ends ? "atari-life-skipped: Game over." : "atari-life-skipped: Life lost.";
+        CHECK(record.message.starts_with(kind));
+        CHECK(record.message.find(" episode_count=" + std::to_string(numbered)) != std::string::npos);
+    }
+    CHECK(numbered == expected_ends);
 }
 
 TEST_CASE("AtariEnv soft reset applies the fire sequence only when fire_reset is enabled", "[atari][rom][life]")
@@ -1645,7 +1661,7 @@ int main(int argc, char* argv[])
     return session.run(test_args.Argc(), test_args.Argv());
 }
 
-TEST_CASE("Atari life-loss NOOP result retains final game values after automatic reset", "[atari][rom][rfd0097_atari]")
+TEST_CASE("Atari life-loss NOOP result retains final game values after automatic reset", "[atari][rom][log][rfd0097_atari]")
 {
     const auto rom = FindRom("asterix");
     // 必須受入なのでROMやC++ ALEの条件が欠けた場合はskipしない。
@@ -1677,6 +1693,7 @@ TEST_CASE("Atari life-loss NOOP result retains final game values after automatic
     anet::rl::VectorizedDiscreteBatchEnv env(data, factory, "asterix-noop-completion", 1, torch::Device(torch::kCPU), 1);
     env.Reset();
     anet::rl::env::AtariEnvTestAccess{}.PrepareLifeLossNoopCompletion(*factory->child);
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
     const auto step = env.Step(std::make_shared<anet::rl::BatchActionInfo>(torch::zeros({1}, torch::kInt64)));
     REQUIRE(step->next_state.done.item<bool>());
     CHECK_FALSE(step->next_state.truncated.item<bool>());
@@ -1688,6 +1705,16 @@ TEST_CASE("Atari life-loss NOOP result retains final game values after automatic
     CHECK(step->GetScalar("game_len", 0) == 1.0f);
     CHECK(step->GetScalar("game_frames", 0) == 302.0f);
     CHECK(step->continue_state.episode_start.item<bool>());
+    logs.Flush();
+    int completion_count = 0;
+    for (const auto& record : logs.Records()) {
+        if (record.message.find("episode_count=") == std::string::npos) continue;
+        ++completion_count;
+        CHECK(record.level == wxLOG_Info);
+        CHECK(record.message.find("Game over.") != std::string::npos);
+        CHECK(record.message.find("game_frames=302 episode_count=1") != std::string::npos);
+    }
+    CHECK(completion_count == 1);
     CHECK_FALSE(env.GetScalar("game_score", 0).has_value());
     const auto aux = step->GetAuxDataList(0).at(0);
     REQUIRE(aux.contains("rgb_frame"));

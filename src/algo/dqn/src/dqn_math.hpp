@@ -144,6 +144,10 @@ namespace anet::rl::dqn {
 
     torch::Tensor GatherSelectedActionValues(const torch::Tensor& values, const torch::Tensor& choices);
 
+    /// 同じ尺度の収益と選択行動のQを比較し、行ごとの片側Huber損失と活動フラグを返す。
+    std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeLowerBound(
+        const torch::Tensor& action_values, const torch::Tensor& returns, double kappa);
+
     torch::Tensor MakeRiskBiasedScore(float tau, const torch::Tensor& q_quantiles, bool use_tail_mean);
 
     struct MunchausenTargetTerms {
@@ -156,7 +160,7 @@ namespace anet::rl::dqn {
     MunchausenTargetTerms MakeMunchausenTargetTerms(
         const torch::Tensor& current_score, const torch::Tensor& next_score,
         const torch::Tensor& next_mean_q, const torch::Tensor& actions,
-        const MunchausenValues& config, bool collect_diagnostics = true);
+        const MunchausenValues& config, bool collect_diagnostics = true, int64_t diagnostic_rows = -1);
 
     std::array<float, 3> MeasureNoisyQProbe(const torch::Tensor& mean_q, int num_draws,
         const std::function<torch::Tensor(int)>& draw);

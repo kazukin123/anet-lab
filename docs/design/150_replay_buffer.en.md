@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:a2fbc6126741c084b63107a392f4be418379a07f date:2026-11-27 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:50d451e928a8a0f4e5ffaa7aa6b3f51c0d47af1b date:2026-11-29 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -48,7 +48,7 @@ Runner obtains the state for its next action from the Step result's `continue_st
 
 ReplayBuffer capacity is specified across all lanes. The current implementation uses `capacity_per_env = capacity / num_envs`, rounding down to `actual_capacity = capacity_per_env * num_envs`, with equal-length ring time series per lane. Generation-key radix and SumTree capacity use this `actual_capacity`.
 
-`ExperienceSamples` contains Observations, Actions, target returns, N-step next states, terminals, N-step lengths, IS weights, and Agent-specific info. Metadata `replay_item_keys` is CPU `int64`; `per_priority_sources` is CPU `int8`. Both remain on CPU after device transfer. Other Tensors are returned on the storage device by `DefaultReplayBuffer`, or the specified target device by `PrefetchingReplayBuffer`.
+`ExperienceSamples` contains Observations, Actions, target returns, N-step next states, terminals, N-step lengths, IS weights, and Agent-specific info. The metadata fields `replay_item_keys` and `replay_index` use CPU `int64`, and `per_priority_sources` uses CPU `int8`. All three remain on CPU after device transfer. Other Tensors are returned on the storage device by `DefaultReplayBuffer`, or the specified target device by `PrefetchingReplayBuffer`.
 
 `To`, `ForEachTensor`, and `ToString` use the same field list. Whether transferring to CPU or CUDA, `To` preserves undefined Tensors and leaves validation of required fields to the caller. `ForEachTensor` visits only defined Tensors. `ToString` also includes every window field and `sampled_rewards` / `sampled_window_rewards`, which are used to recompute returns with γ.
 
@@ -386,6 +386,14 @@ Current [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp)
 Preserve the public `ReplayBuffer` contract when changing it. Check same-seed sample sequences, PER metadata, CPU paths, and asynchronous paths when CUDA is available. Tests changing capacity and lane count must check `actual_capacity`, not just requested capacity. Add dedicated regression tests when changing background exception propagation or shutdown order rather than assuming existing coverage.
 
 The 384-case matrix uses `[.][integrity_assay]`, excluding it from the ordinary suite and `[replay_buffer]`. Run all cases as separate processes with `src/core/base/testdata/rfd0078/run_integrity_assay.py`, which records the fixed seed, completion marker, timeout, and exit code per case. See [testdata/rfd0078/README.md](../../src/core/base/testdata/rfd0078/README.md) for the procedure.
+
+### Episode transfer and mixed batches
+
+`EpisodeLaneController` exports the latest completed episode from a lane and replaces a lane in a uniform Replay. When a suffix lacks earlier frames, sampling skips the starts that cannot reconstruct a full stack. Sampling includes the last real transition. Truncation retains its pre-reset observation for bootstrapping. A true terminal carries no bootstrap value.
+
+`EpisodeCapturingReplayBuffer` ranks the retained suffix via `TopEpisodeMemory` before requesting a copy. `CreateMixedReplayBuffer` concatenates samples in component order, fills a shortage from the Push destination and records the source in `replay_index`. Priority updates return to their originating Replay through the opaque item key. The prefetch wrapper surrounds the mixed Replay. [Top episode memory](216_top_episode_memory.en.md)
+
+Each sampling path encodes the source in the returned key, including diagnostic draws from the primary replay. Cross-part updates validate keys before writing and sum the applied and stale counts. When mixing custom replays, all but at most one of the updated parts must support `ReplayPriorityKeyValidator` for the supplied keys. The wrapper updates the remaining part first. Nested wrappers check the underlying destinations.
 
 ## 9. Related Documents
 

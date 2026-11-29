@@ -46,6 +46,20 @@ torch::Tensor anet::rl::dqn::GatherSelectedActionValues(
     return values.gather(1, indices).squeeze(1);
 }
 
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeLowerBound(
+    const torch::Tensor& action_values, const torch::Tensor& returns, double kappa)
+{
+    ANET_PROFILE_FUNC();
+    ANET_CHECK_MSG((action_values.dim() == 1 || (action_values.dim() == 2 && action_values.size(1) > 0))
+        && returns.dim() == 1 && action_values.size(0) == returns.size(0),
+        "Top episode lower bound requires action values [B] or [B,N] and returns [B]; got "
+        << action_values.sizes() << " and " << returns.sizes());
+    const auto q = action_values.dim() == 2 ? action_values.mean(1) : action_values;
+    const auto gap = (returns - q).clamp_min(0);
+    const auto quadratic = gap.clamp_max(kappa);
+    return {0.5 * quadratic.square() + kappa * (gap - quadratic), gap.detach().gt(0)};
+}
+
 std::array<float, 3> anet::rl::dqn::MeasureNoisyQProbe(
     const torch::Tensor& mean_q, int num_draws, const std::function<torch::Tensor(int)>& draw)
 {
@@ -97,7 +111,7 @@ torch::Tensor anet::rl::dqn::MakeScaledLogPolicy(const torch::Tensor& score, flo
 MunchausenTargetTerms anet::rl::dqn::MakeMunchausenTargetTerms(
     const torch::Tensor& current_score, const torch::Tensor& next_score,
     const torch::Tensor& next_mean_q, const torch::Tensor& actions,
-    const MunchausenValues& config, bool collect_diagnostics)
+    const MunchausenValues& config, bool collect_diagnostics, int64_t diagnostic_rows)
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard guard;
@@ -118,16 +132,18 @@ MunchausenTargetTerms anet::rl::dqn::MakeMunchausenTargetTerms(
     const auto next_policy = (next_log / config.entropy_tau).exp();
     torch::Tensor diagnostics;
     if (collect_diagnostics) {
+        const auto rows = diagnostic_rows < 0 ? next_score.size(0) : diagnostic_rows;
+        const auto mean = [rows](const torch::Tensor& values) { return values.narrow(0, 0, rows).mean(); };
         const auto mean_q = next_mean_q.detach().to(torch::kFloat32);
         const auto soft_value = (next_policy * (mean_q - next_log)).sum(1);
         diagnostics = StackDiagnosticValues<MunchausenMetric::Count,
         MunchausenMetric::ScaledLogPolicyMean, MunchausenMetric::ClipRatio, MunchausenMetric::BonusMean,
         MunchausenMetric::NextEntropy, MunchausenMetric::SoftGap>(
-            selected_log.mean(),
-            selected_log.lt(config.clip_value_min).to(torch::kFloat32).mean(),
-            bonus.mean(),
-            -(next_policy * next_log).sum(1).mean() / config.entropy_tau,
-            (soft_value - std::get<0>(mean_q.max(1))).mean()
+            mean(selected_log),
+            mean(selected_log.lt(config.clip_value_min).to(torch::kFloat32)),
+            mean(bonus),
+            -mean((next_policy * next_log).sum(1)) / config.entropy_tau,
+            mean(soft_value - std::get<0>(mean_q.max(1)))
         );
     }
     return MunchausenTargetTerms{

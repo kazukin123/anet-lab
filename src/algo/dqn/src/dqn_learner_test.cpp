@@ -2,7 +2,290 @@
 #include "anet/test/nn.hpp"
 #include "dqn_fixture_test.hpp"
 
+constexpr char kTopLossKey[] = "top_episode_lb_loss";
+constexpr char kTopActiveKey[] = "top_episode_lb_active";
+constexpr char kTdMeanKey[] = "td_mean";
+constexpr char kLossKey[] = "loss";
+constexpr char kTrueValue[] = "true";
 constexpr char kNoneMode[] = "none";
+
+TEST_CASE("A completed positive episode contributes lower bound loss through DQN replay", "[dqn][top_episode]")
+{
+    const bool prefetch = GENERATE(false, true);
+    CAPTURE(prefetch);
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.mode", dqn::LearnerConfig::kTopEpisodeLowerBound);
+    data.Set("DefaultDQNAgent.learner.top_episode.episodes", 1);
+    data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 32);
+    data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    config.use_rb_prefetch = prefetch;
+    config.use_n_step = false;
+    config.use_amp = false;
+    config.use_fused_optimizer = false;
+    config.update_interval = 1;
+    config.update_warmup_steps = 0;
+    config.replay_capacity = 128;
+    config.replay_batch_size = 4;
+    config.learning_rate.value = 0;
+
+    JitterBatchEnv env("top_episode", 2, nullptr);
+    const auto spec = env.GetSpec();
+    const auto head = std::make_shared<dqn::LinearHeadFactory>(1, anet::nn::WeightInitConfig{});
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(),
+        spec.state_spec.obs_spec, 1, head, false, 201);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& parameter : model.GetOnlineNetwork()->parameters()) parameter.zero_();
+        for (const auto& parameter : model.GetTargetNetwork()->parameters()) parameter.zero_();
+    }
+    const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
+    // TD Learner と同じ初期化・更新経路で抽選結果を捕捉する。上位のキーだけを更新し本体の優先度を比較する。
+    struct InspectingLearner final : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupOptimizer;
+        using Learner::SetupReplayBuffer;
+
+        std::shared_ptr<dqn::BatchUpdateResult> UpdateFromSamples(const rl::ExperienceSamples& samples) override {
+            const auto top_keys = samples.replay_item_keys.masked_select(samples.replay_index.eq(1));
+            if (!saw_top_rows && top_keys.numel() > 0) {
+                const auto before = replay_buffer_->GetScalar(rl::ReplayBuffer::PER_TOTAL);
+                REQUIRE(before.has_value());
+                const auto update = mixed_replay_->UpdatePriorities({top_keys[0].item<int64_t>()}, {12345.0f});
+                CHECK(update.applied_count == 0);
+                CHECK(replay_buffer_->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+                saw_top_rows = true;
+            }
+            return Learner::UpdateFromSamples(samples);
+        }
+
+        bool saw_top_rows = false;
+    };
+    config.use_per = true;
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
+    InspectingLearner learner(config, model, env.GetBatchSpec(), spec, torch::kCPU,
+        201, kTestAgentSeed, policy, SelectLearnerForwardResources(data));
+    learner.SetupReplayBuffer(env.GetBatchSpec(), spec, 201);
+    learner.SetupOptimizer();
+    auto state = env.Reset()->state;
+    const auto action = std::make_shared<rl::BatchActionInfo>(torch::zeros({2}, torch::kLong));
+    bool observed_lower_bound = false;
+    for (int step = 0; step < 64; ++step) {
+        const auto transition = env.Step(action);
+        const auto results = learner.UpdateFromBatch({.exp_step = static_cast<rl::step_t>(step * 2)},
+            {state, action, transition->reward, transition->next_state});
+        for (const auto& result : results) {
+            const auto loss = result->GetScalar(kTopLossKey);
+            if (loss && *loss > 0.0f) observed_lower_bound = true;
+        }
+        state = transition->continue_state;
+    }
+    CHECK(learner.saw_top_rows);
+    CHECK(observed_lower_bound);
+    logs.Flush();
+    std::vector<std::string> admissions;
+    for (const auto& record : logs.Records()) {
+        if (record.message.starts_with("Top episode ")) admissions.push_back(record.message);
+    }
+    CHECK(admissions == (std::vector<std::string>{
+        "Top episode admitted: source_lane=1 episode_count=1 slot=0 episode_reward_sum=1.75 suffix_reward_sum=1.75",
+        "Top episode replaced: source_lane=1 episode_count=7 slot=0 episode_reward_sum=2.4 suffix_reward_sum=2.4 replaced_source_lane=1 replaced_episode_count=1"}));
+}
+
+TEST_CASE("Top episode configuration rejects incompatible settings at construction", "[dqn][top_episode][config]")
+{
+    const auto [field, value] = GENERATE(
+        std::pair{"learner.top_episode.episodes", ""}, std::pair{"learner.top_episode.episodes", "1.5"},
+        std::pair{"learner.top_episode.mode", "sil"}, std::pair{"learner.top_episode.truncation_mode", "bootstrap"},
+        std::pair{"learner.top_episode.max_episode_length", "0"}, std::pair{"learner.top_episode.batch_size", "-1"},
+        std::pair{"learner.top_episode.lower_bound_td.loss_weight", "-1"},
+        std::pair{"learner.top_episode.lower_bound.loss_weight", "nan"},
+        std::pair{"reward_scaler.use_dynamic_scaling", kTrueValue}, std::pair{"reward_scaler.use_auto_post_scale", kTrueValue},
+        std::pair{"learner.gamma.type", "linear"}, std::pair{"learner.munchausen.enabled", kTrueValue},
+        std::pair{"learner.top_episode.max_episode_length", "1"}, std::pair{"learner.top_episode.batch_size", "128"});
+    const auto key = std::string("DefaultDQNAgent.") + field;
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.mode", dqn::LearnerConfig::kTopEpisodeLowerBound);
+    data.Set("DefaultDQNAgent.learner.replay_batch_size", 128);
+    data.Set("DefaultDQNAgent.learner.gamma.start", 0.9);
+    data.Set("DefaultDQNAgent.learner.gamma.end", 0.9);
+    data.Set("DefaultDQNAgent.learner.gamma.steps", 100);
+    data.Set(key, value);
+    CAPTURE(key, value);
+    const auto expected_key = std::string_view(field) == "learner.gamma.type" ? "DefaultDQNAgent.learner.gamma" : key;
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(expected_key));
+}
+
+TEST_CASE("Top episode settings retain the ordinary replay by default", "[dqn][top_episode][config]")
+{
+    struct ReplayLayout : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupReplayBuffer;
+        bool HasOnlyOrdinaryReplay() const {
+            return std::dynamic_pointer_cast<rl::EpisodeLaneController>(replay_buffer_) &&
+                !mixed_replay_ && !top_episode_memory_ && !top_episode_replay_;
+        }
+    };
+    auto data = WithDefaultForwardConfig();
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    REQUIRE(config.top_episode.mode == dqn::LearnerConfig::kTopEpisodeNone);
+    config.use_rb_prefetch = false;
+    config.current = {};
+    config.target = {};
+    TestNetworkModel model;
+    auto env = MakeLearnerEnvSpec();
+    ReplayLayout learner(config, model, {1, 1}, env, torch::kCPU, 201, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    learner.SetupReplayBuffer({1, 1}, env, 201);
+    CHECK(learner.HasOnlyOrdinaryReplay());
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.mode", dqn::LearnerConfig::kTopEpisodeTd);
+    data.Set("DefaultDQNAgent.learner.top_episode.truncation_mode", "exclude");
+    REQUIRE_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    data.Set("DefaultDQNAgent.intrinsic.enabled", true);
+    data.Set("DefaultDQNAgent.intrinsic.value_mode", "combined");
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring("DefaultDQNAgent.intrinsic.value_mode"));
+    data.Set("DefaultDQNAgent.learner.top_episode.mode", dqn::LearnerConfig::kTopEpisodeNone);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.loss_weight", -1);
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring("DefaultDQNAgent.learner.top_episode.lower_bound.loss_weight"));
+}
+
+TEST_CASE("DQN reports only primary replay rows while optimizing the mixed batch", "[dqn][top_episode]")
+{
+    const std::string mode = GENERATE(dqn::LearnerConfig::kTopEpisodeLowerBound, dqn::LearnerConfig::kTopEpisodeLowerBoundTd, dqn::LearnerConfig::kTopEpisodeTd);
+    const bool clip = GENERATE(false, true);
+    const float weight = GENERATE(1.0f, 2.0f);
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.mode", mode);
+    data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 8);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.loss_weight", weight);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound_td.loss_weight", weight);
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    config.use_n_step = config.use_amp = config.use_fused_optimizer = config.use_rb_prefetch = config.use_per = false;
+    config.use_td_clip = clip;
+    config.td_clip_value = 1;
+    config.use_grad_clip = false;
+    config.learning_rate.value = 0;
+    config.use_tbo = false;
+    config.current = {};
+    config.target = {};
+    TestNetworkModel model;
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetOnlineNetwork()->parameters()) p.zero_();
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.zero_();
+    }
+    const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
+    dqn::TDLearner learner(config, model, nullptr, {1, 1}, MakeLearnerEnvSpec(), torch::kCPU,
+        201, kTestAgentSeed, policy, {});
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    samples.next_state.terminals.fill_(true);
+    samples.target_returns = torch::tensor({0.5f, -3.0f});
+    samples.info.Set(rl::TopEpisodeMemory::kReturnKey, torch::tensor({0.0f, 3.0f}));
+    samples.replay_index = torch::tensor({0, 1}, torch::kInt64);
+    const auto result = learner.UpdateFromSamples(samples);
+    CAPTURE(mode, clip, weight);
+    CHECK(result->GetScalar(kLossKey).value() == Catch::Approx(0.125));
+    CHECK(result->GetScalar(kTdMeanKey).value() == Catch::Approx(0.5));
+    const auto bound = result->GetScalar(kTopLossKey).value();
+    if (mode == dqn::LearnerConfig::kTopEpisodeTd) CHECK(std::isnan(bound));
+    else {
+        CHECK(bound == Catch::Approx(2.5));
+        CHECK(result->GetScalar(kTopActiveKey).value() == Catch::Approx(1));
+    }
+    // 出力biasは両行に共通。元の2行の平均に対して、各経路の勾配を足す。
+    const float expected_bias = (-0.5f + (mode == dqn::LearnerConfig::kTopEpisodeLowerBound || clip ? 0.0f : 1.0f)
+        - (mode == dqn::LearnerConfig::kTopEpisodeTd ? 0.0f : weight)) / 2;
+    for (const auto& p : model.GetOnlineNetwork()->named_parameters()) {
+        if (p.key().ends_with("bias")) CHECK(p.value().grad().item<float>() == Catch::Approx(expected_bias).margin(1e-6));
+    }
+
+    // 本体から来た同じ1行を、通常のLearnerへ単独で渡して診断値を照合する。
+    config.top_episode.mode = dqn::LearnerConfig::kTopEpisodeNone;
+    config.replay_batch_size = 1;
+    dqn::TDLearner ordinary(config, model, nullptr, {1, 1}, MakeLearnerEnvSpec(), torch::kCPU,
+        201, kTestAgentSeed, policy, {});
+    rl::ExperienceSamples primary;
+    primary.obs.Set(kVectorKey, samples.obs.At(kVectorKey).narrow(0, 0, 1));
+    primary.next_state.next_obs.Set(kVectorKey, samples.next_state.next_obs.At(kVectorKey).narrow(0, 0, 1));
+    primary.next_state.terminals = samples.next_state.terminals.narrow(0, 0, 1);
+    primary.actions = samples.actions.narrow(0, 0, 1);
+    primary.target_returns = samples.target_returns.narrow(0, 0, 1);
+    primary.n_steps = samples.n_steps.narrow(0, 0, 1);
+    const auto reference = ordinary.UpdateFromSamples(primary);
+    for (const auto* key : {kLossKey, kTdMeanKey})
+        CHECK(result->GetScalar(key).value() == Catch::Approx(reference->GetScalar(key).value()));
+}
+
+TEST_CASE("Top episode Huber differentiates transformed action values on the active side", "[dqn][top_episode]")
+{
+    CHECK_THROWS_WITH(dqn::ComputeTopEpisodeLowerBound(torch::zeros({3}), torch::zeros({3, 1}), 1.0),
+        Catch::Matchers::ContainsSubstring("returns [B]"));
+    auto q = torch::tensor({1.0f, 0.0f, -2.5f}, torch::requires_grad());
+    const auto target = torch::tensor({0.5f, 0.5f, 0.5f});
+    const auto [loss, active] = dqn::ComputeTopEpisodeLowerBound(q, target, 1);
+    CHECK(torch::allclose(loss, torch::tensor({0.0f, 0.125f, 2.5f})));
+    CHECK(torch::equal(active, torch::tensor({false, true, true})));
+    loss.sum().backward();
+    CHECK(torch::allclose(q.grad(), torch::tensor({0.0f, -0.5f, -1.0f})));
+
+    const auto quantiles = torch::tensor({{-8.0f, 1.0f, 3.0f, 3.0f}});
+    const auto [transformed_loss, transformed_active] = dqn::ComputeTopEpisodeLowerBound(
+        dqn::TransformH(quantiles, 0.001f), dqn::TransformH(torch::zeros({1}), 0.001f), 1);
+    CHECK(transformed_loss.item<float>() == 0);
+    CHECK_FALSE(transformed_active.item<bool>());
+}
+
+TEST_CASE("Top episode rows leave intrinsic head gradients zero", "[dqn][top_episode]")
+{
+    const bool split = GENERATE(false, true);
+    const auto env = MakeLearnerEnvSpec();
+    const anet::nn::WeightInitConfig init;
+    auto head = std::make_shared<dqn::DecomposedHeadFactory>(std::make_shared<dqn::LinearHeadFactory>(1, init),
+        std::make_shared<dqn::LinearHeadFactory>(1, init), false, false,
+        anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 1, head, false, 201);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.intrinsic.decomposed = true;
+    config.intrinsic.feature_gradient = split ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
+    config.top_episode.mode = dqn::LearnerConfig::kTopEpisodeLowerBound;
+    config.top_episode.batch_size.value = 1;
+    config.top_episode.max_episode_length = 8;
+    config.replay_capacity = 32;
+    config.replay_batch_size = 2;
+    config.use_per = config.use_amp = config.use_fused_optimizer = config.use_rb_prefetch = false;
+    config.use_tbo = false;
+    dqn::TDLearner learner(config, model, nullptr, {2, 1}, env, torch::kCPU, 201, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    samples.target_returns = torch::tensor({{1.0f, 5.0f}, {1.0f, 7.0f}});
+    samples.next_state.terminals.fill_(true);
+    samples.replay_index = torch::ones({2}, torch::kInt64);
+    samples.info.Set(rl::TopEpisodeMemory::kReturnKey, torch::full({2}, 20.0f));
+    const auto result = learner.UpdateFromSamples(samples);
+    REQUIRE(result->GetScalar(kTopActiveKey).value() == 1);
+    CHECK(std::isnan(result->GetScalar("q_max_max").value()));
+    int checked = 0;
+    for (const auto& entry : model.GetOnlineNetwork()->named_parameters()) {
+        if (entry.key().find("intrinsic") == std::string::npos) continue;
+        ++checked;
+        const auto grad = entry.value().grad();
+        CHECK((!grad.defined() || grad.count_nonzero().item<int>() == 0));
+    }
+    CHECK(checked > 0);
+}
 
 TEST_CASE("Quantile huber loss matches known QR-DQN inputs", "[dqn][quantile]")
 {

@@ -47,7 +47,7 @@ Runnerの次行動用状態はStep結果の`continue_state`から取得する。
 
 ReplayBuffer capacityは全laneの合計として指定する。現行実装は`capacity_per_env = capacity / num_envs`とし、`actual_capacity = capacity_per_env * num_envs`へ切り下げ、laneごとに同じ長さのring時間列を持つ。generation keyの基数とSumTree容量には、この`actual_capacity`を使う。
 
-`ExperienceSamples`はObservation、Action、target return、N-step次状態、terminal、N-step長、IS weight、Agent固有infoを持つ。`replay_item_keys`はCPU `int64`、`per_priority_sources`はCPU `int8`のmetadataとしてdevice転送後もCPUへ残す。その他のTensorは`DefaultReplayBuffer`ではstorage device、`PrefetchingReplayBuffer`では指定したtarget device上で返る。
+`ExperienceSamples`はObservation、Action、target return、N-step次状態、terminal、N-step長、IS weight、Agent固有infoを持つ。`replay_item_keys`と混合時の`replay_index`はCPU `int64`、`per_priority_sources`はCPU `int8`のmetadataとしてdevice転送後もCPUへ残す。その他のTensorは`DefaultReplayBuffer`ではstorage device、`PrefetchingReplayBuffer`では指定したtarget device上で返る。
 
 `To`、`ForEachTensor`、`ToString`は同じフィールド一覧を使う。`To`はCPU・CUDAのどちらへ送る場合も、未定義のTensorを未定義のまま返し、必須フィールドの検証は利用側へ残す。`ForEachTensor`は定義済みのTensorだけを渡す。`ToString`にはwindowの全フィールドと、γの再計算に使う`sampled_rewards`・`sampled_window_rewards`も含む。
 
@@ -386,6 +386,14 @@ RFD0101の段階別比較・短い実Run・7環境全キー比較は[RFD0101検�
 変更時は公開`ReplayBuffer` contractを保ち、同じseedに対するsample列、PER metadata、CPU path、CUDAが利用可能な場合の非同期pathを確認する。capacityとlane数を変更するtestでは要求容量ではなく`actual_capacity`も確認する。background workerの例外伝播やshutdown順序を変更する場合は、既存test範囲に含まれると仮定せず専用回帰testを追加する。
 
 384条件のmatrixは`[.][integrity_assay]`で通常suiteと`[replay_buffer]`から除外する。全条件は`src/core/base/testdata/rfd0078/run_integrity_assay.py`でcase別processとして実行し、固定seed、完了標記、timeout、終了コードを記録する。手順は[testdata/rfd0078/README.md](../../src/core/base/testdata/rfd0078/README.md)を参照する。
+
+### エピソードのコピーと混合バッチ
+
+`EpisodeLaneController` で終了直後の lane から経験を取り出し、一様 Replay の lane を入れ替える。コピーの先頭より前のフレームを必要とする行を抽選から外し、最後の実遷移まで抽選する。打ち切りではリセット前の観測を保持し、通常の TD が先の価値を計算できる。真の終端では次観測の値を学習目標に使わない。
+
+`EpisodeCapturingReplayBuffer` は保存可能な末尾の報酬和を `TopEpisodeMemory` に渡し、採用が決まったときにコピーする。`CreateMixedReplayBuffer` は各組から指定件数を引き、不足を Push の受け先で補い、組順に結合して行の出どころを `replay_index` に入れる。優先度更新は経験のキーで元の Replay に届く。先読みは混合 Replay の外側に置く。[上位エピソード記憶](216_top_episode_memory.jp.md)
+
+各抽選経路で返すキーに元の組を符号化し、本体を使う履歴診断でも同じキーを優先度更新へ返せる。複数の PER へ同時に返す場合は全組のキーを先に検査し、適用・失効件数は合計する。同時に更新する組のうち、`ReplayPriorityKeyValidator` で事前に確認できない組は1つまで扱える。その組を最初に更新する。包みが入れ子なら、その内側の更新先まで確認する。
 
 ## 9. 関連文書
 

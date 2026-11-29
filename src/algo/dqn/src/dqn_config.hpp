@@ -254,7 +254,15 @@ namespace anet::rl::dqn {
             static constexpr const char* kFeatureGradientMerge = "merge";
             static constexpr const char* kFeatureGradientSplit = "split";
 
+            static constexpr char kTopEpisodeNone[] = "none";
+            static constexpr char kTopEpisodeTd[] = "td";
+            static constexpr char kTopEpisodeLowerBound[] = "lower_bound";
+            static constexpr char kTopEpisodeLowerBoundTd[] = "lower_bound_td";
+            static constexpr char kTopEpisodeExclude[] = "exclude";
+            static constexpr char kTopEpisodeTerminal[] = "terminal";
+
             void ValidateTrainingValues() const;
+            void ValidateTopEpisodeLearning(int stack_count, int skip_limit) const;
             const anet::ProfiledValueConfig<float>& GetIntrinsicGammaConfig() const;
 
             struct {
@@ -301,6 +309,15 @@ namespace anet::rl::dqn {
             bool use_td_clip = true;
             float td_clip_value = 4.0f;
 
+            struct {
+                std::string mode = kTopEpisodeNone;
+                int episodes = 16;
+                int max_episode_length = 4096;
+                std::string truncation_mode = kTopEpisodeExclude;
+                ProfiledValueConfig<int> batch_size{.value = 32, .min_value = 0};
+                struct LowerBound { ProfiledValueConfig<float> loss_weight{.value = 1.0f, .min_value = 0.0f}; };
+                LowerBound lower_bound, lower_bound_td;
+            } top_episode;
             int replay_capacity = 10000;
             int replay_batch_size = 128;
             int update_warmup_steps = 1000;

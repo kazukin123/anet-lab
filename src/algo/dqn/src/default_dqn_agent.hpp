@@ -125,6 +125,15 @@ namespace anet::rl::dqn {
             learner.full_keys.CopyFieldFrom("quantile_mode", GetFullKeys(), "quantile_mode");
             learner.full_keys.CopyFieldFrom("num_quantiles", GetFullKeys(), "qr.num_quantiles");
             learner.ValidateTrainingValues();
+            if (learner.top_episode.mode != LearnerConfig::kTopEpisodeNone) {
+                ValidateRange(!intrinsic.enabled || learner.intrinsic.decomposed, GetFullKey("intrinsic.value_mode"),
+                    intrinsic.value_mode, "decomposed when using intrinsic rewards with top episodes");
+                ValidateRange(!reward_scaler.use_dynamic_scaling, GetFullKey("reward_scaler.use_dynamic_scaling"),
+                    reward_scaler.use_dynamic_scaling, "false with top episodes");
+                ValidateRange(!reward_scaler.use_auto_post_scale, GetFullKey("reward_scaler.use_auto_post_scale"),
+                    reward_scaler.use_auto_post_scale, "false with top episodes");
+            }
+            learner.ValidateTopEpisodeLearning(frame_stack.count, skip.enabled ? skip.max_length : 1);
         }
     private:
         // 元の接頭辞と記録先を明示し、opaque な値の型と受け取る部品のキー形式を保つ。
@@ -483,6 +492,13 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.td_clip_value);
             ANET_READ_CONFIG(config_data, learner.replay_capacity);
             ANET_READ_CONFIG(config_data, learner.replay_batch_size);
+            ANET_READ_CONFIG(config_data, learner.top_episode.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.episodes);
+            ANET_READ_CONFIG(config_data, learner.top_episode.max_episode_length);
+            ANET_READ_CONFIG(config_data, learner.top_episode.truncation_mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.batch_size);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.loss_weight);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound_td.loss_weight);
             ANET_READ_CONFIG(config_data, learner.update_warmup_steps);
             ANET_READ_CONFIG(config_data, learner.update_interval);
             ANET_READ_CONFIG(config_data, learner.replay_ratio);

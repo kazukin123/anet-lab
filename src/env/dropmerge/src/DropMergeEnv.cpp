@@ -743,7 +743,6 @@ void DropMergeEnv::processAction(int64_t action)
         if (!isSpawnAreaClear(actual_x, spawn_y, r_drop)) {
             game_over_ = true;
             term_reason_ = TerminationReason::SpawnBlocked;
-            log.verbose() << "Game Over: Spawn area blocked. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x ;
             return;
         }
 
@@ -925,7 +924,6 @@ bool DropMergeEnv::checkGameOver()
     // 60step以上オーバーフローが続いたらゲームオーバー
     if (game_over_timer_ > config_.game_over_grace_step) {
         term_reason_ = TerminationReason::Overflow;
-        log.verbose() << "Game Over: overflow timeout. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
         return true;
     }
 
@@ -1199,14 +1197,6 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
     const bool no_legal_drop_terminal = settled_no_legal_drop || persistent_no_legal_drop;
     if (no_legal_drop_terminal) {
         term_reason_ = TerminationReason::NoLegalDrop;
-        if (settled_no_legal_drop) {
-            log.verbose() << "Episode done: no legal drop remains. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
-        } else {
-            log.verbose() << "Episode done: no legal drop persisted for "
-                << config_.no_legal_min_blocked_frames
-                << " frames. episode_score=" << episode_score_
-                << " step_count=" << step_count_ << " x=" << dropper_.x;
-        }
     }
 
     // エピソード完了判定
@@ -1216,7 +1206,6 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
     // 最大ステップ数到達による打ち切りを終了理由としてセット
     if (!done && truncated) {
         term_reason_ = TerminationReason::MaxStep;
-        log.verbose() << "Episode truncated. Maximum step count exceeded. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
     }
 
     // ショットクロック判定
@@ -1226,16 +1215,32 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
         if (config_.use_no_drop_timeout_gameover) {
             done = true;
             accumulated_reward += config_.no_drop_timeout_gameover_penalty;
-            log.verbose() << "Episode done due to inactivity (No DROP). episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
         } else {
             truncated = true;
-            log.verbose() << "Episode truncated due to inactivity (No DROP). episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
         }
     }
 
     // エピソード終了時のフルーツ数カウント＆フラグ立て
     if (done || truncated) {
-        // エピソード終了時情報を返せる状態、だよ
+        // 判定がすべて確定してから、Step が返す終了ごとに1行だけ記録する。
+        ++episode_count_;
+        std::string reason;
+        switch (term_reason_) {
+        case TerminationReason::SpawnBlocked: reason = "Game Over: Spawn area blocked."; break;
+        case TerminationReason::Overflow: reason = "Game Over: overflow timeout."; break;
+        case TerminationReason::MaxStep: reason = "Episode truncated. Maximum step count exceeded."; break;
+        case TerminationReason::NoDropTimeout:
+            reason = done ? "Episode done due to inactivity (No DROP)." : "Episode truncated due to inactivity (No DROP).";
+            break;
+        case TerminationReason::NoLegalDrop:
+            reason = settled_no_legal_drop ? "Episode done: no legal drop remains."
+                : "Episode done: no legal drop persisted for " + std::to_string(config_.no_legal_min_blocked_frames) + " frames.";
+            break;
+        // 横方向の壁抜けは checkGameOver が座標とrankを別に記録する。
+        case TerminationReason::None: reason = "Game Over: fruit out of bounds."; break;
+        }
+        log.verbose() << reason << " episode_score=" << episode_score_ << " step_count=" << step_count_
+            << " x=" << dropper_.x << " episode_count=" << episode_count_;
 
         // 果物の数を記録
         ep_end_fruit_count_ = 0;

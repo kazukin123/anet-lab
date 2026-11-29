@@ -7,6 +7,7 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <utility>
@@ -783,6 +784,8 @@ TEST_CASE("DropMergeEnv prefixes maximum-step log with its name once", "[dropmer
 
     anet::test::LogCaptureGuard logs(wxLOG_Info);
     env->Step(anet::rl::env::drop_merge::kActionNoop);
+    env->Reset();
+    env->Step(anet::rl::env::drop_merge::kActionNoop);
     logs.Flush();
 
     int matching_records = 0;
@@ -791,11 +794,89 @@ TEST_CASE("DropMergeEnv prefixes maximum-step log with its name once", "[dropmer
             continue;
         }
         ++matching_records;
+        CHECK(record.message.ends_with(" episode_count=" + std::to_string(matching_records)));
         CHECK(record.level == wxLOG_Info);
         CHECK(record.message.find("env.[dropmerge-log].[0]: Episode truncated. Maximum step count exceeded.") == 0);
         CHECK(CountOccurrences(record.message, "env.[dropmerge-log].[0]: ") == 1);
     }
-    CHECK(matching_records == 1);
+    CHECK(matching_records == 2);
+}
+
+TEST_CASE("DropMerge logs the final reason once per training episode", "[dropmerge][episode_log]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    auto config = MakeBlockedBoardConfig();
+    std::string reason;
+    std::vector<int> actions;
+    bool done = true;
+    SECTION("spawn blocked") {
+        actions = {1, 1};
+        reason = "Game Over: Spawn area blocked.";
+    }
+    SECTION("overflow") {
+        config.box_height = 0.2f;
+        config.game_over_grace_step = 0;
+        actions.assign(20, 0);
+        actions[0] = 1;
+        reason = "Game Over: overflow timeout.";
+    }
+    SECTION("maximum steps") {
+        done = false;
+        config.max_step = 1;
+        actions = {0};
+        reason = "Episode truncated. Maximum step count exceeded.";
+    }
+    SECTION("no legal drop according to the settled or persistence rule") {
+        const bool settled = GENERATE(false, true);
+        config.use_no_legal_adjudication = true;
+        config.no_legal_min_blocked_frames = settled ? 1 : 3;
+        config.settle_velocity_threshold = config.settle_angular_threshold = settled ? 100.0f : 0.0f;
+        if (!settled) {
+            config.restitution = config.box_restitution = 1.0f;
+            config.damping = 0.0f;
+        }
+        actions = {1, 0, 0};
+        reason = settled ? "Episode done: no legal drop remains." : "Episode done: no legal drop persisted for 3 frames.";
+    }
+    SECTION("inactivity") {
+        done = GENERATE(false, true);
+        config.no_drop_timeout_steps = 1;
+        config.use_no_drop_timeout_gameover = done;
+        actions = {0};
+        reason = done ? "Episode done due to inactivity (No DROP)." : "Episode truncated due to inactivity (No DROP).";
+    }
+    auto env = std::make_shared<anet::rl::env::drop_merge::DropMergeEnv>(
+        config, torch::Device(torch::kCPU), "env.[train].[0]", 123);
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
+    std::vector<std::string> expected_records;
+    for (int episode = 1; episode <= 2; ++episode) {
+        env->Reset();
+        bool ended = false;
+        for (const auto action : actions) {
+            const auto step = env->Step(action);
+            if (!(step->next_state.done || step->next_state.truncated)) continue;
+            CHECK(step->next_state.done == done);
+            CHECK(step->next_state.truncated == !done);
+            const auto aux = step->GetAuxData();
+            std::ostringstream expected;
+            expected << "env.[train].[0]: " << reason << " episode_score=" << aux.at("score").item<float>()
+                << " step_count=" << static_cast<int>(step->GetScalar("ep_step").value())
+                << " x=" << aux.at("dropper")[0].item<float>() << " episode_count=" << episode;
+            expected_records.push_back(expected.str());
+            ended = true;
+            break;
+        }
+        REQUIRE(ended);
+    }
+    logs.Flush();
+    int numbered = 0;
+    for (const auto& record : logs.Records()) {
+        if (record.message.find(" episode_count=") == std::string::npos) continue;
+        CHECK(record.level == wxLOG_Info);
+        REQUIRE(static_cast<size_t>(numbered) < expected_records.size());
+        CHECK(record.message == expected_records[numbered++]);
+    }
+    CHECK(numbered == 2);
 }
 
 TEST_CASE("DropMergeEnv reports DROP selected on a NoLegal candidate", "[dropmerge][no_legal_candidate]")
@@ -1074,6 +1155,7 @@ TEST_CASE("DropMergeEnv adjudicates persistent blocked frames without a penalty"
     for (const auto& record : logs.Records()) {
         if (record.message.find("Episode done: no legal drop persisted for 3 frames.") != std::string::npos) {
             ++persistence_log_count;
+            CHECK(record.message.ends_with(" episode_count=1"));
         }
     }
     CHECK(persistence_log_count == 1);
@@ -1105,6 +1187,7 @@ TEST_CASE("DropMergeEnv prefers the settled NoLegal fast path", "[dropmerge][pha
     for (const auto& record : logs.Records()) {
         if (record.message.find("Episode done: no legal drop remains.") != std::string::npos) {
             ++settled_log_count;
+            CHECK(record.message.ends_with(" episode_count=1"));
         }
         if (record.message.find("Episode done: no legal drop persisted") != std::string::npos) {
             ++persistence_log_count;

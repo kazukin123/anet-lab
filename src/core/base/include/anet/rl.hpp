@@ -909,6 +909,7 @@ namespace anet::rl {
         } window;
         
         torch::Tensor replay_item_keys; ///< [B] generation付きopaque key (CPU int64)
+        torch::Tensor replay_index;     ///< [B] 行を引いた組の番号（CPU int64、組の並び順）。単独の Replay では未定義。
         torch::Tensor is_weights;       ///< [B] Importance Sampling の重み
         torch::Tensor per_priority_sources; ///< [B] ReplayPrioritySource (CPU int8)
 
@@ -941,6 +942,7 @@ namespace anet::rl {
         }
         std::string ToString() const;
     private:
+        friend class MixedReplayBufferImpl;
         template <class Source, class Destination, class F>
         static void VisitFields(Source& source, Destination& destination, F&& fn)
         {
@@ -960,6 +962,7 @@ namespace anet::rl {
             fn(source.window.truncated, destination.window.truncated, "window.truncated", false);
             fn(source.window.next_obs, destination.window.next_obs, "window.next_obs", false);
             fn(source.replay_item_keys, destination.replay_item_keys, "replay_item_keys", true);
+            fn(source.replay_index, destination.replay_index, "replay_index", true);
             fn(source.is_weights, destination.is_weights, "is_weights", false);
             fn(source.per_priority_sources, destination.per_priority_sources, "per_priority_sources", true);
             fn(source.info, destination.info, "info", false);

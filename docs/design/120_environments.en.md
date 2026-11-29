@@ -1,4 +1,4 @@
-<!-- translated-from: 120_environments.jp.md blob:3fede7bf243005699373bcec92e8c6684b71d863 date:2026-11-23 progress:done -->
+<!-- translated-from: 120_environments.jp.md blob:7b1e9086c55bd466685068d781b685a6e6a190bd date:2026-11-29 progress:done -->
 # Environments
 
 > Primary perspective: function (Env, with internal processing stages in chronological order)
@@ -291,6 +291,10 @@ Concrete single-Env tests also include paths through `VectorizedDiscreteBatchEnv
 See the [RFD0100 validation assets](../../src/core/base/testdata/rfd0100/README.md) for GridMaze golden maps, reachability, coordinate errors, log counts and exact short-Run scalar comparisons.
 
 See the [RFD0102 validation assets](../../src/core/base/testdata/rfd0102/README.md) for seed precedence, automatic scope, concurrent initialization, recreation, RunManager integration, optional configuration and resolved-value differences.
+
+### DropMerge termination logs and episode numbers
+
+A training lane writes one VERBOSE line per ending. It distinguishes blocked spawn, overflow, immediate or persistent absence of a legal DROP, maximum steps and both inactivity outcomes. Match the lane in the Env name and `episode_count` to the Learner admission's `source_lane` and `episode_count`. Read `episode_score`, `step_count` and dropper position `x` from the matched line.
 
 ## 9. Related Documents
 

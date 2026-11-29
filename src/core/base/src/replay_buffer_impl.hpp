@@ -55,6 +55,7 @@ namespace anet::rl {
 
         /// N-Step等を経て「未来」が担保され、readyになったことを通知 (封印解除)
         void MarkValid(int64_t env_idx);
+        void SetEpisodeRange(int64_t lane, int64_t length, int64_t history_margin, int64_t future_margin);
 
         /// ダミーデータが書き込まれた事を通知
         void MarkDummy(int64_t env_idx, int64_t time_idx);
@@ -182,7 +183,9 @@ namespace anet::rl {
         float GetStepReward(int64_t env_idx, int64_t time_idx, int component = 0) const;
         uint8_t GetStepFlags(int64_t env_idx, int64_t time_idx) const;
     public:
-        // 診断・可視化用
+        EpisodeExperience ExportEpisode(int64_t lane, int64_t max_length) const;
+        void ReplaceEpisode(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info);
+    public:
         /// デバッグ用: Storageの内容をログに出力する
         void DumpToLog() const;
 
@@ -388,7 +391,7 @@ namespace anet::rl {
     // Facade (DefaultReplayBuffer)
     // ======================================================
 
-    class DefaultReplayBuffer final : public ReplayBuffer {
+    class DefaultReplayBuffer final : public ReplayBuffer, public EpisodeLaneController, public ReplayPriorityKeyValidator {
     public:
         DefaultReplayBuffer(
             const ReplayBufferConfig& config,
@@ -403,6 +406,9 @@ namespace anet::rl {
             torch::Device device,
             bool pin_memory);
 
+        bool TryValidatePriorityKeys(std::span<const int64_t> keys) const override;
+        EpisodeExperience ExportLastEpisode(int64_t lane, int64_t max_length) const override;
+        void ReplaceLane(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info) override;
         void Push(const BatchExperience& batch_exp, std::span<const float> gammas) override;
         void Sample(ExperienceSamples& out_samples, int64_t minibatch_size, float beta, std::span<const float> gammas) const override;
         const TensorSpecMap& GetSampleObsSpecs() const override { return sample_obs_specs_; }
@@ -426,6 +432,7 @@ namespace anet::rl {
             int64_t current_logical_idx, std::span<const float> gammas); // 内部パイプラインの駆動
         int64_t OnSlotWritten(int64_t flat_slot_index);
         int64_t EncodeReplayItemKey(int64_t flat_slot_index) const;
+        DecodedReplayItemKey DecodePriorityKey(int64_t key) const;
         void InvalidateAccessorCacheForStorage();
         void InvalidateAccessorCacheForPriority();
         std::optional<std::vector<torch::Tensor>> TryGetCachedTensorVector(const std::string& key, int64_t index) const;

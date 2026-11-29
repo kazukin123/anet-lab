@@ -77,7 +77,7 @@ ANET は、libtorch を基盤とする C++20 の強化学習実験フレーム�
 | 210 | [Metrics Viewer](210_metrics_viewer.jp.md) | 取り込み、キャッシュ DB、range query、描画、設定、依存 | Metrics Viewer 開発者 |
 | 212 | [RND による新しさの評価と内的報酬](212_rnd_lifelong_novelty.jp.md) | 基本概念、アルゴリズムの背景、採点と報酬合成、実装・設定・指標の対応 | 探索手法を学ぶ利用者・Agent 開発者 |
 | 214 | [外的と内的の価値の分解](214_value_decomposition.jp.md) | 報酬成分、Head、結合とTBO、学習、診断、保存 | DQN 系 Agent・探索手法の開発者 |
-| 216 | [上位エピソード記憶と SIL](216_top_episode_memory.jp.md) | 採用・入れ替え、Replay の混合、下限の損失、終端ログとの照合。**設計段階・未実装。設定キーはまだ使用不可**（RFD0201） | DQN 系 Agent 開発者・実験利用者 |
+| 216 | [上位エピソード記憶と SIL](216_top_episode_memory.jp.md) | 採用・入れ替え、Replay の混合、下限の損失、終端ログとの照合。`learner.top_episode.mode` | DQN 系 Agent 開発者・実験利用者 |
 | 220 | [Atari Env（ALE 統合）](220_atari_env.jp.md) | AtariEnv、ALE 設定キー契約、前処理、プリセット、AtariView | Env 開発者・Atari 実験利用者 |
 | 230 | [PPO 系 Agent](230_ppo_agents.jp.md) | PPOAgent、Network の共有と分離、rollout と更新、設定、メトリクス | PPO 系 Agent 開発者・方策ベースの手法を学ぶ利用者 |
 

@@ -296,6 +296,7 @@ namespace anet::rl::env::drop_merge {
         // 状態管理
         DropperState dropper_;
         int step_count_ = 0;
+        int64_t episode_count_ = 0; ///< この lane が Step で返した学習エピソードの終了数。
         bool game_over_ = false;
         int game_over_timer_ = 0;
         int steps_since_last_drop_ = 0;

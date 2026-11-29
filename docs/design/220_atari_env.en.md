@@ -1,4 +1,4 @@
-<!-- translated-from: 220_atari_env.jp.md blob:d5722d2d3d448ec82ed29771206f6365a0033d2b date:2026-11-25 progress:done -->
+<!-- translated-from: 220_atari_env.jp.md blob:0b4015ae3e36c59acc53fbb094525b28d02bf9ba date:2026-11-29 progress:done -->
 # Atari Env (ALE Integration)
 
 > Primary perspective: concrete implementation specification (AtariEnv, including external ALE contracts, configuration keys, and View)
@@ -250,6 +250,10 @@ Batch aggregation (prefixes such as `mean.`) and NaN handling follow common wrap
 **Watch the aggregation denominator.** Game-level keys return NaN for life-only termination, so only real game over/truncation contributes at episode_end; batch aggregation excludes NaNs from its denominator (`src/core/base/src/util.cpp`; if all envs are NaN, the result is NaN). Thus, the denominator of `mean.game_score` is **the number of envs that actually finished a game at that step**, not num_envs. It averages multiple games only when multiple envs finish simultaneously. The simultaneous-completion rate is λ = num_envs / mean game length. In Breakout (128 envs / about 1,900 steps, λ ≈ 0.07), measurements showed 97% single completions, so the `mean.` series is effectively a sequence of individual game scores. Shorter games experience more averaging and flattened peaks; compare games with `max.` alongside it. Only `lives` is always finalized, so its denominator is num_envs and it is a true batch mean.
 
 `game_score.ge.[N]` is a 0/1 metric sharing this denominator with `game_score`. Its `mean.` is the fraction of envs finishing at that step whose scores were at least N. Window averaging yields a **per-game proportion**, rather than a per-firing-event proportion, avoiding both the flattening of `mean.` and saturation of `max.` when inspecting threshold-crossing frequency: `mean.` flattens the ends of a bimodal distribution, while `max.` saturates as evaluation-session episode count increases. Game-dependent thresholds, such as one Breakout screen = 432, are key parameters rather than entries in the HNS tables of §4.8. This allows multiple simultaneous thresholds in one Run and reflects that thresholds are analytical criteria, not physical game constants.
+
+#### Episode numbers and life-loss logs
+
+Each lane counts every returned termination or truncation once. In VERBOSE logs, the first completion has `episode_count=1`. With `episodic_life=true`, a life loss followed by continued play records `Life lost.`. Game over, including during the extra NOOP, records one game completion. Truncation records the frame limit. Match the training Env name and this count to the Learner's `source_lane` and `episode_count`. RAM metrics follow the episode number.
 
 ### 4.8 Human-Normalized Score (HNS)
 

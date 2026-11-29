@@ -1,4 +1,4 @@
-<!-- translated-from: README.jp.md blob:20211266cc0984c647476ff1b2f7316e809818c5 date:2026-11-29 progress:done -->
+<!-- translated-from: README.jp.md blob:4392226b4973bbbaee362311ffc44b2556c60491 date:2026-11-29 progress:done -->
 # ANET Documentation
 
 > Primary perspective: overall structure (guide to documents organized by function and workflow)
@@ -78,7 +78,7 @@ These specifications describe component structure, configuration, data structure
 | 210 | [Metrics Viewer](210_metrics_viewer.en.md) | Ingestion, cache DB, range queries, rendering, configuration, dependencies | Metrics Viewer developers |
 | 212 | [RND Novelty and Intrinsic Rewards](212_rnd_lifelong_novelty.en.md) | Basic concepts, algorithm background, scoring, reward composition, implementation, configuration, and metrics | Users studying exploration and Agent developers |
 | 214 | [Extrinsic and Intrinsic Value Decomposition](214_value_decomposition.en.md) | Reward components, heads, combination and TBO, learning, diagnostics, and persistence | DQN Agent and exploration method developers |
-| 216 | [Top Episode Memory and SIL](216_top_episode_memory.en.md) | Admission and replacement, replay mixing, lower-bound loss, and matching end records. **Planned. Configuration keys are not available yet** (RFD0201) | DQN Agent developers and experiment users |
+| 216 | [Top Episode Memory and SIL](216_top_episode_memory.en.md) | Admission and replacement, replay mixing, lower-bound loss, and matching end records. `learner.top_episode.mode` | DQN Agent developers and experiment users |
 | 220 | [Atari Env (ALE Integration)](220_atari_env.en.md) | AtariEnv, ALE configuration key contracts, preprocessing, presets, AtariView | Env developers and Atari experiment users |
 | 230 | [PPO Agents (Japanese)](230_ppo_agents.jp.md) | PPOAgent, shared and separate networks, rollouts and updates, configuration, and metrics | PPO Agent developers and users learning policy-based methods |
 

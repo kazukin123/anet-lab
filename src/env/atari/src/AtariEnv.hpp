@@ -148,6 +148,7 @@ namespace anet::rl::env {
 
         float game_score_ = 0.0f;
         int64_t game_len_ = 0;
+        int64_t episode_count_ = 0; ///< この lane が Step で返した学習エピソードの終了数。
         int current_lives_ = 0;
         bool life_loss_pending_ = false;
 

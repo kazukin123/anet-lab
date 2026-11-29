@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:9c10f7138623e7554b9942ca099db9f8fd8b62a8 date:2026-11-28 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:6e4a378aead79c001d7bb712207e273ae3dea2a8 date:2026-11-29 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -586,6 +586,8 @@ See [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md) 
 | Save/load | Custom archive payload and `auto_load_file` | No custom Save/Load override |
 
 ### 7.2 Configuration Groups
+
+Both DQN agents accept `learner.top_episode.mode` (`none`, `td`, `lower_bound`, `lower_bound_td`). `episodes` and `max_episode_length` set storage capacity. `truncation_mode` controls admission. `batch_size` sets the number of retained transitions per update, and each lower-bound mode has its own `loss_weight`. [Top episode memory](216_top_episode_memory.en.md)
 
 | Group | Main responsibilities |
 |---|---|

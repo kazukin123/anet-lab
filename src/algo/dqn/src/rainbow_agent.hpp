@@ -58,6 +58,13 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.td_clip_value);
             ANET_READ_CONFIG(config_data, learner.replay_capacity);
             ANET_READ_CONFIG(config_data, learner.replay_batch_size);
+            ANET_READ_CONFIG(config_data, learner.top_episode.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.episodes);
+            ANET_READ_CONFIG(config_data, learner.top_episode.max_episode_length);
+            ANET_READ_CONFIG(config_data, learner.top_episode.truncation_mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.batch_size);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.loss_weight);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound_td.loss_weight);
             ANET_READ_CONFIG(config_data, learner.update_warmup_steps);
             ANET_READ_CONFIG(config_data, learner.update_interval);
             ANET_READ_CONFIG(config_data, learner.n_step);
@@ -87,6 +94,7 @@ namespace anet::rl::dqn {
             learner.full_keys = GetFullKeys().Extract("learner");
             learner.full_keys.CopyFieldFrom("num_quantiles", GetFullKeys(), "num_quantiles");
             learner.ValidateTrainingValues();
+            learner.ValidateTopEpisodeLearning(1, 1);
         }
 
         void ValidatePolicyConfig() const

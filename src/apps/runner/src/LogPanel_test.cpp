@@ -546,6 +546,36 @@ TEST_CASE("Logs search older and newer matches without case and continue from th
     CHECK_FALSE(ui.SearchArrowsEnabled());
 }
 
+TEST_CASE("Episode end and admission records reach the Run file at both panel levels", "[log_panel][rfd0201]")
+{
+    const bool show_verbose = GENERATE(false, true);
+    anet::ConfigData config;
+    config.Set("app.log_panel.level", show_verbose ? "verbose" : "info");
+    LogUiFixture ui(config);
+    const auto path = std::filesystem::temp_directory_path()
+        / ("anet-episode-log-" + std::to_string(wxGetProcessId()) + ".log");
+    FILE* file = nullptr;
+    REQUIRE(fopen_s(&file, path.string().c_str(), "w") == 0);
+    const std::string end = "env.[train].[1]: Life lost. episode_count=1 lives=4";
+    const std::string admission = "Top episode admitted: source_lane=1 episode_count=1 slot=0 episode_reward_sum=2 suffix_reward_sum=2";
+    {
+        // Runner と同じ分岐に実 Run の2種類の本文を通す。表示フィルタがファイルの記録まで消す退行を捕捉する。
+        wxLogChain chain(new anet::log::FileLogger(file));
+        anet::log::verbose() << end;
+        anet::log::verbose() << admission;
+        wxLog::FlushActive();
+        const auto visible = ui.text->GetValue().ToStdString();
+        CHECK((visible.find(end) != std::string::npos) == show_verbose);
+        CHECK((visible.find(admission) != std::string::npos) == show_verbose);
+    }
+    std::ifstream input(path);
+    const std::string saved{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    CHECK(saved.find(end) != std::string::npos);
+    CHECK(saved.find(admission) != std::string::npos);
+    input.close();
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("Logs and Run file count once notifications independently and hide resets", "[log_panel][rfd0117]")
 {
     LogUiFixture ui;

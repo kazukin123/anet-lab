@@ -1617,6 +1617,155 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
     InvalidateAccessorCacheForStorage();
 }
 
+void ValidIndexManager::SetEpisodeRange(int64_t lane, int64_t length, int64_t history_margin, int64_t future_margin)
+{
+    // 最後の実遷移を ready にし、欠けたスタック履歴のぶんだけ先頭を抽選から除く。
+    write_cursors_.at(lane) = length + future_margin;
+    valid_cursors_.at(lane) = length;
+    auto first = is_dummy_.begin() + lane * capacity_per_env_;
+    std::fill(first, first + length, false);
+    std::fill(first, first + std::min(length, history_margin), true);
+}
+
+EpisodeExperience ReplayExperienceStorage::ExportEpisode(int64_t lane, int64_t max_length) const
+{
+    ANET_PROFILE_FUNC();
+    // 終端直後のダミーを除き、直近の開始位置と ring に残った長さで範囲を決める。
+    ANET_CHECK_MSG(lane >= 0 && lane < num_envs_ && max_length > 0, "Invalid episode export lane=" << lane << " length=" << max_length);
+    const int64_t end = write_cursors_[lane];
+    ANET_CHECK_MSG(end > 0, "Cannot export empty lane " << lane);
+    const bool dummy = (GetStepFlags(lane, (end - 1) % capacity_per_env_) & kDummy) != 0;
+    const int64_t last = end - 1 - static_cast<int>(dummy);
+    ANET_CHECK_MSG(last >= 0 && (GetStepFlags(lane, last % capacity_per_env_) & (kDone | kTruncated)), "Lane has no just-completed episode: " << lane);
+    int64_t first = last;
+    const auto oldest = std::max<int64_t>({0, end - capacity_per_env_, last - max_length + 1});
+    while (first > oldest && !IsHistoryStart(lane, first % capacity_per_env_)) --first;
+    const int64_t count = last - first + 1;
+    const auto indices = torch::arange(first, last + 1, torch::kInt64).remainder(capacity_per_env_).to(device_);
+    const auto select = [&](const torch::Tensor& storage) { return storage[lane].index_select(0, indices); };
+    EpisodeExperience episode;
+    for (const auto& [key, values] : obs_storage_) {
+        episode.obs.Set(key, select(values));
+        if (dummy) episode.truncation_next_obs.Set(key, values[lane][(end - 1) % capacity_per_env_].clone());
+    }
+    for (const auto& [key, values] : info_storage_) episode.info.Set(key, select(values));
+    episode.actions = select(actions_);
+    episode.target_returns = select(target_returns_);
+    episode.terminals = select(terminals_);
+    episode.n_steps = select(actual_n_steps_);
+    episode.starts_at_episode_start = IsHistoryStart(lane, first % capacity_per_env_);
+    episode.step_rewards = torch::empty({count, reward_component_count_}, torch::kFloat32);
+    episode.step_flags = torch::empty({count}, torch::kUInt8);
+    auto* rewards = episode.step_rewards.data_ptr<float>();
+    auto* flags = episode.step_flags.data_ptr<uint8_t>();
+    for (int64_t i = 0; i < count; ++i) {
+        auto pos = (first + i) % capacity_per_env_;
+        flags[i] = GetStepFlags(lane, pos);
+        for (int c = 0; c < reward_component_count_; ++c)
+            rewards[i * reward_component_count_ + c] = GetStepReward(lane, pos, c);
+    }
+    return episode;
+}
+
+void ReplayExperienceStorage::ReplaceEpisode(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info)
+{
+    ANET_PROFILE_FUNC();
+    // 全フィールドの行と型を検査してから既存の lane を上書きする。
+    const auto count = episode.actions.size(0);
+    const auto check_rows = [count](const torch::Tensor& value, const torch::Tensor& storage, const std::string& key) {
+        ANET_CHECK_MSG(value.defined() && value.dim() > 0 && value.size(0) == count
+            && (!storage.defined() || (value.scalar_type() == storage.scalar_type()
+                && value.sizes().slice(1) == storage.sizes().slice(2))), "Incompatible episode field: " << key);
+    };
+    check_rows(episode.actions, actions_, "actions");
+    check_rows(episode.terminals, terminals_, "terminals");
+    check_rows(episode.n_steps, actual_n_steps_, "n_steps");
+    check_rows(episode.target_returns, target_returns_, "target_returns");
+    ANET_CHECK_MSG(episode.step_rewards.scalar_type() == torch::kFloat32
+        && episode.step_rewards.sizes() == torch::IntArrayRef({count, reward_component_count_}), "Invalid episode step_rewards");
+    ANET_CHECK_MSG(episode.step_flags.scalar_type() == torch::kUInt8 && episode.step_flags.dim() == 1
+        && episode.step_flags.numel() == count, "Invalid episode step_flags");
+    const auto flags = episode.step_flags.to(torch::kCPU).contiguous();
+    const auto rewards = episode.step_rewards.to(torch::kCPU).contiguous();
+    const bool truncated = (flags.const_data_ptr<uint8_t>()[count - 1] & kTruncated) != 0;
+    ANET_CHECK_MSG(!episode.obs.empty() && (obs_storage_.empty() || episode.obs.size() == obs_storage_.size()),
+        "Incompatible episode observation keys");
+    for (const auto& [key, values] : episode.obs) {
+        ANET_CHECK_MSG(obs_storage_.empty() || obs_storage_.Contains(key), "Unknown episode observation: " << key);
+        check_rows(values, obs_storage_.Get(key).value_or(torch::Tensor()), key);
+        if (truncated) {
+            const auto next = episode.truncation_next_obs.Get(key);
+            ANET_CHECK_MSG(next && next->scalar_type() == values.scalar_type() && next->sizes() == values.sizes().slice(1),
+                "Invalid pre-reset observation: " << key);
+        }
+    }
+    for (const auto& [key, values] : episode.info) {
+        ANET_CHECK_MSG(!extra_info.Contains(key), "Duplicate episode info: " << key);
+        check_rows(values, info_storage_.Get(key).value_or(torch::Tensor()), key);
+    }
+    for (const auto& [key, values] : extra_info) check_rows(values, info_storage_.Get(key).value_or(torch::Tensor()), key);
+
+    // 新しい info は全 lane でゼロ初期化し、古い経験にだけあった値も残さない。
+    const auto copy_dict = [&](TensorDict& destination, const TensorDict& source, bool zero_missing) {
+        for (const auto& [key, values] : source) {
+            if (!destination.Contains(key)) {
+                auto shape = values.sizes().vec();
+                shape[0] = capacity_per_env_;
+                shape.insert(shape.begin(), num_envs_);
+                const auto options = values.options().device(device_);
+                destination.Set(key, zero_missing ? torch::zeros(shape, options) : torch::empty(shape, options));
+            }
+            destination.At(key)[lane].narrow(0, 0, count).copy_(values);
+        }
+    };
+    for (const auto& [key, values] : info_storage_) {
+        if (!episode.info.Contains(key) && !extra_info.Contains(key)) values[lane].narrow(0, 0, count).zero_();
+    }
+    copy_dict(obs_storage_, episode.obs, false);
+    copy_dict(info_storage_, episode.info, true);
+    copy_dict(info_storage_, extra_info, true);
+    actions_[lane].narrow(0, 0, count).copy_(episode.actions);
+    target_returns_[lane].narrow(0, 0, count).copy_(episode.target_returns);
+    terminals_[lane].narrow(0, 0, count).copy_(episode.terminals);
+    actual_n_steps_[lane].narrow(0, 0, count).copy_(episode.n_steps);
+    for (const auto& [key, obs] : episode.obs) {
+        const auto next = episode.truncation_next_obs.Get(key);
+        // 真の終端でも有限な次観測を供給する。通常の TD ではその値を使わない。
+        obs_storage_.At(key)[lane][count].copy_(next ? *next : obs[count - 1]);
+    }
+    const auto offset = lane * capacity_per_env_;
+    std::copy_n(flags.const_data_ptr<uint8_t>(), count, step_flags_.begin() + offset);
+    std::copy_n(rewards.const_data_ptr<float>(), count * reward_component_count_,
+        step_rewards_.begin() + offset * reward_component_count_);
+    std::fill_n(history_starts_.begin() + offset, count + 1, 0);
+    history_starts_[offset] = episode.starts_at_episode_start;
+    step_flags_[offset + count] = kDummy;
+    write_cursors_[lane] = count + 1;
+}
+
+EpisodeExperience DefaultReplayBuffer::ExportLastEpisode(int64_t lane, int64_t max_length) const
+{
+    std::shared_lock lock(storage_mutex_);
+    return storage_->ExportEpisode(lane, max_length);
+}
+
+void DefaultReplayBuffer::ReplaceLane(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info)
+{
+    std::unique_lock storage_lock(storage_mutex_);
+    const auto count = episode.actions.size(0);
+    ANET_CHECK_MSG(!priority_store_ && lane >= 0 && lane < num_envs_ && count > 0 && count + sample_n_step_ <= capacity_per_env_,
+        "Invalid episode replacement: lane=" << lane << " length=" << count << " capacity=" << capacity_per_env_);
+    storage_->ReplaceEpisode(lane, episode, extra_info);
+    {
+        std::lock_guard lock(metadata_mutex_);
+        const auto offset = lane * capacity_per_env_;
+        for (int64_t i = 0; i < count; ++i) OnSlotWritten(offset + i);
+        std::fill_n(sampled_once_.begin() + offset, count, 0);
+        index_manager_->SetEpisodeRange(lane, count, episode.starts_at_episode_start ? 0 : config_.stack_count - 1, sample_n_step_);
+    }
+    InvalidateAccessorCacheForStorage();
+}
+
 void DefaultReplayBuffer::MarkSampledOnce(const torch::Tensor& indices) const
 {
     if (!indices.defined()) return;
@@ -1775,6 +1924,7 @@ void DefaultReplayBuffer::Sample(ExperienceSamples& out_samples, int64_t minibat
 
     ANET_PROFILE_SCOPE(extract);
     extractor_->ExtractSamples(out_samples, *storage_, idx_result, config_.stack_count, config_.muzero.unroll_steps, *sampler_, gammas);
+    out_samples.replay_index = torch::Tensor();
     auto flat_indices = idx_result.flat_slot_indices.to(torch::kCPU).contiguous();
     auto flat_acc = flat_indices.accessor<int64_t, 1>();
     std::vector<int64_t> item_keys(static_cast<size_t>(flat_indices.size(0)));
@@ -1907,6 +2057,22 @@ int64_t DefaultReplayBuffer::Size() const
     return index_manager_->GetSampleableCount(config_.stack_count, config_.muzero.unroll_steps, sample_n_step_);
 }
 
+DecodedReplayItemKey DefaultReplayBuffer::DecodePriorityKey(int64_t key) const
+{
+    const auto decoded = DecodeReplayItemKeyChecked(key, actual_capacity_);
+    const auto current = generations_[static_cast<size_t>(decoded.flat_slot_index)];
+    ANET_CHECK_MSG(decoded.generation <= current, "ReplayBuffer::UpdatePriorities future generation. key=" << key << " current_generation=" << current);
+    return decoded;
+}
+
+bool DefaultReplayBuffer::TryValidatePriorityKeys(std::span<const int64_t> keys) const
+{
+    if (!priority_store_) return true;
+    std::lock_guard lock(metadata_mutex_);
+    for (auto key : keys) DecodePriorityKey(key);
+    return true;
+}
+
 ReplayPriorityUpdateResult DefaultReplayBuffer::UpdatePriorities(
     const std::vector<int64_t>& item_keys, const std::vector<float>& priorities)
 {
@@ -1935,13 +2101,7 @@ ReplayPriorityUpdateResult DefaultReplayBuffer::UpdatePriorities(
             ANET_SYSTEM_ERROR("ReplayBuffer::UpdatePriorities invalid priority. key=" << key
                 << " priority=" << priority << " expected non-negative finite priority");
         }
-        const auto decoded = DecodeReplayItemKeyChecked(key, actual_capacity_);
-        const int64_t current_generation = generations_[static_cast<size_t>(decoded.flat_slot_index)];
-        if (decoded.generation > current_generation) {
-            ANET_SYSTEM_ERROR("ReplayBuffer::UpdatePriorities future generation. key=" << key
-                << " current_generation=" << current_generation);
-        }
-        decoded_keys.push_back(decoded);
+        decoded_keys.push_back(DecodePriorityKey(key));
     }
     // 過去generationだけを要素単位で棄却し、現generationの更新を物理slotへ変換する。
     for (size_t i = 0; i < item_keys.size(); ++i) {
@@ -2520,6 +2680,401 @@ std::optional<std::vector<torch::Tensor>> PrefetchingReplayBuffer::GetTensorVect
 // ===========================================================================
 // Factory
 // ===========================================================================
+
+namespace anet::rl {
+
+    namespace {
+        template<class Base>
+        class ReplayDelegate : public Base, public ReplayPriorityKeyValidator {
+        public:
+            explicit ReplayDelegate(std::shared_ptr<ReplayBuffer> replay) : primary_(std::move(replay)) {}
+            bool TryValidatePriorityKeys(std::span<const int64_t> keys) const override
+            {
+                auto validator = std::dynamic_pointer_cast<ReplayPriorityKeyValidator>(primary_);
+                return validator && validator->TryValidatePriorityKeys(keys);
+            }
+        public:
+            const TensorSpecMap& GetSampleObsSpecs() const override { return primary_->GetSampleObsSpecs(); }
+            int64_t Size() const override { return primary_->Size(); }
+            void Push(const BatchExperience& batch, std::span<const float> gammas) override { primary_->Push(batch, gammas); }
+            void Sample(ExperienceSamples& out, int64_t count, float beta, std::span<const float> gammas) const override
+            { primary_->Sample(out, count, beta, gammas); }
+            bool SampleUniqueUniform(ExperienceSamples& out, int64_t count, RandomGenerator& rng, std::span<const float> gammas) const override
+            { return primary_->SampleUniqueUniform(out, count, rng, gammas); }
+            SamplingHistoryProbeResult ProbeSamplingHistory(const SamplingHistoryProbeRequest& request, RandomGenerator* rng, std::span<const float> gammas) const override
+            { return primary_->ProbeSamplingHistory(request, rng, gammas); }
+            ReplayPriorityUpdateResult UpdatePriorities(const std::vector<int64_t>& keys, const std::vector<float>& values) override
+            { return primary_->UpdatePriorities(keys, values); }
+            std::optional<float> GetScalar(const std::string& key, int64_t index) const override { return primary_->GetScalar(key, index); }
+            std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override { return primary_->GetTensor(key, index); }
+            std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override
+            { return primary_->GetTensorVector(key, index); }
+        protected:
+            std::shared_ptr<ReplayBuffer> primary_;
+        };
+    }
+
+    static bool HasSameEpisodeSpec(const TensorSpecMap& left, const TensorSpecMap& right)
+    {
+        if (left.size() != right.size()) return false;
+        for (const auto& [key, x] : left) {
+            auto it = right.find(key);
+            if (it == right.end()) return false;
+            const auto& y = it->second;
+            if (x.shape != y.shape || x.dtype != y.dtype || x.type != y.type || x.scale != y.scale
+                || x.has_stack_axis != y.has_stack_axis || x.num_classes != y.num_classes || x.labels != y.labels
+                || x.min_values != y.min_values || x.max_values != y.max_values) return false;
+        }
+        return true;
+    }
+
+    static torch::Tensor JoinReplayRows(torch::Tensor a, torch::Tensor b, int64_t left_count, int64_t right_count,
+        const std::string& field, int64_t part, bool fill_missing)
+    {
+        if (!a.defined() && !b.defined()) return {};
+        const auto zero_rows = [](const torch::Tensor& reference, int64_t rows) {
+            auto shape = reference.sizes().vec();
+            shape.at(0) = rows;
+            return torch::zeros(shape, reference.options());
+        };
+        if (fill_missing) {
+            if (!a.defined()) a = zero_rows(b, left_count);
+            if (!b.defined()) b = zero_rows(a, right_count);
+        }
+        ANET_CHECK_MSG(a.defined() && b.defined() && a.dim() > 0 && b.dim() > 0
+            && a.size(0) == left_count && b.size(0) == right_count && a.scalar_type() == b.scalar_type()
+            && a.sizes().slice(1) == b.sizes().slice(1), "Mixed replay part=" << part << " incompatible field=" << field);
+        return torch::cat({a, b}, 0);
+    }
+
+    class MixedReplayBufferImpl final : public ReplayDelegate<MixedReplayBuffer> {
+    public:
+        MixedReplayBufferImpl(std::vector<MixedReplayPart> parts, int64_t primary)
+            : ReplayDelegate(parts.at(primary).replay), parts_(std::move(parts)), primary_index_(primary)
+        {
+            for (const auto& part : parts_) counts_.push_back(part.count);
+        }
+    public:
+        void SetSampleCounts(std::span<const int64_t> counts) override
+        {
+            ANET_CHECK_MSG(counts.size() == parts_.size(), "Mixed replay count entries=" << counts.size() << "; expected " << parts_.size());
+            for (size_t i = 0; i < counts.size(); ++i) {
+                ANET_CHECK_MSG(counts[i] >= 0, "Mixed replay part=" << i << " count=" << counts[i] << "; expected >= 0");
+            }
+            std::lock_guard lock(count_mutex_);
+            counts_.assign(counts.begin(), counts.end());
+        }
+    public:
+        void Sample(ExperienceSamples& out, int64_t batch_size, float beta, std::span<const float> gammas) const override
+        {
+            ANET_PROFILE_FUNC();
+            std::vector<int64_t> counts;
+            {
+                std::lock_guard lock(count_mutex_);
+                counts = counts_;
+            }
+            const auto total = std::accumulate(counts.begin(), counts.end(), int64_t{0});
+            ANET_CHECK_MSG(total == batch_size, "Mixed replay configured total=" << total << "; expected batch size=" << batch_size);
+            // 件数のスナップショットを取ったので、子を抽選している間も次回の件数を変更できる。
+            for (size_t i = 0; i < counts.size(); ++i) {
+                if (i != primary_index_ && counts[i] && parts_[i].replay->Size() < counts[i]) {
+                    counts[primary_index_] += counts[i];
+                    counts[i] = 0;
+                }
+            }
+            int64_t accumulated = 0;
+            ExperienceSamples result;
+            for (int64_t i = 0; i < static_cast<int64_t>(parts_.size()); ++i) {
+                const auto count = counts[i];
+                if (!count) continue;
+                ExperienceSamples batch;
+                try {
+                    parts_[i].replay->Sample(batch, count, beta, gammas);
+                } catch (const std::exception& e) {
+                    ANET_SYSTEM_ERROR("Mixed replay part=" << i << " failed to sample: " << e.what());
+                }
+                EncodePartKeys(batch, i, count);
+                if (!accumulated) result = std::move(batch);
+                else ExperienceSamples::VisitFields(batch, result, [&](const auto& source, auto& dest, const char* name, bool) {
+                    const std::string_view field(name);
+                    if constexpr (std::is_same_v<std::decay_t<decltype(source)>, TensorDict>) {
+                        const bool fill_missing = field == "info";
+                        TensorDict merged;
+                        for (const auto& [key, value] : dest) {
+                            const auto other = source.Get(key).value_or(torch::Tensor());
+                            merged.Set(key, JoinReplayRows(value, other, accumulated, count, std::string(name) + "." + key, i, fill_missing));
+                        }
+                        for (const auto& [key, value] : source) {
+                            if (!dest.Contains(key)) merged.Set(key, JoinReplayRows({}, value, accumulated, count, std::string(name) + "." + key, i, fill_missing));
+                        }
+                        dest = std::move(merged);
+                    } else if (field == "needs_return_recompute") {
+                        ANET_CHECK_MSG(dest.defined() == source.defined() && (!dest.defined() ||
+                            (dest.scalar_type() == source.scalar_type() && dest.sizes() == source.sizes() && torch::equal(dest, source))),
+                            "Mixed replay part=" << i << " incompatible field=" << name);
+                    } else {
+                        dest = JoinReplayRows(dest, source, accumulated, count, name, i, field == "per_priority_sources");
+                    }
+                });
+                accumulated += count;
+            }
+            out = std::move(result);
+        }
+        bool SampleUniqueUniform(ExperienceSamples& out, int64_t count, RandomGenerator& rng, std::span<const float> gammas) const override
+        {
+            if (!primary_->SampleUniqueUniform(out, count, rng, gammas)) return false;
+            EncodePartKeys(out, primary_index_, count);
+            return true;
+        }
+        SamplingHistoryProbeResult ProbeSamplingHistory(const SamplingHistoryProbeRequest& request, RandomGenerator* rng, std::span<const float> gammas) const override
+        {
+            auto probe = primary_->ProbeSamplingHistory(request, rng, gammas);
+            for (auto* batch : {&probe.unsampled, &probe.sampled}) {
+                if (*batch) EncodePartKeys(**batch, primary_index_, (*batch)->actions.size(0));
+            }
+            return probe;
+        }
+    public:
+        bool TryValidatePriorityKeys(std::span<const int64_t> keys) const override
+        {
+            const auto grouped = SplitPriorityKeys(keys);
+            for (size_t i = 0; i < grouped.size(); ++i) {
+                if (grouped[i].empty()) continue;
+                auto validator = std::dynamic_pointer_cast<ReplayPriorityKeyValidator>(parts_[i].replay);
+                if (!validator || !validator->TryValidatePriorityKeys(grouped[i])) return false;
+            }
+            return true;
+        }
+        ReplayPriorityUpdateResult UpdatePriorities(const std::vector<int64_t>& keys, const std::vector<float>& values) override
+        {
+            ANET_CHECK_MSG(keys.size() == values.size(), "Mixed replay keys=" << keys.size() << " priorities=" << values.size() << "; expected equal counts");
+            auto grouped = SplitPriorityKeys(keys);
+            std::vector<std::vector<float>> priorities(parts_.size());
+            for (size_t j = 0; j < keys.size(); ++j) {
+                ANET_CHECK_MSG(std::isfinite(values[j]) && values[j] >= 0, "Invalid mixed replay priority=" << values[j] << " key=" << keys[j]);
+                priorities[keys[j] % parts_.size()].push_back(values[j]);
+            }
+            std::vector<size_t> active;
+            for (size_t i = 0; i < parts_.size(); ++i) if (!grouped[i].empty()) active.push_back(i);
+            // 複数の組を更新するときは全組の世代を先に検査する。検査後の上書きでは世代が進み、通常の stale 判定に入る。
+            if (active.size() > 1) {
+                std::optional<size_t> opaque;
+                for (size_t j = 0; j < active.size(); ++j) {
+                    auto i = active[j];
+                    const auto validator = std::dynamic_pointer_cast<ReplayPriorityKeyValidator>(parts_[i].replay);
+                    if (!validator || !validator->TryValidatePriorityKeys(grouped[i])) {
+                        ANET_CHECK_MSG(!opaque, "Mixed replay part=" << i << " requires key validation for cross-part priority updates");
+                        opaque = j;
+                    }
+                }
+                // 自身で検査と適用を行う組が1つなら、その組の失敗が他の組に残らないよう先に渡す。
+                if (opaque) std::swap(active.front(), active[*opaque]);
+            }
+            ReplayPriorityUpdateResult result;
+            int64_t applied = 0, stale = 0;
+            for (auto i : active) {
+                auto updated = parts_[i].replay->UpdatePriorities(grouped[i], priorities[i]);
+                applied += updated.applied_count;
+                stale += updated.stale_count;
+                if (i == primary_index_) result = updated;
+            }
+            // Actorとの比較はPushを受ける組の診断。適用・失効件数には全組を数える。
+            result.applied_count = applied;
+            result.stale_count = stale;
+            return result;
+        }
+    private:
+        std::vector<std::vector<int64_t>> SplitPriorityKeys(std::span<const int64_t> keys) const
+        {
+            std::vector<std::vector<int64_t>> grouped(parts_.size());
+            for (auto key : keys) {
+                ANET_CHECK_MSG(key >= 0, "Invalid mixed replay key=" << key);
+                grouped[key % parts_.size()].push_back(key / static_cast<int64_t>(parts_.size()));
+            }
+            return grouped;
+        }
+        void EncodePartKeys(ExperienceSamples& batch, int64_t i, int64_t count) const
+        {
+            const auto n = static_cast<int64_t>(parts_.size());
+            ANET_CHECK_MSG(batch.replay_item_keys.defined() && batch.replay_item_keys.device().is_cpu()
+                && batch.replay_item_keys.scalar_type() == torch::kInt64 && batch.replay_item_keys.dim() == 1
+                && batch.replay_item_keys.size(0) == count, "Mixed replay part=" << i << " incompatible field=replay_item_keys");
+            auto keys = batch.replay_item_keys.contiguous().clone();
+            auto* raw = keys.data_ptr<int64_t>();
+            for (int64_t row = 0; row < count; ++row) {
+                ANET_CHECK_MSG(raw[row] >= 0 && raw[row] <= (INT64_MAX - i) / n, "Mixed replay key overflow: part=" << i << " key=" << raw[row]);
+                raw[row] = raw[row] * n + i;
+            }
+            batch.replay_item_keys = std::move(keys);
+            batch.replay_index = torch::full({count}, i, torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU));
+        }
+    private:
+        std::vector<MixedReplayPart> parts_;
+        int64_t primary_index_;
+        mutable std::mutex count_mutex_;
+        std::vector<int64_t> counts_;
+    };
+
+    std::shared_ptr<MixedReplayBuffer> CreateMixedReplayBuffer(std::vector<MixedReplayPart> parts)
+    {
+        ANET_CHECK_MSG(!parts.empty(), "Mixed replay parts=0; expected at least 1");
+        for (size_t i = 0; i < parts.size(); ++i) {
+            ANET_CHECK_MSG(parts[i].replay, "Mixed replay part=" << i << " has no replay");
+            ANET_CHECK_MSG(parts[i].count >= 0, "Mixed replay part=" << i << " count=" << parts[i].count << "; expected >= 0");
+        }
+        const auto receivers = std::ranges::count(parts, true, &MixedReplayPart::receives_push);
+        ANET_CHECK_MSG(receivers == 1, "Mixed replay Push destinations=" << receivers << "; expected 1");
+        auto primary = std::ranges::find(parts, true, &MixedReplayPart::receives_push) - parts.begin();
+        for (size_t i = 0; i < parts.size(); ++i) {
+            ANET_CHECK_MSG(HasSameEpisodeSpec(parts[primary].replay->GetSampleObsSpecs(), parts[i].replay->GetSampleObsSpecs()),
+                "Mixed replay part=" << i << " incompatible observation spec");
+        }
+        return std::make_shared<MixedReplayBufferImpl>(std::move(parts), primary);
+    }
+
+    TopEpisodeMemory::TopEpisodeMemory(std::shared_ptr<EpisodeLaneController> destination, int64_t slots,
+        int component, Notification notify)
+        : destination_(std::move(destination)), component_(component), notify_(std::move(notify))
+    {
+        ANET_CHECK_MSG(destination_ && slots > 0 && component >= 0, "Invalid episode memory: slots=" << slots << " component=" << component);
+        slots_.resize(slots);
+    }
+
+    std::optional<TopEpisodeMemory::Admission> TopEpisodeMemory::Select(const Entry& entry)
+    {
+        std::lock_guard lock(mutex_);
+        // 全体と写せる末尾の順位は同じ在庫に対して比較し、コピーで順位が落ちた場合を数える。
+        const auto rank = [&](double score) {
+            if (score <= 0) return slots_.size();
+            return static_cast<size_t>(std::ranges::count_if(slots_, [&](const auto& slot) {
+                return slot && slot->entry.suffix_reward_sum > score;
+            }));
+        };
+        if (rank(entry.episode_reward_sum) < rank(entry.suffix_reward_sum)) ++stats_.rank_lost;
+        if (rank(entry.suffix_reward_sum) == slots_.size()) return std::nullopt;
+        auto target = std::ranges::find_if(slots_, [](const auto& s) { return !s; });
+        if (target == slots_.end()) {
+            target = std::ranges::min_element(slots_, {}, [](const auto& s) {
+                return std::pair{s->entry.suffix_reward_sum, s->order};
+            });
+        }
+        return Admission{.slot = target - slots_.begin(), .entry = entry,
+            .replaced = *target ? std::optional((*target)->entry) : std::nullopt};
+    }
+
+    void TopEpisodeMemory::Store(const Admission& admission, const EpisodeExperience& episode, float gamma)
+    {
+        ANET_PROFILE_FUNC();
+        const auto rewards = episode.step_rewards.select(1, component_).to(torch::kCPU).contiguous();
+        const auto count = rewards.numel();
+        auto discounted = torch::empty({count}, rewards.options());
+        auto* values = discounted.data_ptr<float>();
+        const auto* step = rewards.const_data_ptr<float>();
+        double total = 0;
+        for (int64_t i = count; i-- > 0;) {
+            total = step[i] + gamma * total;
+            values[i] = static_cast<float>(total);
+        }
+        // 格納が成功してから順位表を確定し、ロックを外した後で利用側へ通知する。
+        destination_->ReplaceLane(admission.slot, episode, {{kReturnKey, discounted}});
+        {
+            std::lock_guard lock(mutex_);
+            auto& slot = slots_.at(admission.slot);
+            if (slot) ++stats_.replaced;
+            else ++stats_.count;
+            slot = Slot{.entry = admission.entry, .order = ++sequence_};
+            stats_.min_return = stats_.max_return = admission.entry.suffix_reward_sum;
+            for (const auto& other : slots_) {
+                if (!other) continue;
+                stats_.min_return = std::min(stats_.min_return, other->entry.suffix_reward_sum);
+                stats_.max_return = std::max(stats_.max_return, other->entry.suffix_reward_sum);
+            }
+        }
+        if (notify_) notify_(admission);
+    }
+
+    TopEpisodeMemory::Stats TopEpisodeMemory::GetStats() const
+    {
+        std::lock_guard lock(mutex_);
+        return stats_;
+    }
+
+    class EpisodeCapturingReplayBuffer final : public ReplayDelegate<ReplayBuffer> {
+    public:
+        EpisodeCapturingReplayBuffer(std::shared_ptr<ReplayBuffer> source, std::shared_ptr<TopEpisodeMemory> memory,
+            int64_t lanes, int64_t source_capacity, int64_t max_length, int component, bool include_truncated)
+            : ReplayDelegate(std::move(source)), source_(std::dynamic_pointer_cast<EpisodeLaneController>(primary_)),
+              memory_(std::move(memory)), source_capacity_(source_capacity), limit_(std::min(max_length, source_capacity)),
+              component_(component), include_truncated_(include_truncated)
+        {
+            ANET_CHECK_MSG(source_ && memory_ && limit_ > 0 && lanes > 0 && component >= 0,
+                "Invalid capturing replay: lanes=" << lanes << " max_length=" << max_length);
+            lanes_.resize(lanes);
+        }
+    public:
+        void Push(const BatchExperience& batch, std::span<const float> gammas) override
+        {
+            ANET_PROFILE_FUNC();
+            std::lock_guard lock(push_mutex_);
+            const auto count = static_cast<int64_t>(lanes_.size());
+            ANET_CHECK_MSG(batch.reward.defined() && (batch.reward.dim() == 1 || batch.reward.dim() == 2)
+                && batch.reward.size(0) == count && component_ < (batch.reward.dim() == 1 ? 1 : batch.reward.size(1))
+                && component_ < static_cast<int64_t>(gammas.size()) && batch.next_state.done.numel() == count
+                && batch.next_state.truncated.numel() == count, "Episode capture batch does not match lanes=" << count << " component=" << component_);
+            primary_->Push(batch, gammas);
+            const auto rewards = (batch.reward.dim() == 1 ? batch.reward : batch.reward.select(1, component_)).to(torch::kCPU).contiguous();
+            const auto done = batch.next_state.done.to(torch::kCPU).contiguous();
+            const auto truncated = batch.next_state.truncated.to(torch::kCPU).contiguous();
+            const auto* step = rewards.const_data_ptr<float>();
+            const auto* ended = done.const_data_ptr<bool>();
+            const auto* cut = truncated.const_data_ptr<bool>();
+            for (size_t i = 0; i < lanes_.size(); ++i) {
+                auto& lane = lanes_[i];
+                lane.total += step[i];
+                lane.suffix += step[i];
+                lane.rewards.push_back(step[i]);
+                // 打ち切り直後には、元の ring の最後の1枠をリセット前の観測が使う。
+                const auto retained = std::min(limit_, source_capacity_ - static_cast<int>(cut[i]));
+                while (static_cast<int64_t>(lane.rewards.size()) > retained) {
+                    lane.suffix -= lane.rewards.front();
+                    lane.rewards.pop_front();
+                }
+                if (!ended[i] && !cut[i]) continue;
+                if (!cut[i] || include_truncated_) {
+                    auto admission = memory_->Select({.source_lane = static_cast<int64_t>(i), .episode_count = lane.number,
+                        .episode_reward_sum = lane.total, .suffix_reward_sum = lane.suffix});
+                    if (admission) memory_->Store(*admission, source_->ExportLastEpisode(i, limit_), gammas[component_]);
+                }
+                ++lane.number;
+                lane.total = lane.suffix = 0;
+                lane.rewards.clear();
+            }
+        }
+    private:
+        struct Lane {
+            int64_t number = 1;
+            double total = 0, suffix = 0;
+            std::deque<float> rewards;
+        };
+    private:
+        std::shared_ptr<EpisodeLaneController> source_;
+        std::shared_ptr<TopEpisodeMemory> memory_;
+        int64_t source_capacity_, limit_;
+        int component_;
+        bool include_truncated_;
+        std::vector<Lane> lanes_;
+        std::mutex push_mutex_;
+    };
+
+    std::shared_ptr<ReplayBuffer> CreateEpisodeCapturingReplayBuffer(std::shared_ptr<ReplayBuffer> source,
+        std::shared_ptr<TopEpisodeMemory> memory, int64_t lanes, int64_t source_lane_capacity,
+        int64_t max_length, int component, bool include_truncated)
+    {
+        return std::make_shared<EpisodeCapturingReplayBuffer>(std::move(source), std::move(memory), lanes,
+            source_lane_capacity, max_length, component, include_truncated);
+    }
+
+} // namespace anet::rl
 
 std::shared_ptr<ReplayBuffer> anet::rl::CreateReplayBuffer(
     const ReplayBufferConfig& config, const EnvSpec& env_spec, int64_t num_envs,

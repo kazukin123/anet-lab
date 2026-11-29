@@ -186,6 +186,7 @@ namespace anet::rl::dqn {
         // grad/loss/td
         std::optional<GradientNoiseMetrics> grad_noise;
         torch::Tensor grad_norm_tensor;
+        torch::Tensor top_episode_loss, top_episode_active;
         torch::Tensor skip_metrics;
         mutable torch::Tensor skip_metrics_cpu;
         std::optional<float> grad_norm;
@@ -309,6 +310,7 @@ namespace anet::rl::dqn {
         torch::Tensor td;
         torch::Tensor k_mean;
         torch::Tensor kmax_mean;
+        torch::Tensor diagnostic_loss;
     };
 
     struct PerPriorityUpdateInfo {
@@ -558,6 +560,11 @@ namespace anet::rl::dqn {
         std::shared_ptr<ActionPolicy> target_policy_;
         NetworkModel& model_;
         std::shared_ptr<anet::SpecForwarder> sample_perception_;
+        std::shared_ptr<anet::rl::TopEpisodeMemory> top_episode_memory_;
+        std::shared_ptr<anet::rl::ReplayBuffer> top_episode_replay_;
+        std::shared_ptr<anet::rl::MixedReplayBuffer> mixed_replay_;
+        std::optional<anet::ProfiledValue<int>> top_episode_count_;
+        std::optional<anet::ProfiledValue<float>> top_episode_weight_;
         std::shared_ptr<anet::rl::ReplayBuffer> replay_buffer_;
         std::unique_ptr<torch::optim::Optimizer> optimizer_;
         std::unique_ptr<torch::optim::Optimizer> intrinsic_optimizer_;

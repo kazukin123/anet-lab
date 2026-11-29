@@ -48,6 +48,7 @@ TEST_CASE("ExperienceSamples transfers and visits every populated field in order
     samples.window.truncated = torch::tensor({11.0f});
     samples.window.next_obs.Set(kObservationKey, torch::tensor({12.0f}));
     samples.replay_item_keys = torch::tensor({13}, torch::kInt64);
+    samples.replay_index = torch::tensor({19}, torch::kInt64);
     samples.is_weights = torch::tensor({14.0f});
     samples.per_priority_sources = torch::tensor({15}, torch::kInt8);
     samples.info.Set("auxiliary", torch::tensor({16.0f}));
@@ -59,10 +60,11 @@ TEST_CASE("ExperienceSamples transfers and visits every populated field in order
     std::vector<float> values;
     transferred.ForEachTensor([&](const torch::Tensor& tensor) {
         values.push_back(tensor.item<float>());
-        const bool metadata = values.size() == 13 || values.size() == 15;
+        const bool metadata = values.size() == 13 || values.size() == 14 || values.size() == 16;
         CHECK(tensor.device() == (metadata ? torch::Device(torch::kCPU) : device));
     });
-    CHECK(values == (std::vector<float>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}));
+    CHECK(values == (std::vector<float>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 19, 14, 15, 16, 17, 18}));
+    CHECK(transferred.replay_index.scalar_type() == torch::kInt64);
     CHECK(transferred.replay_item_keys.scalar_type() == torch::kInt64);
     CHECK(transferred.per_priority_sources.scalar_type() == torch::kInt8);
     CHECK(transferred.ToString().find("target_returns") != std::string::npos);
@@ -74,7 +76,7 @@ TEST_CASE("ExperienceSamples string describes every field including undefined fi
     const auto text = samples.ToString();
     for (const auto* field : {"obs", "actions", "target_returns", "next_state.next_obs", "next_state.terminals",
         "n_steps", "window.lengths", "window.max_lengths", "window.returns", "window.terminals", "window.truncated",
-        "window.next_obs", "replay_item_keys", "is_weights", "per_priority_sources", "info",
+        "window.next_obs", "replay_item_keys", "replay_index", "is_weights", "per_priority_sources", "info",
         "sampled_rewards", "sampled_window_rewards"}) {
         CAPTURE(field);
         CHECK(text.find(field) != std::string::npos);
@@ -500,7 +502,7 @@ bool WaitForFlag(const std::atomic<bool>& flag, std::chrono::milliseconds timeou
     return flag.load();
 }
 
-class BlockingReplayBuffer final : public rl::ReplayBuffer {
+class BlockingReplayBuffer : public rl::ReplayBuffer {
 public:
     explicit BlockingReplayBuffer(bool block_first_sample = false, bool block_second_sample = true)
         : block_first_sample(block_first_sample)
@@ -1015,6 +1017,336 @@ TEST_CASE("Replay recomputes only the scheduled reward component", "[rfd0121][re
     config.window_rule.reset();
     config.reward_component_count = 0;
     CHECK_THROWS_WITH(MakeBuffer(config, 1), Catch::Matchers::ContainsSubstring("component"));
+}
+
+TEST_CASE("Mixed replay checks return shape after both child samplers succeed", "[rfd0201][replay_buffer]")
+{
+    struct TwoReturns final : BlockingReplayBuffer {
+        void Sample(rl::ExperienceSamples& out, int64_t count, float beta, std::span<const float> gammas) const override
+        {
+            BlockingReplayBuffer::Sample(out, count, beta, gammas);
+            out.target_returns = torch::zeros({count, 2});
+        }
+    };
+    auto one = std::make_shared<BlockingReplayBuffer>();
+    auto two = std::make_shared<TwoReturns>();
+    auto mixed = rl::CreateMixedReplayBuffer({{.replay = one, .count = 1, .receives_push = true},
+        {.replay = two, .count = 1, .receives_push = false}});
+    rl::ExperienceSamples samples;
+    CHECK_THROWS_WITH(mixed->Sample(samples, 2, 0, std::array{0.99f}),
+        Catch::Matchers::ContainsSubstring("part=1") && Catch::Matchers::ContainsSubstring("target_returns"));
+}
+
+TEST_CASE("Mixed replay routes diagnostic keys and validates every priority group before applying updates", "[rfd0201][replay_buffer]")
+{
+    auto first = MakeBuffer(MakeConfig(24), 1);
+    auto second = MakeBuffer(MakeConfig(24), 1);
+    auto mixed = rl::CreateMixedReplayBuffer({{.replay = first.rb, .count = 1, .receives_push = false},
+        {.replay = second.rb, .count = 1, .receives_push = true}});
+    const std::array gammas{0.99f};
+    for (int t = 0; t < 12; ++t) {
+        auto batch = MakeBatch({float(t)}, {float(t + 1)}, {1}, {false}, {false}, {t == 0});
+        first.rb->Push(batch, gammas);
+        mixed->Push(batch, gammas);
+    }
+    rl::ExperienceSamples samples;
+    mixed->Sample(samples, 2, 0.4f, gammas);
+    const auto left = samples.replay_item_keys[0].item<int64_t>();
+    const auto right = samples.replay_item_keys[1].item<int64_t>();
+    auto before = first.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL);
+    CHECK_THROWS(mixed->UpdatePriorities({left, right + 2 * 24}, {100, 64}));
+    CHECK(first.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+    CHECK(mixed->UpdatePriorities({left, right}, {100, 64}).applied_count == 2);
+    before = first.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL);
+    anet::RandomGenerator random(201);
+    REQUIRE(mixed->SampleUniqueUniform(samples, 1, random, gammas));
+    const auto check_primary = [&](const rl::ExperienceSamples& diagnostic) {
+        CHECK(diagnostic.replay_index[0].item<int64_t>() == 1);
+        const auto key = diagnostic.replay_item_keys[0].item<int64_t>();
+        REQUIRE(key % 2 == 1);
+        CHECK(mixed->UpdatePriorities({key}, {128}).applied_count == 1);
+        CHECK(first.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+    };
+    check_primary(samples);
+    const auto probe = mixed->ProbeSamplingHistory({.unsampled_batch_size = 1, .sampled_batch_size = 1}, &random, gammas);
+    REQUIRE(probe.unsampled);
+    REQUIRE(probe.sampled);
+    check_primary(*probe.unsampled);
+    check_primary(*probe.sampled);
+}
+
+TEST_CASE("Priority preflight follows capture and nested replay wrappers", "[rfd0201][replay_buffer]")
+{
+    struct OpaqueReplay final : BlockingReplayBuffer, rl::EpisodeLaneController {
+        rl::EpisodeExperience ExportLastEpisode(int64_t, int64_t) const override { FAIL("unexpected export"); return {}; }
+        void ReplaceLane(int64_t, const rl::EpisodeExperience&, const anet::TensorDict&) override { FAIL("unexpected replacement"); }
+        rl::ReplayPriorityUpdateResult UpdatePriorities(const std::vector<int64_t>& keys, const std::vector<float>&) override
+        {
+            for (auto key : keys) if (key != 1) throw std::invalid_argument("invalid opaque key");
+            committed += keys.size();
+            return {.applied_count = static_cast<int64_t>(keys.size())};
+        }
+
+        size_t committed = 0;
+    };
+    const bool nested = GENERATE(false, true);
+    auto native = MakeBuffer(MakeConfig(24), 1);
+    const auto memory = std::make_shared<rl::TopEpisodeMemory>(
+        std::dynamic_pointer_cast<rl::EpisodeLaneController>(native.rb), 1, 0, nullptr);
+    auto custom = std::make_shared<OpaqueReplay>();
+    custom->sample_obs_specs = native.rb->GetSampleObsSpecs();
+    std::shared_ptr<rl::ReplayBuffer> wrapped = rl::CreateEpisodeCapturingReplayBuffer(custom, memory, 1, 24, 8, 0, false);
+    if (nested) wrapped = rl::CreateMixedReplayBuffer({{.replay = wrapped, .count = 1, .receives_push = true}});
+    const auto mixed = rl::CreateMixedReplayBuffer({{.replay = native.rb, .count = 1, .receives_push = true},
+        {.replay = wrapped, .count = 1, .receives_push = false}});
+    const std::array gammas{0.99f};
+    for (int t = 0; t < 8; ++t) mixed->Push(MakeBatch({float(t)}, {float(t + 1)}, {1}, {false}, {false}, {t == 0}), gammas);
+    // 独自の子は自身の Update 内で検査する。通常の非復元抽選から、もう一方の有効キーを得る。
+    rl::ExperienceSamples diagnostic;
+    anet::RandomGenerator random(201);
+    REQUIRE(mixed->SampleUniqueUniform(diagnostic, 1, random, gammas));
+    const auto native_key = diagnostic.replay_item_keys[0].item<int64_t>();
+    const auto before = native.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL);
+    CHECK_THROWS(mixed->UpdatePriorities({native_key, 5}, {64, 32}));
+    CHECK(native.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+    CHECK_THROWS(mixed->UpdatePriorities({native_key + 48, 3}, {64, 32}));
+    CHECK(custom->committed == 0);
+    CHECK(mixed->UpdatePriorities({native_key, 3}, {64, 32}).applied_count == 2);
+    CHECK(custom->committed == 1);
+    CHECK(native.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL) > before);
+}
+
+TEST_CASE("Mixed replay rejects incompatible sampled return and info fields", "[rfd0201][replay_buffer][mixed_replay]")
+{
+    constexpr char kInfoKey[] = "example";
+    const int mismatch = GENERATE(0, 1, 2);
+    auto config = MakeConfig(16, 2, 0.9f, 1, rl::ReplaySamplerType::UNIFORM);
+    config.reward_component_count = mismatch == 0 ? 1 : 2;
+    config.needs_return_recompute = mismatch == 0 ? std::vector<bool>{false} : std::vector<bool>{false, true};
+    const auto left = MakeBuffer(config, 1);
+    config.reward_component_count = 2;
+    config.needs_return_recompute = mismatch == 1 ? std::vector<bool>{true, false} : std::vector<bool>{false, true};
+    const auto right = MakeBuffer(config, 1);
+    auto mixed = rl::CreateMixedReplayBuffer({{.replay = left.rb, .count = 1, .receives_push = true}, {.replay = right.rb, .count = 1, .receives_push = false}});
+    const std::array gamma{0.9f, 0.8f};
+    for (int t = 0; t < 6; ++t) {
+        auto experience = MakeBatch({float(t)}, {float(t + 1)}, {1}, {false}, {false}, {t == 0},
+            false, anet::TensorDict{{kInfoKey, torch::ones({1, 1})}});
+        if (mismatch != 0) experience.reward = torch::ones({1, 2});
+        left.rb->Push(experience, std::span(gamma).first(mismatch == 0 ? 1 : 2));
+        experience.reward = torch::ones({1, 2});
+        if (mismatch == 2) experience.action = std::make_shared<rl::BatchActionInfo>(
+            torch::zeros({1}, torch::kInt64), anet::TensorDict{{kInfoKey, torch::ones({1, 2})}});
+        right.rb->Push(experience, gamma);
+    }
+    rl::ExperienceSamples samples;
+    const auto field = mismatch == 0 ? "gammas" : (mismatch == 1 ? "needs_return_recompute" : "info.example");
+    CHECK_THROWS_WITH(mixed->Sample(samples, 2, 0, std::span(gamma).first(mismatch == 0 ? 1 : 2)),
+        Catch::Matchers::ContainsSubstring("part=1") && Catch::Matchers::ContainsSubstring(field));
+}
+
+TEST_CASE("Episode admission ranks copied rewards and replaces the oldest minimum", "[rfd0201][replay_buffer][top_episode]")
+{
+    const auto destination = MakeBuffer(MakeConfig(24, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM), 2);
+    const auto source = MakeBuffer(MakeConfig(16), 1);
+    const auto lane = std::dynamic_pointer_cast<rl::EpisodeLaneController>(destination.rb);
+    std::vector<rl::TopEpisodeMemory::Admission> events;
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(lane, 2, 0, [&](const auto& e) { events.push_back(e); });
+    auto capture = rl::CreateEpisodeCapturingReplayBuffer(source.rb, memory, 1, 16, 2, 0, false);
+    const auto push = [&](const std::vector<float>& rewards, bool truncated = false) {
+        for (size_t i = 0; i < rewards.size(); ++i) {
+            const bool last = i + 1 == rewards.size();
+            capture->Push(MakeBatch({float(i)}, {float(i + 1)}, {rewards[i]},
+                {last && !truncated}, {last && truncated}, {i == 0}), std::array{0.997f});
+        }
+    };
+    push({0});
+    push({-1});
+    push({9}, true);
+    REQUIRE(events.empty());
+    push({5});
+    push({5});
+    push({10, -1, -1});
+    REQUIRE(events.size() == 2);
+    CHECK(memory->GetStats().rank_lost == 1);
+    push({5});
+    REQUIRE(events.size() == 3);
+    const auto& last = events.back();
+    CHECK(last.slot == 0);
+    REQUIRE(last.replaced);
+    CHECK(last.entry.episode_count == 7);
+    CHECK(last.replaced->episode_count == 4);
+    CHECK(memory->GetStats().replaced == 1);
+    CHECK(memory->GetStats().count == 2);
+}
+
+TEST_CASE("Episode capture exports only admissions and numbers each training lane", "[rfd0201][replay_buffer][top_episode]")
+{
+    struct CountingSource : BlockingReplayBuffer, rl::EpisodeLaneController {
+        explicit CountingSource(std::shared_ptr<rl::ReplayBuffer> real)
+            : replay(std::move(real)), lanes(std::dynamic_pointer_cast<rl::EpisodeLaneController>(replay)) {}
+
+        void Push(const rl::BatchExperience& batch, std::span<const float> gammas) override {
+            replay->Push(batch, gammas);
+        }
+        rl::EpisodeExperience ExportLastEpisode(int64_t lane, int64_t limit) const override {
+            ++exports;
+            return lanes->ExportLastEpisode(lane, limit);
+        }
+        void ReplaceLane(int64_t lane, const rl::EpisodeExperience& episode, const anet::TensorDict& info) override {
+            lanes->ReplaceLane(lane, episode, info);
+        }
+
+        std::shared_ptr<rl::ReplayBuffer> replay;
+        std::shared_ptr<rl::EpisodeLaneController> lanes;
+        mutable int exports = 0;
+    };
+    const auto config = MakeConfig(32, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM);
+    const auto source = std::make_shared<CountingSource>(MakeBuffer(config, 2).rb);
+    const auto destination = MakeBuffer(config, 1);
+    std::vector<rl::TopEpisodeMemory::Admission> events;
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(
+        std::dynamic_pointer_cast<rl::EpisodeLaneController>(destination.rb), 1, 0, [&](const auto& entry) {
+            CHECK(destination.rb->Size() > 0);
+            events.push_back(entry);
+        });
+    auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 2, 16, 2, 0, false);
+    const auto push = [&](std::vector<float> rewards, std::vector<bool> ends, std::vector<bool> cuts,
+                          std::vector<bool> starts) {
+        capture->Push(MakeBatch({1, 2}, {3, 4}, rewards, ends, cuts, starts), std::array{0.997f});
+    };
+    push({5, 0}, {true, true}, {false, false}, {true, true});
+    REQUIRE(source->exports == 1);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].entry.source_lane == 0);
+    CHECK(events[0].entry.episode_count == 1);
+    CHECK(events[0].slot == 0);
+    push({10, 20}, {false, false}, {false, true}, {true, true});
+    push({-1, 0}, {false, true}, {false, false}, {false, true});
+    push({-1, 0}, {true, true}, {false, false}, {false, true});
+    CHECK(memory->GetStats().rank_lost == 1);
+    CHECK(source->exports == 1);
+    push({0, 6}, {true, true}, {false, false}, {true, true});
+    REQUIRE(source->exports == 2);
+    REQUIRE(events.size() == 2);
+    const auto& admitted = events.back();
+    CHECK(admitted.slot == 0);
+    CHECK(admitted.entry.source_lane == 1);
+    CHECK(admitted.entry.episode_count == 5);
+    CHECK(admitted.entry.episode_reward_sum == 6);
+    CHECK(admitted.entry.suffix_reward_sum == 6);
+    REQUIRE(admitted.replaced);
+    CHECK(admitted.replaced->source_lane == 0);
+    CHECK(admitted.replaced->episode_count == 1);
+}
+
+TEST_CASE("Mixed replay delegates shortage and priorities to their source", "[rfd0201][replay_buffer][mixed_replay]")
+{
+    const auto primary = MakeBuffer(MakeConfig(24), 1);
+    const auto secondary = MakeBuffer(MakeConfig(24, 1, 0.99f, 1, rl::ReplaySamplerType::UNIFORM), 1);
+    // 受け先を2番目に置いて、組順と優先度更新の取り違えを検出する。
+    auto mixed = rl::CreateMixedReplayBuffer({{.replay = secondary.rb, .count = 2, .receives_push = false}, {.replay = primary.rb, .count = 2, .receives_push = true}});
+    const std::array gamma{0.99f};
+    for (int t = 0; t < 8; ++t) mixed->Push(MakeBatch({float(t)}, {float(t + 1)}, {1}, {false}, {false}, {t == 0}), gamma);
+    REQUIRE(mixed->Size() == primary.rb->Size());
+    REQUIRE(secondary.rb->Size() == 0);
+    rl::ExperienceSamples samples;
+    mixed->Sample(samples, 4, 0.4f, gamma);
+    CHECK(torch::equal(samples.replay_index, torch::ones({4}, torch::kInt64)));
+    for (int t = 0; t < 5; ++t) secondary.rb->Push(MakeBatch({float(20 + t)}, {float(21 + t)}, {1}, {false}, {false}, {t == 0}), gamma);
+    mixed->Sample(samples, 4, 0.4f, gamma);
+    CHECK(torch::equal(samples.replay_index, torch::tensor({0, 0, 1, 1}, torch::kInt64)));
+    CHECK(samples.obs.At(kVectorKey)[0].item<float>() >= 20);
+    CHECK(samples.obs.At(kVectorKey)[2].item<float>() < 20);
+    CHECK(samples.is_weights[0].item<float>() == 1);
+    const auto total = primary.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL).value();
+    CHECK(mixed->UpdatePriorities({samples.replay_item_keys[0].item<int64_t>()}, {144}).applied_count == 0);
+    CHECK(primary.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL).value() == total);
+    CHECK(mixed->UpdatePriorities({samples.replay_item_keys[2].item<int64_t>()}, {144}).applied_count == 1);
+    CHECK(primary.rb->GetScalar(rl::ReplayBuffer::PER_TOTAL).value() > total);
+    mixed->SetSampleCounts(std::array<int64_t, 2>{0, 4});
+    mixed->Sample(samples, 4, 0.4f, gamma);
+    CHECK(torch::equal(samples.replay_index, torch::ones({4}, torch::kInt64)));
+    CHECK_THROWS(mixed->SetSampleCounts(std::array<int64_t, 1>{4}));
+    CHECK_THROWS(mixed->SetSampleCounts(std::array<int64_t, 2>{-1, 5}));
+    CHECK_THROWS(mixed->Sample(samples, 3, 0.4f, gamma));
+    CHECK_THROWS(rl::CreateMixedReplayBuffer({}));
+    CHECK_THROWS(rl::CreateMixedReplayBuffer({{.replay = nullptr, .count = 1, .receives_push = true}}));
+    CHECK_THROWS(rl::CreateMixedReplayBuffer({{.replay = primary.rb, .count = -1, .receives_push = true}}));
+    CHECK_THROWS(rl::CreateMixedReplayBuffer({{.replay = primary.rb, .count = 1, .receives_push = false}}));
+    CHECK_THROWS(rl::CreateMixedReplayBuffer({{.replay = primary.rb, .count = 1, .receives_push = true}, {.replay = secondary.rb, .count = 1, .receives_push = true}}));
+    const auto stacked = MakeBuffer(MakeConfig(24, 1, 0.99f, 3), 1);
+    CHECK_THROWS(rl::CreateMixedReplayBuffer({{.replay = primary.rb, .count = 1, .receives_push = true}, {.replay = stacked.rb, .count = 1, .receives_push = false}}));
+}
+
+TEST_CASE("Copied episode rows match replay through true terminals and truncations", "[rfd0201][replay_buffer][top_episode]")
+{
+    const int ending = GENERATE(0, 1, 2); // 真の終端、打ち切り、両方。
+    const int max_length = GENERATE(5, 4);
+    auto config = MakeConfig(24, 3, 0.997f, 2, rl::ReplaySamplerType::UNIFORM);
+    config.reward_component_count = 2;
+    config.needs_return_recompute = {false, true};
+    const auto destination = MakeBuffer(config, 1);
+    auto lane = std::dynamic_pointer_cast<rl::EpisodeLaneController>(destination.rb);
+    REQUIRE(lane);
+    std::vector<rl::TopEpisodeMemory::Admission> accepted;
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(lane, 1, 0,
+        [&](const auto& admission) { accepted.push_back(admission); });
+    const std::array gammas{0.997f, 0.75f};
+    anet::RandomGenerator random(201);
+    for (int episode = 1; episode <= 2; ++episode) {
+        const auto source = MakeBuffer(config, 1);
+        auto capture = rl::CreateEpisodeCapturingReplayBuffer(source.rb, memory, 1, 24, max_length, 0, true);
+        // 現在観測を固定し、リセット前の次観測と報酬を入れ替えの前後で変える。
+        for (int t = 0; t < 5; ++t) {
+            const bool last = t == 4;
+            auto batch = MakeBatch({float(t)}, {last ? float(700 * episode) : float(t + 1)}, {0},
+                {last && ending != 1}, {last && ending != 0}, {t == 0});
+            batch.action->GetAction().fill_((t + episode) % 2);
+            batch.reward = torch::tensor({{float(episode * (t + 1)), float(-t)}});
+            capture->Push(batch, gammas);
+        }
+        REQUIRE(accepted.size() == episode);
+        CHECK(accepted.back().entry.suffix_reward_sum == (max_length == 5 ? 15 : 14) * episode);
+        // Replay 本体でも最後の遷移が抽選可能になるまで、別エピソードの観測で進める。
+        for (int t = 0; t < 4; ++t) {
+            auto batch = MakeBatch({float(100 + t)}, {float(101 + t)}, {0}, {false}, {false}, {t == 0});
+            batch.reward = torch::zeros({1, 2});
+            source.rb->Push(batch, gammas);
+        }
+        rl::ExperienceSamples original, copied;
+        REQUIRE(source.rb->SampleUniqueUniform(original, source.rb->Size(), random, gammas));
+        REQUIRE(destination.rb->SampleUniqueUniform(copied, destination.rb->Size(), random, gammas));
+        const int first = max_length == 5 ? 0 : 2;
+        REQUIRE(copied.actions.size(0) == 5 - first);
+        std::set<int> seen;
+        for (int64_t row = 0; row < copied.actions.size(0); ++row) {
+            const int t = copied.obs.At(kVectorKey)[row].flatten()[-1].item<int>();
+            CAPTURE(ending, episode, max_length, t);
+            REQUIRE(t >= first);
+            REQUIRE(t < 5);
+            REQUIRE(seen.insert(t).second);
+            const auto matches = original.obs.At(kVectorKey).flatten(1).select(1, -1).eq(t).nonzero();
+            REQUIRE(matches.numel() == 1);
+            const auto from = matches.item<int64_t>();
+            CHECK(torch::equal(original.obs.At(kVectorKey)[from], copied.obs.At(kVectorKey)[row]));
+            CHECK(torch::equal(original.actions[from], copied.actions[row]));
+            CHECK(torch::equal(original.target_returns[from], copied.target_returns[row]));
+            CHECK(torch::equal(original.n_steps[from], copied.n_steps[row]));
+            CHECK(torch::equal(original.next_state.terminals[from], copied.next_state.terminals[row]));
+            CHECK(torch::equal(original.next_state.truncated[from], copied.next_state.truncated[row]));
+            if (!original.next_state.terminals[from].item<bool>()) {
+                const auto next = copied.next_state.next_obs.At(kVectorKey)[row];
+                CHECK(torch::equal(original.next_state.next_obs.At(kVectorKey)[from], next));
+                if (original.next_state.truncated[from].item<bool>()) CHECK(next.flatten()[-1].item<int>() == 700 * episode);
+            }
+            double discounted = 0;
+            for (int i = t; i < 5; ++i) discounted += std::pow(double(gammas[0]), i - t) * episode * (i + 1);
+            CHECK(copied.info.At(rl::TopEpisodeMemory::kReturnKey)[row].item<float>() == Catch::Approx(discounted));
+        }
+        CHECK(seen.count(4) == 1);
+    }
+    CHECK(memory->GetStats().replaced == 1);
 }
 
 TEST_CASE("Replay windows retain episode boundaries through ring wrap and transfer", "[replay_buffer][rfd0098]")
