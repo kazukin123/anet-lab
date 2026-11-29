@@ -228,4 +228,5 @@ docs/memo 直下の RFD のうち、どの課題の rfd からも指されない
 
 | ID | 起票日 | 課題 |
 |---|---|---|
+| [issue-20261115-657248](issue-20261115-657248.md) | 2026-11-15 | 既存のソースと設定を、最新の規約（include の順・クラス宣言の区切り・関数名の形など）に合わせてまとめて点検し直す |
 | [issue-20261115-b02db6](issue-20261115-b02db6.md) | 2026-11-15 | RND の Head の出力次元 intrinsic.rnd.output_dim が rnd の直下にあり、Head の初期値 intrinsic.rnd.head.init.* と置き場が分かれている |
