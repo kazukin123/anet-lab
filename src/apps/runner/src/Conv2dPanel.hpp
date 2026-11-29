@@ -15,8 +15,7 @@
 #include "anet/config.hpp"
 #include "anet/image.hpp"
 
-class Conv2dPanel final : public anet::rl::gui::Panel, public anet::rl::gui::TraceFollower
-{
+class Conv2dPanel final : public anet::rl::gui::Panel, public anet::rl::gui::TraceFollower {
 public:
     struct Config : public anet::Config {
         anet::rl::Conv2dVisualizerConfig conv2d;
