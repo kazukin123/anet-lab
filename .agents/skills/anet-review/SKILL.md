@@ -1,11 +1,11 @@
 ---
 name: anet-review
-description: Send anet-lab artifacts (files changed in this conversation, a RFD, an implementation plan, or given paths) to the review agent anet-review-agent with a request built per docs/process/protocol.md section 2, then save its raw response and show the user a plain Japanese explanation of it, and stop. Continues the same review agent when the same target is resubmitted in the conversation. Offers a fix-and-re-review action when fixes are needed; edits only after the user selects it. Use only when the user invokes $anet-review or /anet-review, optionally with RFD or plan filenames and file or directory paths.
+description: Send anet-lab artifacts (files changed in this conversation, a RFD, an implementation plan, or given paths) to the review agent anet-review-agent with a request built per docs/process/protocol.md section 2, then save its raw response and show the user a plain Japanese explanation of it. Continues the same review agent when the same target is resubmitted in the conversation. Offers a fix-and-re-review action when fixes are needed and waits for the user's choice before editing. Use only when the user invokes $anet-review or /anet-review, optionally with RFD or plan filenames and file or directory paths.
 ---
 
 # ANET Review
 
-成果物を、レビューエージェント（`anet-review-agent`）のレビューに出す。対象を決め、依頼を組み立て、呼び、応答を示して止まる。
+成果物を、レビューエージェント（`anet-review-agent`）のレビューに出す。対象を決め、依頼を組み立て、応答を示す。修正・再レビューを提案したら、開発者の回答を待つ。
 観点は `docs/quality/`、依頼と応答の形は `docs/process/protocol.md` の 2 節と 3.1 節、ユーザーへ示す文言の書き方は同じ文書の 3.3 節、成果物ごとの観点と入力元は `docs/process/registry.md` が持つ。本書は、それらを書き写さない。
 
 ## 禁止事項
@@ -152,14 +152,11 @@ description: Send anet-lab artifacts (files changed in this conversation, a RFD,
 
 ### 次の操作を選んでもらう
 
-レビュー結果の説明は、そのターンの最終メッセージに置く。問いより前の途中の文にしない。結果を読んでから選べるようにするためである。
+レビュー結果の説明は、そのターンの最終メッセージに残す。
 
 直す必要がある指摘が 1 件以上あれば、「指摘を修正して再レビュー」を先頭に、「今はしない」を次に置いて聞く。範囲外の検出だけなら、この問いは出さない。
 
-聞く手段は [anet-prepare-commit](../anet-prepare-commit/SKILL.md) の「ステージ」の節と同じにし、その節の出力をレビュー結果の説明、問いを上の選択肢に読み替える。
-
-- Claude Code は、`mcp__ccd_turn__wrap_up` があれば `ask` と `actions` で聞き、説明を最終メッセージにする。無ければ、最終メッセージの末尾に問いと選択肢を 1 行で書く。`AskUserQuestion` は使わない。
-- Codex は、`request_user_input_async` で聞いてから、説明を最終メッセージとして書いて応答を終える。
+聞く手段は [anet-prepare-commit](../anet-prepare-commit/SKILL.md) の「ステージ」の節と同じにし、その節の出力をレビュー結果の説明、問いを上の選択肢に読み替える。Codex で質問への回答を待てる場合は、説明を先に示し、回答までターンを開いたまま待つ。
 
 明示的な回答が来るまで、修正も再レビューも始めない。「今はしない」か別の話が返ったら、実行せずにそれへ応じる。
 
@@ -172,4 +169,4 @@ description: Send anet-lab artifacts (files changed in this conversation, a RFD,
 1. 今回の指摘をまとめて修正する。読み方や方針をユーザーが選ぶ必要のある指摘は、先に尋ね、明示的な回答までその判断に依存する修正を待つ。範囲外の検出は修正対象に含めない。
 2. 変更に必要な検証と自己点検を行い、結果を記録する。
 3. 本スキルの 2 と 3 に従い、修正後の差分と検証結果で依頼を更新し、同じレビューエージェントに続けて依頼する。続けて依頼できないときの扱いも 3 に従う。
-4. 応答を本節のとおり示す。まだ指摘があれば、もう一度同じ選択肢を出して止まる。最初の選択を、以後の修正・再レビューを自動で繰り返す了承にはしない。
+4. 応答を本節のとおり示す。まだ指摘があれば、「次の操作を選んでもらう」に従って改めて回答を待つ。最初の選択を、以後の修正・再レビューを自動で繰り返す了承にはしない。
