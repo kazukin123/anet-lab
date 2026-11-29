@@ -83,6 +83,8 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 - `dmfb_47b_scr_ctl`（2026-11-01。DropMerge の TempoRL（scratch 第 1 弾）と、対照の新旧の差の探索履歴）の実効設定では、DropMerge の batch size は 256、replay ratio は 1.0 だった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、メタデータ・参照 Run；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DefaultDQNAgent.learner.replay_batch_size = 256`・`DefaultDQNAgent.learner.replay_ratio = 1.0`）。
 - DropMerge の TempoRL の対照の実効設定では、main_feature の初期値に torch の既定を指定した block も、SN を指定した block も無かった → 詳しくは [重みの初期値](../methods/weight_init.md)（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、参照 Run）。
 
+- RFD0201 は設計段階で、DropMerge の局の得点・手数・終了理由を既存終端行に残し、学習 lane と `episode_count` で Learner の採用行と照合する予定である。両行とも VERBOSE を使う（出典: [上位エピソード記憶と SIL の設計](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」）。
+
 ### 外の事例
 
 なし

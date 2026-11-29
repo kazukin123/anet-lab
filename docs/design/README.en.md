@@ -1,4 +1,4 @@
-<!-- translated-from: README.jp.md blob:d4e6d0b1d4fa09ef1e3b8efd485cf341ee03f0ad date:2026-11-29 progress:chapter 2/4 -->
+<!-- translated-from: README.jp.md blob:20211266cc0984c647476ff1b2f7316e809818c5 date:2026-11-29 progress:done -->
 # ANET Documentation
 
 > Primary perspective: overall structure (guide to documents organized by function and workflow)
@@ -60,9 +60,10 @@ The design guides are divided by functional category. Within each document, the 
 |---:|---|---|---|
 | 100 | [Runtime Infrastructure and Configuration](100_runtime_and_configuration.en.md) | Startup, configuration resolution, Run construction, lifecycle | Framework developers |
 | 110 | [Agents and Learning](110_agents_and_learning.en.md) | Shared contracts and ownership for Agent, Actor, and Learner | Agent and framework developers |
+| 115 | [Shared Components for Policy-Based Learning (Japanese)](115_on_policy_learning.jp.md) | Action distributions, advantage estimation, and Head composition | Agent and framework developers |
 | 120 | [Environments](120_environments.en.md) | Env, BatchEnv, Reset, Step, Env implementations | Env and framework developers |
 | 130 | [Neural Networks](130_neural_networks.en.md) | NetworkModel, modules, forward, optimizer | NN and Agent developers |
-| 135 | [Forwarder and Perception](135_forwarder_and_perception.en.md) | Observation specs, shared transformation interface | Agent and framework developers |
+| 135 | [Forwarder and Perception](135_forwarder_and_perception.en.md) | Observation specs, per-request transformations, and Actor and ReplayBuffer histories | Agent and framework developers |
 | 140 | [Observability](140_observability.en.md) | Event, Observer, metrics, visualization, profiling | Framework and analysis feature developers |
 | 150 | [ReplayBuffer](150_replay_buffer.en.md) | Experience, N-step, PER, transfer, prefetch | Agent and performance developers |
 | 160 | [Applications and Tools](160_applications_and_tools.en.md) | Runner GUI, Metrics Viewer, supporting tools | Application developers |
@@ -77,8 +78,9 @@ These specifications describe component structure, configuration, data structure
 | 210 | [Metrics Viewer](210_metrics_viewer.en.md) | Ingestion, cache DB, range queries, rendering, configuration, dependencies | Metrics Viewer developers |
 | 212 | [RND Novelty and Intrinsic Rewards](212_rnd_lifelong_novelty.en.md) | Basic concepts, algorithm background, scoring, reward composition, implementation, configuration, and metrics | Users studying exploration and Agent developers |
 | 214 | [Extrinsic and Intrinsic Value Decomposition](214_value_decomposition.en.md) | Reward components, heads, combination and TBO, learning, diagnostics, and persistence | DQN Agent and exploration method developers |
-| 216 | [Top Episode Memory and SIL](216_top_episode_memory.en.md) | Admission and replacement, replay mixing, lower-bound loss, and matching end records (RFD0201 design) | DQN Agent developers and experiment users |
+| 216 | [Top Episode Memory and SIL](216_top_episode_memory.en.md) | Admission and replacement, replay mixing, lower-bound loss, and matching end records. **Planned. Configuration keys are not available yet** (RFD0201) | DQN Agent developers and experiment users |
 | 220 | [Atari Env (ALE Integration)](220_atari_env.en.md) | AtariEnv, ALE configuration key contracts, preprocessing, presets, AtariView | Env developers and Atari experiment users |
+| 230 | [PPO Agents (Japanese)](230_ppo_agents.jp.md) | PPOAgent, shared and separate networks, rollouts and updates, configuration, and metrics | PPO Agent developers and users learning policy-based methods |
 
 ## 4. Related Documents
 

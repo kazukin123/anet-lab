@@ -23,6 +23,8 @@ updated: 2026-11-29
 
 - 見積もり（Run では未確認）: RFD0201 の既定（更新のバッチ 256 行のうち 32 行を、上位エピソード記憶から一様に引く）を Montezuma の n-step 10 の構成（replay ratio 4、バッチ 256、Replay 2,097,152 遷移・128 lane）に当てると、Replay の遷移は Replay にいる間に平均 3.5 回（上位エピソード記憶なしなら 4 回）引かれる。上位エピソード記憶を 1 ゲームの平均の長さ（44・45 の 1,077・2,229 step）のエピソード 16 本（約 1.7 万〜3.6 万遷移）とすると、その遷移は Replay の遷移の 8〜17 倍の頻度で引かれ、18M exp step 残れば 1 遷移あたり約 250〜520 回になる。引く件数は、下限の損失が働いているか（G が Q を上回るか）に依らない（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.3・§6.1 の D3・D14；[44 の設定](../../../experiments/default-dqn/atari/config/run_20261121-211321_mz_g99ne_n10_rr4_s1.txt)、`DefaultDQNAgent.learner.replay_ratio`・`replay_batch_size`・`replay_capacity`）。
 
+- 上位エピソード記憶の採用を調べる設計では、Atari・DropMerge の終端行と Learner の採用行（ともに VERBOSE）を学習 lane・`episode_count` で照合する。採用行の全体と末尾の報酬和から分かるのはコピーで失った正味の報酬までであり、報酬が出た時刻や部屋は分からない。設定とログの実例は実装時に追記する（出典: [216 上位エピソード記憶と SIL](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」）。
+
 ### 外の事例
 
 - Montezuma の比較では、自己模倣に探索報酬と複数ステップの更新を組み合わせた群が最高点だった。 → 詳しくは [Montezuma’s Revenge](../subjects/montezuma_revenge.md)（出典: [自己模倣の調査](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、§3）。
@@ -46,7 +48,7 @@ updated: 2026-11-29
 - DropMerge に RFD0201 の下限の損失を当てると、上位として選ばれたエピソードは運のよかった回に偏り、その遷移の外的の Q を期待値より高く引き上げる偏りが、Montezuma より強く出るのではないか。 状態: 未検証
   - 支える事実: (1) SIL 本体・Tang・GEM の下限の理論は決定的な環境を前提にし、1 本の軌跡の収益を下限に使うと、遷移の確率性で収益の分散が大きいときに偏りが入ると指摘されている。記憶して下限を最大化する The Brute は、sticky actions を入れると 5 ゲームすべてで大きく下がった（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、6.1・6.2）。 (2) RFD0201 のグリルの材料は、上位を選ぶと同じ道の中でも運のよかった回を選ぶと書く。対策は、試してから考えるものとして入れていない（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§3 の入れないもの・§14 の 2026-11-28 の会話）。 (3) `dmfb_47b_scr_ctl`（2026-11-01）の実効設定では、`DropMergeEnv.drop_noise` は 0.01、外的の γ は 0.997 だった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、参照 Run；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DropMergeEnv.drop_noise`・`DefaultDQNAgent.learner.gamma`）。
   - 合わない事実: SAIL は sticky actions のある条件でも AL-DQN に対する改善を保った（改善の幅は sticky なしより小さい）（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、6.3）。
-  - 条件の違い: Montezuma の確率性は sticky actions で、報酬はまれである。DropMerge は合体ごとに点が積まれ（[RFD0085](../../../memo/0085_dropmerge_eval_score_axes_10rfd.md)、2. 現状）、落とす位置にノイズが入る。RFD0201 の目的と受入は Montezuma の n-step 10 の構成で、DropMerge は対象に入っていない（[上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§1・§3）。DropMerge に SIL を当てた記録は無い。
+  - 条件の違い: Montezuma の確率性は sticky actions で、報酬はまれである。DropMerge は合体ごとに点が積まれ（[RFD0085](../../../memo/0085_dropmerge_eval_score_axes_10rfd.md)、2. 現状）、落とす位置にノイズが入る。RFD0201 の学習効果の比較は Montezuma の n-step 10 の構成で行う。DropMerge は終了理由・得点・手数を採用行と照合する受入の対象である（[上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§8・§11）。DropMerge に SIL を当てた記録は無い。
   - 確かめ方: DropMerge で SIL を有効にした Run を流し、上位エピソード記憶に入ったエピソードの外的報酬の和と、同じ時点の Greedy の評価の平均点を並べる。上位エピソード記憶から引いた遷移の Q̄_ext と G の差が、学習が進んでも縮まらずに残るかを見る（新しい Run が要る）。
   - 出どころ: AI（開発者の質問を起点、2026-11-29）
 

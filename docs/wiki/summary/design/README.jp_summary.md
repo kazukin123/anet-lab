@@ -9,13 +9,13 @@ concepts:
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 # ANET ドキュメント
 
 ## 元の材料
 
-[ANET ドキュメント](../../../design/README.jp.md) blob:66411560a61cbe444474f1b3b40e7022aa538295
+[ANET ドキュメント](../../../design/README.jp.md) blob:20211266cc0984c647476ff1b2f7316e809818c5
 
 ## 要点
 
@@ -31,6 +31,7 @@ updated: 2026-11-28
 
 - 文書番号は 10 刻みを基本とし、後から文書を挿入できる余地を残します。`0xx` は全体概要・利用・開発環境、`1xx` はフレームワーク共通設計、`2xx` は具象実装の仕様を表します。ファイル名の `.jp.md` は日本語版を表し、英語版は同じ番号・基底名の `.en.md` として追加します。
 - 機能カテゴリ別設計ガイドに 115「方策ベースの学習の共通部品」（行動の分布、advantage の推定、Head の合成。Agent・フレームワーク開発者向け）がある。
+- 216「上位エピソード記憶と SIL」は設計段階のページで、索引にも設定キーがまだ使用できないと明記している。
 - 具象実装仕様に 230「PPO 系 Agent」（PPOAgent、Network の共有と分離、rollout と更新、設定、メトリクス。PPO 系 Agent 開発者と方策ベースの手法を学ぶ利用者向け）がある。
 
 ## 主要な概念
