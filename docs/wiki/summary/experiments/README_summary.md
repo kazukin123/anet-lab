@@ -1,18 +1,18 @@
 ---
-title: ハイパーパラメータ探索記録
+title: 実験記録
 page_kind: サマリ
 material: "[[docs/experiments/README.md|README]]"
 material_kind: 実験記録
 concepts:
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
-updated: 2026-11-28
+updated: 2026-11-30
 ---
-# ハイパーパラメータ探索記録
+# 実験記録
 
 ## 元の材料
 
-[ハイパーパラメータ探索記録](../../../experiments/README.md) blob:980f99c1d53fa41626ce2817d9acd387a940b3bd
+[実験記録](../../../experiments/README.md) blob:4c6e1dfa9975308dd0dc7c75bf10b45285f1bced
 
 ## 要点
 

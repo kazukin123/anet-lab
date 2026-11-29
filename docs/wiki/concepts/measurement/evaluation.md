@@ -14,7 +14,7 @@ aliases:
   - IQM
   - 信頼区間
 description: 1 ゲーム 2 seed で確認できるのは観測した方策どうしの差とその幅までである。BTR の公開 CSV では学習中の最良値が最後の 10 回の平均をゲームの中央値で 1.15 倍上回った。
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 # 評価と比較の条件
 
@@ -68,8 +68,8 @@ updated: 2026-11-28
 - 同じ Atari 方策の固定重みを使う 100 ゲーム × 5 回の HNS 変動係数は name_this_game 0.46%、double_dunk 0.47%、qbert 1.36%、battle_zone 4.32%、phoenix 5.26%。同じゲーム数でもセッション平均の精度は揃わない（出典: [実時間優先の Atari-5 記録](../../../experiments/default-dqn/atari/2026-09-21_realtime-profile-atari5.md)、探索ブロック 01）。
 - qbert 20M の旧 NN と Pool4 の各 2 本では ε=0.01 の群内の差が 0〜5M の 49〜74% から 18〜20M の 8〜25% へ縮んだ。序盤の群間差は複製幅の内側で、終盤は基準の低い方も Pool4 の高い方を上回った（出典: [実時間優先の Atari-5 記録](../../../experiments/default-dqn/atari/2026-09-21_realtime-profile-atari5.md)、探索ブロック 03）。
 - 報告は、成功軌跡を探す評価、学習済み方策を初期状態から評価する試行、説明を生成する試行で、成果の単位・復帰を含む環境操作数・反復の単位を揃えて比較するよう整理した（出典: [探索を補助する LLM に何を渡すか](../../../../reports/survey/llm_rl_exploration_information_2026-11-07.md)、§6〜7）。
-- Run 比較の再検討には、実効設定、到達 step と停止理由、比較時点、seed 数、同一重みからの分岐、決定論設定を残す。設定反映が無効だった結果は適用効果の根拠から外す（出典: [ハイパーパラメータ探索記録](../../../experiments/README.md)、記録上の正本・状態と確度）。
-- 同じ seed 集合は環境初期化条件を揃えるのに使えるが、乱数消費や NN が異なる QR と IQN の学習軌跡は揃わない。実効設定と予算を先に照合し、終盤窓・到達時間・失敗数・seed 間の幅を比べる（出典: [DefaultDQNAgent ハイパーパラメータ探索](../../../experiments/default-dqn/README.md)、アルゴリズム比較ではseedより先に実効設定を揃える）。
+- Run 比較の再検討には、実効設定、到達 step と停止理由、比較時点、seed 数、同一重みからの分岐、決定論設定を残す。設定反映が無効だった結果は適用効果の根拠から外す（出典: [実験記録](../../../experiments/README.md)、記録上の正本・状態と確度）。
+- 同じ seed 集合は環境初期化条件を揃えるのに使えるが、乱数消費や NN が異なる QR と IQN の学習軌跡は揃わない。実効設定と予算を先に照合し、終盤窓・到達時間・失敗数・seed 間の幅を比べる（出典: [DefaultDQNAgent 実験記録](../../../experiments/default-dqn/README.md)、アルゴリズム比較ではseedより先に実効設定を揃える）。
 - Breakout の128環境ではゲーム完了時だけ値が入る `game_score_mean` の97.1%が単独完了の素点だった。毎 step 確定する `lives_mean` とは平均の分母が違う（出典: [Atari ベースライン定義 探索履歴](../../../experiments/default-dqn/atari/2026-08-17_baseline.md)、冒頭の計測条件。Run: `run_20260825-002524`）。
 - Qbert の同じ重みで行動固定を外すと、評価の平均点が上がっても第八面の突破率はほとんど動かなかった。 → 詳しくは [Qbert](../subjects/qbert.md)（出典: [qbert の行動固定を評価時だけ外す比較（PRD104 段0）](../../../experiments/default-dqn/atari/2026-10-29_temporl-auxiliary-only-stage0.md)、現時点のまとめ・追加評価）。
 - 学習中の評価と別走行を比べるには、保存した重みと評価時点が一致するかを確かめる。 → 詳しくは [Montezuma’s Revenge](../subjects/montezuma_revenge.md)（出典: [Montezuma's Revenge の RND（サンプル効率優先・30M）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-se-30m.md)、現時点のまとめ）。

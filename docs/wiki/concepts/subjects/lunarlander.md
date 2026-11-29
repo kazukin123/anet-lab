@@ -6,7 +6,7 @@ aliases:
   - ll
   - ホバリング
 description: 同条件の 3 seed では、ホバリングを抜ける時期に QR と IQN で明確な差はなかった。持続的に T180 に達したのは QR が 1 本、IQN が 3 本だった。
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 # LunarLander
 
@@ -47,7 +47,7 @@ TempoRL の学習中の繰り返しと評価時のスキップは分けて比べ
 - NoisyNet（V/A ストリームの FC と Head の射影）について: QR の matched 3-seed で、spatial UQE への上乗せも ε の置き換えも、1.5M〜2.0M の policy reward 平均（134.0 / 127.3）が OFF（145.1）の seed の幅（96.6〜199.4）に収まった。σ と probe の指標は学習とともに縮んだ（出典: [2026-10-06_noisynet.md](../../../experiments/default-dqn/lunarlander/2026-10-06_noisynet.md)、現時点のまとめ・対応する探索ブロック）。
 - TempoRL（スキップ、J=4）について: IQN＋Munchausen の 3 seed・2M で、評価 policy 報酬の Run 全体の平均は無効 21、分離×遮断 122、分離×合算 137、包含×遮断 96。分離×合算は 3 seed とも約 1.0〜1.1M で評価の EMA が 200 に届いた（無効は 3 seed 中 1 seed だけ）。これを受けて 2026-10-26 から LunarLander の既定を有効（分離×合算）にし、無効の Run は CLI で `run.$=run.@munch` を渡す（出典: [0098_temporl_skip_policy_10rfd.md](../../../memo/0098_temporl_skip_policy_10rfd.md)、§7「段 2 の結果」・§6 の 21）。
 - TempoRL 第二弾の段 2 について: 合算の基準に対して分割・`kmax`・学習側のスキップ長の ε-greedy を同じビルドの 3 seed・2M で比べ、評価 policy 報酬の Run 全体の平均は合算 135／113／125、分割 148／133／98、`kmax` 141／135／134、ε-greedy 150／104／84。3 腕とも基準以上だが上回る腕は無く、LunarLander の既定は据え置き。基準は `[greedy]` session を足した分、10/26 の同 seed の Run（131／143／138）と値が違う（出典: [2026-10-28_temporl-split-kmax-epsilon.md](../../../experiments/default-dqn/lunarlander/2026-10-28_temporl-split-kmax-epsilon.md)、現時点のまとめ 1・5・探索ブロック 01・02。Run: run_20261028-131118_t103_ll_mrg_s1 ほか 11 本）。
-- LunarLander は低い実験コストを利用して、IQN・UQE・Replay や learner の τ 本数の動作確認、仮説生成、回帰確認に使う。DropMerge の採否はその環境の Run で判断する（出典: [DefaultDQNAgent / LunarLander 探索記録](../../../experiments/default-dqn/lunarlander/README.md)、探索環境としての位置付け）。
+- LunarLander は低い実験コストを利用して、IQN・UQE・Replay や learner の τ 本数の動作確認、仮説生成、回帰確認に使う。DropMerge の採否はその環境の Run で判断する（出典: [DefaultDQNAgent / LunarLander 実験記録](../../../experiments/default-dqn/lunarlander/README.md)、探索環境としての位置付け）。
 - current τ の本数を減らしたときの loss や勾配の低下には、IQN loss の集約方法も効く。 → 詳しくは[τ配置とIQN比較](../methods/tau_sampling.md)。（出典: [IQN導入とQR比較の探索履歴](../../../experiments/default-dqn/lunarlander/2026-08-08_iqn.md)、現時点のまとめ。Run: `run_20260809-010602_ll_iqn_ctau32`）。
 - 合算条件の再実行を含めると通常のばらつきが広く、kmax 条件の優位とは判定できなかった。 → 詳しくは[評価と比較の条件](../measurement/evaluation.md)。（出典: [TempoRL 第二弾の段 2（分割・k_max の重み・スキップ長の ε-greedy）、LunarLander 探索履歴](../../../experiments/default-dqn/lunarlander/2026-10-28_temporl-split-kmax-epsilon.md)、現時点のまとめ。Run: `run_20261028-131118_t103_ll_mrg_s1`・`run_20261028-135410_t103_ll_kmx_s1`）。
 - predictor の周期リセットで bonus は持続したが、終盤評価の改善は確認できなかった。 → 詳しくは[内的報酬による探索の比較](../methods/intrinsic_novelty.md)。（出典: [RNDの害の確認とpredictorの周期リセット](../../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md)、現時点のまとめ。Run: `run_20261108-061056_ll_rnd_s1`・`run_20261108-125542_ll_rnd_rs50k_s1`）。

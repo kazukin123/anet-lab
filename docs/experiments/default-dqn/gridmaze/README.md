@@ -1,4 +1,4 @@
-# DefaultDQNAgent / GridMaze 探索記録
+# DefaultDQNAgent / GridMaze 実験記録
 
 GridMaze の DefaultDQNAgent 系 Run に関する探索索引です。TempoRL の段の結果のうち、PRD の検証節に書いたもの（[PRD098](../../../memo/0098_temporl_skip_policy_10rfd.md) §7 の段 1、[第三弾](../../../memo/0183_temporl_skip_followups_10rfd.md) §7 の段 0）はそちらが正本です。
 

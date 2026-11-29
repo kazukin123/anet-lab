@@ -1,4 +1,4 @@
-# ImageClsAgent / ImageCls 探索記録
+# ImageClsAgent / ImageCls 実験記録
 
 ImageCls（Food-101）の ImageClsAgent の Run に関する探索索引です。
 

@@ -1,17 +1,17 @@
 ---
-title: ImageClsAgent / ImageCls 探索記録
+title: ImageClsAgent / ImageCls 実験記録
 page_kind: サマリ
 material: "[[docs/experiments/image-cls/imagecls/README.md|image-cls/imagecls/README]]"
 material_kind: 実験記録
 concepts:
   - "[[docs/wiki/concepts/subjects/imagecls.md|ImageCls]]"
-updated: 2026-11-28
+updated: 2026-11-30
 ---
-# ImageClsAgent / ImageCls 探索記録
+# ImageClsAgent / ImageCls 実験記録
 
 ## 元の材料
 
-[ImageClsAgent / ImageCls 探索記録](../../../../../experiments/image-cls/imagecls/README.md) blob:8a06960353efd94d7b2515c91183bacee9b6904c
+[ImageClsAgent / ImageCls 実験記録](../../../../../experiments/image-cls/imagecls/README.md) blob:72bc5f13dcd1ee1edea9cefa296bf2cb0d6d0d84
 
 ## 要点
 

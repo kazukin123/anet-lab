@@ -1,4 +1,4 @@
-# DefaultDQNAgent / LunarLander 探索記録
+# DefaultDQNAgent / LunarLander 実験記録
 
 LunarLander の DefaultDQNAgent 系 Run に関する探索索引です。
 

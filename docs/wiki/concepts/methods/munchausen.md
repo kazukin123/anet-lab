@@ -11,7 +11,7 @@ aliases:
   - log π
   - ma0.7
 description: Munchausen は RND を使わない Breakout と DropMerge では系列で最大の単独の上乗せだったが、RND を足した Montezuma では、有効にした Run が Greedy の 2500 点にほとんど届かなかった。Montezuma の比較は組ごとに 1 本で、無効の群は Double DQN も有効にした 2 変数の比較である。
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 # Munchausen RL
 
@@ -32,7 +32,7 @@ Munchausen（M-DQN・M-IQN）と RND などの内的報酬を組んだ論文・�
 - Munchausen（τ0.03、α0.9、clip −1、Double DQN OFF）について: IQNの100M checkpointの評価専用Runで、Eval1 1,524→1,796（+18%）、Greedy 1,572→1,831（+16%）。2 seedの差は1〜2%。QR51ではGreedyのNEETは消えたが、UQEでの利得はseedで+4% / −7%に割れた（[Atari からのフィードバック](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md) 探索ブロック01・04）（出典: [2026-10-01_atari-feedback.md](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、現時点のまとめ・対応する探索ブロック）。
 - Munchausen α 0.7（B1024/RR1の230Mから）について: 次状態のエントロピーが0.835→0.935に上がり、Qの1位と2位の差は−13%、NoisyNetで行動が変わる割合は8.6%→11.0%、Qの水準は+4.6%になったが、60Mでは評価に差が出なかった（評価専用Runで−0.6%、約1.4σ）（出典: [2026-10-15_gradient-noise-batch.md](../../../experiments/default-dqn/dropmerge/2026-10-15_gradient-noise-batch.md)、探索ブロック15 探索結果・考察。Run: run_20261022-064721_dmfb_45e_42j_ma0.7）。
 - Munchausen の bonus と γ × soft gap を足した 1 step あたりの正味の項は、soft gap を記録した 3 本で 90–100M に −0.037〜−0.045 で、全窓で負だった。「毎 step の加点で生き延びるほど得になり NEET を生む」という仮説は否定された。当時の分析の −0.125〜−0.004 は学習ステップの窓で切った値で、上は経験数の窓で引き直した値である（出典: [2026-10-01_atari-feedback.md](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、探索ブロック04 探索結果・考察・判断更新。Run は探索ブロック04の4本: run_20261003-000810_dmfb_munch / run_20261003-235455_dmfb_munch_s2 / run_20261003-081944_dmfb_qr_munch / run_20261003-160717_dmfb_qr_munch_s2）。
-- Munchausen の温度 τ は Q 値差を基準に効く。報酬尺度が違う環境への適用では 36_agent_munchausen の 03_clip_ratio と 04_bonus_mean を確認し、その環境の Run で採否を決める（出典: [DefaultDQNAgent ハイパーパラメータ探索](../../../experiments/default-dqn/README.md)、Munchausenの温度と別Envへの適用）。
+- Munchausen の温度 τ は Q 値差を基準に効く。報酬尺度が違う環境への適用では 36_agent_munchausen の 03_clip_ratio と 04_bonus_mean を確認し、その環境の Run で採否を決める（出典: [DefaultDQNAgent 実験記録](../../../experiments/default-dqn/README.md)、Munchausenの温度と別Envへの適用）。
 
 ### 外の事例
 

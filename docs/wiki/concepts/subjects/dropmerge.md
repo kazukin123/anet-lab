@@ -7,7 +7,7 @@ aliases:
   - Suika
   - NEET
 description: IQNとQR51の順位はUQE評価とGreedy評価で逆転した。NoisyNetへの探索置換はNEETを抑えたが、batch増加の学習側の上乗せの大部分はノイズ感度の差だった。TempoRLのscratch（分離×合算、1本）はGreedyで無効の対照の下で、新ビルドの対照は旧ビルドより30M以降に低いが、決定的モードでは新旧のexeの学習系列が30Mまで一致した。
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 # DropMerge
 
@@ -70,9 +70,9 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 - 評価で時間切れの瞬間に置ける列が無かった割合は、どの Run でもほぼ 0 だった。NoDropTimeout の終局は投了ではなく NEET である（出典: [0163_dropmerge_neet_diagnostics_10rfd.md](../../../memo/0163_dropmerge_neet_diagnostics_10rfd.md)、§2）。
 - 割引は Agent の step 単位で掛かる（γ0.997、n-step 1）。use_instant_drop = true では DROP の 1 step は落とした果物が着地するまで物理を進め、NOOP の 1 step は 1 フレームしか進めないが、割引はどちらも 1 回である（出典: [0167_smdp_transition_duration_10rfd.md](../../../memo/0167_smdp_transition_duration_10rfd.md)、§1）。
 - IQN+M・n-step 1・RR1・soft 更新の基準から hard 更新・n-step 3・RR4+SN のどれかに変えた 3 腕は、どれも Q の差（h 空間）が基準の約 2〜3 倍に開き、NOOP の差が 0 付近から上へ寄って長考型の NEET が深まった（出典: [2026-10-01_atari-feedback.md](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、探索ブロック07 考察。Run: run_20261006-033243_dmfb_19_nstep3 / run_20261006-135602_dmfb_20_rr4sn）。
-- use_instant_drop=true でも NOOP 一回で物理が 1 frame 進む。stack 4 の grid、直前行動と timeout の観測は、動いている間だけ待つ行動を表現できる。この分析単独では方策の獲得を判定できない（出典: [DefaultDQNAgent / DropMerge 探索記録](../../../experiments/default-dqn/dropmerge/README.md)、NOOP中の物理進行）。
-- cy07 の 175〜200M は NoLegal EMA が Eval1 約46.7%、Eval2 約45.2%、SpawnBlocked 約37〜39%。UQE の選択は risk-tail score も使うので、Mean の順位と選択表示が違うだけでは不具合と判定できない（出典: [DefaultDQNAgent / DropMerge 探索記録](../../../experiments/default-dqn/dropmerge/README.md)、高度NEETとQ値の読み方・NoLegalDropを長期で読むための補助観測）。
-- Phase 2 は詰み盤面の終端裁定を扱う。投了に直接報酬を与える変更ではなく、未静止時には裁定まで NOOP の維持も必要になる。no_drop_timeout_on_candidate がほぼゼロなら大量の誤分類を示す根拠は弱い（出典: [DefaultDQNAgent / DropMerge 探索記録](../../../experiments/default-dqn/dropmerge/README.md)、終端分類と投了学習を分ける）。
+- use_instant_drop=true でも NOOP 一回で物理が 1 frame 進む。stack 4 の grid、直前行動と timeout の観測は、動いている間だけ待つ行動を表現できる。この分析単独では方策の獲得を判定できない（出典: [DefaultDQNAgent / DropMerge 実験記録](../../../experiments/default-dqn/dropmerge/README.md)、NOOP中の物理進行）。
+- cy07 の 175〜200M は NoLegal EMA が Eval1 約46.7%、Eval2 約45.2%、SpawnBlocked 約37〜39%。UQE の選択は risk-tail score も使うので、Mean の順位と選択表示が違うだけでは不具合と判定できない（出典: [DefaultDQNAgent / DropMerge 実験記録](../../../experiments/default-dqn/dropmerge/README.md)、高度NEETとQ値の読み方・NoLegalDropを長期で読むための補助観測）。
+- Phase 2 は詰み盤面の終端裁定を扱う。投了に直接報酬を与える変更ではなく、未静止時には裁定まで NOOP の維持も必要になる。no_drop_timeout_on_candidate がほぼゼロなら大量の誤分類を示す根拠は弱い（出典: [DefaultDQNAgent / DropMerge 実験記録](../../../experiments/default-dqn/dropmerge/README.md)、終端分類と投了学習を分ける）。
 - 成熟後の分岐で見えた大きな優位は、長い評価窓と再実行の結果をそろえると小さくなった。 → 詳しくは[Replay ratioとlane窓](../methods/replay_ratio_lane_window.md)。（出典: [長期 Run における batch / replay 探索履歴](../../../experiments/default-dqn/dropmerge/2026-07-27_longrun-batch-replay.md)、現時点のまとめ。Run: `run_20260805-115101_apx-ll_cy07`・`run_20260807-162046_apx-ll_cy08_b256`）。
 - NoLegalDrop 導入前の direct_noop の評価では、500 step の上限まで NOOP が続いた例の盤面と Q 値を確認すると、多くはどの列への DROP でも SpawnBlocked になる局面だった（出典: [RFD0005](../../../memo/done/0005_no_legal_drop_10rfd.md)、背景）。
 - NoLegalDrop 導入後に診断を足した100M Run では、学習の「詰み候補での NoDropTimeout」が非ゼロのサンプルは0/267,111、eval2 の NoDropTimeout 19件もすべて候補外だった。いったん塞がってから合法な列が復活した時間は最長29物理フレームだった（出典: [RFD0039](../../../memo/done/0039_dropmerge_nolegal_adjudication_10rfd.md)、再精査による問題の再定義。Run: `run_20260724-221301_imp2-vit128_tgtgreedy`）。

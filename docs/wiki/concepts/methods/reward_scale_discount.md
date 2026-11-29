@@ -11,7 +11,7 @@ aliases:
   - 遷移ごとの割引
   - transition-based discounting
 description: 調査ではDQN系・約200M framesで報酬clipだけを外した整ったA/Bは確認できなかった。DropMergeのγ0.999は100Mで基準とほぼ同点だったが、序盤と中盤の推移は異なった。遷移ごとの割引でエピソード型と継続型を統一する定式化の保証は固定方策の評価と線形近似までだった。
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 # 報酬尺度と割引率
 
@@ -27,7 +27,7 @@ updated: 2026-11-27
 
 - DropMergeのγ0.999は100Mで基準とほぼ同点だったが、序盤と中盤で推移が異なった。（出典: [2026-10-01_atari-feedback.md](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、現時点のまとめ10）。
 - BBF の公式スコア CSV から調査が計算すると、γ と n のアニールの効果の大部分は n のスケジュールによるもので、γ のスケジュールの効果は小さかった。BTR は γ を 0.97 から 0.997 へアニールしても有意差がなかったと報告している（BattleZone の 1 ゲーム）（出典: [reward_scale_discount_survey_2026-09-23.md](../../../../reports/survey/reward_scale_discount_survey_2026-09-23.md)、5.2）。
-- Munchausen の温度は Q 値差を基準に効くので、報酬尺度が違う環境ではその環境の Run で採否を決める → 詳しくは [Munchausen RL](munchausen.md)（出典: [DefaultDQNAgent ハイパーパラメータ探索](../../../experiments/default-dqn/README.md)、Munchausenの温度と別Envへの適用）。
+- Munchausen の温度は Q 値差を基準に効くので、報酬尺度が違う環境ではその環境の Run で採否を決める → 詳しくは [Munchausen RL](munchausen.md)（出典: [DefaultDQNAgent 実験記録](../../../experiments/default-dqn/README.md)、Munchausenの温度と別Envへの適用）。
 - Kung-Fu Master では報酬クリップを外して1/200に縮小するとボスに挑む回数が増えたが、勝ち方は定着しなかった。（出典: [kung_fu_master のボス行きの定着 探索履歴](../../../experiments/default-dqn/atari/2026-10-15_kfm-boss-route.md)、現時点のまとめ・報酬クリップの比較、`run_20261015-210918_kfm_rr1_50m_noclip200_seed1`・`run_20261016-042902_kfm_rr1_50m_noclip200_seed2`）。
 - 有限の軌跡でポテンシャル差を足すと終端の項が残る。調査の検算では、この項が方策に依存する場合の順位保存は保証できず、環境の終了と timeout の境界条件を分けた。（出典: [LLMの採点を報酬へ加えるときの保証と目標切り替え](../../../../reports/survey/llm_reward_shaping_guarantees_2026-11-07.md)、4. 終端と学習中の変化）。
 - Atari の Montezuma の `mz_n10_lr3e4_s1`（2026-11-22。Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen））の実効設定では、報酬クリップあり（`AtariEnv.reward_clip = true`）だった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、目的と比較条件；[run_20261122-174627_mz_n10_lr3e4_s1.txt](../../../experiments/default-dqn/atari/config/run_20261122-174627_mz_n10_lr3e4_s1.txt)、`AtariEnv.reward_clip = true`）。

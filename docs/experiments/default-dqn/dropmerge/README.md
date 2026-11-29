@@ -1,4 +1,4 @@
-# DefaultDQNAgent / DropMerge 探索記録
+# DefaultDQNAgent / DropMerge 実験記録
 
 DropMerge の DefaultDQNAgent 系 Run に関する探索索引です。
 

@@ -1,5 +1,5 @@
 ---
-title: DefaultDQNAgent / LunarLander 探索記録
+title: DefaultDQNAgent / LunarLander 実験記録
 page_kind: サマリ
 material: "[[docs/experiments/default-dqn/lunarlander/README.md|default-dqn/lunarlander/README]]"
 material_kind: 実験記録
@@ -7,13 +7,13 @@ concepts:
   - "[[docs/wiki/concepts/subjects/lunarlander.md|LunarLander]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
-updated: 2026-11-28
+updated: 2026-11-30
 ---
-# DefaultDQNAgent / LunarLander 探索記録
+# DefaultDQNAgent / LunarLander 実験記録
 
 ## 元の材料
 
-[DefaultDQNAgent / LunarLander 探索記録](../../../../../experiments/default-dqn/lunarlander/README.md) blob:ef21fa26a6bc56b6630318f2c8f4d0a63df19367
+[DefaultDQNAgent / LunarLander 実験記録](../../../../../experiments/default-dqn/lunarlander/README.md) blob:486e80a9b41601430344d8841a8e9f5559fef14b
 
 ## 要点
 

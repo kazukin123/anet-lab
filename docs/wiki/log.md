@@ -2063,3 +2063,14 @@
 2026-11-29 query 複数の RB が共有する型や契約は ReplayBuffer 共通の節にまとめる → docs/quality/impl.md（C++ コード）、docs/management/issues/issue-20261115-657248.md（判定: 発言。根拠: 開発者の指示）
 2026-11-29 query EpisodeLaneController を共通節に置く基準は何か → docs/quality/impl.md（C++ コード）、docs/management/issues/issue-20261115-657248.md（提供元・利用先を調べて用途の節に修正。判定: 無い。根拠: なし）
 2026-11-29 query ファイル直下・名前空間直下でコメントが付く宣言を空行で区切りたい → docs/quality/impl.md（C++ コード、項番 86）（判定: 発言。根拠: 開発者の指示）
+2026-11-30 ingest docs/experiments/README.md blob:4c6e1dfa9975308dd0dc7c75bf10b45285f1bced → docs/wiki/summary/experiments/README_summary.md, docs/wiki/concepts/measurement/evaluation.md
+2026-11-30 ingest docs/experiments/default-dqn/README.md blob:4e15ed25df5c5df2e0dac47e88e0614b97c1125d → docs/wiki/summary/experiments/default-dqn/README_summary.md, docs/wiki/concepts/measurement/evaluation.md, docs/wiki/concepts/methods/munchausen.md, docs/wiki/concepts/methods/reward_scale_discount.md
+2026-11-30 ingest docs/experiments/default-dqn/atari/README.md blob:ffe31d445d7a2784f937b00099363b616f3bd915 → docs/wiki/summary/experiments/default-dqn/atari/README_summary.md
+2026-11-30 ingest docs/experiments/default-dqn/dropmerge/README.md blob:0c54266abd73f50cf18c1e87b2e1d9360d557682 → docs/wiki/summary/experiments/default-dqn/dropmerge/README_summary.md, docs/wiki/concepts/methods/temporal_abstraction.md, docs/wiki/concepts/subjects/dropmerge.md
+2026-11-30 ingest docs/experiments/default-dqn/gridmaze/README.md blob:87fc7cf2f1b5d6d23634e374a8be2c59f15a96dd → docs/wiki/summary/experiments/default-dqn/gridmaze/README_summary.md
+2026-11-30 ingest docs/experiments/default-dqn/lunarlander/README.md blob:486e80a9b41601430344d8841a8e9f5559fef14b → docs/wiki/summary/experiments/default-dqn/lunarlander/README_summary.md, docs/wiki/concepts/subjects/lunarlander.md
+2026-11-30 ingest docs/experiments/image-cls/README.md blob:53ddf468f8995bd1bc436022d63012486d05d1c0 → docs/wiki/summary/experiments/image-cls/README_summary.md
+2026-11-30 ingest docs/experiments/image-cls/imagecls/README.md blob:72bc5f13dcd1ee1edea9cefa296bf2cb0d6d0d84 → docs/wiki/summary/experiments/image-cls/imagecls/README_summary.md
+2026-11-30 writeback docs/memo/0210_runner_metrics_core_refactors_10rfd.md blob:7743fb84dd82b33cd4ad4b2aec380994ae36e730 → docs/wiki/summary/rfd/0210_runner_metrics_core_refactors_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
+2026-11-30 writeback docs/memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md blob:f78f1479cb45d1d68acb1b7a9d5a737a7d0181d5 → docs/wiki/summary/rfd/0211_nn_config_env_refactors_and_tool_tests_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
+2026-11-30 writeback docs/memo/0212_dqn_actor_learner_replay_refactors_10rfd.md blob:85c0429602223e044c0ee79f7e299f0c38ac750f → docs/wiki/summary/rfd/0212_dqn_actor_learner_replay_refactors_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）

@@ -1,18 +1,18 @@
 ---
-title: DefaultDQNAgent / GridMaze 探索記録
+title: DefaultDQNAgent / GridMaze 実験記録
 page_kind: サマリ
 material: "[[docs/experiments/default-dqn/gridmaze/README.md|default-dqn/gridmaze/README]]"
 material_kind: 実験記録
 concepts:
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
-updated: 2026-11-28
+updated: 2026-11-30
 ---
-# DefaultDQNAgent / GridMaze 探索記録
+# DefaultDQNAgent / GridMaze 実験記録
 
 ## 元の材料
 
-[DefaultDQNAgent / GridMaze 探索記録](../../../../../experiments/default-dqn/gridmaze/README.md) blob:747096376ae75f55cc9c403645794b5aa56993c5
+[DefaultDQNAgent / GridMaze 実験記録](../../../../../experiments/default-dqn/gridmaze/README.md) blob:87fc7cf2f1b5d6d23634e374a8be2c59f15a96dd
 
 ## 要点
 

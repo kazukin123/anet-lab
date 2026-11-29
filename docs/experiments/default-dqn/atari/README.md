@@ -1,4 +1,4 @@
-﻿# DefaultDQNAgent / Atari 探索記録
+﻿# DefaultDQNAgent / Atari 実験記録
 
 Atari（ALE 直結）の DefaultDQNAgent 系 Run に関する探索索引です。
 

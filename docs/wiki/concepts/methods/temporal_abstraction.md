@@ -13,7 +13,7 @@ aliases:
   - lazy-MDP
   - 遷移ごとの割引
 description: TempoRL は行動とその繰り返し長を学ぶ。LunarLander、qbert、DropMerge には、学習中の繰り返しと評価時のスキップを分けた比較がある。
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 # 行動の時間尺度
 
@@ -147,8 +147,8 @@ LunarLander で見られた利得は、Atari と DropMerge の比較では再現
   - 出どころ: AI（開発者の質問を起点、2026-10-29）
 - DropMerge では、DROP の 1 step が着地まで物理を進めるので同じ列へ続けて落とす意味が無く、続けて待つ得も小さいため、同じ行動を続けて得をする場面が少なく、TempoRL の繰り返しで得るものが少ないのではないか。 状態: 未検証
   - 支える事実: (1) `use_instant_drop = true` では、DROP の 1 step は落とした果物が着地するまで物理を進め、NOOP の 1 step は 1 フレームしか進めない（出典: [0167_smdp_transition_duration_10rfd.md](../../../memo/0167_smdp_transition_duration_10rfd.md)、§1）。 (2) TempoRL（分離×合算、J=10）の Greedy の full は、10M 以降ほぼ毎 step 判断し、判断の率 76〜92%、長さ 1.11〜1.34 だった。Train の平均スキップ長は 3.7〜5.2 だった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、現時点のまとめ 3）。 (3) 同じ Run の Greedy の 50・55・60M の 3 回平均は full 1,033、single 1,145 で、同じ seed の対照の 1,233、1,242 より低かった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、現時点のまとめ 1）。
-  - 合わない事実: (1) NOOP 1 回につき物理が 1 frame 進み、stack 4 の grid、timeout の比、直前の行動の観測から、方策は「動いている間は待ち、落ち着いたら DROP する」技能を表現できる、と探索記録は分析している（出典: [DropMerge の探索記録](../../../experiments/default-dqn/dropmerge/README.md)、NOOP中の物理進行）。
-  - 条件の違い: TempoRL の Run は scratch の 1 本（61M で閉じた）で、Greedy のスキップ長は学習した skip の価値で選んだ長さである。探索記録の待ちの技能は、観測の組から表現できるという分析で、成績の記録ではない。同じ節の、J が大きいぶん序盤の学習を損ねたという見立てとは分けていない。
+  - 合わない事実: (1) NOOP 1 回につき物理が 1 frame 進み、stack 4 の grid、timeout の比、直前の行動の観測から、方策は「動いている間は待ち、落ち着いたら DROP する」技能を表現できる、と実験記録は分析している（出典: [DropMerge の実験記録](../../../experiments/default-dqn/dropmerge/README.md)、NOOP中の物理進行）。
+  - 条件の違い: TempoRL の Run は scratch の 1 本（61M で閉じた）で、Greedy のスキップ長は学習した skip の価値で選んだ長さである。実験記録の待ちの技能は、観測の組から表現できるという分析で、成績の記録ではない。同じ節の、J が大きいぶん序盤の学習を損ねたという見立てとは分けていない。
   - 確かめ方: DropMerge の TempoRL の Greedy を Evaluation Trace つきで再生し、スキップ長が 2 以上になった step の行動が NOOP か DROP かと、そのときの盤面が動いていたかを数える（評価だけの新しい Run が要る）。
   - 出どころ: 開発者の発言（2026-11-01）
 

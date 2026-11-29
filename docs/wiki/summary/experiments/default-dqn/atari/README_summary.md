@@ -1,5 +1,5 @@
 ---
-title: DefaultDQNAgent の Atari 探索記録
+title: DefaultDQNAgent の Atari 実験記録
 page_kind: サマリ
 material: "[[docs/experiments/default-dqn/atari/README.md|default-dqn/atari/README]]"
 material_kind: 実験記録
@@ -8,13 +8,13 @@ concepts:
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
   - "[[docs/wiki/concepts/subjects/breakout.md|Breakout]]"
-updated: 2026-11-28
+updated: 2026-11-30
 ---
-# DefaultDQNAgent の Atari 探索記録
+# DefaultDQNAgent の Atari 実験記録
 
 ## 元の材料
 
-[DefaultDQNAgent の Atari 探索記録](../../../../../experiments/default-dqn/atari/README.md) blob:cbfadf8f613c06ee74fcdc77cd9a1230cacbe310
+[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:ffe31d445d7a2784f937b00099363b616f3bd915
 
 ## 要点
 

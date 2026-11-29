@@ -1,5 +1,5 @@
 ---
-title: DefaultDQNAgent / DropMerge 探索記録
+title: DefaultDQNAgent / DropMerge 実験記録
 page_kind: サマリ
 material: "[[docs/experiments/default-dqn/dropmerge/README.md|default-dqn/dropmerge/README]]"
 material_kind: 実験記録
@@ -7,13 +7,13 @@ concepts:
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/phenomena/gradient_noise_batch.md|勾配ノイズとbatch]]"
-updated: 2026-11-28
+updated: 2026-11-30
 ---
-# DefaultDQNAgent / DropMerge 探索記録
+# DefaultDQNAgent / DropMerge 実験記録
 
 ## 元の材料
 
-[DefaultDQNAgent / DropMerge 探索記録](../../../../../experiments/default-dqn/dropmerge/README.md) blob:ac924f7259e8bd5fb64e86d4d19f3f9a10498c2f
+[DefaultDQNAgent / DropMerge 実験記録](../../../../../experiments/default-dqn/dropmerge/README.md) blob:0c54266abd73f50cf18c1e87b2e1d9360d557682
 
 ## 要点
 
