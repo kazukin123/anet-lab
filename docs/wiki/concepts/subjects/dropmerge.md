@@ -98,8 +98,8 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 - DropMerge には、RND より SIL（RFD0201 の上位エピソード記憶と下限の損失）のほうが効きそうではないか。 状態: 未検証
   - 支える事実: (1) KFM では内的報酬の割合が大きい群ほど評価の点が低く、割合 0.12 の β 0.03 の群は RND なしの 8 本の範囲の中だった（出典: [kung_fu_master の RND の内的報酬の尺度](../../../experiments/default-dqn/atari/2026-11-11_kfm-rnd-error-scale.md)、現時点のまとめ 2・4）。 (2) RFD0201 の目的は、まれに出た上位のエピソードを Replay の上書きで失わずに学習に使い続けることである（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§1）。DropMerge の 47 系列の評価専用 Run 3 本では、ダブルスイカは 1 局だけだった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、探索ブロック 02 の探索結果）。
   - 合わない事実: 自己模倣の下限の理論は決定的な環境を前提にし、確率的な環境では 1 本の収益で偏りが入るという指摘があり、`dmfb_47b_scr_ctl` の実効設定では落とす位置にノイズ（`DropMergeEnv.drop_noise` 0.01）が入る → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md#見立て)（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、6.1；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DropMergeEnv.drop_noise`）。
-  - 条件の違い: RFD0201 は、内的報酬の無い構成でも上位エピソード記憶を使えると決めたので、SIL だけを RND なしで DropMerge に当てられる。内的報酬を足して 1 本の Q で学ぶ構成では構築時に止まる（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。RFD0201 は未実装である。DropMerge で RND も SIL も流した記録は無い。
-  - 確かめ方: 同じ実行体で、基準、`run.@rnd`、SIL を有効にした構成を 2 seed ずつ流し、Greedy の評価の平均点、NoDropTimeout で終わった局の割合、ダブルスイカの局数を並べる（新しい Run が要る）。
+  - 条件の違い: RFD0201 は、内的報酬の無い構成でも上位エピソード記憶を使えると決めたので、SIL だけを RND なしで DropMerge に当てられる。内的報酬を足して 1 本の Q で学ぶ構成では構築時に止まる（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。RFD0201 は未実装である。DropMerge で RND を有効にした Run は `run_20261114-204650_dmfb_50a_rnd_grid`（`run.@rnd`、17.7M で止まった）の 1 本だけで、実験記録は無い。SIL は流していない。
+  - 確かめ方: 対照は流し直さず、同じレシピの既存の対照（`dmfb_21_nzrep`・`dmfb_47d_ctl_old`・`dmfb_47e_ctl_eps1e4`）と、`run.@rnd` と SIL を有効にした構成の Run を並べる。見る値は、Greedy の評価の平均点、NoDropTimeout で終わった局の割合、ダブルスイカの局数（新しい Run が要る）。
   - 出どころ: 開発者の発言（2026-11-29）
 
 ## 分かっていないこと

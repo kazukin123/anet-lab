@@ -2056,6 +2056,8 @@
 2026-11-29 ingest docs/design/216_top_episode_memory.jp.md blob:d040c36c973d6d0de37f7ff8ca544e2ddc7bb17a → docs/wiki/summary/design/216_top_episode_memory.jp_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/dropmerge.md（実装前の設計。日英の実例は実装時に追記する）
 2026-11-29 ingest docs/design/README.jp.md blob:20211266cc0984c647476ff1b2f7316e809818c5 → docs/wiki/summary/design/README.jp_summary.md（設計段階の 216 を索引に明示）
 2026-11-29 fix RFD0201 の決定数・受入・診断の限界・移行対象を現行の設計に合わせ、DropMerge のログ照合と学習効果の評価範囲を区別した → docs/wiki/summary/rfd/0201_top_episode_memory_sil_lower_bound_10rfd_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/dropmerge.md
+2026-11-29 query DropMerge で RND を流したことはあるか。流すと 1 Run どれくらいかかるか → docs/wiki/concepts/subjects/dropmerge.md（見立て）（判定: 無い。根拠: なし）
+2026-11-29 fix DropMerge の SIL の見立てで、RND の Run が無いとしていたのを 50a（17.7M で停止）の 1 本に直し、確かめ方を既存の対照と並べる形にした → docs/wiki/concepts/subjects/dropmerge.md
 2026-11-29 fix CONTEXT.md の用語「値の尺度」（ValueScale）を「値のスケール」に改名したのに合わせ、トピック別まとめの呼び名を直した → docs/wiki/concepts/framework/312_util.md, docs/wiki/concepts/framework/314_tensor.md, docs/wiki/concepts/framework/320_env_core.md, docs/wiki/concepts/framework/321_agent_core.md, docs/wiki/concepts/framework/322_env_individual.md
 2026-11-29 query C++ のファイル内を機能別と要素の役割別のどちらで区切るか。ReplayBuffer の例を他のファイルにも適用できるか → なし（判定: 無い。根拠: なし）
 2026-11-29 query 複数の RB が共有する型や契約は ReplayBuffer 共通の節にまとめる → docs/quality/impl.md（C++ コード）、docs/management/issues/issue-20261115-657248.md（判定: 発言。根拠: 開発者の指示）
