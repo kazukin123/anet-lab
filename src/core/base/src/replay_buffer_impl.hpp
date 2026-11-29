@@ -61,7 +61,9 @@ namespace anet::rl {
 
 		/// 書き込みカーソルを進める
         void AdvanceWriteCursor(int64_t env_idx);
-
+        int64_t GetWriteCursor(int64_t env_idx) const { return write_cursors_[env_idx]; }
+    public:
+        // サンプリング可能な位置の照会・列挙
         /// Stack/Unroll 制約を考慮し、安全に引ける 1D インデックス列のビューを返す。
         /// owner (DefaultReplayBuffer) の metadata_mutex_ 排他下で呼ぶ。自身では同期しない。
         /// 返り値の内容は同じinstanceへの次回呼び出しまで有効。それ以降の内容は未規定。
@@ -70,30 +72,9 @@ namespace anet::rl {
         int64_t GetSampleableCount(int stack_count, int unroll_steps, int n_step) const;
 
         bool IsOverwritingReady(int64_t env_idx, int64_t time_idx, int unroll_steps, int n_step) const;
-        int64_t GetWriteCursor(int64_t env_idx) const { return write_cursors_[env_idx]; }
         /// 指定logical indexが上書き境界、未来観測、unroll終端の全条件を満たすか判定する。
         bool IsLogicalReady(int64_t env_idx, int64_t logical_idx, int unroll_steps, int n_step) const;
-    private:
-        struct LogicalReadyRange {
-            int64_t start = 0; ///< 未上書きで保持されている最古のlogical index
-            int64_t end = -1;  ///< 未来観測とunroll終端が確定済みの最新logical index
 
-            bool Contains(int64_t logical_idx) const
-            {
-                return logical_idx >= start && logical_idx <= end;
-            }
-        };
-
-        /**
-         * @brief write、valid、unrollの制約を満たすlogical indexの閉区間を返す。
-         *
-         * dummyは論理的な時系列幅へ含まれるため、このrangeでは除外しない。
-         * 列挙と上書き判定の各処理が物理slotのdummy状態を別途判断する。
-         */
-        std::optional<LogicalReadyRange> GetLogicalReadyRange(
-            int64_t env_idx, int unroll_steps, int n_step) const;
-
-    public:
         // snapshotを所有する利用側へsampleable slotを列挙し、集計だけならTensorを作らない。
         template <class Fn>
         void ForEachSampleableIndex(int64_t env, int stack_count, int unroll_steps, int n_step, Fn&& fn) const
@@ -126,7 +107,25 @@ namespace anet::rl {
                 visit_range(start_phys, capacity_per_env_ - 1);
             }
         }
+    private:
+        struct LogicalReadyRange {
+            int64_t start = 0; ///< 未上書きで保持されている最古のlogical index
+            int64_t end = -1;  ///< 未来観測とunroll終端が確定済みの最新logical index
 
+            bool Contains(int64_t logical_idx) const
+            {
+                return logical_idx >= start && logical_idx <= end;
+            }
+        };
+    private:
+        /**
+         * @brief write、valid、unrollの制約を満たすlogical indexの閉区間を返す。
+         *
+         * dummyは論理的な時系列幅へ含まれるため、このrangeでは除外しない。
+         * 列挙と上書き判定の各処理が物理slotのdummy状態を別途判断する。
+         */
+        std::optional<LogicalReadyRange> GetLogicalReadyRange(
+            int64_t env_idx, int unroll_steps, int n_step) const;
     private:
         int64_t num_envs_;
         int64_t capacity_per_env_;
@@ -142,6 +141,11 @@ namespace anet::rl {
     // ======================================================
 
     class ReplayExperienceStorage : public anet::Module {
+    public:
+        static constexpr uint8_t kDone = 1;
+        static constexpr uint8_t kTruncated = 2;
+        static constexpr uint8_t kDecision = 4;
+        static constexpr uint8_t kDummy = 8;
     public:
         ReplayExperienceStorage(int64_t num_envs, int64_t capacity_per_env, const EnvSpec& spec, const ReplayBufferConfig& config, torch::Device device, bool pin_memory);
 
@@ -159,30 +163,29 @@ namespace anet::rl {
         /// 終端到達時の「ダミーステップ」を書き込む（パラドックス回避用）
         void PushTerminalDummy(int64_t env_idx, const anet::TensorDict& terminal_obs);
 
-		/// デバッグ用: Storageの内容をログに出力する
-        void DumpToLog() const;
+        torch::Device GetDevice() const { return device_; }
     public:
-        // 読み取りインターフェース (Extractor用) 
+        // Extractor向けの読み出し
         const anet::TensorDict& GetObs() const { return obs_storage_; }
         const anet::TensorDict& GetInfo() const { return info_storage_; }
-        torch::Device GetDevice() const { return device_; }
         const torch::Tensor& GetActions() const { return actions_; }
         const torch::Tensor& GetTargetReturns() const { return target_returns_; }
         const torch::Tensor& GetTerminals() const { return terminals_; }
         const torch::Tensor& GetActualNSteps() const { return actual_n_steps_; }
         /// extractorへring layoutを露出せず、実slotの履歴開始だけを返す。
         bool IsHistoryStart(int64_t env_idx, int64_t physical_idx) const;
+    public:
+        // ステップ記録
         /// 1 step の事実を、n-step確定とは独立して保存する。
-        void RecordStep(int64_t env_idx, int64_t time_idx, float reward, bool done, bool truncated, bool decision,
-            std::span<const float> components = {});
+        void RecordStep(int64_t env_idx, int64_t time_idx, float reward, bool done, bool truncated,
+                        bool decision, std::span<const float> components = {});
         float GetStepReward(int64_t env_idx, int64_t time_idx, int component = 0) const;
         uint8_t GetStepFlags(int64_t env_idx, int64_t time_idx) const;
-        static constexpr uint8_t kDone = 1;
-        static constexpr uint8_t kTruncated = 2;
-        static constexpr uint8_t kDecision = 4;
-        static constexpr uint8_t kDummy = 8;
     public:
-        // 可視化用
+        // 診断・可視化用
+        /// デバッグ用: Storageの内容をログに出力する
+        void DumpToLog() const;
+
         std::optional<float> GetScalar(const std::string& key, int64_t index) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override;
@@ -192,8 +195,8 @@ namespace anet::rl {
         std::vector<int64_t> write_cursors_;
         int reward_component_count_;
         torch::Device device_;
-
-        // --- 物理テンソル群 ---
+    private:
+        // 保存した観測・行動とメタデータ
         anet::TensorDict obs_storage_;
         anet::TensorDict info_storage_;
         torch::Tensor actions_;
@@ -276,7 +279,6 @@ namespace anet::rl {
             int n_step = 1;                  ///< sampleable判定に使う未来観測幅
             int unroll_steps = 0;            ///< sampleable判定に使う未来系列幅
         };
-
         struct PendingEntry {
             int64_t logical_time_idx = 0; ///< 開始stepのenv内単調増加index
             int64_t flat_slot_index = 0;  ///< 初期優先度を適用する物理slot
@@ -289,21 +291,18 @@ namespace anet::rl {
             int actual_n_steps = 1;       ///< 終端短縮を反映した実n-step数
             std::optional<ReplayInitialPriorityHintRow> start_hint; ///< 開始stepのopaqueなhint行
         };
-
         struct Stats {
             int64_t attempt_count = 0;             ///< Actor近似completionを試みた累積件数
             int64_t success_count = 0;             ///< Actor近似priorityを適用できた累積件数
             int64_t truncation_fallback_count = 0; ///< truncatedを理由にmaxへfallbackした累積件数
             int64_t nonfinite_fallback_count = 0;  ///< nonfiniteを理由にmaxへfallbackした累積件数
         };
-
+    public:
         InitialPriorityCompleter(
             Config config, int64_t num_envs,
             std::unique_ptr<InitialPriorityEstimator> estimator);
-
         /// target return確定済みのreal transitionを、env別の完成待ちFIFOへ追加する。
         void Enqueue(int64_t env_idx, PendingEntry entry);
-
         /// sampleableになったFIFO先頭から、初期優先度とsourceを同じ同期区間で適用する。
         void CompleteReady(
             int64_t env_idx,
@@ -311,10 +310,9 @@ namespace anet::rl {
             int64_t current_logical_idx,
             const ValidIndexManager& index_manager,
             ReplayPriorityStore& priority_store);
-
+    public:
         /// public metricsへ変換するための累積counter snapshotを返す。
         Stats GetStats() const { return stats_; }
-
     private:
         Config config_;
         std::unique_ptr<InitialPriorityEstimator> estimator_;
