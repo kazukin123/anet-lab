@@ -13,7 +13,7 @@ updated: 2026-11-30
 
 ## 元の材料
 
-[DefaultDQNAgent / LunarLander 実験記録](../../../../../experiments/default-dqn/lunarlander/README.md) blob:486e80a9b41601430344d8841a8e9f5559fef14b
+[DefaultDQNAgent / LunarLander 実験記録](../../../../../experiments/default-dqn/lunarlander/README.md) blob:f5dd63f1c715cdfdb9c5d1d23e13ff81193dcfb7
 
 ## 要点
 
@@ -22,6 +22,7 @@ updated: 2026-11-30
 - IQN と QR、NoisyNet の比較は環境別の campaign に分かれている。
 - TempoRL は学習中の繰り返し、評価時の full/single、勾配を遮断した対照を別々に比べる。
 - RND の有無による影響と predictor の周期リセットの検証も、この索引から引ける。
+- 上位エピソード記憶（RFD0201）のモードと Munchausen の組み合わせは、pad への接触で着陸とする編集した Env の campaign にある。
 
 ## 主要な概念
 

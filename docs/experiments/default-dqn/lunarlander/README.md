@@ -13,6 +13,7 @@ LunarLander の DefaultDQNAgent 系 Run に関する探索索引です。
 | 2026-11-05 | [TempoRLのTrainの繰り返しの時期と長さの比較](2026-11-05_temporl-train-repeat-timing.md) | 4群×3 seed×2M。warmupだけ・50万exp stepまで・スキップ長の一様乱択を合算の基準と比較 | completed |
 | 2026-11-05 | [TempoRLのSTOP×Singleと無効のbit比較](2026-11-05_temporl-stop-single-bit-compare.md) | 決定的モードのseed 1で、skipの学習がQ側へ届くかと、無効との差が乱数の順番とtargetのforwardだけかを100万exp stepまで比較 | completed |
 | 2026-11-08 | [RNDの害の確認とpredictorの周期リセット](2026-11-08_rnd-harm-check-and-predictor-reset.md) | PRD116 §7の害の確認。`run.@rnd`（β 0.1）の3 seed×2Mを11/05の基準9本と比較。predictorを採点50,000件ごとに初期化する周期リセットの3 seed×2M | completed |
+| 2026-11-30 | [上位エピソード記憶のモードとMunchausenの組み合わせ](2026-11-30_sil-top-episode-and-munchausen.md) | RFD0201の上位エピソード記憶。7群×3 seed×2M（モード4種、Munchausenの有無、報酬のスケールの固定）。padへの接触で着陸とする編集したEnv | completed |
 
 ## 知見のまとめ
 

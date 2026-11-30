@@ -7,6 +7,7 @@ for %%I in ("%~dp0..\data\workspaces") do SET "DATA_WORKSPACES=%%~fI"
 SET "QUEUE=mz_n10c"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="ll_rnd" goto :skipwait
+if /I "%QUEUE%"=="ll_silx" goto :skipwait
 
 REM 2026-11-01: DropMerge x TempoRL phase 1 (q47). From scratch to 100M with the main-line recipe (B256/RR1),
 REM TempoRL sep-merge first, then the TempoRL-off control, each followed by its eval-only run.
@@ -308,6 +309,150 @@ call :wait_disk
 echo === ll_rnd s3. LunarLander munch+skip with run.@rnd (beta 0.1, whiten, clipped), seed 3, 2M ===
 call :find_done ll_rnd_s3
 if not defined DONE_DIR call :run_exe "%LLRND%" "%LLAPP%" run.seed=3 %LL2M% %TWSES% %MGS% %MUS% %MSK% %TWMET% "app.run_name=run_{t}_ll_rnd_s3"
+goto :summary
+
+
+:ll_silx
+copy /Y "bin\%BUILD%\AnetRLRunner.exe" "bin\%BUILD%\AnetRLRunner_ab12ll.exe" >nul
+if errorlevel 1 goto :no_exe
+SET RUNNER="bin\%BUILD%\AnetRLRunner_ab12ll.exe"
+call :use_ws LunarLander-01 LunarLander.txt
+SET "LLAPP=app.$=app.batchrun>P1"
+SET "LL2M=app.batchrun.exp_exit_step=2000000"
+SET "SXMD=run.$=run.@munch>run.@skip"
+SET "SXMS=run.$=run.@munch>run.@skip>run.@sil"
+SET "SXS=run.$=run.@skip>run.@sil"
+SET "SXMMET=metrics.scalar.$=metrics.scalar.@baseline>metrics.scalar.@iqn_search_p0>metrics.scalar.@munchausen>M1>metrics.scalar.@skip>metrics.scalar.@top_episode"
+SET "SXNONE=DefaultDQNAgent.learner.top_episode.mode=none"
+SET "SXTD=DefaultDQNAgent.learner.top_episode.mode=td"
+SET "SXLB=DefaultDQNAgent.learner.top_episode.mode=lower_bound"
+SET "SXLBTD=DefaultDQNAgent.learner.top_episode.mode=lower_bound_td"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx A s1. LunarLander Munchausen + TempoRL, dynamic reward scale, no top episodes (default), seed 1, 2M ===
+call :find_done silx_mh_dyn_s1
+if not defined DONE_DIR call :run_exe "%SXMD%" "%LLAPP%" run.seed=1 %LL2M% "app.run_name=run_{t}_silx_mh_dyn_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx B s1. LunarLander Munchausen + TempoRL, fixed reward scale, no top episodes, seed 1, 2M ===
+call :find_done silx_mh_fix_s1
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=1 %LL2M% %SXNONE% "%SXMMET%" "app.run_name=run_{t}_silx_mh_fix_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx C s1. LunarLander Munchausen + TempoRL, fixed reward scale, top episodes with TD, seed 1, 2M ===
+call :find_done silx_mh_td_s1
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=1 %LL2M% %SXTD% "%SXMMET%" "app.run_name=run_{t}_silx_mh_td_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx D s1. LunarLander TempoRL, fixed reward scale, no top episodes, seed 1, 2M ===
+call :find_done silx_fix_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXNONE% "app.run_name=run_{t}_silx_fix_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx E s1. LunarLander TempoRL, fixed reward scale, top episodes with lower bound, seed 1, 2M ===
+call :find_done silx_lb_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXLB% "app.run_name=run_{t}_silx_lb_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx F s1. LunarLander TempoRL, fixed reward scale, top episodes with lower bound and TD, seed 1, 2M ===
+call :find_done silx_lbtd_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXLBTD% "app.run_name=run_{t}_silx_lbtd_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx G s1. LunarLander TempoRL, fixed reward scale, top episodes with TD, seed 1, 2M ===
+call :find_done silx_td_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXTD% "app.run_name=run_{t}_silx_td_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx A s2. LunarLander Munchausen + TempoRL, dynamic reward scale, no top episodes (default), seed 2, 2M ===
+call :find_done silx_mh_dyn_s2
+if not defined DONE_DIR call :run_exe "%SXMD%" "%LLAPP%" run.seed=2 %LL2M% "app.run_name=run_{t}_silx_mh_dyn_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx B s2. LunarLander Munchausen + TempoRL, fixed reward scale, no top episodes, seed 2, 2M ===
+call :find_done silx_mh_fix_s2
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=2 %LL2M% %SXNONE% "%SXMMET%" "app.run_name=run_{t}_silx_mh_fix_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx C s2. LunarLander Munchausen + TempoRL, fixed reward scale, top episodes with TD, seed 2, 2M ===
+call :find_done silx_mh_td_s2
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=2 %LL2M% %SXTD% "%SXMMET%" "app.run_name=run_{t}_silx_mh_td_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx D s2. LunarLander TempoRL, fixed reward scale, no top episodes, seed 2, 2M ===
+call :find_done silx_fix_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXNONE% "app.run_name=run_{t}_silx_fix_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx E s2. LunarLander TempoRL, fixed reward scale, top episodes with lower bound, seed 2, 2M ===
+call :find_done silx_lb_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXLB% "app.run_name=run_{t}_silx_lb_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx F s2. LunarLander TempoRL, fixed reward scale, top episodes with lower bound and TD, seed 2, 2M ===
+call :find_done silx_lbtd_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXLBTD% "app.run_name=run_{t}_silx_lbtd_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx G s2. LunarLander TempoRL, fixed reward scale, top episodes with TD, seed 2, 2M ===
+call :find_done silx_td_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXTD% "app.run_name=run_{t}_silx_td_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx A s3. LunarLander Munchausen + TempoRL, dynamic reward scale, no top episodes (default), seed 3, 2M ===
+call :find_done silx_mh_dyn_s3
+if not defined DONE_DIR call :run_exe "%SXMD%" "%LLAPP%" run.seed=3 %LL2M% "app.run_name=run_{t}_silx_mh_dyn_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx B s3. LunarLander Munchausen + TempoRL, fixed reward scale, no top episodes, seed 3, 2M ===
+call :find_done silx_mh_fix_s3
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=3 %LL2M% %SXNONE% "%SXMMET%" "app.run_name=run_{t}_silx_mh_fix_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx C s3. LunarLander Munchausen + TempoRL, fixed reward scale, top episodes with TD, seed 3, 2M ===
+call :find_done silx_mh_td_s3
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=3 %LL2M% %SXTD% "%SXMMET%" "app.run_name=run_{t}_silx_mh_td_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx D s3. LunarLander TempoRL, fixed reward scale, no top episodes, seed 3, 2M ===
+call :find_done silx_fix_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXNONE% "app.run_name=run_{t}_silx_fix_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx E s3. LunarLander TempoRL, fixed reward scale, top episodes with lower bound, seed 3, 2M ===
+call :find_done silx_lb_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXLB% "app.run_name=run_{t}_silx_lb_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx F s3. LunarLander TempoRL, fixed reward scale, top episodes with lower bound and TD, seed 3, 2M ===
+call :find_done silx_lbtd_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXLBTD% "app.run_name=run_{t}_silx_lbtd_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx G s3. LunarLander TempoRL, fixed reward scale, top episodes with TD, seed 3, 2M ===
+call :find_done silx_td_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXTD% "app.run_name=run_{t}_silx_td_s3"
 goto :summary
 
 

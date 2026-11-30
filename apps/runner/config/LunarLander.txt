@@ -122,6 +122,12 @@ run.@noisy : A2.head.projection.noisy.enabled = true
 run.@noisy : A2.head.projection.noisy.sigma0 = 0.5
 run.@noisy : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > metrics.scalar.@munchausen > metrics.scalar.@noisy > M1
 
+# SIL（上位エピソード記憶と下限の損失、216）。下限は Munchausen 無効と報酬のスケールの固定が要るので、run.@munch とは重ねず run.@skip の後ろに置く
+run.@sil : DefaultDQNAgent.learner.top_episode.mode = lower_bound
+run.@sil : DefaultDQNAgent.reward_scaler.use_dynamic_scaling = false
+run.@sil : DefaultDQNAgent.reward_scaler.use_auto_post_scale = false
+run.@sil : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1 > metrics.scalar.@skip > metrics.scalar.@top_episode
+
 
 # ==============================================================================
 # 実験
@@ -186,7 +192,7 @@ run.eval.[eval_panel].actor = eval_panel
 run.eval.[eval_panel].env.limit_step = 200
 app.online.eval_panel.eval_config_tag = eval_panel
 
-#E1.terrain_noise_height = 0.25
+E1.terrain_noise_height = 0.25
 
 E1.obs_include_action = true   # 風POMDP対策: 直前actionをobsに含める(032)
 
@@ -198,9 +204,11 @@ A2.learner.use_rb_prefetch = true
 #A2.actor.[train].policy.uqe.tau.start = 0.95 #0.9
 #A2.actor.[train].policy.uqe.tau.end = 0.5  # 0.5
 
-#E1.contact_mode = pad           # ground pad
+E1.contact_mode = pad           # PADにつかないとダメ
+#E1.contact_mode = ground        # 地面につけばOK
 
-E1.landing_detection_mode = not_awake
+#E1.landing_detection_mode = not_awake # 接触で安定状態になったらOK
+E1.landing_detection_mode = contact # 接触でOK
 
 A2.head.init.mode = orthogonal
 A2.head.init.manual_gain = 0.01
@@ -360,6 +368,8 @@ A1.frame_stack.count = 4
 #A1.frame_stack.count = 8
 
 A1.learner.use_tbo = true
+
+A1.reward_scaler.constant_scale = 0.015   # 動的なスケールを切るとき（run.@sil）の値。既定の動的なスケール（40_agent_rs/01_scale）の 1〜2M の平均
 
 A1.learner.update_warmup_steps = 76,800           # exp_step単位。256(B) * 300step = 76800
 

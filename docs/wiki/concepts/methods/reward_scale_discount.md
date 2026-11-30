@@ -31,6 +31,7 @@ updated: 2026-11-30
 - Kung-Fu Master では報酬クリップを外して1/200に縮小するとボスに挑む回数が増えたが、勝ち方は定着しなかった。（出典: [kung_fu_master のボス行きの定着 探索履歴](../../../experiments/default-dqn/atari/2026-10-15_kfm-boss-route.md)、現時点のまとめ・報酬クリップの比較、`run_20261015-210918_kfm_rr1_50m_noclip200_seed1`・`run_20261016-042902_kfm_rr1_50m_noclip200_seed2`）。
 - 有限の軌跡でポテンシャル差を足すと終端の項が残る。調査の検算では、この項が方策に依存する場合の順位保存は保証できず、環境の終了と timeout の境界条件を分けた。（出典: [LLMの採点を報酬へ加えるときの保証と目標切り替え](../../../../reports/survey/llm_reward_shaping_guarantees_2026-11-07.md)、4. 終端と学習中の変化）。
 - Atari の Montezuma の `mz_n10_lr3e4_s1`（2026-11-22。Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen））の実効設定では、報酬クリップあり（`AtariEnv.reward_clip = true`）だった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、目的と比較条件；[run_20261122-174627_mz_n10_lr3e4_s1.txt](../../../experiments/default-dqn/atari/config/run_20261122-174627_mz_n10_lr3e4_s1.txt)、`AtariEnv.reward_clip = true`）。
+- padへの接触で着陸とするLunarLander（IQN＋Munchausen、TempoRL分離×合算、上位エピソード記憶なし、3 seed×2M）で、報酬のスケールを既定の動的な値（1.5〜2Mで0.017／0.025／0.020）から固定の0.015に変えても、差は見えなかった。1.5〜2MのUQE fullは動的127.2〜150.0、固定127.0〜171.7、Greedyは119.4〜146.3と137.6〜167.0で、どちらも範囲が重なる（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ5・条件と判定方法。Run: `run_20261130-005354_silx_mh_dyn_s1` / `run_20261130-011834_silx_mh_fix_s1`ほか同記録の6本）。
 
 ### 外の事例
 

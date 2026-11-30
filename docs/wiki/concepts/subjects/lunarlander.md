@@ -16,6 +16,7 @@ updated: 2026-11-30
 
 同条件の 3 seed では、ホバリングを抜ける時期に QR と IQN で明確な差はなかった。持続的に T180 に達したのは QR が 1 本、IQN が 3 本だった。
 TempoRL の学習中の繰り返しと評価時のスキップは分けて比べている。学習中の設定が同じでも、評価で行動を繰り返すかによって成績が変わる。
+padへの接触で着陸とする編集したEnvでは、Munchausenありで上位エピソード記憶を使わない群に時間切れの打ち切りの局が残った。Munchausenありでも上位エピソード記憶の`td`なら、なしの群と同じ帯に入った。
 
 ## 分かっていること
 
@@ -54,6 +55,12 @@ TempoRL の学習中の繰り返しと評価時のスキップは分けて比べ
 - 小型 MLP の DQN 更新では AdamW のカーネル起動負荷が測定された。 → 詳しくは [計測の負荷と比較条件](../measurement/diagnostic_cost.md)（出典: [RFD0011](../../../memo/done/0011_fused_adamw_10rfd.md)、Context（背景・目的））。
 - 0.5M まで基準と同じ設定の群は、full の点が s1・s3 で 501,248 exp step の直前まで基準と全点一致し、s2 は 14,848 exp step から違った。single の点は s1 が 130,048 exp step から違い、理由は確かめていない（出典: [2026-11-05_temporl-train-repeat-timing.md](../../../experiments/default-dqn/lunarlander/2026-11-05_temporl-train-repeat-timing.md)、解釈の限界と残る問い）。
 - `ll_tw_base_s3`（2026-11-05。TempoRLのTrainの繰り返しの時期と長さの比較）の実効設定では、LunarLander の `update_warmup_steps` は 8,192 で、最初の学習は 8,448 exp step だった（出典: [2026-11-05_temporl-train-repeat-timing.md](../../../experiments/default-dqn/lunarlander/2026-11-05_temporl-train-repeat-timing.md)、条件と判定方法・Runと実効config；[run_20261105-061647_ll_tw_base_s3.txt](../../../experiments/default-dqn/lunarlander/config/run_20261105-061647_ll_tw_base_s3.txt)、`DefaultDQNAgent.learner.update_warmup_steps = 8,192`）。
+- 起伏0.25・`contact_mode=pad`・`landing_detection_mode=contact`（両足がpadに触れた時点で着陸として局が終わる）のEnvで、IQN・TempoRL分離×合算・3 seed×2Mの場合、Munchausenありで上位エピソード記憶を使わない群には、時間切れ（1,000 step）の打ち切りで終わる局が残った。UQE fullの1,000 stepの局は1.5〜2Mの78点のうち、Munchausenあり・動的なスケールが46／33／26、Munchausenあり・固定のスケールが47／15／36、Munchausenなし（Double DQN有効）・固定のスケールが2／10／4だった。1.5〜2MのUQE fullは、Munchausenあり・固定の127.0〜171.7に対し、なしは182.9〜206.4で範囲が重ならない。Munchausenありの6本のうち4本は、2MまでにUQE fullのEMAが180に届かなかった。Munchausenのprofile（`run.@munch`）はDouble DQNも切るので、どちらによる差かは分けていない（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ3・局の長さと打ち切り。Run: `run_20261130-011834_silx_mh_fix_s1` / `run_20261130-020021_silx_fix_s1`ほか同記録の12本）。
+- 同じEnvと条件で、Munchausenありでも上位エピソード記憶の`td`なら、Munchausenなしの`td`と同じ帯に入った。1.5〜2MのUQE fullはMunchausenありの`td`が205.7〜211.5で、Munchausenありの`none`（127.0〜171.7）と重ならず、Munchausenなしの`td`（205.9〜207.1）と重なる。Greedyも重なる（205.8〜211.8と207.9〜216.7）。Munchausenありの`td`の`37_agent_qtd/17_q_gap`は0.30〜0.32で、Munchausenありの`none`（0.28〜0.55）と同じ水準にあり、Munchausenなしの群（0.042〜0.066）より大きかった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ4・学習側の指標。Run: `run_20261130-014322_silx_mh_td_s1` / `run_20261130-025117_silx_td_s1`ほか同記録の9本）。
+- 同じEnvでは、既定の構成（Munchausenあり・動的なスケール、上位エピソード記憶なし）の1.5〜2MのUQE fullが127.2〜150.0で、Envを編集する前の基準9本（188.6〜225.7、別の実行体）より低かった。Envが違うので参考の比較である（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ8。Run: `run_20261130-005354_silx_mh_dyn_s1`ほか同記録の3本）。
+- 同じEnvで、上位エピソード記憶を使う群は使わない群より早く立ち上がり、2Mの水準で範囲が離れたのは一部の群だけだった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ1・2）。
+- 同じEnvで、報酬のスケールを固定した影響は見えなかった → 詳しくは [報酬尺度と割引率](../methods/reward_scale_discount.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ5）。
+- 同じ設定・同じseedを別の実行体で流した2本は、この記録のseed 1と同じ向きだった → 詳しくは [評価と比較の条件](../measurement/evaluation.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、前夜の同じ設定の2本）。
 
 ### 外の事例
 
@@ -73,6 +80,8 @@ TempoRL の学習中の繰り返しと評価時のスキップは分けて比べ
 - 無効の局が長いのはなぜか（出典: [Singleの7群比較](../../../experiments/default-dqn/lunarlander/2026-10-29_temporl-auxiliary-only-stage1.md)、同じ重みのfullとsingleの評価の解釈の限界）。
 - Trainの繰り返しが効く経路は、訪れる状態が広がることか、TDの学習がしやすくなることか。繰り返す期間は8,192と500,000のあいだのどこまで短くできるか。補助の勾配を止め、長さを無作為にし、繰り返しを序盤だけにする組み合わせでも基準と同じ帯か（出典: [Trainの繰り返しの時期と長さの比較](../../../experiments/default-dqn/lunarlander/2026-11-05_temporl-train-repeat-timing.md)、解釈の限界と残る問い）。
 - bonusが続く状態の内的報酬を混ぜたとき、成績は落ちるか（出典: [RNDの害の確認とpredictorの周期リセット](../../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md)、解釈の限界と残る問い）。
+- padへの接触で着陸とするEnvで、Munchausenありで上位エピソード記憶を使わない群は、2Mより長く回すとMunchausenなしの群に追いつくか。終盤にEMAが180を超えた本もある（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い）？
+- 着陸の判定がnot_awake（Envの編集前）のとき、上位エピソード記憶はどう効くか（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い）？
 
 ## 撤回・更新
 
@@ -90,3 +99,5 @@ TempoRL の学習中の繰り返しと評価時のスキップは分けて比べ
 - [noisynet](../methods/noisynet.md#見立て)（ε ラダーの置き換えとノイズの残り方の見立て）。
 - [temporal_abstraction](../methods/temporal_abstraction.md#横断的知見)（TempoRL の得と損の出どころを題材で比べた横断的知見）。
 - [intrinsic_novelty](../methods/intrinsic_novelty.md#横断的知見)（内的報酬が消える・下がる局面の並べ）。
+- [自己模倣による価値学習](../methods/self_imitation.md)。
+- [Munchausen RL](../methods/munchausen.md)。

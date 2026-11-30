@@ -7,7 +7,7 @@ aliases:
   - self-imitation learning
   - 自己模倣
 description: 過去に得た高い収益を使う方法には、良い軌跡を再利用できる利点と、偶然の高収益を繰り返し学ぶ偏りがある。
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 # 自己模倣による価値学習
 
@@ -16,6 +16,7 @@ updated: 2026-11-29
 ## 今の結論
 
 過去に得た高い収益を使う方法には、良い軌跡を再利用できる利点と、偶然の高収益を繰り返し学ぶ偏りがある。
+padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上位エピソード記憶を使う4群が使わない群より早く立ち上がった。2Mの水準で範囲が離れたのは一部の群だけだった。
 
 ## 分かっていること
 
@@ -24,6 +25,12 @@ updated: 2026-11-29
 - 見積もり（Run では未確認）: RFD0201 の既定（更新のバッチ 256 行のうち 32 行を、上位エピソード記憶から一様に引く）を Montezuma の n-step 10 の構成（replay ratio 4、バッチ 256、Replay 2,097,152 遷移・128 lane）に当てると、Replay の遷移は Replay にいる間に平均 3.5 回（上位エピソード記憶なしなら 4 回）引かれる。上位エピソード記憶を 1 ゲームの平均の長さ（44・45 の 1,077・2,229 step）のエピソード 16 本（約 1.7 万〜3.6 万遷移）とすると、その遷移は Replay の遷移の 8〜17 倍の頻度で引かれ、18M exp step 残れば 1 遷移あたり約 250〜520 回になる。引く件数は、下限の損失が働いているか（G が Q を上回るか）に依らない（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.3・§6.1 の D3・D14；[44 の設定](../../../experiments/default-dqn/atari/config/run_20261121-211321_mz_g99ne_n10_rr4_s1.txt)、`DefaultDQNAgent.learner.replay_ratio`・`replay_batch_size`・`replay_capacity`）。
 
 - 上位エピソード記憶の採用を調べる設計では、Atari・DropMerge の終端行と Learner の採用行（ともに VERBOSE）を学習 lane・`episode_count` で照合する。採用行の全体と末尾の報酬和から分かるのはコピーで失った正味の報酬までであり、報酬が出た時刻や部屋は分からない。設定とログの実例は実装時に追記する（出典: [216 上位エピソード記憶と SIL](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」）。
+- LunarLander（起伏0.25・`contact_mode=pad`・`landing_detection_mode=contact`、IQN、TempoRL分離×合算、報酬のスケール0.015に固定、Munchausenなし・Double DQN有効、3 seed×2M）では、上位エピソード記憶を使う群のほうが使わない群（`none`）より立ち上がりが早かった。UQE fullのEMA（`21_eval/04_policy_reward_ema`）が180に届いたexp stepは、`lower_bound_td` 0.60〜0.71M、`lower_bound` 0.85〜0.94M、`td` 0.80〜1.05Mで、`none`の1.33〜1.75Mと範囲が重ならない。Munchausenありの`td`も0.93〜0.98Mだった。0.5〜1MのUQE full（`21_eval/02_policy_reward`）は`lower_bound_td` 184.5〜190.3に対し`none`は82.7〜105.6だった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ1・立ち上がりの時期。Run: `run_20261130-023721_silx_lbtd_s1` / `run_20261130-020021_silx_fix_s1`ほか同記録の21本）。
+- 同じ条件の2Mの水準では、上位エピソード記憶を使わない群と範囲が離れたのは一部だった。1.5〜2MのUQE fullは`none` 182.9〜206.4に対し、`lower_bound_td` 208.4〜213.2だけが離れ、`lower_bound` 197.2〜204.3と`td` 205.9〜207.1は重なった。Greedy（`21_eval/09_greedy_reward`）は`none` 183.3〜204.3に対し、`td` 207.9〜216.7だけが離れた（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ2・targetとGreedy）。
+- 同じ条件で、上位エピソード記憶の16本は0.047〜0.147M exp stepで埋まり、2Mまでに168〜241回入れ替わった。1.5〜2Mの行数は1,324〜1,498（1本あたり83〜94行）で、`td`・`lower_bound_td`の評価の局の長さ（81〜97 step）に近く、枠の収益（学習用のスケール後の割引なしの和）の最小と最大は3.585〜3.716に収まった。`16_rank_lost`は全本で0。下限が効いた行の割合（`38_agent_top_episode/03_lb_active`）は1.5〜2Mで`lower_bound` 0.40〜0.49、`lower_bound_td` 0.57〜0.61だった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ6・上位エピソード記憶）。
+- 同じ条件で、上位の行にTD損失を掛ける3群は勾配のノルムが大きかった。1.5〜2Mの`37_agent_qtd/21_grad_norm`は、Munchausenありの`td` 1.14〜1.30、`lower_bound_td` 1.09〜1.19、`td` 1.09〜1.40に対し、`lower_bound` 0.65〜0.78、`none` 0.40〜0.78、Munchausenありの`none` 0.19〜0.34。損失（`38_agent_loss/01_loss`）は`lower_bound`の0.061〜0.067が最も大きかった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ7・学習側の指標）。
+- LunarLanderでは、Munchausenありでも`td`なら、Munchausenなしの`td`と同じ帯に入った → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ4）。
+- LunarLanderでは、Munchausenありで上位エピソード記憶を使わない群に、時間切れの打ち切りで終わる局が残った → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ3）。
 
 ### 外の事例
 
@@ -55,6 +62,8 @@ updated: 2026-11-29
 ## 分かっていないこと
 
 - 上位エピソード記憶から引く割合が固定だと、記憶の中身が変わらず引き上げが済んだあとも学習の枠を使い続け、学習の効率が落ちないか。その経験が強調されすぎて局所解に陥らないか。記憶が固定の容量を占め続ける影響は大きくないか（出典: 開発者の発言（2026-11-29））？
+- 上位エピソード記憶の値（本数、1回の更新で引く行数、損失の重み）と報酬のスケールの固定値を変えると、LunarLanderの立ち上がりの早さと2Mの水準はどう変わるか。測ったのは既定値と0.015だけである（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い）？
+- 報酬が密で収益が正の局が早くから出るLunarLanderでの効き方は、まれな高収益の局を忘れない使い方（Montezumaなど）にも当てはまるか（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い）？
 
 ## 撤回・更新
 
@@ -65,4 +74,7 @@ updated: 2026-11-29
 
 ## 関連
 
-なし
+- [LunarLander](../subjects/lunarlander.md)。
+- [Munchausen RL](munchausen.md)。
+- 仕組み: [216 上位エピソード記憶と SIL](../../../design/216_top_episode_memory.jp.md) §2「どの損失で学ぶか」。
+- [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)。
