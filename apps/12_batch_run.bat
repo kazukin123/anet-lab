@@ -4,7 +4,7 @@ title %~nx0
 cd /d "%~dp0runner"
 for %%I in ("%~dp0..\data\workspaces") do SET "DATA_WORKSPACES=%%~fI"
 
-SET "QUEUE=mz_n10c"
+SET "QUEUE=mz_r1k"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="ll_rnd" goto :skipwait
 if /I "%QUEUE%"=="ll_silx" goto :skipwait
@@ -510,7 +510,9 @@ goto :summary
 :mz_rfd0191
 SET "MZSRC=bin\%BUILD%\AnetRLRunner.exe"
 goto :mz_copy
+:mz_seed3
 :mz_n10c
+:mz_r1k
 SET "MZSRC=bin\%BUILD%\AnetRLRunner_ab11.exe"
 :mz_copy
 copy /Y "%MZSRC%" "bin\%BUILD%\AnetRLRunner_ab12.exe" >nul
@@ -562,12 +564,16 @@ SET "BURDA=DefaultDQNAgent.intrinsic.rnd.error_norm.mode=none DefaultDQNAgent.in
 SET "SEMA=DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.average_mode=ema"
 SET "STK=DefaultDQNAgent.perception.block.[stack].count=4 DefaultDQNAgent.perception.block.[stack].keys.mode=all"
 SET "ROLL1K=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsic.learn.rollout.length=128 DefaultDQNAgent.intrinsic.learn.rollout.epochs=4 DefaultDQNAgent.intrinsic.learn.rollout.ratio=1.0 DefaultDQNAgent.intrinsic.learn.rollout.batch_size=1024"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "MZT4=E1.game=montezuma_revenge run.seed=4 run.eval.[greedy].eval_episodes=16"
 if /I "%QUEUE%"=="mz_rr4" goto :mz_rr4_stages
 if /I "%QUEUE%"=="mz_g99dec" goto :mz_g99dec_stages
 if /I "%QUEUE%"=="mz_seed2" goto :mz_seed2_stages
 if /I "%QUEUE%"=="mz_n10" goto :mz_n10_stages
 if /I "%QUEUE%"=="mz_rfd0191" goto :mz_rfd0191_stages
 if /I "%QUEUE%"=="mz_n10c" goto :mz_n10c_stages
+if /I "%QUEUE%"=="mz_seed3" goto :mz_seed3_stages
+if /I "%QUEUE%"=="mz_r1k" goto :mz_r1k_stages
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
@@ -751,6 +757,65 @@ call :wait_disk
 echo === 55. montezuma_revenge 30m seed 2: same as 50 (both 48 and 49) ===
 call :find_done mz_n10_burdarl_s2
 if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %ROLL1K% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_burdarl_s2"
+goto :summary
+
+:mz_seed3_stages
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 80. montezuma_revenge 30m seed 1: same as 44 (n-step 10) but the game score not clipped (2,000 for the skull and 3,000 for the enemy past room 7 are no longer both 1) ===
+call :find_done mz_n10_noclip_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward_clip=false "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_noclip_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 76. montezuma_revenge 30m seed 3: same as 56 and 59 (RND error statistics are an EMA) ===
+call :find_done mz_n10_sema_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %SEMA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_sema_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 77. montezuma_revenge 30m seed 3: same as 48 and 51 (the intrinsic reward of Burda et al.) ===
+call :find_done mz_n10_burda_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_burda_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 78. montezuma_revenge 30m seed 3: same as 44 and 45 (n-step 10, the base of 46 to 59) ===
+call :find_done mz_g99ne_n10_rr4_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_g99ne_n10_rr4_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 79. montezuma_revenge 30m seed 4: same as 76 (RND error statistics are an EMA) ===
+call :find_done mz_n10_sema_s4
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT4% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %SEMA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_sema_s4"
+goto :summary
+
+:mz_r1k_stages
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 84. montezuma_revenge 30m seed 1: same as 83 (the game score not clipped, scaled by 1/1000) plus the intrinsic reward of Burda et al. as in 48, 51 and 77 ===
+call :find_done mz_r1k_burda_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_burda_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 85. montezuma_revenge 30m seed 2: same as 83 (the game score not clipped, scaled by 1/1000) ===
+call :find_done mz_noclip_r1k_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_r1k_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 86. montezuma_revenge 30m seed 2: same as 84 (83 plus the intrinsic reward of Burda et al.) ===
+call :find_done mz_r1k_burda_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_burda_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 87. montezuma_revenge 30m seed 3: same as 83 (the game score not clipped, scaled by 1/1000) ===
+call :find_done mz_noclip_r1k_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_r1k_s3"
+
 goto :summary
 
 :ram_short

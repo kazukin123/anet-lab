@@ -14,7 +14,7 @@ aliases:
   - Peng's Q(λ)
   - MMC
 description: Montezuma で n-step を 3 から 10 にした 2 本は、Greedy で剣で敵を倒すゲームが 16 本中 8 本以上になった最初の回が 12.2M・14.2M（n-step 3 の 2 本は 26.2M・18.2M）で、外的の Q の 1 位と 2 位の差は 4M 窓 8 つのうち 5 つで大きかった。2 組は実行体の build も違う。
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 # n-step の収益
 
@@ -34,6 +34,7 @@ DropMerge では、ε ラダー基準の上で n-step 3 にすると長考型 NE
 - n-step 3について: ε ラダー基準の上で長考型NEETに入り、評価専用Runで−10〜−12%（[Atari からのフィードバック](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md) 探索ブロック07）（出典: [2026-10-01_atari-feedback.md](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、現時点のまとめ・対応する探索ブロック）。
 - Montezuma の割引率の分離の形で replay ratio を 8 から 4 にした 2 本（g99ne_rr4）の、n-step を 3 から 10 にした 2 本（seed 1・2、2026-11-21 の build）は、Greedy で剣で敵を倒すゲームが 16 本中 8 本以上になった最初の回が 12.2M・14.2M で、そのあと 8 本以上だった回は 18 回中 18 回・16 回中 15 回（n-step 3 は 4 回中 4 回・12 回中 9 回）、最後の 5 回は 80 本とも倒した。学習側の 1M 窓で倒すゲームが 1 割以上になった最初の窓は 12M 台・11M 台（n-step 3 は 14M 台・18M 台）で、剣を取るゲームが 1 割以上になった窓からの間は 4M・3M（同 6M・7M）だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ37・探索ブロック23。Run: run_20261121-211321_mz_g99ne_n10_rr4_s1、run_20261122-030405_mz_g99ne_n10_rr4_s2）。
 - Greedy の外的の Q の 1 位と 2 位の差（`43_greedy_ext_gap`）の 4M 窓の平均は、8 つの窓のうち 5 つで n-step 10 の 2 本がどちらも n-step 3 の 2 本より大きく（24〜28M は 0.0065・0.0047 と 0.0009・0.0019）、0〜4M と 12〜20M の 3 つの窓は値の範囲が重なった。2 組は実行体の build も違う（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ39・探索ブロック23。Run: run_20261121-211321_mz_g99ne_n10_rr4_s1、run_20261122-030405_mz_g99ne_n10_rr4_s2、run_20261119-144336_mz_tg_g99ne_rr4_s1、run_20261119-202718_mz_tg_g99ne_rr4_s2）。
+- Montezuma（replay ratio 4 の IQN＋RND）で n-step を 10 から 20 にした 1 本（seed 1）は、Greedy の最後の 5 回の平均が 2,518.8 で、学習側の 28〜30M の 83% が 2500〜2700 点（骸骨の道）だった。n-step 10 の seed 1（n10）は 2,533.8・94% だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック26）。
 
 ### 外の事例
 

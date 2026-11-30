@@ -40,8 +40,23 @@ aliases:
   - reuse4
   - lr3e4
   - RFD0191
-description: サンプル効率優先＋RND（β 0.1）の 30M、1 seed では、ε=0.01 の評価は 14.21M から鍵と扉で 400 点を繰り返した。Greedy の主評価は 20.4M まで全ゲーム 0 点。同じ重みの別評価では 20.4M に 16 ゲーム中 1 ゲームが 400 点だった。この Run には RND なしの対照がない。
-updated: 2026-11-29
+  - burda
+  - burdarl
+  - rl1024
+  - sema
+  - g999
+  - n20
+  - noclip
+  - r1k
+  - r1k_burda
+  - sillb
+  - rbwtg_shape
+  - rbwrnd_shape
+  - tgrw
+  - tgln
+  - "6600"
+description: n-step 10 の IQN＋RND の 30M では、Greedy が部屋 23 の道（6,115〜6,536 点）に乗る Run と骸骨の道などに留まる Run に分かれ、同じ設定でも seed で入れ替わった。全 Run の最高点は 6,600。
+updated: 2026-11-30
 ---
 # Montezuma's Revenge
 
@@ -49,7 +64,8 @@ updated: 2026-11-29
 
 ## 今の結論
 
-サンプル効率優先＋RND（β 0.1）の 30M、1 seed では、ε=0.01 の評価は 14.21M から鍵と扉で 400 点を繰り返した。Greedy の主評価は 20.4M まで全ゲーム 0 点。同じ重みの別評価では 20.4M に 16 ゲーム中 1 ゲームが 400 点だった。この Run には RND なしの対照がない。
+n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M フレーム）までに Greedy が部屋 23 の道（最後の 5 回の平均 6,115〜6,536）に乗る Run と、骸骨の道（2,500〜2,700 点）や部屋 22 までの道に留まる Run に分かれ、同じ設定でも seed で入れ替わった。
+記録した全 Run の最高点は 6,600 で、その先へ進んだゲームは無い。
 高得点の経路、部屋 2 での停滞、打ち切りは、部屋番号だけでなく鍵・扉・敵撃破の記録と評価方策を合わせて読む。
 
 ## 分かっていること
@@ -113,6 +129,12 @@ updated: 2026-11-29
 - predictor の学習率を変えた比較では、より遠い部屋への到達が増えた条件が、終盤の平均得点でも最高とは限らなかった。 → 詳しくは[内的報酬による探索の比較](../methods/intrinsic_novelty.md)。（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ。Run: `run_20261122-174627_mz_n10_lr3e4_s1`・`run_20261122-112349_mz_n10_reuse4_s1`）。
 - Atari の predictor 更新頻度を上げた設定では、プロファイルの RND 計測区間の大半を Learn が占めた。 → 詳しくは[計測の負荷と比較条件](../measurement/diagnostic_cost.md)。（出典: [AtariのRND性能測定](../../../experiments/default-dqn/atari/2026-11-12_rnd_performance.md)、Tracyによる内訳。Run: `run_20261112-210153_prd116_ap_r03_taiga`）。
 - RND が既定の式・warm-up 12,800 で、学習側に 2500 点が出た 6 本（s1・tr40k・b001・b01・rnd_b001・b001_s2）のうち、2500 点が続いたのは β 0.01・Munchausen 無効・Double DQN 有効の b001（16〜30M の 2M 窓で、終わったゲームの 81〜93%）と、その seed 2 の b001_s2（24〜30M が 72〜87%）だった。群の表で b001 と β だけが違う b01（β 0.1）は 12〜14M の 7 本のあと 22.63M まで 0 本、β 0.1・Munchausen 有効の s1 は 12〜14M の 22 本のあと 30M までに 6 本、β 0.01・Munchausen 有効の rnd_b001 は 20〜22M の 26% が最多で 28〜30M は 3%、tr40k は 16〜17.5M の 69 本のあと 17.52M で止めた（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 3・目的と比較条件）。
+- n-step 10 の土台（n10）から 1 か所ずつ変えた 20 本のうち、Greedy が部屋 23 の道に乗った（20.2〜29.2M に 5,500 点以上の回があった）のは、n10_s2・burda（Burda らの形の RND）・burda_s3・sema（RND の誤差の統計を指数移動平均に）の 4 本で、最後の 5 回（25.2〜29.2M）の平均は 6,115.0〜6,536.2 だった。同じ設定で seed を変えた組では、n10 が 3 本中 1 本、burda が 3 本中 2 本、sema が 4 本中 1 本で、RND の predictor の学び方を変えた 4 群は seed 1・2 の 8 本とも乗らなかった。ほかの 16 本の最後の 5 回は 1,756.2〜3,427.5 で、14 本は学習側の 28〜30M の 72〜99% が 2500〜2700 点だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ44・45、探索ブロック26）。
+- 外的の割引率を 0.999 にした g999 は、学習側の 28〜30M の 71% が部屋 23 に入ったが、Greedy の最後の 5 回は 600.0〜2,618.8 で、ε 0.01 の評価の 20〜30M の平均は 4,556.0 だった。n-step 20 の n20 は骸骨の道のままだった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ46、探索ブロック26）。
+- ゲームの点を切らずに 1/1000 倍した 5 本（r1k の 3 本、burda の RND と組んだ 2 本）は、学習側の 28〜30M に 2500〜2700 点で終わったゲームが 0 本で、72〜79% が 3,000 点の敵を倒す 3500〜3700 点だった。部屋 23 は同じ窓で 0〜1%、Greedy の最後の 5 回の平均は 1,372.5〜3,172.5。点をそのまま使った noclip は 2,500 点に留まり、TBO を足した noclip_tbo は Greedy の最後の 5 回が 2,291.2、さらに β を 1000 にした tbo_b1k は 500 点以下だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ47、探索ブロック27）。
+- 上位エピソード記憶と下限の損失（RFD0201）を burda に足した sillb（seed 1）は、学習側で 13.88M から部屋 23 のゲームが出て、記憶は 14M 以降、部屋 23 のゲームで埋まったが、Greedy は 20.2〜29.2M に 593.8〜3,687.5（最後の 5 回の平均 2,601.2）で、26〜30M の 64 本中 39 本が部屋 22・3,500 点で 27,000 step の打ち切りまで続いた。学習側の部屋 23 は 28〜30M に 47%（burda の 3 本は 86%・0%・75%）。学習側の 1 ゲームの長さの平均は 16〜30M の 2M 窓で 3,011〜5,728 step（burda の 3 本は 1,099〜3,010）だった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ48、探索ブロック28）。
+- Taiga ら寄せの基準（rbw_tg_s2）の網の形と初期値を Dopamine にそろえた rbwtg_shape は、22.5M まで評価がすべて 0 点で、学習側も部屋 1 から出なかった。RND を本線の r123 の形に替えた rbwrnd_shape は、学習側で 17.22M に部屋 23 に入り（最高 5,600 点）、Greedy は 20M に 2,900.0 だった。内的報酬を Taiga らの形（`variance_feedback`）にした 4 本は、β 5e-05・5e-4・5e-3 と倍率を 1〜5 に切った形のどれも、16M まで学習側の最高が 100〜400 点だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ49、探索ブロック29）。
+- 記録した全 Run の最高点は 6,600 で、6,600 点のゲームは学習側 22,623 本・Greedy 1,895 本・ε 0.01 の評価 540 本あった。学習側の 6,600 点のゲームは 22,610 本が命を全部失って終わり（打ち切りは 13 本）、1 ゲームの長さの中央値は 924 step、Greedy は 729 step。ほぼすべてが鍵 2 本・扉 1 枚で、入った部屋の数は 8〜10 だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ50、探索ブロック30）。
 
 ### 外の事例
 
@@ -163,6 +185,7 @@ updated: 2026-11-29
   - 合わない事実: (1) 3,000 点の敵を倒して部屋 14 まで行く 3500・3600 点の道は、学習の報酬では骸骨の道（2500〜2700 点）と同じかそれ以下で、報酬で骸骨の道の最高（2700 点、報酬 6）を上回るのは、部屋 23 で 1,000 点を取ったゲームである（出典: [0201_top_episode_memory_sil_lower_bound_10rfd.md](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.1）。
   - 条件の違い: n-step 10 の 9 本は、RND の補助学習の設定を変えた 7 本を含み、設定ごとに 1〜2 seed である。割引率の分離の形の 9 本は、損失の更新の形・replay の容量・replay ratio・n-step が混ざる。同じ設定の多くの seed で、点の分かれと道の分かれを並べた記録は無い。
   - 確かめ方: n-step 10 の構成で seed を 4 本以上足し、Run ごとに、部屋 2 の敵を倒したゲームの数と Greedy の最後の 5 回の点を並べ、点が道ごとの 2 つの帯に分かれるかを見る（新しい Run が要る）。
+  - 支える事実（2026-11-30 の取り込み）: (4) n-step 10 の土台で seed だけを変えた組では、部屋 23 の道に乗った Run が n10 は 3 本中 1 本、burda は 3 本中 2 本、sema は 4 本中 1 本で、乗らなかった Run の多くは学習側の 28〜30M の 72〜94% が 2500〜2700 点だった。(5) ゲームの点を切らずに 1/1000 倍した 5 本は、学習側の 28〜30M に 2500〜2700 点で終わったゲームが 0 本だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック26・27）。
   - 出どころ: 開発者の発言（2026-11-22・11-24）
 - Greedy が部屋 2 で骸骨の周りを動き回って先へ進まないのは、骸骨のそばの画面の内的報酬が高く、内的の Q が骸骨の周りへ引くためではないか（外的の Q が梯子を降りる向きでも）。 状態: 未検証
   - 支える事実: (1) 価値を外的と内的の 2 つの Head に分けた vd の 30M の重みの Greedy（β 1）は、16 本とも 400 点・部屋 2 で、選んだ行動が外的の Q の 1 位と違う割合が 0.98 だった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 24・探索ブロック19）。 (2) 同じ vd の学習で、行動の 1 位が外的の Q の 1 位と違う割合は、4M 窓で 0.62〜0.86 だった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 23）。
@@ -178,9 +201,12 @@ updated: 2026-11-29
 - 学習側で初めて鍵に届いた時期は、群の表で β だけが違う b01（β 0.1）と b001（β 0.01）が 2.25M と 0.79M、r123（β 0.01）と、その β を 0.003 にした b0003（実行体の build も違う）が 2.01M と 0.52M で、どちらの組も β が小さいほうが早かった。Taiga らの式の RND（β 5e-05）の taiga_s1 は 3.87M まで届かず、同じ式の Taiga ら寄せの基準 rbw_tg は 0.03M に届いた。最初の鍵に届く時期は、内的報酬の大きさで決まるか、学習器・env の数などほかの構成で決まるか（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック01・探索ブロック17・現時点のまとめ 5・35。開発者の発言（2026-11-09））。
 - 割引率の分離の形で、外的と内的の損失を別々の optimizer で更新する g99ne_split と、合わせて 1 つで更新する g99ne を seed 1・2 で比べると、20〜30M の Greedy の平均は g99ne 3,160・2,791、g99ne_split 2,394・2,265 だったが、最後の 4 回（26.2〜29.2M）は g99ne_split_s2 が 3,672 で最も高かった。学習側で 3500〜3700 点の道へ移ったのは、別々の形では seed 2 だけだった。損失を別々に更新すると、学習側の何が変わって、この差が出るか（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 29・探索ブロック21。開発者の発言（2026-11-17））。
 - lane 窓より長いゲームで、部屋 23 の報酬はゲームのどこで出たか。学習側の記録はゲームごとの集計だけで、今ある記録からは分からない（出典: [上位エピソード記憶と SIL の下限の損失の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.3・§9 の U27）？
+- 6,600 点のゲームのあと先へ進むゲームが無いのは、学習の総量（RND の原典の PPO は多くの実験で 1.97B フレーム、anet は 120M フレーム。原典の値は [montezuma_published_scores_survey_2026-11-27.md](../../../../reports/survey/montezuma_published_scores_survey_2026-11-27.md)、§3.1）、学習器、命の区切りを使わないこと（命を失っても報酬が減らない）のどれによるか。6,600 点のゲームはほぼすべてが命を全部失って終わり、1 ゲームの上限で切られたものは 13 本だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック30）。開発者は、宝石のあと来た道を戻って鍵で扉を開けるのが難しいのではないかと述べた（開発者の発言、2026-11-30）？
+- Taiga らの形の内的報酬（`variance_feedback`）は、anet の実装で β と倍率の切り方を変えても、Taiga ら寄せの学習器で 16〜22.5M に部屋 1・2 から出なかった。同じ学習器で RND を r123 の形にすると部屋 23 に入った。Taiga らの実装と anet の実装に、式の違いがあるか（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック29）？
 
 ## 撤回・更新
 
+- 2026-11-30: 今の結論「サンプル効率優先＋RND（β 0.1）の 30M、1 seed では、ε=0.01 の評価は 14.21M から鍵と扉で 400 点を繰り返した。Greedy の主評価は 20.4M まで全ゲーム 0 点。同じ重みの別評価では 20.4M に 16 ゲーム中 1 ゲームが 400 点だった。この Run には RND なしの対照がない。」→「n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M フレーム）までに Greedy が部屋 23 の道（最後の 5 回の平均 6,115〜6,536）に乗る Run と、骸骨の道（2,500〜2,700 点）や部屋 22 までの道に留まる Run に分かれ、同じ設定でも seed で入れ替わった。記録した全 Run の最高点は 6,600 で、その先へ進んだゲームは無い。」（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ44〜50）。
 - 2026-11-29: 見立て「学習側では、膠着して 27,000 step の打ち切りで終わるゲームが構成によっては多く、まれに出る上位のゲームも打ち切りで終わったり lane 窓より長くなったりするのではないか。ε の大きい lane では膠着しにくいのではないか」（未検証）→ n-step 10 の群の 26 本を数えた。部屋 23 のゲームが 1〜26 本だった Run では、部屋 23 のゲーム 160 本のうち 28 本が lane 窓より長く、15 本が打ち切りだった。番号の大きい lane（ε が大きい）ほど、打ち切りも長いゲームも多く、「ε の大きい lane では膠着しにくい」とは逆の向きだった（出典: [上位エピソード記憶と SIL の下限の損失の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.3）。
 - 2026-11-22: 「22.2M 前後の評価の平均はどの Run も 3,600 以下」→「2026-11-18 までの 5 本は 3,600 以下。n-step 10 の seed 2 は 22.2M の Greedy が 4,587.5、22.21M の ε 0.01 が 6,500.0 だった」（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック23。Run: run_20261122-030405_mz_g99ne_n10_rr4_s2）。
 - 2026-11-18: 「割引率の分離と損失ごとの更新の Run（seed 1）の最後の 10M の評価の平均と、学習の報酬の Greedy・学習側は、この構成の群で最も高い」→「2026-11-16 までの群の 10 本で最も高かった。同じ割引率の分離で損失を合わせて更新した Run（seed 1）は Greedy 3,160.3・ε 0.01 3,574.0・学習側 2,975.0、報酬は Greedy 4.66・学習側 5.15 で上回った」（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ26・29・32・探索ブロック20。Run: run_20261116-173557_mz_tg_r121_g99ne_s1）。

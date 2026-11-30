@@ -126,6 +126,11 @@ SET "POSTFC=DefaultDQNAgent.net.body.output.[features]=value_stream"
 SET "INITVS7744=net.block.[AtariConv32].init.mode=variance_scaling net.block.[AtariConv32].init.variance_scale=0.5773502691896258 net.block.[AtariConv64].init.mode=variance_scaling net.block.[AtariConv64].init.variance_scale=0.5773502691896258 net.block.[AtariConv64Final].init.mode=variance_scaling net.block.[AtariConv64Final].init.variance_scale=0.5773502691896258 net.block.[AtariIQNTauProj7744].init.mode=variance_scaling net.block.[AtariIQNTauProj7744].init.variance_scale=0.5773502691896258 net.block.[AtariHeadFC512].init.mode=variance_scaling net.block.[AtariHeadFC512].init.variance_scale=0.5773502691896258 DefaultDQNAgent.head.init.mode=variance_scaling DefaultDQNAgent.head.init.variance_scale=0.5773502691896258"
 SET "NOTF32=backend.use_tf32_cublas=false backend.use_tf32_cudnn=false"
 SET "TGTRND=DefaultDQNAgent.target_policy.tau_rule.sample_mode=random"
+SET "RBWRND=run.$=%A5%>run.@hard125>run.@munch>%RF%>run.@cap2m>run.@eval2ch_r1>run.@to_100m>run.@rainbow_like>run.@rnd>run.@batch"
+SET "RNDKG=DefaultDQNAgent.intrinsic.beta=0.01 DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsic.learn.rollout.epochs=1 DefaultDQNAgent.intrinsic.learn.rollout.batch_size=128"
+SET "RNDRL=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsic.learn.rollout.epochs=1 DefaultDQNAgent.intrinsic.learn.rollout.batch_size=128"
+SET "TGRW=DefaultDQNAgent.intrinsic.beta=0.00005 DefaultDQNAgent.intrinsic.rnd.statistics.mode=variance_feedback DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=false"
+SET "TGLN=DefaultDQNAgent.intrinsic.observation=state DefaultDQNAgent.intrinsic.learn.intake.ratio=1 DefaultDQNAgent.intrinsic.learn.intake.batch_size=1 DefaultDQNAgent.intrinsic.rnd.adam_eps=1e-5"
 
 call :use_ws AtariSub-01 Atari.txt
 
@@ -220,6 +225,26 @@ if not defined DONE_DIR call :run_exe "%RBW%" %BO2% %FP32% %EPSH% "%EPSHP%" %ASY
 echo === 72. montezuma 22.5m seed 2: same as mz_rbw_rndtg_s2 (rainbow_like with PER and taus 8, the RND of Taiga et al., 4 env) but the network of Dopamine as in 69 (padding of 55, taus mixed right after the flatten with the 64 to 7744 projection and ReLU, then Linear 512 and ReLU before the output), the init of 62 on every layer, and TF32 off ===
 call :find_done mz_rbwtg_shape_s2
 if not defined DONE_DIR call :run_exe "%RBWTG%" %MZR2% %FP32% %EPSH% "%EPSHP%" %ASYNC1% %PAD221% "%DQ7744%" %NATFLAT% %POSTFC% %INITVS7744% %NOTF32% app.batchrun.exp_exit_step=22500000 "app.run_name=run_{t}_mz_rbwtg_shape_s2"
+
+echo === 73. montezuma 22.5m seed 2: same as 72 but the RND that reached 2,500 on the main line (r123: whiten, error standardized by the cumulative statistics, beta 0.01, next_state, error statistics start after 200,000 steps, each observation learned once in batches of 128) instead of the RND of Taiga et al. ===
+call :find_done mz_rbwrnd_shape_s2
+if not defined DONE_DIR call :run_exe "%RBWRND%" %MZR2% %FP32% %EPSH% "%EPSHP%" %ASYNC1% %PAD221% "%DQ7744%" %NATFLAT% %POSTFC% %INITVS7744% %NOTF32% %RNDKG% app.batchrun.exp_exit_step=22500000 "app.run_name=run_{t}_mz_rbwrnd_shape_s2"
+
+echo === 74. montezuma 16m seed 2: same as 73 (the predictor learns from rollouts, each observation once in batches of 128, from next_state) but the bonus of Taiga et al. (beta 0.00005, the error normalized by variance feedback) ===
+call :find_done mz_rbw_tgrw_s2
+if not defined DONE_DIR call :run_exe "%RBWRND%" %MZR2% %FP32% %EPSH% "%EPSHP%" %ASYNC1% %PAD221% "%DQ7744%" %NATFLAT% %POSTFC% %INITVS7744% %NOTF32% %RNDRL% %TGRW% app.batchrun.exp_exit_step=16000000 "app.run_name=run_{t}_mz_rbw_tgrw_s2"
+
+echo === 75. montezuma 16m seed 2: same as 73 (beta 0.01, the error whitened) but the predictor learns as Taiga et al. (from state, every step on one observation, Adam eps 1e-5) ===
+call :find_done mz_rbw_tgln_s2
+if not defined DONE_DIR call :run_exe "%RBWRND%" %MZR2% %FP32% %EPSH% "%EPSHP%" %ASYNC1% %PAD221% "%DQ7744%" %NATFLAT% %POSTFC% %INITVS7744% %NOTF32% DefaultDQNAgent.intrinsic.beta=0.01 %TGLN% app.batchrun.exp_exit_step=16000000 "app.run_name=run_{t}_mz_rbw_tgln_s2"
+
+echo === 88. montezuma 16m seed 2: same as 74 (the bonus of Taiga et al.) but the multiplier of the variance feedback clipped to 1..5 as the whitened error of 73, so the bonus stays positive ===
+call :find_done mz_rbw_tgrw_clip_s2
+if not defined DONE_DIR call :run_exe "%RBWRND%" %MZR2% %FP32% %EPSH% "%EPSHP%" %ASYNC1% %PAD221% "%DQ7744%" %NATFLAT% %POSTFC% %INITVS7744% %NOTF32% %RNDRL% %TGRW% DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=true app.batchrun.exp_exit_step=16000000 "app.run_name=run_{t}_mz_rbw_tgrw_clip_s2"
+
+echo === 89. montezuma 16m seed 2: same as 72 (the RND of Taiga et al. as is) but 16m and the multiplier of the variance feedback clipped to 1..5 as in 88 ===
+call :find_done mz_rbwtg_clip_s2
+if not defined DONE_DIR call :run_exe "%RBWTG%" %MZR2% %FP32% %EPSH% "%EPSHP%" %ASYNC1% %PAD221% "%DQ7744%" %NATFLAT% %POSTFC% %INITVS7744% %NOTF32% DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=true app.batchrun.exp_exit_step=16000000 "app.run_name=run_{t}_mz_rbwtg_clip_s2"
 if "%FAILED_RUNS%"=="0" goto :all_succeeded
 echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
 goto :beep_forever

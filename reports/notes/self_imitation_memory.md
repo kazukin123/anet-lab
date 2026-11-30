@@ -70,3 +70,61 @@
   - Reverb の Table は、抽選の規則と取り除く規則（Uniform・Prioritized・FIFO・LIFO・MaxHeap・MinHeap から選ぶ）と最大の件数を持つ。MinHeap は最小の優先度の項目を選ぶので、取り除く規則にすれば最小から外れる。上位 K 本を持つ使い方は README に書いていない。Linux だけに対応する。
   - SIL の公式実装は、baselines の segment tree と割引の計算だけを借り、Replay（ring で古い slot から上書き）と優先度つきの包みを同じファイルに自分で書く。正の報酬を 1 つでも含むエピソードだけを入れ、入れるときに割引収益を計算し、遷移ごとに観測・行動・割引収益だけを持つ。次の観測と終端の旗は持たない。フレームの重ねも、入れるときに自分で行う。
 - 出典: TorchRL "TensorDictMaxValueWriter" https://docs.pytorch.org/rl/stable/reference/generated/torchrl.data.replay_buffers.TensorDictMaxValueWriter.html 、"Replay Buffers" https://docs.pytorch.org/rl/stable/reference/data_replaybuffers.html 。Reverb README https://github.com/google-deepmind/reverb 。SIL 公式実装 https://github.com/junhyukoh/self-imitation-learning/blob/master/baselines/common/self_imitation.py
+
+## 7. 原典の SIL（A2C、Atari）は、記憶に入れるかを切る前の報酬で決め、収益は符号に切った報酬で計算する
+
+- 確かめた日: 2026-11-30
+- 確かめた手段: 著者の公式実装（master）を取得して読んだ。論文の Algorithm 1 は arXiv の本文で読んだ。
+- 分かったこと:
+  - Atari の環境は、報酬を切らず、命の喪失でエピソードを切らない設定で作る（`baselines/a2c/run_atari_sil.py` の 16 行）。A2C の学習には符号に切った報酬を渡し、SIL には切る前の報酬を渡す（`baselines/a2c/a2c_sil.py` の `Runner.run`、115〜118 行）。
+  - SIL の記憶に入れる収益 R は、符号に切った報酬の γ 0.99 の割引和で、本当のゲームの終わりまで計算する（`baselines/common/self_imitation.py` の `add_episode`。報酬を切る関数は `a2c_sil.py` の 68〜70 行で `np.sign` を渡す）。
+  - 記憶に入れるのは、切る前の報酬が 1 回でも正だったエピソードだけ（同ファイルの `update_buffer`、266〜278 行）。論文の Algorithm 1 は全エピソードを入れる形で、この絞り込みはコードにだけある。
+  - 記憶は遷移の数で古いものから外す ring（10^5 遷移）で、収益の順位では外さない。抽選の優先度は (R − V) を下側で切った値。切る前の報酬の和は、ログと最良の報酬の記録にだけ使う。
+- 出典: Oh, Guo, Singh, Lee. "Self-Imitation Learning." ICML 2018. https://arxiv.org/abs/1806.05635 。公式実装: https://github.com/junhyukoh/self-imitation-learning
+
+## 8. Go-Explore の archive は、切る前のゲームの点で上書きを決め、同じ点なら短い軌跡を残す
+
+- 確かめた日: 2026-11-30
+- 確かめた手段: arXiv の 2019 年版と Nature 版の本文、公式実装（uber-research/go-explore と atari-reset）を取得して読んだ。
+- 分かったこと:
+  - 2019 年版は、セルに保存した軌跡を、累計の点が高い新しい軌跡で上書きし、同じ点なら短い軌跡で上書きする（arXiv 1901.10995 の §2.1.5、p.8）。コードも点、長さの順で比べる（`robustified/goexplore_py/goexplore.py` と `policy_based/goexplore_py/archives.py` の `should_accept_cell`）。
+  - archive の点は切る前の報酬の和である。復元を使う版は、報酬を切る包みを付けない環境の報酬をそのまま足す。方策を学ぶ版は、archive の点に環境の生の報酬を使い、切る・倍率を掛けるのは方策に渡す報酬だけ（`policy_based/goexplore_py/ge_wrappers.py`）。Nature 版の Methods は、方策に渡す報酬を [−2, 2] に切ると書く（p.21）。
+  - 実演から方策を頑健にする段（Backward Algorithm）では、2019 年版は報酬を [−1, 1] に切り、Pitfall だけは小さな罰が多すぎるので 0.001 倍にする（§A.7.3、p.30）。Nature 版は切る代わりに倍率を掛け、倍率は 10 を実演の全 step の割引収益の絶対値の平均で割った値にする（補足の Backward Algorithm、p.44）。本文は、ふつうの切り方は小さな報酬を強調しすぎると述べる（p.6）。公開の起動スクリプトは倍率の方を使う（`robustified/phase2_atari.sh`）。
+  - この段でも、実演と比べる点は切る前の点で数える（atari-reset の `wrappers.py`）。
+- 出典: Ecoffet ほか "Go-Explore: a New Approach for Hard-Exploration Problems." arXiv 1901.10995. https://arxiv.org/abs/1901.10995 。Ecoffet ほか "First return, then explore." Nature 2021（arXiv 2004.12919）。https://arxiv.org/abs/2004.12919 。公式実装: https://github.com/uber-research/go-explore 、https://github.com/uber-research/atari-reset
+
+## 9. DTSIL は、状態の塊ごとに 1 本の軌跡を持ち、報酬の和が高いか、同じ和で短い軌跡に替える
+
+- 確かめた日: 2026-11-30
+- 確かめた手段: arXiv 1907.10247 の本文と NeurIPS 2020 の補足を取得して読んだ。コードは、第一著者の名前の GitHub にある迷路の版だけを読んだ（論文からのリンクは無い）。
+- 分かったこと:
+  - 状態の埋め込みの塊ごとに最良の 1 本を持ち、その塊で終わる部分の軌跡が、報酬の和が高いか、同じ和で step が少なければ替える（補足の §A.3 の Algorithm 3、p.3。本文の §2.2、p.3）。活用のときは報酬の和が上位の項目から選び、Montezuma では上位 10 とする（補足の §C.2）。
+  - 真似る報酬は、Atari では環境の報酬を f(r) = 2·clip(r, 0, 1) にしたものに、次の実演の状態に着いたときの 0.1 を足す（補足の §C.2、p.9）。arXiv の第 1 版は 2·clip(r, −1, 1) と書く。迷路などでは f(r) = r。
+  - 順位に使う報酬の和が切る前の報酬かは、論文に書いていない。Atari のコードは公開されておらず、確かめられなかった。迷路のコードは、切る前の報酬の和で替える（`Maze/traj_buffer.py` の `Buffer.add_episode`）。
+- 出典: Guo ほか "Memory Based Trajectory-conditioned Policies for Learning from Sparse Rewards." NeurIPS 2020（arXiv 1907.10247）。https://arxiv.org/abs/1907.10247 。補足: https://papers.nips.cc/paper_files/paper/2020/file/2df45244f09369e16ea3f9117ca45157-Supplemental.pdf 。迷路のコード: https://github.com/guoyijie/DTSIL
+
+## 10. 自己模倣の系統で、報酬を切る・切らないを比べた報告は見つからなかった
+
+- 確かめた日: 2026-11-30
+- 確かめた手段: 下の論文の本文を取得して、報酬の切り方の記述を探した。
+- 分かったこと:
+  - 自己模倣・価値の下限・エピソード記憶の系統で、記憶の順位や収益について、報酬を切る・切らないを比べた実験は見つからなかった。本文を探して切り方の記述が無かったのは、Tang の下限 Q 学習（連続制御だけ）、GASIL、Self-Imitation Learning by Planning、Learning Self-Imitating Diverse Policies、Optimality Tightening、GEM（Atari の切り方は未確認）、MFEC など。
+  - EMDQN は、記憶に入れる収益を [−1, 1] に切った報酬で計算する（arXiv 1805.07603 の §4、p.4）。SAIL も ALE の報酬を切り、足す項も [−1, 1] に切る（arXiv 2012.11989 の §4.1）。どちらも切らない場合と比べていない。
+  - NEC は報酬を切らない。切ると大きな報酬と小さな報酬の区別が無くなるので、パラメトリックな学習者は大きな報酬を無視しがちだと述べる（arXiv 1703.01988 の §4、p.6）。手法どうしの比較で、切り方だけを変えた実験ではない。
+  - 系統の外では、DQfD が、切った DQN には 25,000 の報酬を 10 より好む理由が無い（Private Eye）として、sign(r)·log(1+|r|) に変える（arXiv 1704.03732、p.5）。Ape-X DQfD は、切ると Bowling でピンを 1 本倒す投げ方がどれも最適になると述べる（arXiv 1805.11593 の §3.2）。
+- 出典: Lin ほか "Episodic Memory Deep Q-Networks." arXiv 1805.07603. https://arxiv.org/abs/1805.07603 。Ferret ほか "Self-Imitation Advantage Learning." arXiv 2012.11989. https://arxiv.org/abs/2012.11989 。Pritzel ほか "Neural Episodic Control." arXiv 1703.01988. https://arxiv.org/abs/1703.01988 。Hester ほか "Deep Q-learning from Demonstrations." arXiv 1704.03732. https://arxiv.org/abs/1704.03732 。Pohlen ほか "Observe and Look Further: Achieving Consistent Performance on Atari." arXiv 1805.11593. https://arxiv.org/abs/1805.11593
+
+## 11. SAIL の Montezuma の比較は、RND の設定を Taiga らのまま使い、SAIL と RND と n-step 3 を組んだ版が最終 5,180 だった
+
+- 確かめた日: 2026-11-30
+- 確かめた手段: arXiv 2012.11989 の ar5iv の本文（§1〜§5 と図 8 の説明文）を web 取得で読んだ。図そのものは見ていない。§6 以降は取得の道具の要約しか読めていない。
+- 分かったこと:
+  - Montezuma で比べたのは IQN・RND-IQN・SAIL-IQN と、SAIL-IQN に RND と n-step 3 を足した版である。最終の値は IQN 0（期間の平均も 0）、RND-IQN 161（同 45）、SAIL-IQN 833（同 513）、SAIL と RND と n-step 3 の版 5,180。最後の版の期間の平均は書いていない（§4.4、図 8 の説明文。SAIL-IQN の 833 は §4.3 の表 2 にもある）。
+  - 著者は、SAIL と RND と n-step 3 の版が、Taiga らの報告で最も高い RND-Rainbow と並ぶと書く（§4.4、図 8 の説明文）。
+  - RND のコードとハイパーパラメータは Taiga らのものを使い、Rainbow に合わせて調整された値を、公平のためにすべての RND の Run でそのまま使ったと書く。IQN に合わせて調整し直していない（§4.4）。
+  - 全ゲームの比較で、SAIL-IQN は RND-IQN に対して平均 +72.2%・中央値 +28.2% の相対の改善だった。図に示さない結果として、RND を IQN に足すと Montezuma と Venture では大きく伸びるが、中央値では IQN に対して −0.2% だったと書く（§4.4、図 7）。
+  - 主な SAIL-IQN の実験は、IQN の原典の設定（n-step を使わない）で、PER も使わない。n-step 3 は RND と組んだ版だけである（§4.3・§4.4）。著者は、SAIL-IQN が優先度つきの抽選も n-step も使わずに Rainbow を上回ったと書く（§4.3）。分位点のどこに足す項を掛けるかは本文に見つからなかった。
+  - 値は 1M step ごとに 200 回集め、seed で平均する（§4.1）。step がフレームか agent step かは書いていない。図 8 の seed の数は書いていない（部分集合の比較は 6、全ゲームは 3 とだけ書く。§4.1）。
+  - 収益 G の計算に切った報酬を使うかは本文に書いていない。報酬は ALE のとおり切り、足す項を [−1, 1] に切るとだけ書く（§4.1）。G は replay の各遷移に欄を持ち、エピソードが終わったときに書き込む（§3 の Algorithm 1）。
+  - 同じ機材で、IQN は平均 100 fps、SAIL-IQN は 95 fps、RND-IQN は 45 fps だった（§4.4）。
+- 出典: Ferret, Pietquin, Geist. "Self-Imitation Advantage Learning." AAMAS 2021（arXiv 2012.11989）。https://ar5iv.labs.arxiv.org/html/2012.11989

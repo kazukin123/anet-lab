@@ -9,13 +9,15 @@ concepts:
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
   - "[[docs/wiki/concepts/phenomena/plasticity.md|可塑性指標と成績]]"
-updated: 2026-11-28
+  - "[[docs/wiki/concepts/methods/self_imitation.md|自己模倣による価値学習]]"
+  - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
+updated: 2026-11-30
 ---
 # Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）
 
 ## 元の材料
 
-[Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md) blob:5364dbb12bdf0669108df20359f28d54c978527d
+[Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md) blob:5ca57c69dc79fd07f83d95cdc7ac6e55fd261e0b
 
 ## 要点
 
@@ -25,14 +27,18 @@ updated: 2026-11-28
 - b001_s2 の Greedy は、ほぼ全ゲームが 27,000 step の打ち切りで終わり、命が残っていた。
 - 延長の 50M の重みを評価だけで流すと、30M の重みより点は低く、ε=0.01 の報酬は多かった。
 - n-step を 10 にした n10・n10_s2 は、Greedy で剣で敵を倒すゲームが 16 本中 8 本以上になった最初の回が 12.2M・14.2M で、g99ne_rr4 の 2 本（26.2M・18.2M）と RR8 の g99ne の 2 本（18.2M・18.2M）より早かった。
-- n10（seed 1）から RND の predictor の学び方だけを変えた 2 本は、Greedy で剣で敵を倒すゲームが 16 本中 8 本以上になった最初の回が、補助学習を rollout で 4 倍にした reuse4 で 10.2M、学習率を 3e-4 にした lr3e4 で 11.2M だった（n10 は 12.2M）。
-- lr3e4 は、学習側で部屋 7 より先へ入るゲームが 16〜20M に 17%、28〜30M に 56% になり（n10 は 0〜9%、reuse4 は 2〜26%）、Greedy の最後の 5 回は 80 本中 41 本が部屋 7 より先まで行った（部屋 14 の 2600 点が主。n10 は 0 本、reuse4 は 14 本）。
+- n10 から RND の predictor の学び方を変えた reuse4・lr3e4 は、Greedy で剣で倒すゲームが半数になった最初の回が 10.2M・11.2M（n10 は 12.2M）。
+- lr3e4 は学習側で部屋 7 より先へ入るゲームが 28〜30M に 56%（n10 は 0〜9%）。
+- n10 から 1 か所ずつ変えた 20 本で Greedy が部屋 23 の道に乗ったのは 4 本（n10_s2・burda・burda_s3・sema、最後の 5 回 6,115.0〜6,536.2）。乗るかは同じ設定でも seed で分かれた。
+- 点を切らずに 1/1000 倍した 5 本は、28〜30M の学習側に骸骨の道（2500〜2700 点）が 0 本で、3500〜3700 点が 72〜79%。
+- 上位エピソード記憶の sillb は記憶が部屋 23 のゲームで埋まったが、Greedy は部屋 22 で打ち切りまで続き（最後の 5 回 2,601.2）、学習側のゲームが長かった。
+- Taiga ら寄せの学習器は RND を r123 の形にすると部屋 23 に入り、Taiga らの形の内的報酬の 5 本は評価が 0 点だった。全 Run の最高点は 6,600。
 
 ## 内容
 
 ### 目的と比較条件
 
-共通の構成: サンプル効率優先のチェーンに、Taiga ら寄せの Q 側（replay ratio 8、target の hard update 250 learn step、PER α 0.5・β 0.5）と、RND の補助学習（`learn_ratio` 1、`learn_batch_size` 128）を足した。BTR の NN（Impala の conv の初期値は既定）、128 env、replay 2,097,152、γ 0.997、n-step 3、IQN（τ 32 本）、学習率 1e-4、replay batch 256。sticky 0.25、打ち切り 108,000 フレーム、ライフ区切りなし。予算 30M（exp step）、seed 1（略称が `_s2` で終わる Run は seed 2）。Taiga ら寄せの基準の 2 本（rbw_tg・rbw_tg_s2）は、この共通の構成を使わない（下の群の表）。
+共通の構成: サンプル効率優先のチェーンに Taiga ら寄せの Q 側（replay ratio 8、PER α 0.5・β 0.5）と RND の補助学習を足した。BTR の NN、128 env、replay 2,097,152、γ 0.997、n-step 3、IQN、sticky 0.25、打ち切り 108,000 フレーム、ライフ区切りなし、予算 30M。Taiga ら寄せの基準とサブ機の Run は別の構成（群の表）。
 
 得点: 鍵 100、扉 300、剣 100、剣で敵を倒す 2,000。400 点は鍵と扉 1 枚、500 点はそれに剣、2500 点はそれに剣での撃破（下の「Run 以外の確認」）。r123 では、倒すと 3,000 点の敵（EvalPanel では部屋 13 の蜘蛛）と、2 本目・3 本目の鍵（100 点ずつ）も入った（探索ブロック11・12）。部屋は RAM の指標 1（`room_max`、そのゲームで入った部屋番号の最大。開始の部屋は 1、その左は 0）。
 
@@ -44,7 +50,7 @@ tr40k の Greedy（`53_evalg`）は、12.2M 250.0、13.2M 412.5（500 点 10）�
 
 ### 探索ブロック03: ε=0.01（`52_eval2`）
 
-g99ne の 4 本の 20.21〜28.21M（50 ゲーム）の点は、g99ne が 3700 点 19・3600 点 29・3500 点 1・500 点 1、g99ne_s2 が 3600 点 39・3500 点 10・500 点 1、g99ne_split_s2 が 6600 点 8（28.21M、8 本とも部屋 23）・3600 点 16・3500 点 21・500 点 2・400 点 3、g99ne_cap4m が 3600 点 28・3500 点 2・500 点 20（20.21M と 22.21M は 10 本とも 500 点・部屋 7）だった。g99ne の 4 本の 14 回の平均報酬は、点からの対応（探索ブロック20 の「最後の 10M の報酬」）で数えた値が、どれも Run の記録（`21_eval/02_policy_reward`）と一致した。
+g99ne の 4 本の 20.21〜28.21M（50 ゲーム）は 3500〜3700 点が主で、g99ne_split_s2 の 28.21M は 8 本が 6600 点（部屋 23）、g99ne_cap4m は 500 点が 20 本だった。平均報酬は点からの対応で数えた値と Run の記録が一致した。
 
 ### 探索ブロック04: 学習側の 2500 点（2M 窓）
 
@@ -124,7 +130,7 @@ r123（探索ブロック11）と比べると、誤差の標準偏差は 0〜4M 
 
 ### 探索ブロック19: vd の 30M の重みの評価だけ（Greedy の β 0）
 
-`53_evalg` の 16 本は、入った部屋の数（`rooms_visited`）がどれも 1 だった。400 点の 8 本は扉を開けていて（`door_open` 1）、そのうち 2 本はゲームオーバー（301 step・367 step、命を 5 つ失う）で終わった。0 点の 3 本は鍵を取っておらず、100 点の 5 本は扉を開けていない。
+`53_evalg` の 16 本は、入った部屋の数がどれも 1 だった。400 点の 8 本は扉を開けていた。
 
 ### 探索ブロック20: g99ne_split（vd の内的の割引率を分けて切らず、損失ごとに更新）
 
@@ -140,7 +146,7 @@ r123（探索ブロック11）と比べると、誤差の標準偏差は 0〜4M 
 
 ### 探索ブロック23: replay ratio 4（g99ne_rr4・g99ne_rr4_s2）と n-step 10（n10・n10_s2）
 
-節目。 Greedy の「半数」は 16 本中 8 本以上。「保持」は、倒すゲームが初めて半数になった回から後で、半数以上だった回の数。学習側の 1M 窓は終わったゲームが 50 本以上の窓だけ数え、立ち上がりは、倒すゲームが 1 割以上で、そのあとの窓（100 本以上）で 1 割を割らない最初の窓。
+節目。 Greedy の「半数」は 16 本中 8 本以上。学習側の立ち上がりは、倒すゲームが 1 割以上になり、そのあと割らない最初の 1M 窓。
 
 ### 探索ブロック24: 剣を使った相手と、seed による RND の大きさ（g99ne の 9 本）
 
@@ -150,13 +156,33 @@ r123（探索ブロック11）と比べると、誤差の標準偏差は 0〜4M 
 
 lr3e4 の 20.2〜29.2M に `room_max` が 7 より大きかった Greedy の 72 本は、2600 点・部屋 14 が 33 本、2500 点・部屋 21 が 15 本で、3,000 点の敵を倒したゲームは無かった。26.2M の 16 本は 400 点・部屋 6 が 13 本だった。
 
+### 探索ブロック26: n-step 10 の土台の seed と、RND の式・誤差の統計・割引率・n-step
+
+20 本の表。部屋 23 の道に乗ったのは n10_s2・burda・burda_s3・sema。g999 は学習側の 71% が部屋 23 だが Greedy は 1,756.2。
+
+### 探索ブロック27: ゲームの点の扱い（切らない・TBO・1/1000 倍）
+
+noclip 2,500、noclip_tbo 2,291.2、tbo_b1k 500 以下。1/1000 倍の 5 本は骸骨の道が 0 本。
+
+### 探索ブロック28: 上位エピソード記憶と下限の損失（sillb・sillb_s2、RFD0201）
+
+採用・入れ替え 4,801 行。10.7M に 3,500 点と 2,500 点が報酬 4 で並び、14M 以降は部屋 23 のゲームで埋まった。下限が効いた行は 5.9〜9.0%。sillb_s2 は走行中。
+
+### 探索ブロック29: Taiga ら寄せの基準の網の形と RND の部品（サブ機）
+
+rbwtg_shape 0 点、rbwrnd_shape（r123 の RND）Greedy 2,900、tgln 2,500、Taiga らの形の内的報酬の 4 本は 0 点。
+
+### 探索ブロック30: 全 Run の最高点と 6,600 点のゲーム
+
+最高点 6,600。学習側の 6,600 点 22,623 本のうち 22,610 本がゲームオーバー、中央値 924 step。
+
 ### Run 以外の確認（ALE、sticky 0、frame_skip 1）
 
 ale_py 0.12.0 で状態の保存と復元を使い、RAM と得点を 1 フレームずつ確かめた（2026-11-06・11-09）。
 
 ### 比較の目安（文献）
 
-Taiga ら（ICLR 2020、arXiv 2109.11052）の Rainbow＋RND は、Montezuma の 5 seed すべてが 90M フレームまでに 4,400 点を超えた（図 7 を目で読んだ値）。NoisyNets の 5 seed は 35〜40M フレームから 200M フレームまで 2500 点だった。表 5 の 200M フレームの値は RND 5,199、ε-greedy 780。本記録の 30M exp step は 120M フレーム、延長の通算 50M は 200M フレーム。
+Taiga らの Rainbow＋RND は 5 seed すべてが 90M フレームまでに 4,400 点を超え、200M フレームの値は RND 5,199、ε-greedy 780。本記録の 30M exp step は 120M フレーム。
 
 ## 主要な概念
 
@@ -165,3 +191,5 @@ Taiga ら（ICLR 2020、arXiv 2109.11052）の Rainbow＋RND は、Montezuma の
 - [評価と比較の条件](../../../../concepts/measurement/evaluation.md)
 - [Replay ratioとlane窓](../../../../concepts/methods/replay_ratio_lane_window.md)
 - [可塑性指標と成績](../../../../concepts/phenomena/plasticity.md)
+- [自己模倣による価値学習](../../../../concepts/methods/self_imitation.md)
+- [報酬尺度と割引率](../../../../concepts/methods/reward_scale_discount.md)

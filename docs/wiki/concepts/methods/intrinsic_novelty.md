@@ -27,7 +27,7 @@ aliases:
   - 外的の Head
   - 内的の Head
 description: NGU 型ボーナスと E3B の比較は、環境・学習器・ほかのボーナスとの組み合わせに依存する。MiniHack の結果から Atari での順位は決められない。
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 # 内的報酬による探索の比較
 
@@ -95,6 +95,8 @@ Montezuma と KFM では RND の尺度や warm-up に応じて探索の経過が
 - 比較対象の実装: anet の既定の RND（whiten・誤差の標準化・倍率の clip）の 1 step の内的報酬は β × clip((e − μ_e) ÷ σ_e, 0, 4) で、Burda ら（e ÷ σ_R。平均を引かず clip しない）、Taiga ら（0.00005 × (e − m) ÷ v。負の値もある）、NGU（エピソード内の報酬 × clip(1 ＋ (e − μ_e) ÷ σ_e, 1, 5)）のどれとも式が違う。NGU の倍率を、エピソード内の報酬なしで外的報酬に足す形で、原典にこの単独の形で出した結果は無く、β の値や効き方を文献から持ち込めない（出典: [RND の内的報酬の尺度（誤差の統計の取り方・warm-up・平均を引かない形・終端の mask） RFD](../../../memo/0123_rnd_intrinsic_reward_scale_10rfd.md)、§2.4・§2.5）。
 - 効かなかった条件: RND の predictor の周期リセット（predictor と誤差の統計を一定の採点件数ごとに初期化して warm-up をやり直す暫定の機構）は、GridMaze と LunarLander で利得が無く、実装を戻した。今の実行体に、この機構の設定キー（`reset.*`）は無い（出典: [RND の内的報酬の尺度（誤差の統計の取り方・warm-up・平均を引かない形・終端の mask） RFD](../../../memo/0123_rnd_intrinsic_reward_scale_10rfd.md)、§1 の非ゴール；[RNDの害の確認とpredictorの周期リセット](../../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md)、条件と判定方法）。
 - 反映の状況: anet が実装した内的報酬は RND による一生の新しさで、NGU の全体（エピソード別の訪問記憶、探索の強さが異なる方策の組）は実装に含めない。エピソード内の新しさ（NGU の k 近傍方式と E3B を差し替えられる構成）と方策の組は、暫定の内的報酬の RFD にあり、まだ実装していない（出典: [212_rnd_lifelong_novelty.jp.md](../../../design/212_rnd_lifelong_novelty.jp.md)、§9.2；[0173_intrinsic_reward_novelty_10rfd.md](../../../memo/0173_intrinsic_reward_novelty_10rfd.md)、§1）。
+- Montezuma の n-step 10 の土台で RND の式を比べると、Greedy が部屋 23 の道（最後の 5 回の平均 6,115.0〜6,536.2）に乗ったのは、Burda らの形の内的報酬（誤差を統計で割らず、内的の収益の標準偏差で割り、終端で 0 にしない、β 0.5）が 3 seed 中 2 本、誤差の統計を指数移動平均にした形が 4 seed 中 1 本、既定の形が 3 seed 中 1 本だった。predictor を Burda らの形の rollout で学ぶ群と、それに Burda らの内的報酬を組んだ群は、2 seed とも骸骨の道（2500〜2700 点）に留まった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック26）。
+- Taiga ら寄せの学習器（Dopamine の網の形、4 env）で、内的報酬を Taiga らの形（`variance_feedback`、β 5e-05）にした Run は 22.5M まで評価が 0 点で、r123 の形（`whiten`、β 0.01）に替えると学習側で部屋 23 に入り、Greedy は 20M に 2,900.0 だった。内的報酬を Taiga らの形にしたまま β を 5e-4・5e-3 にしても、倍率を 1〜5 に切っても、16M まで学習側の最高は 100〜400 点だった。predictor の学び方だけを Taiga らの形（行動した観測で採点、毎 step 1 観測）にした Run は 2,500 点に届いた（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック29）。
 
 ### 外の事例
 
