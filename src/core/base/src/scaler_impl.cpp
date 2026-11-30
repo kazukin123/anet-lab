@@ -125,9 +125,9 @@ int64_t DictObservationNormalizer::Load(anet::InputArchive& archive)
 }
 
 
-// =============================================================
+// ======================================================
 // RunningMeanStd
-// =============================================================
+// ======================================================
 
 RunningMeanStd::RunningMeanStd(const std::vector<int64_t>& shape, double epsilon)
     : count_(0), epsilon_(epsilon)
@@ -229,9 +229,9 @@ void RunningMeanStd::updateFromBatchStats(const torch::Tensor& batch_mean, const
 }
 
 
-// =============================================================
+// ======================================================
 // ObservationNormalizer
-// =============================================================
+// ======================================================
 
 static void ValidateNormalizationShape(const torch::Tensor& obs, torch::IntArrayRef frame_shape, bool allow_stack_axis)
 {
@@ -334,9 +334,10 @@ std::optional<torch::Tensor> ConstantSingleTensorNormalizer::GetTensor(const std
     return std::nullopt;
 }
 
-// =============================================================
+
+// ======================================================
 // RunningStdSingleTensorNormalizer
-// =============================================================
+// ======================================================
 
 RunningStdSingleTensorNormalizer::RunningStdSingleTensorNormalizer(
     const std::optional<float>& clip_range,
@@ -610,9 +611,9 @@ std::optional<torch::Tensor> RunningStdSingleTensorNormalizer::GetTensor(const s
 }
 
 
-// =============================================================
+// ======================================================
 // DictObservationNormalizer
-// =============================================================
+// ======================================================
 
 void DictObservationNormalizer::AddNormalizer(const std::string& key, std::shared_ptr<SingleTensorNormalizer> normalizer)
 {
@@ -702,9 +703,9 @@ std::optional<float> DictObservationNormalizer::GetScalar(const std::string& key
 }
 
 
-// =============================================================
+// ======================================================
 // ObservationNormalizerFactory
-// =============================================================
+// ======================================================
 
 void anet::rl::ValidateObservationNormalizerConfig(
     const ObservationNormalizerConfig& config)
@@ -770,9 +771,10 @@ std::shared_ptr<ObservationNormalizer> ObservationNormalizerFactory::CreateObser
     return dict_normalizer;
 }
 
-// =============================================================
+
+// ======================================================
 // ConstantRewardScaler
-// =============================================================
+// ======================================================
 
 ConstantRewardScaler::ConstantRewardScaler(float scale_factor, const std::optional<float>& clip_range)
     : scale_factor_(scale_factor), clip_range_(clip_range)
@@ -822,9 +824,9 @@ std::optional<float> ConstantRewardScaler::GetScalar(const std::string& key, int
 }
 
 
-// =============================================================
+// ======================================================
 // RunningStdScaler
-// =============================================================
+// ======================================================
 
 RunningStdRewardScaler::RunningStdRewardScaler(const std::optional<float>& clip_range, float epsilon, float post_scale)
     : clip_range_(clip_range), epsilon_(epsilon), post_scale_(post_scale)
@@ -990,9 +992,9 @@ int64_t ReturnStdRewardScaler::Load(anet::InputArchive& archive)
 }
 
 
-// =============================================================
+// ======================================================
 // RewardScalarFactory
-// =============================================================
+// ======================================================
 
 RewardScalerFactory::RewardScalerFactory(const RewardScalerConfig& config, std::string prefix)
     : config_(config), prefix_(std::move(prefix))

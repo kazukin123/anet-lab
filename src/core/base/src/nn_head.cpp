@@ -12,6 +12,10 @@
 
 namespace anet::nn {
 
+// ======================================================
+// WeightInitializer
+// ======================================================
+
 std::optional<double> ComputeVarianceScalingBound(
     at::IntArrayRef weight_shape, at::ScalarType dtype, double variance_scale, std::string_view key)
 {
@@ -61,9 +65,10 @@ void WeightInitializer::InitializeVarianceScaling(torch::Tensor& weight, const W
     }
 }
 
-// ===========================================================================
+
+// ======================================================
 // PassThroughHead
-// ===========================================================================
+// ======================================================
 
 PassThroughHead::PassThroughHead(const std::string& output_key)
     : output_key_(output_key)
@@ -103,9 +108,9 @@ HeadGraphVizInfo PassThroughHead::GetGraphVizInfo() const
 }
 
 
-// ===========================================================================
+// ======================================================
 // LinearHead
-// ===========================================================================
+// ======================================================
 
 LinearHead::LinearHead(
     int64_t in_features,
@@ -181,9 +186,9 @@ std::shared_ptr<NetworkHead> LinearHeadFactory::CreateHead(const anet::TensorDic
 }
 
 
-// ===========================================================================
+// ======================================================
 // CompositeHead
-// ===========================================================================
+// ======================================================
 
 constexpr char kCompositeHeadType[] = "CompositeHead";
 constexpr char kCompositeForwardFunction[] = "forward";
@@ -250,6 +255,7 @@ namespace {
             }
             return info;
         }
+    public:
         std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
         {
             if (key != kCompositeForwardFunction) return std::nullopt;

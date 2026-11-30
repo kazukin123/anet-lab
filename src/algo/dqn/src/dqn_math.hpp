@@ -23,6 +23,10 @@
 
 namespace anet::rl::dqn {
 
+    // ======================================================
+    // 診断指標
+    // ======================================================
+
     /// 未知keyはnullopt、認識したindexed keyの不正番号はfail-fastにする。
     std::optional<int64_t> ParseAttentionEntropyMetric(std::string_view key);
 
@@ -58,9 +62,11 @@ namespace anet::rl::dqn {
             size_t metric;
             int interval;
             anet::IntervalGate gate;
+
             Entry(size_t metric, int interval)
                 : metric(metric), interval(interval), gate(static_cast<uint64_t>(interval)) {}
         };
+    public:
         explicit DiagnosticDemandTable(const std::array<const char*, Count>& keys) : keys_(keys) {}
         std::optional<size_t> Add(const std::string& key, int interval) {
             const auto metric = ParseDiagnosticMetric(key, keys_);
@@ -72,10 +78,13 @@ namespace anet::rl::dqn {
             for (auto& entry : entries_) if (entry.gate.ShouldFire(step)) request[entry.metric] = true;
             return request;
         }
+    public:
         void clear() { entries_.clear(); }
         bool empty() const { return entries_.empty(); }
+    public:
         auto begin() { return entries_.begin(); }
         auto end() { return entries_.end(); }
+    public:
         auto begin() const { return entries_.begin(); }
         auto end() const { return entries_.end(); }
     private:
@@ -117,6 +126,11 @@ namespace anet::rl::dqn {
         return read(*metric).value_or(std::numeric_limits<float>::quiet_NaN());
     }
 
+
+    // ======================================================
+    // 学習スケジュールの指標
+    // ======================================================
+
     struct LearnerScheduleMetric {
         enum : size_t { LearningRate, WeightDecay, SoftUpdateTau, Gamma, MunchausenAlpha, MunchausenEntropyTau, Count };
     };
@@ -130,6 +144,11 @@ namespace anet::rl::dqn {
         { .index = LearnerScheduleMetric::MunchausenEntropyTau, .key = "munchausen_entropy_tau" },
     }});
 
+
+    // ======================================================
+    // Munchausen の指標
+    // ======================================================
+
     struct MunchausenMetric {
         enum : size_t { ScaledLogPolicyMean, ClipRatio, BonusMean, NextEntropy, SoftGap, Count };
     };
@@ -142,13 +161,33 @@ namespace anet::rl::dqn {
         { .index = MunchausenMetric::SoftGap, .key = "munchausen_soft_gap" },
     }});
 
+
+    // ======================================================
+    // 選択行動の価値
+    // ======================================================
+
     torch::Tensor GatherSelectedActionValues(const torch::Tensor& values, const torch::Tensor& choices);
+
+
+    // ======================================================
+    // 上位エピソードの下限損失
+    // ======================================================
 
     /// 同じ尺度の収益と選択行動のQを比較し、行ごとの片側Huber損失と活動フラグを返す。
     std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeLowerBound(
         const torch::Tensor& action_values, const torch::Tensor& returns, double kappa);
 
+
+    // ======================================================
+    // リスクを反映した行動スコア
+    // ======================================================
+
     torch::Tensor MakeRiskBiasedScore(float tau, const torch::Tensor& q_quantiles, bool use_tail_mean);
+
+
+    // ======================================================
+    // Munchausen の目標値
+    // ======================================================
 
     struct MunchausenTargetTerms {
         torch::Tensor bonus;
@@ -162,12 +201,27 @@ namespace anet::rl::dqn {
         const torch::Tensor& next_mean_q, const torch::Tensor& actions,
         const MunchausenValues& config, bool collect_diagnostics = true, int64_t diagnostic_rows = -1);
 
+
+    // ======================================================
+    // Noisy Q 診断
+    // ======================================================
+
     std::array<float, 3> MeasureNoisyQProbe(const torch::Tensor& mean_q, int num_draws,
         const std::function<torch::Tensor(int)>& draw);
+
+
+    // ======================================================
+    // Replay 優先度の設定
+    // ======================================================
 
     ReplayInitialPriorityMode ParseReplayInitialPriorityMode(const LearnerConfig& config);
 
     void ValidateReplayPriorityConfig(const LearnerConfig& config, ReplayInitialPriorityMode initial_priority_mode);
+
+
+    // ======================================================
+    // 価値の変換
+    // ======================================================
 
     torch::Tensor TransformH(const torch::Tensor& x, float epsilon);
 
@@ -176,6 +230,11 @@ namespace anet::rl::dqn {
     torch::Tensor TransformHInv(const torch::Tensor& x, float epsilon);
 
     float TransformHInv(float x, float epsilon);
+
+
+    // ======================================================
+    // 分位点の抽選
+    // ======================================================
 
     torch::Tensor GenerateTaus(
         int64_t batch_size,
@@ -193,6 +252,11 @@ namespace anet::rl::dqn {
         const std::string& sample_mode,
         anet::RandomGenerator& rnd);
 
+
+    // ======================================================
+    // PER 優先度の計算
+    // ======================================================
+
     struct PerRawPriorityBatchResult {
         torch::Tensor priorities;    ///< clip適用後のfloat32 priority [B]
         torch::Tensor clipped_count; ///< clip前priorityが上限を超えた件数のscalar
@@ -208,6 +272,11 @@ namespace anet::rl::dqn {
         float td_error, float per_eps, bool use_clip, float clip_value);
 
     std::unique_ptr<InitialPriorityEstimator> CreateInitialPriorityEstimator(const LearnerConfig& config);
+
+
+    // ======================================================
+    // Actor の Q ヒント
+    // ======================================================
 
     inline constexpr int64_t kActorQHintColumnCount = 5;
 
@@ -231,8 +300,12 @@ namespace anet::rl::dqn {
 
     ActorQHintRow DecodeActorQHint(std::span<const float> payload);
 
-    const float MET_EMA_DECAY = 0.001f;  // 平滑化係数(メトリクス用)
 
+    // ======================================================
+    // Actor の診断
+    // ======================================================
+
+    const float MET_EMA_DECAY = 0.001f;  // 平滑化係数(メトリクス用)
     const float MET_EMA_DECAY_ACT = 0.0005f;  // 平滑化係数(メトリクス用)action_ema用
 
     struct DiagnosticActionEvaluation {
@@ -276,6 +349,11 @@ namespace anet::rl::dqn {
 
     inline constexpr char kStepIntrinsicStateValueKey[] = "intrinsic_state_value";
 
+
+    // ======================================================
+    // 価値分解の診断
+    // ======================================================
+
     struct ValueDecompositionMetric {
         enum : size_t {
             ExtrinsicLoss, IntrinsicLoss, ExtrinsicQSaMean, IntrinsicQSaMean,
@@ -308,6 +386,11 @@ namespace anet::rl::dqn {
 torch::Tensor InverseDecomposedValue(const torch::Tensor& value, float epsilon);
 
     float InverseDecomposedValue(float value, float epsilon);
+
+
+    // ======================================================
+    // 分位点分布の裾
+    // ======================================================
 
     struct QuantileTailStatistics {
         torch::Tensor upper_truncated_std;

@@ -209,6 +209,7 @@ struct MainPaneFixture {
         class SizeReader final : public wxAuiSerializer {
         public:
             std::vector<wxAuiPaneLayoutInfo> panes;
+        public:
             void SavePane(const wxAuiPaneLayoutInfo& pane) override { panes.push_back(pane); }
             void BeforeSaveNotebook(const wxString&) override {}
             void SaveNotebookTabControl(const wxAuiTabLayoutInfo&) override {}
@@ -223,6 +224,7 @@ struct MainPaneFixture {
         class Reader final : public wxAuiSerializer {
         public:
             std::vector<wxAuiPaneLayoutInfo> panes;
+        public:
             void SavePane(const wxAuiPaneLayoutInfo& pane) override { panes.push_back(pane); }
             void BeforeSaveNotebook(const wxString&) override {}
             void SaveNotebookTabControl(const wxAuiTabLayoutInfo&) override {}
@@ -239,6 +241,7 @@ struct MainPaneFixture {
                 : wxAuiDeserializer(manager), panes(std::move(data)) {}
             std::vector<wxAuiPaneLayoutInfo> LoadPanes() override { return std::move(panes); }
             std::vector<wxAuiTabLayoutInfo> LoadNotebookTabs(const wxString&) override { return {}; }
+        public:
             std::vector<wxAuiPaneLayoutInfo> panes;
         } writer(Manager(), std::move(reader.panes));
         // 置き場を変えず幅・高さだけを準備する。サッシ入力の再現ではない。

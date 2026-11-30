@@ -20,9 +20,9 @@ using namespace anet::rl::gui;
 namespace LOG = anet::log;
 
 
-// =============================================================
+// ======================================================
 // ForwardedMouseEvent
-// =============================================================
+// ======================================================
 
 ForwardedMouseEvent::ForwardedMouseEvent(wxEventType commandType, int id)
     : wxCommandEvent(commandType, id), source_window_(nullptr)
@@ -42,9 +42,9 @@ wxEvent* ForwardedMouseEvent::Clone() const
 }
 
 
-// =============================================================
+// ======================================================
 // ForwardedKeyEvent
-// =============================================================
+// ======================================================
 
 ForwardedKeyEvent::ForwardedKeyEvent(wxEventType commandType, int id)
     : wxCommandEvent(commandType, id), source_window_(nullptr)
@@ -64,9 +64,9 @@ wxEvent* ForwardedKeyEvent::Clone() const
 }
 
 
-// =============================================================
+// ======================================================
 // Panel
-// =============================================================
+// ======================================================
 
 Panel::Panel(wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size, long style, const wxString& name)
     // 停止中もサイズで変わる描画の古い位置を消す。明示styleにも同じ保証を適用する。
@@ -133,7 +133,6 @@ namespace aui_layout_detail {
     public:
         LayoutRestorer(wxAuiManager& manager, std::vector<wxAuiPaneLayoutInfo> panes)
             : wxAuiDeserializer(manager), panes_(std::move(panes)) {}
-
         std::vector<wxAuiPaneLayoutInfo> LoadPanes() override { return std::move(panes_); }
         std::vector<wxAuiTabLayoutInfo> LoadNotebookTabs(const wxString&) override { return {}; }
     private:
@@ -385,9 +384,9 @@ void AuiLayoutFrame::CheckPaneMenuItem(int menu_id, bool checked)
 }
 
 
-// =============================================================
+// ======================================================
 // ViewRepository
-// =============================================================
+// ======================================================
 
 void ViewRepository::Register(std::shared_ptr<ViewCreator> creator)
 {
@@ -407,9 +406,9 @@ std::shared_ptr<ViewCreator> ViewRepository::GetViewCreator(const std::string& c
 }
 
 
-// =============================================================
+// ======================================================
 // DefaultViewFactory
-// =============================================================
+// ======================================================
 
 DefaultViewFactory::DefaultViewFactory(const anet::ConfigData& config_data)
     : config_data_(config_data)
@@ -434,6 +433,11 @@ std::shared_ptr<View> DefaultViewFactory::CreateView(
 // =============================================================
 
 namespace {
+
+    // ======================================================
+    // 表の列の移動
+    // ======================================================
+
     // 見出しのドラッグの途中の状態。見出しwindowへBindした処理が共有し、そのwindowと同じ寿命で持つ。
     struct ColumnDragState {
         int column = wxNOT_FOUND; ///< 掴んだ列の番号。掴めない位置で押したときはwxNOT_FOUND
@@ -593,6 +597,11 @@ wxBitmapBundle anet::rl::gui::MakePlaybackBitmap(PlaybackIcon icon, const wxColo
     return wxBitmapBundle::FromSVG(svg.utf8_str(), wxSize(16, 16));
 }
 
+
+// ======================================================
+// Trace 行の並べ替え
+// ======================================================
+
 void TraceRowSorter::Reset(std::optional<size_t> step_column)
 {
     // 開き直しでは保持値と並べ替えの両方を既定へ戻す。
@@ -668,6 +677,10 @@ std::vector<int64_t> TraceRowSorter::GetDisplayOrder() const
 }
 
 namespace {
+
+// ======================================================
+// Trace の出力
+// ======================================================
 
 std::string TraceDumpPrefix(const anet::rl::StepTrace& trace)
 {
@@ -788,6 +801,11 @@ std::string TraceDumpFormatter::FormatVerbose(const Data& data, const anet::rl::
     output << "\nstep_result=" << result.ToString();
     return output.str();
 }
+
+
+// ======================================================
+// Trace の再生
+// ======================================================
 
 void TracePlayer::SetRows(std::vector<int64_t> playback_order)
 {

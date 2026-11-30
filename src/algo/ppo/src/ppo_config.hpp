@@ -10,8 +10,17 @@
 
 namespace anet::rl::ppo {
 
+    // ======================================================
+    // PPOAgent
+    // ======================================================
+
     /// Agent の class id。設定の接頭辞（`PPOAgent.*`）でもある。
     inline constexpr char kAgentClassId[] = "PPOAgent";
+
+
+    // ======================================================
+    // PPO Actor
+    // ======================================================
 
     /// Actor カタログの 1 項目（`PPOAgent.actor.[<Actor キー>].*`）。
     struct ActorConfig {
@@ -21,6 +30,11 @@ namespace anet::rl::ppo {
         std::string action_mode = kActionModeSample; ///< sample は方策から抽選し、greedy は確率が最大の行動を選ぶ。
         bool clone_model = false; ///< Network の写しを持つか。偽なら Learner と Network を共有する。
     };
+
+
+    // ======================================================
+    // PPO Learner
+    // ======================================================
 
     /// Learner の設定の値（`PPOAgent.learner.*`）。
     struct LearnerConfig {
@@ -59,6 +73,11 @@ namespace anet::rl::ppo {
         std::string truncation_mode = kTruncationBootstrap;
         KlStop kl_stop;
     };
+
+
+    // ======================================================
+    // PPOAgent の構成
+    // ======================================================
 
     /// `PPOAgent` の設定。読み取りと、設定だけで決まる検証をコンストラクタで行う。
     struct PPOAgentConfig : public anet::Config {

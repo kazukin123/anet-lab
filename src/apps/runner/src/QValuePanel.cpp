@@ -13,6 +13,7 @@
 
 //static constexpr int kRowHeight = 24;   ///< 行の高さ（GridとHeatMapの同期用）
 static constexpr int kActionNameColWidth = 100;
+
 static constexpr int kActionNameColMinWidth = 50;
 static constexpr size_t kInitialValueChars = 6;  ///< 数値列を最初に合わせる文字数 ("-0.000")
 static constexpr bool kHistDefaultCheck = true;
@@ -21,9 +22,9 @@ static constexpr bool kLogScaleDefaultCheck = false;
 static constexpr bool kAutoRangeDefaultCheck = true;
 
 
-// ----------------------------------------------------------------------------
+// ======================================================
 // QValuePanel::Config
-// ----------------------------------------------------------------------------
+// ======================================================
 
 struct QValuePanel::Config : public anet::Config {
     int row_height = 24;
@@ -53,9 +54,9 @@ struct QValuePanel::Config : public anet::Config {
 };
 
 
-// ----------------------------------------------------------------------------
+// ======================================================
 // QValueHeatMapPanel
-// ----------------------------------------------------------------------------
+// ======================================================
 
 QValueHeatMapPanel::QValueHeatMapPanel(wxWindow* parent)
     : anet::rl::gui::Panel(parent, wxID_ANY)
@@ -135,9 +136,10 @@ void QValueHeatMapPanel::OnPaint(wxPaintEvent& event)
     }
 }
 
-// ----------------------------------------------------------------------------
+
+// ======================================================
 // QValuePanel Implementation
-// ----------------------------------------------------------------------------
+// ======================================================
 
 QValuePanel::QValuePanel(wxWindow* parent, const anet::ConfigData& config_data)
     : anet::rl::gui::Panel(parent, wxID_ANY)
@@ -429,6 +431,11 @@ void QValuePanel::ApplyData(QValueData data)
         });
     }
 }
+
+
+// ======================================================
+// ヒートマップの計算
+// ======================================================
 
 QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     const QValueHeatMapRequest& request, QValueHeatMapRangeState& range)

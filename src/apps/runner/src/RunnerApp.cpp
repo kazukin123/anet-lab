@@ -42,6 +42,10 @@ namespace LOG = anet::log;
 
 namespace runner_app_detail {
 
+// ======================================================
+// Runner の起動とログ
+// ======================================================
+
 constexpr int kTextLogFlushTimerId = wxID_HIGHEST + 100;
 constexpr char kRunInitThreadName[] = "RunInitThread";
 constexpr char kEvalMainView[] = "eval";
@@ -55,6 +59,11 @@ std::string PathToUtf8(const std::filesystem::path& path)
 }  // namespace runner_app_detail
 
 namespace {
+
+    // ======================================================
+    // エラーの表示
+    // ======================================================
+
     class NonModalLogTarget final : public wxLogStderr {
     protected:
         void DoLogRecord(wxLogLevel level, const wxString& message, const wxLogRecordInfo& info) override
@@ -72,6 +81,10 @@ using namespace runner_app_detail;
 wxDEFINE_EVENT(wxEVT_TRAINER_EXIT, wxCommandEvent);
 wxDEFINE_EVENT(wxEVT_APP_TRAINER_SHUTDOWN, wxThreadEvent);
 
+
+// ======================================================
+// RunnerApp
+// ======================================================
 
 struct RunnerApp::Config : public anet::Config {
     std::string run_name = "run_{t}";
@@ -149,7 +162,6 @@ struct RunnerApp::Config : public anet::Config {
         ANET_SYSTEM_ERROR("Invalid " << GetValidationKey("main_view") << ": value=" << main_view << " (expected: train, eval, both)");
         return RunnerFrame::MainView::Eval; // ANET_SYSTEM_ERROR が送出するため到達しない。
     }
-
 private:
     std::string GetValidationKey(const std::string& key) const
     {

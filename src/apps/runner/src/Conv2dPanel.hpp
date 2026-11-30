@@ -18,8 +18,8 @@
 class Conv2dPanel final : public anet::rl::gui::Panel, public anet::rl::gui::TraceFollower {
 public:
     struct Config : public anet::Config {
-        anet::rl::Conv2dVisualizerConfig conv2d;
         explicit Config(const anet::ConfigData& config_data);
+        anet::rl::Conv2dVisualizerConfig conv2d;
     };
 public:
     // observer: ヒートマップ生成ロジックを持つクラスの所有権を受け取る

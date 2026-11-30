@@ -40,6 +40,11 @@ namespace anet {
     /// `>` と空白で並びを読み、丸括弧で囲んだ部分は一つの名前に保つ。
     std::vector<std::string> SplitPipelineString(const std::string& text);
 
+
+    // ======================================================
+    // 接頭辞と接尾辞
+    // ======================================================
+
     inline bool StartsWith(const std::string& str, const std::string& prefix)
     {
         return str.size() >= prefix.size() && str.compare(0, prefix.size(), prefix) == 0;
@@ -77,8 +82,19 @@ namespace anet {
         return str; // 先頭にない場合はそのまま
     }
 
+
+    // ======================================================
+    // 文字列の抽出と置換
+    // ======================================================
+
     std::string ExtractBetween(const std::string& src, const char* prefix, const char* suffix);
     std::string ReplaceAll(std::string str, const std::string& from, const std::string& to);
+
+
+    // ======================================================
+    // 文字列の書式と変換
+    // ======================================================
+
     std::string FormatWithCommas(uint64_t value);
 
     inline std::string ToLower(const std::string& str)

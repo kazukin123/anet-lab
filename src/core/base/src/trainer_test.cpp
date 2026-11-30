@@ -145,11 +145,11 @@ public:
     std::shared_ptr<rl::Agent> GetAgent() const override { return nullptr; }
     std::shared_ptr<rl::Actor> GetActor() const override { return nullptr; }
     std::shared_ptr<rl::Notifier> GetNotifier() const override { return nullptr; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
         const std::string&, int64_t) const override { return std::nullopt; }
-
 private:
     std::string name_ = "ThrowingRunner";
 };
@@ -161,13 +161,11 @@ public:
         , num_envs_(num_envs)
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int64_t num_envs_ = 0;
 };
@@ -184,13 +182,11 @@ public:
         , num_envs_(num_envs)
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int64_t num_envs_ = 0;
 };
@@ -212,15 +208,15 @@ public:
         , device_(std::move(device))
     {
     }
-
     rl::EnvSpec GetSpec() const override { ++spec_read_count; return spec; }
-
+public:
     // 公開Runner経路で、拒否した入力の副作用と仕様の再取得を観測する。
     rl::EnvSpec spec = MakeEnvSpec();
     mutable int spec_read_count = 0;
     int reset_count = 0;
     std::vector<int64_t> actions;
     torch::Tensor last_actions;
+public:
     rl::BatchEnvSpec GetBatchSpec() const override { return batch_spec_; }
     torch::Device GetDevice() const override { return device_; }
 
@@ -236,11 +232,10 @@ public:
         actions.push_back(action_info->GetAction()[0].item<int64_t>());
         return std::make_shared<TestStepResult>(batch_spec_.num_envs);
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     torch::Device device_;
@@ -277,7 +272,6 @@ public:
     int GetSyncCount() const { return sync_count_; }
     rl::StepCounts GetLastCounts() const { return last_counts_; }
     const std::vector<float>& GetObservedStates() const { return observed_states_; }
-
 private:
     int64_t num_envs_ = 1;
     int64_t num_actions_;
@@ -305,13 +299,12 @@ public:
         rl::ExperienceSamples&, int64_t, anet::RandomGenerator&, std::span<const float>) const override { return false; }
     const anet::TensorSpecMap& GetSampleObsSpecs() const override { return sample_obs_specs; }
     int64_t Size() const override { return 0; }
-
-    anet::TensorSpecMap sample_obs_specs;
     rl::ReplayPriorityUpdateResult UpdatePriorities(
         const std::vector<int64_t>&, const std::vector<float>&) override
     {
         return {};
     }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -319,19 +312,19 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     torch::Tensor GetPayload() const
     {
         std::lock_guard<std::mutex> lock(mutex_);
         return payload_.defined() ? payload_.clone() : torch::Tensor();
     }
-
     int GetPushCount() const
     {
         std::lock_guard<std::mutex> lock(mutex_);
         return push_count_;
     }
-
+public:
+    anet::TensorSpecMap sample_obs_specs;
 private:
     mutable std::mutex mutex_;
     torch::Tensor payload_;
@@ -356,7 +349,6 @@ public:
         , result_count_(result_count), fail_(fail)
     {
     }
-
     rl::BatchUpdateResultList UpdateFromBatch(
         const rl::StepCounts&, const rl::BatchExperience& batch_exp) override
     {
@@ -368,7 +360,6 @@ public:
         }
         return results;
     }
-
 private:
     std::shared_ptr<rl::ReplayBuffer> replay_buffer_;
     int result_count_ = 0;
@@ -408,11 +399,10 @@ public:
     std::shared_ptr<const HintRecordingReplayBuffer> GetReplayBuffer() const { return replay_buffer_; }
 
     torch::Device GetDevice() const override { return device_; }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     torch::Device device_;
     mutable std::string last_actor_key_;
@@ -428,6 +418,7 @@ class NotificationSingleEnv final : public rl::SingleDiscreteEnvBase {
 public:
     explicit NotificationSingleEnv(const std::string& name)
         : rl::SingleDiscreteEnvBase(name) {}
+
     rl::EnvSpec GetSpec() const override { return MakeEnvSpec(); }
     std::shared_ptr<const rl::SingleResetResult> Reset() override
     {
@@ -441,11 +432,13 @@ public:
         class Result final : public rl::SingleStepResult {
         public:
             explicit Result(rl::SingleState state) : SingleStepResult(1.0f, std::move(state)) {}
+        public:
             std::optional<float> GetScalar(const std::string& key) const override
             { return key == "value" ? std::optional(1.0f) : std::nullopt; }
         };
         return std::make_shared<Result>(State(false, true));
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t) const override
     {
         return key == "value" ? std::optional(value_) : std::nullopt;
@@ -464,6 +457,7 @@ private:
             .obs = {rl::ObsKeys::kVector, torch::tensor({value_})},
             .done = done, .truncated = false, .episode_start = start};
     }
+private:
     float value_ = 0.0f;
 };
 
@@ -487,6 +481,7 @@ public:
         tensors.push_back(event.step_result->next_state.obs.At(rl::ObsKeys::kVector).item<float>());
     }
     std::string ToString() const override { return "NotificationEpisodeObserver"; }
+public:
     std::vector<float> values;
     std::vector<float> tensors;
 };
@@ -522,7 +517,7 @@ public:
             .episode_start = false,
         });
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -566,7 +561,6 @@ public:
     }
 
     std::string GetTargetEnvClassId() const override { return "RunManagerNameTestEnv"; }
-
 private:
     struct Config final : anet::Config {
         int value = 1;
@@ -576,6 +570,7 @@ private:
             ANET_READ_CONFIG(data, value);
         }
     };
+private:
     std::shared_ptr<RunManagerEnvFactoryState> state_;
 };
 
@@ -595,7 +590,6 @@ public:
         return std::make_shared<TestBatchEnv>(
             name, num_envs, device, run_mode, episode_scope);
     }
-
     std::string GetTargetEnvClassId() const override
     {
         return "RunManagerSharedBatchEnv";
@@ -610,7 +604,6 @@ public:
     {
         return std::make_shared<TestAgent>(device);
     }
-
     std::string GetTargetAgentClassId() const override { return "RunManagerNameTestAgent"; }
 };
 
@@ -631,7 +624,6 @@ public:
         anet::MetricsLogger::Init(
             std::make_unique<RunManagerNoopMetricsBackend>(), logger_config, "C:/tmp");
     }
-
     ~ScopedRunManagerMetricsLogger()
     {
         anet::MetricsLogger::Reset();
@@ -2106,14 +2098,17 @@ TEST_CASE("View snapshots freeze one transition and return to the latest live da
     public:
         int displayed = -1;
         bool shown = true;
+    public:
         void ApplyData(const int& data) { displayed = data; }
         bool Show(bool value = true) override { shown = value; return true; }
     };
     class View final : public rl::gui::ViewBase<int, Window> {
     public:
         View() : ViewBase(nullptr) { window_ = &output; }
+    public:
         mutable int created = 0;
         Window output;
+    public:
         int CreateViewData(const rl::TrainEvent& event) const override
         {
             ++created;

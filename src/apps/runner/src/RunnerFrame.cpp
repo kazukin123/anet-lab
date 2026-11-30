@@ -32,18 +32,26 @@ namespace LOG = anet::log;
 // dock サイズ制御の機構そのものは基底 anet::rl::gui::AuiLayoutFrame (docs/adr/0016) が担う。
 namespace runner_layout {
 
+// ======================================================
+// ペインの配置
+// ======================================================
+
 constexpr int kTrainEvalLayer = 0;
 constexpr int kQValueLayer = 10;
 constexpr int kAuxLayer = 20;
+
 // 上端のtoolbarは左右の列より外側に置き、全幅に並べる (wx の既定 10 では補助列が帯の幅を削る)
 constexpr int kToolBarLayer = 30;
+
 constexpr int kDefaultAuxDockWidth = 400;
 constexpr int kDefaultLogDockHeight = 200;
 constexpr int kMinTrainWidth = 200;
 constexpr int kMinMainPaneHeight = 200;
 constexpr int kMinEvalWidth = 200;
+
 // 同じ列で Q-Values が余りを取らない伸び率 (wx の既定は 100000。0 は wx が既定へ戻す)
 constexpr int kQValueDockProportion = 1;
+
 constexpr int kMinAuxWidth = 100;
 const wxString kCentreCaptionSuffix = wxS(" [Centre]");
 const wxSize kToolBitmapSize(16, 16);
@@ -108,13 +116,16 @@ enum {
 
 namespace {
 
+// ======================================================
+// ツールバーの表示
+// ======================================================
+
 class PanelToolBarArtProvider final : public wxAuiDefaultToolBarArt {
 public:
     wxAuiToolBarArt* Clone() override
     {
         return new PanelToolBarArtProvider(*this);
     }
-
     void DrawButton(wxDC& dc, wxWindow* window, const wxAuiToolBarItem& item, const wxRect& rect) override
     {
         // 標準の無効文字色を保ち、表示中のpaneを示す選択枠だけは操作可否と独立に描く。
@@ -132,18 +143,20 @@ public:
 
 namespace runner_frame_detail {
 
+// ======================================================
+// ドックの描画
+// ======================================================
+
 class RunnerDockArt final : public wxAuiDefaultDockArt {
 public:
     RunnerDockArt()
     {
         UpdateColoursFromSystem();
     }
-
     wxAuiDockArt* Clone() override
     {
         return new RunnerDockArt(*this);
     }
-
     void UpdateColoursFromSystem() override
     {
         // 標準テーマを反映した後、非アクティブ pane 名だけを読みやすいシステム文字色へ揃える。
@@ -152,6 +165,11 @@ public:
             wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
     }
 };
+
+
+// ======================================================
+// 速度と経過時間
+// ======================================================
 
 wxString FormatFpsConfigLabel(float fps)
 {
@@ -209,6 +227,10 @@ using namespace runner_frame_detail;
 // Logs ツールの説明。未確認の WARN/ERROR があるときは件数を後ろに足す。
 constexpr const char* kLogViewHelp = "Show/hide Logs";
 
+
+// ======================================================
+// RunnerFrame
+// ======================================================
 
 RunnerFrame::RunnerFrame(const wxString& title, const TrainPanelConfig& train_panel_config,
     const EvalPanelConfig& eval_panel_config, MainView main_view)

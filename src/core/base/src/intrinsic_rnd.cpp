@@ -71,8 +71,10 @@ public:
     bool HasData() const override { return cumulative_.GetCount() > 0; }
     float Mean() const override { return cumulative_.GetMean().item<float>(); }
     float Std() const override { return cumulative_.GetStd().item<float>(); }
+public:
     int64_t Save(anet::OutputArchive& archive) const override { return cumulative_.Save(archive); }
     int64_t Load(anet::InputArchive& archive) override { return cumulative_.Load(archive); }
+public:
     std::unique_ptr<RndErrorStatistics> Clone() const override;
 private:
     RunningMeanStd cumulative_{{}, 0.0};
@@ -87,8 +89,10 @@ public:
     bool HasData() const override { return weight_ > 0.0; }
     float Mean() const override { return static_cast<float>(mean_); }
     float Std() const override { return static_cast<float>(weight_ > 0.0 ? std::sqrt(m2_ / weight_) : 0.0); }
+public:
     int64_t Save(anet::OutputArchive& archive) const override;
     int64_t Load(anet::InputArchive& archive) override;
+public:
     std::unique_ptr<RndErrorStatistics> Clone() const override { return std::make_unique<EmaErrorStatistics>(*this); }
 private:
     const double decay_;
@@ -188,8 +192,10 @@ public:
     virtual torch::Tensor StandardizeWithoutUpdate(const torch::Tensor& errors) const = 0;
     virtual void RestoreDiagnostics(std::map<std::string, float>& diagnostics) const = 0;
     virtual const char* GetCheckpointFormat() const = 0;
+public:
     virtual int64_t Save(anet::OutputArchive& archive) const = 0;
     virtual int64_t Load(anet::InputArchive& archive) = 0;
+public:
     virtual std::unique_ptr<RndStatistics> Clone() const = 0;
     virtual void ValidateScoreCount(int64_t) const {}
 protected:
@@ -248,6 +254,7 @@ public:
         }
     }
     const char* GetCheckpointFormat() const override { return checkpoint_format_.c_str(); }
+public:
     int64_t Save(anet::OutputArchive& archive) const override
     {
         auto bytes = normalizer_->Save(archive);
@@ -260,6 +267,7 @@ public:
         bytes += error_stats_->Load(archive);
         return bytes;
     }
+public:
     std::unique_ptr<RndStatistics> Clone() const override
     {
         return std::unique_ptr<RndStatistics>(new WhitenStatistics(*this));
@@ -360,8 +368,10 @@ public:
         }
     }
     const char* GetCheckpointFormat() const override { return kCheckpointFormat; }
+public:
     int64_t Save(anet::OutputArchive& archive) const override;
     int64_t Load(anet::InputArchive& archive) override;
+public:
     std::unique_ptr<RndStatistics> Clone() const override
     {
         return std::unique_ptr<RndStatistics>(new VarianceFeedbackStatistics(*this));
@@ -382,7 +392,9 @@ private:
             obs_v_.emplace(key, source.obs_v_.at(key).clone());
         }
     }
+
     anet::TensorDict Normalize(const anet::TensorDict& observations) const override;
+
     std::pair<anet::TensorDict, torch::Tensor> NormalizeAndUpdate(const anet::TensorDict& observations, float clip_range);
     torch::Tensor UpdateErrors(const torch::Tensor& errors, int64_t first_count);
     torch::Tensor ErrorsWithoutUpdate(const torch::Tensor& errors) const;

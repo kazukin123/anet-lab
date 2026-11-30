@@ -159,6 +159,7 @@ RainbowAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExp
     return result_list;
 }
 
+
 // ======================================================
 // RainbowAgentFactory
 // ======================================================

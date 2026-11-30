@@ -9,6 +9,11 @@ constexpr char kLossKey[] = "loss";
 constexpr char kTrueValue[] = "true";
 constexpr char kNoneMode[] = "none";
 
+
+// ======================================================
+// TopEpisodeMemory
+// ======================================================
+
 TEST_CASE("A completed positive episode contributes lower bound loss through DQN replay", "[dqn][top_episode]")
 {
     const bool prefetch = GENERATE(false, true);
@@ -60,7 +65,6 @@ TEST_CASE("A completed positive episode contributes lower bound loss through DQN
             }
             return Learner::UpdateFromSamples(samples);
         }
-
         bool saw_top_rows = false;
     };
     config.use_per = true;
@@ -287,6 +291,11 @@ TEST_CASE("Top episode rows leave intrinsic head gradients zero", "[dqn][top_epi
     CHECK(checked > 0);
 }
 
+
+// ======================================================
+// 分位点損失
+// ======================================================
+
 TEST_CASE("Quantile huber loss matches known QR-DQN inputs", "[dqn][quantile]")
 {
     auto current_dist = torch::tensor({ { 1.0f, 3.0f } });
@@ -372,6 +381,11 @@ TEST_CASE("IQN diagnostics preserve cancellation and N-normalized loss contracts
         == Catch::Approx(same_sign.element_loss.item<float>()).margin(1.0e-6f));
 }
 
+
+// ======================================================
+// TBO
+// ======================================================
+
 TEST_CASE("DQN TBO scalar transforms match tensor transforms", "[dqn][tbo][per][actor_initial][math]")
 {
     const std::array<float, 9> values{
@@ -443,6 +457,11 @@ TEST_CASE("TBO real-space q scalars are exposed from batch update result", "[dqn
     CHECK(off_result->GetScalar("q_max_real_mean", -1).has_value());
     CHECK(off_result->GetScalar("q_sa_real_mean", -1).has_value());
 }
+
+
+// ======================================================
+// Learner の更新条件
+// ======================================================
 
 TEST_CASE("Learner stops polling replay buffer size after minibatch threshold is reached", "[dqn][replay_buffer][performance]")
 {
@@ -615,6 +634,11 @@ TEST_CASE("DefaultDQNAgentConfig warns when learning is disabled without a check
     CHECK_FALSE(anet::test::HasRecordContaining(
         loaded_logs.Records(), wxLOG_Warning, { "learner.enabled=false" }));
 }
+
+
+// ======================================================
+// PER の優先度
+// ======================================================
 
 TEST_CASE("PER priority prepare/apply counts only priorities changed by clipping", "[dqn][per][clip]")
 {
@@ -800,6 +824,11 @@ TEST_CASE("PER IQN diagnostics classify only explicit initial priority sources",
     CHECK(torch::equal(result.iqn_diagnostics, diagnostics));
 }
 
+
+// ======================================================
+// Optimizer と演算精度
+// ======================================================
+
 TEST_CASE("Optimizer helper keeps QR-DQN FP32 grad clip result contract", "[dqn][optimizer]")
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
@@ -888,6 +917,11 @@ TEST_CASE("DQN learner BF16 autocast follows learner device", "[dqn][learner][am
         CHECK(at::autocast::is_autocast_enabled(device_type) == original_enabled);
     }
 }
+
+
+// ======================================================
+// Skip 学習
+// ======================================================
 
 TEST_CASE("Skip forward mode validates recognized values even when skip is disabled", "[dqn][rfd0106][rfd0106-mode]")
 {
@@ -1497,6 +1531,11 @@ TEST_CASE("Skip Munchausen targets match numeric returns for TD QR IQN and TBO",
     }
 }
 
+
+// ======================================================
+// チェックポイント
+// ======================================================
+
 TEST_CASE("Primary checkpoint group mismatch reports saved and expected counts when enabling skip", "[dqn][rfd0098][serialize][rfd0098-review-checkpoint]")
 {
     anet::test::RegisterStandardNetworkModules();
@@ -1627,6 +1666,11 @@ TEST_CASE("RFD0061 captures fixed checkpoint inference", "[.][rfd0061-inference]
         }
     }
 }
+
+
+// ======================================================
+// Head の選択と価値分解
+// ======================================================
 
 TEST_CASE("DefaultDQN selects six Head shapes and three Learner kinds", "[rfd0128][dqn][head]")
 {
@@ -2234,6 +2278,11 @@ TEST_CASE("DQN initial priorities sum independent head errors", "[rfd0121][dqn][
     CHECK(*priority == Catch::Approx(std::abs(value(2) - value(5)) + weight * std::abs(value(8) - value(2)) + config.per_eps));
 }
 
+
+// ======================================================
+// 空間パラメータと行動選択
+// ======================================================
+
 TEST_CASE("ActionPolicy spatial tensor generation handles supported scale types", "[dqn][action_policy][spatial]")
 {
     auto device = torch::Device(torch::kCPU);
@@ -2286,6 +2335,11 @@ TEST_CASE("ActionPolicy reverses spatial parameter tuples for env lane assignmen
     auto single = ActionPolicyAccess::BuildLaneTensor(1, 0.25f, 0.75f, "linear", device);
     CHECK(single[0].item<float>() == Catch::Approx(0.25f).margin(1.0e-6f));
 }
+
+
+// ======================================================
+// Replay の先読み
+// ======================================================
 
 TEST_CASE("Learner allows sample prefetch on CPU device", "[dqn][prefetch]")
 {
@@ -2346,6 +2400,11 @@ TEST_CASE("DQN learner prefetch path is deterministic under extended jitter stre
     constexpr size_t kSleepStride = 64;
     RequireLearnerDeterminismPairs(kTrialPairs, kNumSteps, kMaxSleepUs, kSleepStride);
 }
+
+
+// ======================================================
+// 学習結果と診断
+// ======================================================
 
 TEST_CASE("DQN update result exposes captured plasticity metrics lazily", "[dqn][plasticity]")
 {
@@ -2886,6 +2945,11 @@ TEST_CASE("DQN plasticity srank interval reduces SVD executions independently of
     CHECK(count_svd(10) == 1);
 }
 
+
+// ======================================================
+// Munchausen とターゲット計算
+// ======================================================
+
 TEST_CASE("TD Munchausen target adds one bonus and masks only bootstrap", "[dqn][learner][munchausen][tracer]")
 {
     const std::string mode = GENERATE("target", "online", "online_reuse");
@@ -3067,6 +3131,11 @@ TEST_CASE("Decomposed target plasticity captures only bootstrap rows", "[rfd0121
     }
     CHECK(updated);
 }
+
+
+// ======================================================
+// Optimizer の復元と NoisyNet
+// ======================================================
 
 TEST_CASE("Learner checkpoint applies current optimizer options and preserves state", "[dqn][learner][serialize][rfd0091]")
 {
@@ -3754,6 +3823,11 @@ TEST_CASE("Noisy optimizer serialization preserves the next update with identica
     }
 }
 
+
+// ======================================================
+// Forward の実行設定
+// ======================================================
+
 TEST_CASE("Learner rejects missing forward resources", "[dqn][noisynet][forward-resource]")
 {
     ScopedNoopMetricsLogger metrics_logger;
@@ -3843,6 +3917,11 @@ TEST_CASE("Learner forward resources match selections before preparation",
             && Catch::Matchers::ContainsSubstring("supplied resource=" + supplied.key));
     }
 }
+
+
+// ======================================================
+// 勾配ノイズの診断
+// ======================================================
 
 TEST_CASE("Gradient noise raw values belong only to subscribed update results", "[dqn][gradnoise]")
 {
@@ -4262,6 +4341,11 @@ TEST_CASE("Gradient noise publishes NaN scales for a nonpositive smoothed signal
     }
 }
 
+
+// ======================================================
+// Attention の診断
+// ======================================================
+
 TEST_CASE("Attention update results expose indexed sparse values", "[dqn][attention][rfd0093]")
 {
     dqn::BatchUpdateResult result;
@@ -4519,6 +4603,11 @@ TEST_CASE("Attention probe preserves TD QR IQN learning RNG and spectral buffers
     }
     CHECK(probes >= 2);
 }
+
+
+// ======================================================
+// 学習スケジュールと設定検証
+// ======================================================
 
 TEST_CASE("RFD0101 learner evaluates learning rate before warmup and switches phases", "[rfd0101][dqn]")
 {

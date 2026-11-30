@@ -15,11 +15,21 @@ namespace anet::rl::dqn {
 
         std::string GetInitialProfiledValueKey(const anet::ProfiledValueConfig<float>& config);
 
+
+        // ======================================================
+        // NetworkModel の設定
+        // ======================================================
+
         struct NetworkModelConfig {
             anet::ProfiledValueConfig<float> soft_update_tau{ .value = 0.01f, .min_value = 0.0f, .max_value = 1.0f };
             int hard_update_interval = -1;
             ConfigFullKeyTable full_keys;
         };
+
+
+        // ======================================================
+        // 行動方策の設定
+        // ======================================================
 
         static constexpr int kActionPolicyType_EpsilonGreedy = 0;
         static constexpr int kActionPolicyType_UQE = 1;
@@ -60,10 +70,12 @@ namespace anet::rl::dqn {
                     .value = 0.5f, .start = 0.5f, .end = 0.5f, .min_value = 0.0f, .max_value = 1.0f };
                 bool use_tail_mean = true;
             } uqe;
+
             struct LadderConfig {
                 anet::ProfiledValueConfig<float> first;
                 anet::ProfiledValueConfig<float> last;
             };
+
             struct SpatialConfig {
                 bool enabled = false;
                 std::string scale = "log";
@@ -146,6 +158,11 @@ namespace anet::rl::dqn {
                 ANET_SYSTEM_ERROR("Invalid " << key << "=" << scale << " expected=log|linear");
         }
 
+
+        // ======================================================
+        // Actor の設定
+        // ======================================================
+
         struct DQNActorConfig {
             static constexpr char kActionBetaLearner[] = "learner";
             static constexpr char kActionBetaFixed[] = "fixed";
@@ -175,6 +192,11 @@ namespace anet::rl::dqn {
             ConfigFullKeyTable full_keys;
         };
 
+
+        // ======================================================
+        // Skip Network
+        // ======================================================
+
         enum class SkipNetworkMode { ActionOut, ActionIn };
 
         struct SkipConfig {
@@ -191,6 +213,11 @@ namespace anet::rl::dqn {
             } head;
             ConfigFullKeyTable full_keys;
         };
+
+
+        // ======================================================
+        // 入力フレームの構築
+        // ======================================================
 
         struct ReplayFrameStack {
             int count = 1;
@@ -212,10 +239,16 @@ namespace anet::rl::dqn {
 
         inline constexpr char kPerceptionStartKey[] = "episode_start";
 
+
+        // ======================================================
+        // Munchausen
+        // ======================================================
+
         struct MunchausenValues {
             static constexpr char kLogPolicyTarget[] = "target";
             static constexpr char kLogPolicyOnline[] = "online";
             static constexpr char kLogPolicyOnlineReuse[] = "online_reuse";
+
             bool enabled = false;
             std::string log_policy_mode = kLogPolicyTarget; ///< Learner専用。Actorのヒント生成では参照しない。
             float alpha = 0.9f;
@@ -236,6 +269,11 @@ namespace anet::rl::dqn {
                     .alpha = alpha_value, .entropy_tau = entropy_tau_value, .clip_value_min = clip_value_min };
             }
         };
+
+
+        // ======================================================
+        // Learner の設定
+        // ======================================================
 
         /// Agent prefixを含めず、選択項目を識別するNN実行設定キーを作る。
         inline std::string MakeNetworkForwardConfigKey(const std::string& key)
@@ -276,6 +314,7 @@ namespace anet::rl::dqn {
                 std::string extrinsic_bootstrap_mode = kBootstrapCombined;
                 std::string feature_gradient = kFeatureGradientMerge;
             } intrinsic;
+
             static constexpr const char* kSampleWeightUniform = "uniform";
             static constexpr const char* kSampleWeightKmax = "kmax";
             static constexpr const char* kTargetWindowDecision = "decision";
@@ -289,9 +328,11 @@ namespace anet::rl::dqn {
                 float loss_weight = 1.0f;
                 float priority_lambda = 0.0f;
             } skip;
+
             struct ForwardSelection {
                 std::string nn_forward_key;
             };
+
             ForwardSelection current;
             ForwardSelection target;
             bool enabled = true;         ///< falseで学習を完全停止する(評価専用Run)。ReplayBuffer構築も勾配更新も行わない

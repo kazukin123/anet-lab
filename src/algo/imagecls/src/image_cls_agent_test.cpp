@@ -66,7 +66,6 @@ public:
     {
         return input + 1.0f;
     }
-
     bool IsConv2dVisualizable() const override { return true; }
 };
 
@@ -86,13 +85,11 @@ public:
     {
         linear_ = register_module("linear", torch::nn::Linear(4, 2));
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         auto feature = feature_dict.At("main_feature").flatten(1);
         return anet::TensorDict{ { "logits", linear_->forward(feature) } };
     }
-
 private:
     torch::nn::Linear linear_{ nullptr };
 };
@@ -104,7 +101,7 @@ public:
         last_input = input.detach().to(torch::kCPU).clone();
         return input.flatten(1);
     }
-
+public:
     torch::Tensor last_input;
 };
 
@@ -115,7 +112,7 @@ public:
         last_autocast_enabled = at::autocast::is_autocast_enabled(input.device().type());
         return input;
     }
-
+public:
     bool last_autocast_enabled = false;
 };
 
@@ -130,13 +127,11 @@ public:
         linear_->weight.index_put_({ 0, 0 }, 1.0f);
         linear_->weight.index_put_({ 1, 1 }, 1.0f);
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         auto feature = feature_dict.At("main_feature").flatten(1);
         return anet::TensorDict{ { "logits", linear_->forward(feature) } };
     }
-
 private:
     torch::nn::Linear linear_{ nullptr };
 };
@@ -175,7 +170,6 @@ public:
         logger_config.run_name_tmpl = "image_cls_agent_lr_test";
         anet::MetricsLogger::Init(std::move(backend), logger_config, "out/test-tmp");
     }
-
     ~ScopedNoopMetricsLogger()
     {
         anet::MetricsLogger::Reset();

@@ -8,9 +8,9 @@
 
 namespace anet::rl {
 
-    //==============================================================
+    // ======================================================
     // Probe interface
-    //==============================================================
+    // ======================================================
 
     class ScalarProbe {
     public:
@@ -84,7 +84,7 @@ namespace anet::rl {
     class FunctionScalarProbe : public ScalarProbe {
     public:
         using Fn = std::function<std::optional<float>(const TrainEvent& event)>;
-
+    public:
         FunctionScalarProbe(
             const std::string& name,
             Fn fn,
@@ -105,9 +105,10 @@ namespace anet::rl {
         std::optional<float> max_;
     };
 
-    //==============================================================
+
+    // ======================================================
     // VectorProbe impl
-    //==============================================================
+    // ======================================================
 
     class BatchExperienceBasedVectorProbe : public VectorProbe {
     public:
@@ -202,9 +203,10 @@ namespace anet::rl {
         std::optional<float> max_;
     };
 
-    // ============================================================
+
+    // ======================================================
     // BatchExperience*BatchUpdateResultTensorToVectorProbe
-    // ============================================================
+    // ======================================================
 
     class BatchUpdateResultTensorToVectorProbe : public VectorProbe {
     public:
@@ -240,9 +242,9 @@ namespace anet::rl {
     //};
 
 
-    // ============================================================
+    // ======================================================
     // AgentTensorVectorProbe
-    // ============================================================
+    // ======================================================
 
     class AgentTensorVectorProbe : public VectorProbe {
     public:
@@ -276,9 +278,10 @@ namespace anet::rl {
         mutable std::optional<float> max_;  ///< @todo mutable除去
     };
 
-    //==============================================================
+
+    // ======================================================
     // Sweep
-    //==============================================================
+    // ======================================================
 
     class ISweepInputGenerator {
     public:
@@ -418,8 +421,10 @@ namespace anet::rl {
     public:
         void ApplyGridSize(int width, int height) override;
         std::pair<int, int> GetGridSize() const override;
+    public:
         anet::TensorDict BuildInputTensor() override;
         int64_t GetFlattenSize() const override;
+    public:
         ExtractResult Extract(const torch::Tensor& batched_out,
             const std::unordered_set<std::string>& required_labels) override;
     private:

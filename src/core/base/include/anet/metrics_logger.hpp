@@ -21,20 +21,24 @@ wxDECLARE_EVENT(wxEVT_APP_EXECUTE_START, wxThreadEvent);
 
 namespace anet {
 
-    //----------------------------------------------
+    // ======================================================
     // Backendインターフェース
-    //----------------------------------------------
+    // ======================================================
+
     class IBackend {
     public:
         virtual ~IBackend() = default;
+
         virtual void Open(const std::filesystem::path& runs_dir, const std::string& run_name) = 0;
         virtual void WriteJsonl(const json& obj) = 0;
         virtual void Flush() = 0;
     };
 
-    //----------------------------------------------
+
+    // ======================================================
     // JSONLバックエンド
-    //----------------------------------------------
+    // ======================================================
+
     class JsonlBackend final : public IBackend {
     public:
         void Open(const std::filesystem::path& runs_dir, const std::string& run_name) override;
@@ -47,9 +51,11 @@ namespace anet {
         std::mutex mtx_;
     };
 
-    //----------------------------------------------
+
+    // ======================================================
     // ExecuteStarter メインスレッドで(ffmpeg起動するための仕掛け）
-    //----------------------------------------------
+    // ======================================================
+
     class ExecuteStarter {
     public:
         ExecuteStarter(const wxString& command, wxProcess* process)
@@ -94,7 +100,7 @@ namespace anet {
             bool ReleaseOwnership();
         private:
             void DrainStderrLocked();
-
+        private:
             mutable std::mutex mutex_;
             bool released_ = false;
             bool terminated_ = false;
@@ -103,6 +109,11 @@ namespace anet {
             bool has_exit_code_ = false;
             std::string captured_stderr_;
         };
+
+
+        // ======================================================
+        // 動画コーデックの選択
+        // ======================================================
 
         inline constexpr int kNvencMinWidth = 160;
         inline constexpr int kNvencMinHeight = 64;
@@ -129,15 +140,16 @@ namespace anet {
 
     } // namespace detail
 
-    //----------------------------------------------
+
+    // ======================================================
     // VideoLogger (ffmpegパイプで動画出力)
-    //----------------------------------------------
+    // ======================================================
+
     class VideoLogger {
     public:
         VideoLogger(const std::string& path, int width, int height, detail::VideoCodecSelection& selection,
             const std::string& codec = "auto", int fps = 30, const ConfigFullKeyTable& full_keys = {});
         ~VideoLogger() { Close(); }
-
         void WriteFrame(const wxImage& img, const std::string& tag);
     private:
         void LaunchFfmpeg(const std::string& codec);
@@ -166,9 +178,10 @@ namespace anet {
         int in_rate_;
     };
 
-    //----------------------------------------------
+
+    // ======================================================
     // MetricsLogger
-    //----------------------------------------------
+    // ======================================================
 
     struct MetricsLoggerConfig {
         std::string runs_dir = "runs";
@@ -183,10 +196,9 @@ namespace anet {
     public:
         explicit MetricsLogger(
         	std::unique_ptr<IBackend> backend, const MetricsLoggerConfig& config, const std::filesystem::path& root_dir);
-
         MetricsLogger(const MetricsLogger&) = delete;
         MetricsLogger& operator=(const MetricsLogger&) = delete;
-
+    public:
         inline void LogScalar(const std::string& tag, int64_t step, double value)
         {
             json obj = {
@@ -217,7 +229,7 @@ namespace anet {
 
         void Log(const std::string& tag, const anet::graphviz::GraphViz& viz);
         void Log(const std::string& tag, anet::rl::step_t step, const anet::graphviz::GraphViz& viz);
-
+    public:
         inline std::string GetRunName() const { return run_name_; }
         inline std::filesystem::path GetRunDir() const { return run_dir_; }
         inline void Flush() { backend_->Flush(); }
@@ -229,6 +241,7 @@ namespace anet {
     private:
         std::string CreateTimeStampStr() const;
         std::string CreateRunName(const std::string& run_name_tmpl) const;
+    private:
         void LogJsonInternal(const std::string& tag, const json& data);
         void LogImage_subtyped(const std::string& tag, anet::rl::step_t step, const wxImage& image, const std::string& subtype_or_empty);
     private:

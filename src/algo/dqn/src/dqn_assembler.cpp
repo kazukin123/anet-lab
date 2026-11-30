@@ -26,6 +26,11 @@
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// ステップ診断
+// ======================================================
+
 constexpr char kStepExtrinsicQSaKey[] = "extrinsic_q_sa";
 
 constexpr char kStepExtrinsicStateValueKey[] = "extrinsic_state_value";
@@ -46,6 +51,7 @@ struct DqnDiagnosticRow {
 class DqnAgentStepDiagnosticsValues final : public anet::ModuleBase {
 public:
     explicit DqnAgentStepDiagnosticsValues(std::vector<DqnDiagnosticRow> rows) : rows_(std::move(rows)) {}
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const override
     {
         float DqnDiagnosticRow::* member = nullptr;
@@ -93,14 +99,12 @@ public:
             << " " << config.full_keys.GetFullKey("n_step") << "=" << config.n_step);
         Reset();
     }
-
     void Reset() override
     {
         // 再表示は途中のepisodeからでも新しい窓として扱う。
         lanes_.clear();
         lanes_.resize(static_cast<size_t>(num_lanes_));
     }
-
     anet::rl::AgentStepDiagnosticsResult Observe(const anet::rl::BatchExperience& experience) override
     {
         ANET_PROFILE_FUNC();
@@ -248,6 +252,11 @@ std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> anet::rl::dqn::CreateSte
 {
     return std::make_unique<DqnAgentStepDiagnosticsProvider>(config, num_lanes, std::move(scale_reward), needs_step_priority);
 }
+
+
+// ======================================================
+// DqnComponentAssembler
+// ======================================================
 
 std::shared_ptr<anet::nn::NetworkHeadFactory> DqnComponentAssembler::CreateHeadFactory(
     const std::string& quantile_mode, bool dueling, int64_t num_actions, int num_quantiles,

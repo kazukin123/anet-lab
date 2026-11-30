@@ -16,7 +16,13 @@ namespace anet::rl::ppo::test {
 
     /// テストの設定（MakeConfigData）が持つ Actor キー。
     inline constexpr char kTrainActorKey[] = "train"; ///< Network を共有して抽選する。
+
     inline constexpr char kEvalActorKey[] = "eval";   ///< 写しを持って、確率が最大の行動を選ぶ。
+
+
+    // ======================================================
+    // テスト用メトリクス
+    // ======================================================
 
     /// 何も書かない MetricsLogger を、生きている間だけ置く。Agent は構築時に設定と Network の構造を記録する。
     class ScopedNoopMetricsLogger final {
@@ -26,6 +32,11 @@ namespace anet::rl::ppo::test {
         ScopedNoopMetricsLogger(const ScopedNoopMetricsLogger&) = delete;
         ScopedNoopMetricsLogger& operator=(const ScopedNoopMetricsLogger&) = delete;
     };
+
+
+    // ======================================================
+    // PPO テスト環境
+    // ======================================================
 
     /// Agent・Actor・Learner を、Runner と同じ口で作った組。
     struct Rig {
@@ -76,6 +87,7 @@ namespace anet::rl::ppo::test {
         std::shared_ptr<const anet::rl::BatchResetResult> Reset() override;
         std::shared_ptr<const anet::rl::BatchStepResult> Step(
             std::shared_ptr<anet::rl::BatchActionInfo> action_info) override;
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
             { return std::nullopt; }
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override
@@ -89,22 +101,35 @@ namespace anet::rl::ppo::test {
 
     /// 観測キー vector を読む小さな Network の設定を作る。shared_body が真なら、方策と価値が Body を共有する。
     anet::ConfigData MakeConfigData(bool shared_body = false);
+
     anet::rl::EnvSpec MakeEnvSpec(int64_t obs_size, int action_count);
     Rig MakeRig(const anet::ConfigData& config_data, const anet::rl::EnvSpec& env_spec, int lane_count,
         torch::Device device, anet::seed_t seed = 123);
+
+
+    // ======================================================
+    // 状態と行動
+    // ======================================================
+
     /// vector の観測 [lane, 要素] から、終端でも開始でもない状態を作る。
     anet::rl::BatchState MakeState(const torch::Tensor& vector);
+
     /// vector の観測 [lane, 要素] と、lane ごとの終端・打ち切りの印から、step のあとの状態を作る。
     anet::rl::BatchState MakeState(const torch::Tensor& vector, const std::vector<bool>& done,
         const std::vector<bool>& truncated);
+
     /// Actor が今の Network で出す value [lane] を、CPU で返す。
     torch::Tensor ReadValues(const anet::rl::Actor& actor, const torch::Tensor& vector);
+
     /// 全部の lane の行動を強制する、行動選択の要求を作る。actions は [lane] の int64。
     anet::rl::MakeActionOptions MakeForcedActionOptions(const torch::Tensor& actions);
+
     /// 行動を強制して、Actor が今の Network で出す、その行動の log 確率 [lane] を、CPU で返す。
     torch::Tensor ReadLogProbs(const anet::rl::Actor& actor, const torch::Tensor& vector, const torch::Tensor& actions);
+
     /// 更新結果の統計の鍵の全部（行動ごとの鍵を含む）を、Train の LEARN の購読として作る。
     std::vector<anet::rl::ScalarMetricSubscription> MakeAllSubscriptions(int action_count);
+
     /// Runner の 1 step と同じ順で、行動を選び、与えた結果で経験を作って Learner に渡す。
     anet::rl::BatchUpdateResultList StepOnce(Rig& rig, const anet::rl::BatchState& state,
         const torch::Tensor& reward, const anet::rl::BatchState& next_state,

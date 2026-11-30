@@ -114,14 +114,14 @@ namespace {
         PixelAreaReferenceResizer(int source_height, int source_width, int destination_size,
             const std::string& mode);
         torch::Tensor Resize(const uint8_t* source) const;
-
     private:
         struct PixelWeight {
             int index;
             int overlap;
         };
+    private:
         static std::vector<std::vector<PixelWeight>> MakeWeights(int source_size, int destination_size);
-
+    private:
         int source_height_;
         int source_width_;
         int destination_size_;
@@ -1687,6 +1687,7 @@ TEST_CASE("Atari life-loss NOOP result retains final game values after automatic
                 anet::rl::env::AtariEnvConfig(config), device, name, 1, mode);
             return child;
         }
+    public:
         std::shared_ptr<anet::rl::env::AtariEnv> child;
     };
     auto factory = std::make_shared<FixtureFactory>();

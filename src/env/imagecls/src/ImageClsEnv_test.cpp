@@ -175,7 +175,6 @@ public:
         config.cache_max_bytes = 1024;
         return config;
     }
-
 private:
     std::string dataset_key_;
     std::filesystem::path root_;

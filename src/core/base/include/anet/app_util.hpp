@@ -12,12 +12,21 @@
 
 namespace anet {
 
+    // ======================================================
+    // 実行ファイルとデータの場所
+    // ======================================================
+
     std::filesystem::path GetExecutablePath();
     std::filesystem::path GetExecutableDir();
     std::filesystem::path GetExecutableRootDir();
     std::filesystem::path GetExecutableConfigDir();
     std::filesystem::path GetDataRootDir();
     std::filesystem::path GetAppDataDir();
+
+
+    // ======================================================
+    // Workspace
+    // ======================================================
 
     struct WorkspacePaths {
         std::string input;
@@ -44,23 +53,22 @@ namespace anet {
             std::filesystem::path data_root,
             std::filesystem::path common_config_dir,
             std::filesystem::path app_data_dir);
-
+    public:
         std::optional<std::string> GetNewWorkspaceNameError(
             const std::string& raw_input) const;
         WorkspacePaths Resolve(const std::string& raw_input, bool allow_create) const;
         bool IsResolvable(const std::string& raw_input) const;
         std::vector<std::string> ScanLocalWorkspaces() const;
-
+    public:
         std::vector<std::string> LoadHistory() const;
         void RecordHistory(const std::string& adopted_input) const;
         void SaveLastWorkspace(const WorkspacePaths& workspace) const;
-
+    public:
         const std::filesystem::path& AppDataDir() const { return app_data_dir_; }
-
     private:
         std::string ValidateAndTrim(const std::string& raw_input) const;
         void CreateWorkspace(const std::filesystem::path& root) const;
-
+    private:
         std::filesystem::path data_root_;
         std::filesystem::path common_config_dir_;
         std::filesystem::path app_data_dir_;
@@ -75,6 +83,11 @@ namespace anet {
         const ConfigData& config_data,
         const WorkspacePaths& workspace);
 
+
+    // ======================================================
+    // StandardStreamLogger
+    // ======================================================
+
     class StandardStreamLogger final {
     public:
         StandardStreamLogger();
@@ -87,9 +100,9 @@ namespace anet {
         void LogStatus() const;
         void Flush() const;
         void Stop();
-
     private:
         struct Impl;
+    private:
         std::unique_ptr<Impl> impl_;
     };
 

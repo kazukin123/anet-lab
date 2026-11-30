@@ -9,9 +9,8 @@
 #include "anet/gui.hpp"
 
 struct TrainPanelConfig {
-	float fps = 10.0f;
-
 	void Validate() const;
+	float fps = 10.0f;
 };
 
 class TrainPanel : public anet::rl::gui::Panel {
@@ -30,7 +29,7 @@ protected:
 private:
 	void RefreshViewSurface();
 	void UpdateTimerState();
-
+private:
 	float fps_;
 	bool view_visible_ = true;
 	bool initialized_ = false;

@@ -7,6 +7,7 @@ using namespace anet::rl::ppo;
 
 // 診断のメッセージが名指す、入力の名前。
 constexpr char kAdvantagesName[] = "advantages";
+
 constexpr char kValueTargetsName[] = "value_targets";
 
 TEST_CASE("PPO clipped policy loss matches hand-computed values and stops gradients outside the clip range",

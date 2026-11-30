@@ -10,6 +10,7 @@
 
 // 入力8値の平均は-11/8、分散は527/64。Histogramの左端は平均-標準偏差となる。
 const float kRawHistogramMinimum = static_cast<float>(-11.0 / 8.0 - std::sqrt(527.0 / 64.0));
+
 const float kRawHistogramGuide = -kRawHistogramMinimum / (4.0f - kRawHistogramMinimum);
 
 static QValueData UnitQValueData(const std::vector<float>& values)

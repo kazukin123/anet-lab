@@ -208,13 +208,11 @@ namespace anet::rl::env::drop_merge {
             const std::string& name,
             const std::optional<anet::seed_t> seed = std::nullopt,
             anet::rl::RunMode run_mode = anet::rl::RunMode::Train);
-
         ~DropMergeEnv() override;
-
         anet::rl::EnvSpec GetSpec() const override;
+    public:
         std::shared_ptr<const anet::rl::SingleResetResult> Reset() override;
         std::shared_ptr<const anet::rl::SingleStepResult> Step(int64_t action) override;
-
     public:
         // デバッグ・可視化用
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
@@ -253,25 +251,29 @@ namespace anet::rl::env::drop_merge {
     private:
         void buildWorld();
         void destroyWorld();
+    private:
         bool isSpawnAreaClear(float x, float y, float r) const;
         bool isNoLegalCandidateState() const;
         bool isNoLegalDropState() const;
         bool hasAnyLegalDropForCurrentFruit() const;
         bool hasClearSpawnXInRange(float x_min, float x_max, float y, float r) const;
         void updateDropperStatus();
+    private:
         void bell();
-
         // ゲームロジック
         void notifyContact(b2Body* body);
         int decodeDirectDropColumn(int64_t action) const;
+    private:
         void processAction(int64_t action);
+    private:
         b2Body* spawnFruit(float x, float y, int rank);
         void processMerges();
         void applyExplosion(const b2Vec2& center, float force);
+    private:
         bool checkGameOver();
         int determineNextRank();
         bool isWorldSettled() const;
-
+    private:
         // 観測・報酬
         anet::rl::SingleState makeState() const;
         std::pair<float, float> calcReward();
@@ -348,6 +350,7 @@ namespace anet::rl::env::drop_merge {
     class DropMergeEnvFactory : public anet::rl::SingleDiscreteEnvFactory {
     public:
         DropMergeEnvFactory() = default;
+
         void ValidateConfig(const anet::ConfigData& data, anet::rl::RunMode, const std::string& prefix) const override
         {
             (void)DropMergeEnvConfig(data, prefix);

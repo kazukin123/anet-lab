@@ -538,12 +538,10 @@ public:
     {
         weight_ = register_parameter("weight", torch::ones({ 2, 3 }));
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return input;
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -552,7 +550,6 @@ public:
         cd.Set("mode", "test");
         return cd;
     }
-
 private:
     torch::Tensor weight_;
 };
@@ -570,12 +567,10 @@ public:
         float_buffer_ = register_buffer("float_buffer", torch::tensor({ base + 6.0f, base + 7.0f }, float_options));
         int_buffer_ = register_buffer("int_buffer", torch::tensor({ counter }, torch::TensorOptions().dtype(torch::kInt64)));
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return input;
     }
-
 private:
     torch::Tensor param0_;
     torch::Tensor param1_;
@@ -589,7 +584,6 @@ public:
     {
         return input + 1.0f;
     }
-
     bool IsConv2dVisualizable() const override { return true; }
 };
 
@@ -610,13 +604,11 @@ public:
     {
         parameter_ = register_parameter("parameter", parameter.clone());
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         if (forward_count_) ++*forward_count_;
         return input;
     }
-
 private:
     torch::Tensor parameter_;
     std::shared_ptr<int> forward_count_;
@@ -628,12 +620,10 @@ public:
     {
         parameter_ = register_parameter("parameter", parameter.clone());
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         return feature_dict;
     }
-
 private:
     torch::Tensor parameter_;
 };
@@ -651,12 +641,10 @@ public:
         norm_->weight.copy_(torch::tensor({ 6.0f, 8.0f }));
         norm_->bias.copy_(torch::tensor({ 12.0f, 0.0f }));
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return norm_->forward(input);
     }
-
 private:
     torch::Tensor weight_;
     torch::Tensor bias_;
@@ -827,6 +815,10 @@ std::shared_ptr<anet::nn::Network> MakeBodyOnlyDotTestNetwork()
         nullptr);
 }
 
+
+// ======================================================
+// Head と特徴量の結合
+// ======================================================
 
 TEST_CASE("LinearHeadFactory emits configurable output key", "[nn][head]")
 {
@@ -1174,6 +1166,11 @@ TEST_CASE("Network bind product factors participate in DAG validation", "[nn][bi
     }
 }
 
+
+// ======================================================
+// 正規化と演算精度
+// ======================================================
+
 TEST_CASE("BatchNorm2d runs in FP32 after BF16 autocast convolution", "[nn][batchnorm][bf16]")
 {
     EnsureNNInitialized();
@@ -1502,7 +1499,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -1513,6 +1510,11 @@ std::string ReadTextFile(const std::filesystem::path& path)
 }
 
 } // namespace
+
+
+// ======================================================
+// Graphviz のラベル
+// ======================================================
 
 TEST_CASE("LabelData AddAttr uses default and explicit float precision", "[graphviz][label]")
 {
@@ -1536,6 +1538,11 @@ TEST_CASE("LabelData SetText emits plain quoted label", "[graphviz][label]")
     CHECK_FALSE(Contains(dot_label, "TABLE"));
     CHECK_FALSE(Contains(dot_label, "TD"));
 }
+
+
+// ======================================================
+// 空間プーリング
+// ======================================================
 
 TEST_CASE("GAP2D averages spatial dimensions", "[nn]")
 {
@@ -1614,6 +1621,11 @@ TEST_CASE("NetworkBuilder builds MaxPool2d and GAP2D pipeline", "[nn][pool]")
     auto expected = torch::tensor({ 10.0f }).reshape({ 1, 1 });
     CHECK(torch::equal(output.At("feature"), expected));
 }
+
+
+// ======================================================
+// Network の設定とカタログ
+// ======================================================
 
 TEST_CASE("Network config profile expands linear markers by branch order", "[nn][config_profile]")
 {
@@ -1955,6 +1967,11 @@ TEST_CASE("Branch config profile diagnostics identify the profile's full locatio
     }
 }
 
+
+// ======================================================
+// Network のコピーと出力
+// ======================================================
+
 TEST_CASE("Network SoftCopyTo blends parameters and floating buffers", "[nn][soft-copy]")
 {
     auto source = MakeSoftCopyTestNetwork(/*base=*/10.0f, /*counter=*/42);
@@ -2036,6 +2053,11 @@ TEST_CASE("Body-only Network exposes forward TensorDictFunction", "[nn][function
 
 static constexpr char kLinearWeightParameter[] = "linear.weight";
 static constexpr char kConv2dWeightParameter[] = "conv2d.weight";
+
+
+// ======================================================
+// 重みの初期化
+// ======================================================
 
 TEST_CASE("Linear and Conv2d blocks apply variance scaling from their configuration", "[nn][init][rfd0193]")
 {
@@ -2459,6 +2481,11 @@ TEST_CASE("WeightInitializer trunc_normal clamps range and zeros bias", "[nn][in
     CHECK_THROWS(anet::nn::WeightInitializer::Initialize(layer, config));
 }
 
+
+// ======================================================
+// LayerNorm と CNBlock
+// ======================================================
+
 TEST_CASE("LayerNorm exposes backward-compatible eps config", "[nn][layernorm]")
 {
     auto default_module = MakeLayerNormTestModule(4);
@@ -2639,6 +2666,11 @@ TEST_CASE("CNBlock supports disabling norm and validates invalid settings", "[nn
     CHECK_THROWS(channel_mismatch->Forward(torch::randn({ 2, 4, 5, 5 }, torch::kFloat32), anet::nn::NetworkForwardContext::GetDefault()));
 }
 
+
+// ======================================================
+// Network の構造表示と部分実行
+// ======================================================
+
 TEST_CASE("Network dot view emits structure by default and configurable details", "[nn][dot]")
 {
     auto network = MakeDotTestNetwork();
@@ -2765,6 +2797,11 @@ TEST_CASE("Network partial forward executes only the target dependency closure",
     CHECK(std::set<std::string>(branch_names.begin(), branch_names.end())
         == std::set<std::string>{ "base", "target", "unrelated" });
 }
+
+
+// ======================================================
+// Spectral Normalization
+// ======================================================
 
 TEST_CASE("Linear spectral normalization is constructed from config", "[nn][spectral_norm]")
 {
@@ -3315,6 +3352,11 @@ TEST_CASE("Spectral normalization soft copy validates tau before mutation and re
     }
 }
 
+
+// ======================================================
+// パラメータノルム
+// ======================================================
+
 TEST_CASE("Network splits parameter norm at the feature dependency closure", "[nn][plasticity][weight_norm]")
 {
     auto network = MakeParameterNormTestNetwork();
@@ -3513,6 +3555,11 @@ TEST_CASE("Network parameter norm does not run forward or consume RNG", "[nn][pl
     CHECK(torch::equal(actual_random, expected_random));
 }
 
+
+// ======================================================
+// 部分実行と特徴量の取得
+// ======================================================
+
 TEST_CASE("Network partial forward stops before IQN tau fusion without taus input", "[nn][partial_forward][plasticity][iqn]")
 {
     EnsureNNInitialized();
@@ -3626,6 +3673,11 @@ TEST_CASE("Network branch capture returns the actual forward feature without cha
     CHECK_FALSE(capture.Get("feature").requires_grad());
 }
 
+
+// ======================================================
+// 可塑性指標
+// ======================================================
+
 TEST_CASE("Plasticity metrics describe a full-rank feature matrix", "[nn][plasticity_metrics]")
 {
     const auto features = torch::eye(2, torch::TensorOptions().dtype(torch::kFloat32));
@@ -3736,6 +3788,10 @@ TEST_CASE("Plasticity metrics empty request performs no tensor statistics", "[nn
     CHECK_FALSE(metrics.srank[0].has_value());
 }
 
+
+// ======================================================
+// DropPath と Dropout
+// ======================================================
 
 TEST_CASE("DropPath applies sample-wise stochastic depth", "[nn][droppath]")
 {
@@ -3919,6 +3975,11 @@ TEST_CASE("TransformerEncoder dropout changes train output", "[nn][transformer][
     }
 }
 
+
+// ======================================================
+// SDPA と Attention
+// ======================================================
+
 TEST_CASE("SdpaSelfAttention matches legacy MHA and manual reference", "[nn][transformer][sdpa]")
 {
     torch::manual_seed(1201);
@@ -3989,6 +4050,11 @@ TEST_CASE("TransformerEncoder SDPA preserves self_attn checkpoint names", "[nn][
     CHECK(HasKey(loaded_params, "layer_0.self_attn.out_proj.weight"));
     CHECK(HasKey(loaded_params, "layer_0.self_attn.out_proj.bias"));
 }
+
+
+// ======================================================
+// Optimizer と勾配処理
+// ======================================================
 
 TEST_CASE("FusedAdamW matches AdamW on deterministic gradients", "[nn][optimizer]")
 {
@@ -4119,6 +4185,11 @@ TEST_CASE("Foreach gradient helpers match manual norm and clipping", "[nn][optim
     CHECK(torch::allclose(grads[1], grad1 * scale));
 }
 
+
+// ======================================================
+// Graphviz のログ出力
+// ======================================================
+
 TEST_CASE("MetricsLogger writes step-less GraphViz dot file", "[metrics][dot]")
 {
     const auto root = std::filesystem::current_path() / "out" / "test-tmp" / "anet-core-nn-dot-test";
@@ -4141,6 +4212,11 @@ TEST_CASE("MetricsLogger writes step-less GraphViz dot file", "[metrics][dot]")
     anet::MetricsLogger::Reset();
     std::filesystem::remove_all(root);
 }
+
+
+// ======================================================
+// Forward の実行コンテキスト
+// ======================================================
 
 TEST_CASE("Explicit forward contexts preserve a configured ordinary network", "[nn][noisynet][context]")
 {
@@ -4296,6 +4372,11 @@ TEST_CASE("Default forward context is an explicit module-neutral request", "[nn]
     const anet::nn::NetworkForwardConfig named("nn_forward.[empty]", SelectForwardConfigData(anet::EmptyConfigData, "nn_forward.[empty]"));
     CHECK_FALSE(named.IsDefault());
 }
+
+
+// ======================================================
+// Noisy Linear
+// ======================================================
 
 TEST_CASE("Noisy Linear registers sigma without changing the mean-only computation", "[nn][noisynet][initialization]")
 {
@@ -4707,6 +4788,11 @@ TEST_CASE("Noisy spectral Linear normalizes only the mean and preserves spectral
     }
 }
 
+
+// ======================================================
+// Forward の設定と実行準備
+// ======================================================
+
 TEST_CASE("Named forward catalogs reject unknown fields independently of previous reads", "[rfd0117][nn][forward_catalog]")
 {
     EnsureNNInitialized();
@@ -5080,6 +5166,7 @@ TEST_CASE("Prepared forward interprets concrete settings once and owns network l
         private:
             const float scale_;
         };
+    private:
         const std::shared_ptr<int> preparations_;
     };
     const auto preparations = std::make_shared<int>(0);
@@ -5161,6 +5248,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
             ++interpretations;
             return std::make_unique<Execution>(*this, config.GetConfigData().Get<float>("independent.scale"));
         }
+    public:
         torch::Tensor weight;
         int interpretations = 0;
     private:
@@ -5179,6 +5267,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
         OrdinaryModule() : weight(register_parameter("weight", torch::tensor(3.0f))) {}
         torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext&) override
         { return input * weight; }
+    public:
         torch::Tensor weight;
     };
     class SumHead final : public anet::nn::NetworkHead {
@@ -5186,6 +5275,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
         SumHead()
             : configured(register_module("configured", std::make_shared<ScalingModule>(2.0f))),
               ordinary(register_module("ordinary", std::make_shared<OrdinaryModule>())) {}
+
         anet::TensorDict Combine(const anet::TensorDict& input,
             const anet::nn::NetworkForwardContext& context,
             anet::nn::NetworkModuleExecutor& first, anet::nn::NetworkModuleExecutor& second)
@@ -5194,6 +5284,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
             return {{"output", first.Forward(input.At("input"), context)
                 + second.Forward(input.At("input"), context)}};
         }
+
         anet::TensorDict Forward(const anet::TensorDict& input,
             const anet::nn::NetworkForwardContext& context) override
         { return Combine(input, context, *configured, *ordinary); }
@@ -5203,6 +5294,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
             return anet::nn::MakePreparedHeadExecutor<SumHead, &SumHead::Combine>(*this,
                 std::array<anet::nn::NetworkModule*, 2>{configured.get(), ordinary.get()}, config, clock);
         }
+    public:
         const std::shared_ptr<ScalingModule> configured;
         const std::shared_ptr<OrdinaryModule> ordinary;
     };
@@ -5237,6 +5329,7 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
     class CountingModule final : public anet::nn::NetworkModule {
     public:
         int preparations = 0;
+    public:
         torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext&) override { return input * 2; }
         std::unique_ptr<anet::nn::NetworkModuleExecutor> CreateExecutor(
             const anet::nn::NetworkForwardConfig&, anet::nn::NetworkForwardClock) override
@@ -5245,6 +5338,7 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
     class CountingHead final : public anet::nn::NetworkHead {
     public:
         int preparations = 0;
+    public:
         anet::TensorDict Forward(const anet::TensorDict& input, const anet::nn::NetworkForwardContext&) override
         { return {{"result", input.At("features") * 3}}; }
         std::unique_ptr<anet::nn::NetworkHeadExecutor> CreateExecutor(
@@ -5280,6 +5374,9 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
 }
 
 
+// ======================================================
+// Forward の観測と Perception
+// ======================================================
 
 TEST_CASE("Forward capture enforces requested unique keys and preserves write order", "[nn][capture][rfd0093]")
 {
@@ -5419,6 +5516,11 @@ TEST_CASE("Network partial and prepared forwards reset capture and reject unmet 
         anet::TensorSpecMap{ { "obs", spec } }, nullptr, 0, torch::kCPU), Catch::Matchers::ContainsSubstring("must not contain '/'") );
 }
 
+
+// ======================================================
+// Attention エントロピー
+// ======================================================
+
 TEST_CASE("Attention entropy normalizes uniform concentration and singleton sequences", "[nn][attention][rfd0093]")
 {
     const auto input = torch::eye(4).unsqueeze(0).requires_grad_(true);
@@ -5542,6 +5644,11 @@ TEST_CASE("Repeated Transformer captures have stable positions and execution-ord
     REQUIRE(prepared.size() == entries.size());
     CHECK(torch::equal(torch::cat({ prepared[0].second, prepared[1].second }), layers));
 }
+
+
+// ======================================================
+// Network の結合と設定検証
+// ======================================================
 
 TEST_CASE("Network feature-last concat broadcasts missing intermediate axes", "[nn][bind][rfd0098][rfd0098-r2-bind]")
 {
@@ -5738,6 +5845,11 @@ TEST_CASE("Block schema rejects file defaults and type-only Run overrides", "[nn
     }
 }
 
+
+// ======================================================
+// nn_trace の取得
+// ======================================================
+
 TEST_CASE("nn_trace capture respects exact and prefix requests", "[rfd0170][nn][capture]")
 {
     const auto request = GENERATE(std::string("nn_trace/feature/00_Input"),
@@ -5760,12 +5872,13 @@ TEST_CASE("nn_trace capture respects exact and prefix requests", "[rfd0170][nn][
 }
 
 
-// ===========================================================================
+// ======================================================
 // CompositeHeadFactory と Tanh（RFD0209）
-// ===========================================================================
+// ======================================================
 
 // 合成の Head のテストで使う名前。Network の入力、branch、Body の出力のキー、Head の出力のキー。
 constexpr char kLeftInput[] = "left_input";
+
 constexpr char kRightInput[] = "right_input";
 constexpr char kSingleInput[] = "input";
 constexpr char kSingleBody[] = "body";

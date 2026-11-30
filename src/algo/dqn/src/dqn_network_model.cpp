@@ -26,6 +26,11 @@
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// NetworkModel
+// ======================================================
+
 NetworkModel::NetworkModel(
     const NetworkModelConfig& config, const torch::Device device,
     const anet::nn::NetworkConfig& network_config, const anet::TensorSpecMap& obs_spec, int64_t n_actions, std::shared_ptr<anet::nn::NetworkHeadFactory> head_factory,
@@ -311,6 +316,11 @@ int64_t NetworkModel::LoadCheckpoint(InputArchive& archive, bool has_skip)
     }
     return size;
 }
+
+
+// ======================================================
+// Skip Network の入出力
+// ======================================================
 
 anet::TensorDict anet::rl::dqn::MakeSkipInput(const anet::TensorDict& obs, const anet::TensorDict& primary,
     const torch::Tensor& actions, bool stop_gradient)

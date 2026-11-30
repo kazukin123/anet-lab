@@ -12,6 +12,11 @@
 using namespace anet::rl;
 using namespace anet::rl::metric_tokens;
 
+
+// ======================================================
+// メトリクス値の読み出し
+// ======================================================
+
 std::optional<float> MetricValueReader::Read(const MetricValueContext& context,
     EventField field, const std::string& key, int64_t lane)
 {
@@ -35,6 +40,11 @@ std::optional<float> MetricValueReader::Read(const MetricValueContext& context,
     }
     return source ? source->GetScalar(key, lane) : std::nullopt;
 }
+
+
+// ======================================================
+// メトリクス定義の字句解析
+// ======================================================
 
 // 宣言順と各指定の出現を残し、既定値・後勝ち・診断はチャネル側へ委ねる。
 std::vector<Token> anet::rl::metric_tokens::ParseMetricTokens(const std::string& definition)
@@ -97,6 +107,11 @@ std::vector<Token> anet::rl::metric_tokens::ParseMetricTokens(const std::string&
     }
     return tokens;
 }
+
+
+// ======================================================
+// StepTrace
+// ======================================================
 
 std::vector<StepTraceColumnSpec> StepTraceColumnSpec::Parse(const anet::ConfigData& config, const EnvSpec& spec)
 {

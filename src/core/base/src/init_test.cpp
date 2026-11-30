@@ -16,6 +16,10 @@
 #include "anet/test/util.hpp"
 #include "nn_impl.hpp"
 
+// ======================================================
+// 部品の重複登録
+// ======================================================
+
 constexpr char kDuplicateAgentClassId[] = "DuplicateRegistrationTestAgent";
 constexpr char kDuplicateViewClassId[] = "DuplicateRegistrationTestView";
 constexpr char kFlattenModuleType[] = "Flatten";
@@ -43,6 +47,11 @@ namespace {
         std::string GetTargetClassId() const override { return kDuplicateViewClassId; }
     };
 
+
+// ======================================================
+// CUDA バックエンド設定
+// ======================================================
+
 constexpr const char* kCudaLaunchBlockingEnv = "CUDA_LAUNCH_BLOCKING";
 
 class CapturingBackend final : public anet::IBackend {
@@ -50,7 +59,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -85,7 +94,6 @@ public:
 
     EnvVarGuard(const EnvVarGuard&) = delete;
     EnvVarGuard& operator=(const EnvVarGuard&) = delete;
-
 private:
     const char* name_;
     std::optional<std::string> old_value_;

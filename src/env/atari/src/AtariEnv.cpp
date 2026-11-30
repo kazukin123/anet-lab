@@ -77,7 +77,7 @@ public:
         // 画面のstorageはその遷移が所有する。次のResetでenvが別の画面へ移っても参照は有効。
         if (rgb.defined()) aux_.emplace("rgb_frame", rgb);
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key) const override;
 private:
     bool game_ended_;
@@ -103,7 +103,11 @@ static std::string JoinValues(const std::vector<unsigned>& values)
 // 2 系統の表が併存しており、同じゲームでも値が実質的に異なる（Pong の human は
 // 57 表 14.6 / 49 表 9.3）。取り違えると文献比較が狂うため両方を保持する。
 // ゲーム名は ALE の rom() 表記（snake_case）。
-// ---------------------------------------------------------------------------
+
+
+// ======================================================
+// Human Normalized Score
+// ======================================================
 
 struct AtariHnsEntry {
     float random;
@@ -246,6 +250,11 @@ std::optional<float> anet::rl::env::HumanNormalizedScore(
     if (it == table.end()) return std::nullopt;
     return 100.0f * (raw_score - it->second.random) / (it->second.human - it->second.random);
 }
+
+
+// ======================================================
+// RAM の計測
+// ======================================================
 
 void RamMetricState::Begin(uint8_t initial)
 {
@@ -433,6 +442,11 @@ static std::map<int64_t, RamMetricDefinition> ParseRamMetricBindings(
     }
     return bindings;
 }
+
+
+// ======================================================
+// AtariEnv の設定
+// ======================================================
 
 AtariEnvConfig::AtariEnvConfig(
     const anet::ConfigData& config_data, const std::string& config_prefix)

@@ -18,6 +18,10 @@ namespace LOG = anet::log;
 
 namespace eval_panel_detail {
 
+// ======================================================
+// 再生速度の設定
+// ======================================================
+
 void ValidateEvalFps(float fps, const char* key)
 {
 	if (!std::isfinite(fps) || fps < 0.0f || fps > 1000.0f) {
@@ -73,6 +77,11 @@ void EvalPanelConfig::Validate() const
 	ValidateStepsPerFrame(step_per_frame, "app.eval_panel.step_per_frame");
 	model_sync.Validate();
 }
+
+
+// ======================================================
+// EvalPanel
+// ======================================================
 
 EvalPanel::EvalPanel(wxWindow* parent, const EvalPanelConfig& config, std::function<void()> before_live_action,
     std::function<anet::rl::MakeActionOptions()> make_action_options)

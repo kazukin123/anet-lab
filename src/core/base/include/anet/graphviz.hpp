@@ -120,7 +120,7 @@ namespace anet::graphviz {
             : id(id_val), style_id(style)
         {
         }
-
+    public:
         std::string id;
         LabelData label;
         std::string style_id;
@@ -132,13 +132,14 @@ namespace anet::graphviz {
             : from_node_id(from), to_node_id(to), style_id(style)
         {
         }
-
+    public:
         std::string from_node_id;
         std::string to_node_id;
         LabelData label;
         std::string style_id;
         float weight = 1.0f;
     };
+
 
     // ======================================================
     // Tree

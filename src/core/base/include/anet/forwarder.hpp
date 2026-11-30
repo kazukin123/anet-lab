@@ -12,6 +12,10 @@ namespace anet::graphviz { class GraphViz; }
 
 namespace anet {
 
+    // ======================================================
+    // ForwardCapture
+    // ======================================================
+
     /// 鍵で要求した途中の値を、同期 Forward から持ち帰る器。
     class ForwardCapture {
     public:
@@ -33,6 +37,11 @@ namespace anet {
         std::vector<Entry> entries_;
     };
 
+
+    // ======================================================
+    // Forwarder
+    // ======================================================
+
     /// TensorDict を受け取り、変換した TensorDict を返す。
     class Forwarder {
     public:
@@ -49,6 +58,11 @@ namespace anet {
         virtual std::unique_ptr<graphviz::GraphViz> MakeGraphViz(bool detail) const;
         virtual std::vector<std::pair<std::string, std::string>> GetGraphVizDetails() const { return {}; }
     };
+
+
+    // ======================================================
+    // Forwarder の構築
+    // ======================================================
 
     using ForwardKind = std::string;
 
@@ -70,6 +84,7 @@ namespace anet {
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
+    public:
         std::shared_ptr<SpecForwarder> BuildForwarder(const ForwarderRequest& request,
             const TensorSpecMap& input_specs) const;
     private:
@@ -78,7 +93,10 @@ namespace anet {
         std::unique_ptr<Definition> definition_;
     };
 
-    // Forwarder の部品を定義・登録する側の API。
+
+    // ======================================================
+    // Forwarder の部品を定義・登録する側の API
+    // ======================================================
 
     class ForwarderModule : public ModuleBase {
     public:
@@ -113,6 +131,10 @@ namespace anet {
 }
 
 namespace anet::rl {
+
+    // ======================================================
+    // 強化学習用の ForwarderRequest
+    // ======================================================
 
     inline constexpr char kForwardKindFrameWithStatsUpdate[] = "FrameWithStatsUpdate";
     inline constexpr char kForwardKindPerceptionFromStack[] = "PerceptionFromStack";

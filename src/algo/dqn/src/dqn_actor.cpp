@@ -26,6 +26,11 @@
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// 行動選択の診断
+// ======================================================
+
 constexpr const char* kActionQQuantilesAuxKey = "q_quantiles";
 
 static constexpr char kValueSelectionDiagnostics[] = "value_selection_diagnostics";
@@ -59,6 +64,11 @@ static constexpr auto kValueSelectionSessionKeys = MakeDiagnosticMetricKeys<Valu
     {.index = ValueSelectionMetric::IntrinsicGap, .key = "intrinsic_q_session_gap_mean"},
 }});
 
+
+// ======================================================
+// Skip Actor
+// ======================================================
+
 constexpr const char* kSkipForwardSeed = "skip_network_forward";
 
 constexpr const char* kSkipPolicySeed = "skip_policy";
@@ -72,6 +82,11 @@ constexpr const char* kSkipSessionLengthMean = "skip_session_length_mean";
 constexpr const char* kSkipSessionLengthRatePrefix = "skip_session_length_rate.";
 
 constexpr const char* kSkipSessionLengthRateIndexPrefix = "skip_session_length_rate.[";
+
+
+// ======================================================
+// Actor の Q ヒント
+// ======================================================
 
 torch::Tensor anet::rl::dqn::PackActorQHint(
     const torch::Tensor& actor_q_sa, const torch::Tensor& actor_state_value, const torch::Tensor& munchausen_term,
@@ -222,6 +237,11 @@ void DQNActionInfo::ApplyForcedActions(const anet::rl::ForcedActions& forced_act
         gpu_.emplace(device, std::move(actions));
     }
 }
+
+
+// ======================================================
+// 行動選択の診断値
+// ======================================================
 
 static void AttachQuantileTailPolicyDiagnostics(
     const std::shared_ptr<DQNActionInfo>& action_info,
@@ -684,6 +704,11 @@ std::optional<float> DQNActionInfo::GetScalar(const std::string& key, int64_t in
     return margin.item<float>();
 }
 
+
+// ======================================================
+// ActionPolicy
+// ======================================================
+
 anet::rl::dqn::ActionPolicy::ActionPolicy(
     const ActionPolicyConfig& config, bool enable_spatial_exploration, int64_t num_envs, const torch::Device& device)
     : config_(config)
@@ -722,6 +747,11 @@ anet::TensorDict anet::rl::dqn::ActionPolicy::ForwardForActionWithTaus(
     result.Set(anet::rl::dqn::kKey_Taus, combined_taus);
     return result;
 }
+
+
+// ======================================================
+// 空間探索
+// ======================================================
 
 static anet::ProfiledValueConfig<float> ValidateSpatialEndpoint(anet::ProfiledValueConfig<float> endpoint)
 {
@@ -924,6 +954,11 @@ std::optional<float> anet::rl::dqn::ActionPolicy::GetScalar(const std::string& k
     return std::nullopt;
 }
 
+
+// ======================================================
+// EpsilonGreedyActionPolicy
+// ======================================================
+
 anet::rl::dqn::EpsilonGreedyActionPolicy::EpsilonGreedyActionPolicy(
     const ActionPolicyConfig& config, bool enable_spatial_exploration, int64_t num_envs, const torch::Device& device)
     : ActionPolicy(config, enable_spatial_exploration, num_envs, device)
@@ -1000,6 +1035,11 @@ std::shared_ptr<DQNActionInfo> EpsilonGreedyActionPolicy::SelectAction(const ane
     action_info->forward_output = std::move(out);
     return action_info;
 }
+
+
+// ======================================================
+// UQEActionPolicy
+// ======================================================
 
 anet::rl::dqn::UQEActionPolicy::UQEActionPolicy(
     const ActionPolicyConfig& config, bool enable_spatial_exploration, int64_t num_envs, const torch::Device& device)
@@ -1313,6 +1353,11 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::SelectAction(const anet::TensorD
     return MakeUQEActionInfo(current_uqe_tau_, torch::Tensor(), obs, greedy_only, forward, rnd, info, capture, false, evaluation, additional_taus);
 }
 
+
+// ======================================================
+// ThompsonSamplingActionPolicy
+// ======================================================
+
 anet::rl::dqn::ThompsonSamplingActionPolicy::ThompsonSamplingActionPolicy(
     const ActionPolicyConfig& config, bool enable_spatial_exploration, int64_t num_envs, const torch::Device& device)
     : UQEActionPolicy(config, enable_spatial_exploration, num_envs, device)
@@ -1419,6 +1464,11 @@ torch::Tensor UQEActionPolicy::SelectFromValues(const torch::Tensor& q, const to
         ? MakeEpsilonGreedyAction(greedy, GetSpatialEpsilonTensor(q.size(0), q.device(), true), q.size(0), q.size(1), random)
         : MakeEpsilonGreedyAction(greedy, current_epsilon_, q.size(0), q.size(1), random);
 }
+
+
+// ======================================================
+// Actor
+// ======================================================
 
 Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     std::shared_ptr<anet::Forwarder> perception,

@@ -19,6 +19,7 @@ namespace anet::test {
         std::shared_ptr<anet::rl::Actor> CreateActor(const anet::rl::ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
         torch::Device GetDevice() const override;
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(

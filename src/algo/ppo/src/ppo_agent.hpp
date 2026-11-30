@@ -24,12 +24,13 @@ namespace anet::rl::ppo {
         PPOAgent(const PPOAgentConfig& config, const anet::nn::NetworkConfig& network_config,
             const anet::rl::EnvSpec& env_spec, const anet::rl::BatchEnvSpec& batch_env_spec, torch::Device device,
             std::optional<anet::seed_t> seed = std::nullopt);
-
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
+    public:
         void ConfigureScalarMetricSubscriptions(const std::vector<ScalarMetricSubscription>& subscriptions) override;
+    public:
         int64_t Save(anet::OutputArchive& archive) const override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
             { return std::nullopt; }
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override

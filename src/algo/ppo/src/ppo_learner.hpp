@@ -18,6 +18,10 @@
 
 namespace anet::rl::ppo {
 
+    // ======================================================
+    // UpdateResult
+    // ======================================================
+
     /// optimizer の step 1 回（ミニバッチ 1 つ）の更新結果。
     /// 統計は rollout の単位でまとめて持ち、最初に読まれたときに 1 回だけ CPU へ写す。
     class UpdateResult final : public anet::rl::BatchUpdateResult {
@@ -62,13 +66,13 @@ namespace anet::rl::ppo {
         static constexpr char kActionFreqKeyPrefix[] = "action_freq_";
     public:
         UpdateResult(std::shared_ptr<const RolloutStatistics> statistics, int64_t row);
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override
             { return std::nullopt; }
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override
             { return std::nullopt; }
-
+    public:
         /// 統計の鍵の名前を、並びの順で返す。
         static const std::array<const char*, kMinibatchStatCount>& GetMinibatchStatKeys();
         static const std::array<const char*, kRolloutStatCount>& GetRolloutStatKeys();
@@ -82,18 +86,23 @@ namespace anet::rl::ppo {
         int64_t row_;
     };
 
+
+    // ======================================================
+    // Learner
+    // ======================================================
+
     /// rollout をためて、たまったら GAE と複数 epoch のミニバッチ更新で、方策と価値の Network を更新する。
     class Learner final : public anet::rl::Learner {
     public:
         Learner(const LearnerConfig& config, int rollout_length, int64_t lane_count, int64_t action_count,
             std::shared_ptr<std::shared_mutex> mutex, std::shared_ptr<NetworkModel> model, torch::Device device,
             anet::seed_t seed);
-
         anet::rl::BatchUpdateResultList UpdateFromBatch(const StepCounts& step,
             const anet::rl::BatchExperience& experience) override;
-
+    public:
         /// 統計の購読を受け取る。購読の無い統計は計算しない。
         void ConfigureScalarMetricSubscriptions(const std::vector<ScalarMetricSubscription>& subscriptions);
+    public:
         int64_t Save(anet::OutputArchive& archive) const;
         int64_t Load(anet::InputArchive& archive);
     private:
@@ -105,6 +114,7 @@ namespace anet::rl::ppo {
             const anet::rl::BatchExperience& last_experience);
         MinibatchOutcome UpdateMinibatch(const Minibatch& minibatch, float ratio_clip_range, float entropy_coef);
         torch::Tensor ComputeValues(const anet::TensorDict& obs) const;
+    private:
         void SetLearningRate(double learning_rate);
     private:
         const LearnerConfig config_;

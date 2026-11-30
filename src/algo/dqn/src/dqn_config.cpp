@@ -2,6 +2,10 @@
 
 using namespace anet::rl::dqn;
 
+// ======================================================
+// Learner の設定
+// ======================================================
+
 void LearnerConfig::ValidateTrainingValues() const
 {
     const auto check = [&](bool valid, const char* key, auto value, const char* expected) {

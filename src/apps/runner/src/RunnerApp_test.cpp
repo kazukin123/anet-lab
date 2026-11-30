@@ -92,10 +92,12 @@ public:
         std::this_thread::sleep_until(end);
         if (settings.construction_fails) ANET_SYSTEM_ERROR("SlowInitTestAgent failed by agent.construction_fails.");
     }
+
     std::shared_ptr<anet::rl::Actor> CreateActor(const anet::rl::ActorRequest&) const override
     { return std::make_shared<StartupTestActor>(); }
     std::shared_ptr<anet::rl::Learner> CreateLearner() override { return std::make_shared<StartupTestLearner>(); }
     torch::Device GetDevice() const override { return torch::kCPU; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override
@@ -133,9 +135,9 @@ public:
         changed_.notify_all();
     }
     std::string ToString() const override { return "EvalNotifyHoldProbe"; }
+
     bool Held() const { std::lock_guard lock(mutex_); return held_; }
     bool Released() const { std::lock_guard lock(mutex_); return released_; }
-
 private:
     mutable std::mutex mutex_;
     std::condition_variable changed_;
@@ -164,7 +166,6 @@ public:
         learned_ = true;
         return {std::make_shared<const EmptyTestUpdateResult>()};
     }
-
 private:
     bool learned_ = false;
 };
@@ -177,10 +178,12 @@ public:
         if (!close_drain_probe) ANET_SYSTEM_ERROR("CloseDrainTestAgent requires close_drain_probe.");
         notifier.Attach(close_drain_probe);
     }
+
     std::shared_ptr<anet::rl::Actor> CreateActor(const anet::rl::ActorRequest&) const override
     { return std::make_shared<StartupTestActor>(); }
     std::shared_ptr<anet::rl::Learner> CreateLearner() override { return std::make_shared<LearnOnceTestLearner>(); }
     torch::Device GetDevice() const override { return torch::kCPU; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override

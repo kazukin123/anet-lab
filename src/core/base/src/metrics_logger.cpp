@@ -20,6 +20,11 @@ namespace LOG = anet::log;
 
 wxDEFINE_EVENT(wxEVT_APP_EXECUTE_START, wxThreadEvent);
 
+
+// ======================================================
+// 動画のエンコード
+// ======================================================
+
 static constexpr char kSoftwareH264Codec[] = "libx264";
 static constexpr char kNvencH264Codec[] = "h264_nvenc";
 
@@ -27,8 +32,10 @@ namespace {
 
 constexpr size_t kMaxCapturedStderr = 4096;
 constexpr auto kFfmpegStartupCheckDelay = std::chrono::milliseconds(250);
+
 // wx の Windows pipe は非ブロッキングなので、大きい frame は小分けに書き込む。
 constexpr size_t kFfmpegWriteChunkBytes = 4 * 1024;
+
 constexpr int kFfmpegZeroWriteRetryLimit = 1000;
 constexpr auto kFfmpegZeroWriteRetryDelay = std::chrono::milliseconds(1);
 
@@ -125,6 +132,10 @@ namespace anet::detail {
 
 namespace {
 
+// ======================================================
+// JSONL の入出力
+// ======================================================
+
 std::optional<JsonlIoFailure> TakeJsonlIoFailureOnce(
     const std::ios& stream,
     const std::filesystem::path& path,
@@ -192,9 +203,9 @@ void LogJsonlIoFailure(const JsonlIoFailure& failure)
 } // namespace anet::detail
 
 
-//----------------------------------------------
+// ======================================================
 // JsonlBackend
-//----------------------------------------------
+// ======================================================
 
 void JsonlBackend::Open(const std::filesystem::path& runs_dir, const std::string& run_name)
 {
@@ -238,9 +249,9 @@ void JsonlBackend::Flush()
 }
 
 
-//----------------------------------------------
+// ======================================================
 // VideoLogger 実装
-//----------------------------------------------
+// ======================================================
 
 void anet::detail::VideoLoggerProcess::OnTerminate(int pid, int status)
 {
@@ -311,6 +322,11 @@ void anet::detail::VideoLoggerProcess::DrainStderrLocked()
         }
     }
 }
+
+
+// ======================================================
+// VideoLogger
+// ======================================================
 
 VideoLogger::VideoLogger(const std::string& path, int width, int height, detail::VideoCodecSelection& selection,
     const std::string& codec, int fps, const ConfigFullKeyTable& full_keys)
@@ -570,9 +586,9 @@ void VideoLogger::Close()
 }
 
 
-//----------------------------------------------
+// ======================================================
 // MetricsLogger
-//----------------------------------------------
+// ======================================================
 
 std::string MetricsLogger::GetCurrentTimeStr()
 {

@@ -42,12 +42,13 @@ namespace anet::rl::ppo {
         const std::shared_ptr<anet::nn::Network>& GetNetwork() const { return network_; }
         /// Actor が持つ写しを作る。呼ぶ側が、Network を守るロックを持つ。
         std::shared_ptr<anet::nn::Network> CloneNetwork(torch::Device device) const;
+    public:
         ParameterGroups MakeParameterGroups() const;
-
+    public:
         /// 方策の世代。Learner が 1 つの rollout の更新を終えるたびに 1 進む。
         uint64_t GetPolicyVersion() const { return policy_version_.load(); }
         void AdvancePolicyVersion() { ++policy_version_; }
-
+    public:
         int64_t Save(anet::OutputArchive& archive) const;
         int64_t Load(anet::InputArchive& archive);
     private:

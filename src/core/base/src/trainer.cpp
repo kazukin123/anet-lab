@@ -505,9 +505,9 @@ void TrainRunner::CalcPerformanceMetrics()
 }
 
 
-// ------------------------------------------------------
+// ======================================================
 // SerialTrainRunner
-// ------------------------------------------------------
+// ======================================================
 
 SerialTrainRunner::SerialTrainRunner(
     std::shared_ptr<anet::rl::BatchEnv> env, std::shared_ptr<anet::rl::Agent> agent, std::shared_ptr<anet::rl::Notifier> notifier, const ActorRequest& request)
@@ -635,9 +635,9 @@ StepCounts SerialTrainRunner::DoStep(const MakeActionOptions& options)
 }
 
 
-// ------------------------------------------------------
+// ======================================================
 // PipelineTrainRunner
-// ------------------------------------------------------
+// ======================================================
 
 PipelineTrainRunner::PipelineTrainRunner(
     std::shared_ptr<anet::rl::BatchEnv> env, std::shared_ptr<anet::rl::Agent> agent, std::shared_ptr<anet::rl::Notifier> notifier, const ActorRequest& request)
@@ -771,9 +771,10 @@ StepCounts PipelineTrainRunner::DoStep(const MakeActionOptions& options)
 }
 
 
-// ------------------------------------------------------
+// ======================================================
 // RunnerFactory
-// ------------------------------------------------------
+// ======================================================
+
 static void ValidateMainRunnerType(const std::string& type)
 {
     const auto normalized = anet::ToLower(type);
@@ -1283,6 +1284,7 @@ std::shared_ptr<EvalRunner> RunManager::CreateEvalRunner(
     RegisterEnvName(name, owner);
     return runner;
 }
+
 
 // ======================================================
 // RunnerThread

@@ -15,6 +15,10 @@
 using namespace anet::rl::ppo;
 using namespace anet::rl::ppo::test;
 
+// ======================================================
+// チェックポイント
+// ======================================================
+
 constexpr char kCheckpointDirectory[] = "out/test-tmp/rfd0209";
 constexpr char kOtherCheckpointFormat[] = "OtherAgent-1";
 constexpr char kPolicyLagKey[] = "policy_lag";
@@ -212,6 +216,11 @@ TEST_CASE("PPO agent trains through the Serial and Pipeline Train Runners", "[pp
         CHECK(policy_lags[i] == Catch::Approx(use_pipeline ? 1.0f / kRolloutLength : 0.0f));
     }
 }
+
+
+// ======================================================
+// 学習の確認
+// ======================================================
 
 // 一本道の課題で rollout を rollout_count 個ぶん学習し、rollout ごとの、終わった episode の return の平均を返す。
 // episode が 1 つも終わらなかった rollout は NaN にする。

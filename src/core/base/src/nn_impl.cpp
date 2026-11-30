@@ -200,6 +200,11 @@ void Network::ValidateForwardReuse(const NetworkForwardConfig& source, const Net
     if (head_) head_->ValidateForwardReuse(source, requested);
 }
 
+
+// ======================================================
+// Noisy Linear
+// ======================================================
+
 std::pair<torch::Tensor, torch::Tensor> anet::nn::InitializeLinearSigma(torch::nn::Linear& layer, double sigma0)
 {
     ANET_PROFILE_FUNC();
@@ -280,6 +285,11 @@ void anet::nn::PowerIterationStep(const torch::Tensor& weight_mat, SpectralNormS
     const auto next_v = torch::where(v_norm.gt(kEps), normalized_v, v_fp32);
     state.v.copy_(next_v.to(state.v.scalar_type()));
 }
+
+
+// ======================================================
+// Spectral Normalization
+// ======================================================
 
 torch::Tensor anet::nn::ComputeSpectralSigma(
     const torch::Tensor& weight_mat, const torch::Tensor& u, const torch::Tensor& v)
@@ -363,6 +373,11 @@ std::optional<PlasticityMetric> anet::nn::ParsePlasticityMetricSuffix(const std:
     if (suffix == "feature_norm") return PlasticityMetric::FEATURE_NORM;
     return std::nullopt;
 }
+
+
+// ======================================================
+// 可塑性指標
+// ======================================================
 
 std::optional<float> PlasticityMetrics::Get(const PlasticityMetric metric) const
 {
@@ -474,9 +489,9 @@ PlasticityMetrics anet::nn::ComputePlasticityMetrics(
 }
 
 
-// ===========================================================================
+// ======================================================
 // Helper Functions (Internal)
-// ===========================================================================
+// ======================================================
 
 // 文字列のトリム
 static std::string Trim(const std::string& s)
@@ -719,16 +734,15 @@ void anet::nn::ValidateNetworkGraphVizConfig(const NetworkGraphVizConfig& config
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkConfig
-// ===========================================================================
+// ======================================================
 
 constexpr char kLinearProfileType[] = "linear";
 
 namespace {
     struct BlockTypeConfig final : anet::Config {
         std::string type;
-
         explicit BlockTypeConfig(const anet::ConfigData& data) : anet::Config(data, "")
         {
             ANET_READ_CONFIG(data, type);
@@ -791,7 +805,6 @@ public:
 class LinearConfigProfile final : public ConfigProfile {
 public:
     LinearConfigProfile(double start, double end) : start_(start), end_(end) {}
-
     double GenerateValue(size_t index, size_t count) const override
     {
         if (count <= 1) {
@@ -1062,9 +1075,9 @@ anet::json NetworkConfig::ToJson() const
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBlock (Runtime Node)
-// ===========================================================================
+// ======================================================
 
 NetworkBlock::NetworkBlock(std::string name, std::shared_ptr<NetworkModule> module)
     : name_(std::move(name)), module_(std::move(module))
@@ -1078,9 +1091,9 @@ torch::Tensor NetworkBlock::Forward(torch::Tensor input, const NetworkForwardCon
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkStruct (Execution Engine)
-// ===========================================================================
+// ======================================================
 
 NetworkStruct::NetworkStruct(std::vector<std::shared_ptr<NetworkBlock>> blocks)
     : blocks_(std::move(blocks))
@@ -1124,9 +1137,9 @@ torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardCo
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBoundaryPreprocessor
-// ===========================================================================
+// ======================================================
 
 NetworkBoundaryPreprocessor::NetworkBoundaryPreprocessor(
     const anet::TensorSpecMap& specs, const std::vector<std::string>& raw_keys)
@@ -1212,9 +1225,9 @@ anet::TensorDict NetworkBoundaryPreprocessor::Format(const anet::TensorDict& raw
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBranch
-// ===========================================================================
+// ======================================================
 
 NetworkBranch::NetworkBranch(
     std::string name,
@@ -1352,9 +1365,9 @@ void NetworkBranch::Execute(anet::TensorDict& current_state, const NetworkForwar
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBody / CompositeModule
-// ===========================================================================
+// ======================================================
 
 NetworkBody::NetworkBody(
     std::vector<std::shared_ptr<NetworkBranch>> branches,
@@ -1658,9 +1671,9 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBodyBuilder
-// ===========================================================================
+// ======================================================
 
 std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
     const NetworkConfig& config,
@@ -1766,9 +1779,9 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
 }
 
 
-// ===========================================================================
+// ======================================================
 // Network
-// ===========================================================================
+// ======================================================
 
 Network::Network(
     const NetworkConfig& config, const anet::TensorSpecMap& input_specs, std::shared_ptr<NetworkHeadFactory> head_factory,
@@ -1868,6 +1881,7 @@ struct NetworkForwardExecutor::Impl {
         // 参照の組み立てだけを行い、抽選・箱の更新・Tensor計算は計算部品へ残す。
         return NetworkForwardContext(state.get(), info);
     }
+
     const std::shared_ptr<Network> network;
     const NetworkForwardConfig config; ///< 準備済み部品が借用する設定と読み取り範囲を所有する。
     const std::shared_ptr<NetworkForwardState> state;
@@ -2433,9 +2447,10 @@ void Network::SoftCopyTo(Network& target, double tau) const
     }
 }
 
-// ===========================================================================
+
+// ======================================================
 // NetworkModuleRepository & Standard Factories
-// ===========================================================================
+// ======================================================
 
 NetworkModuleRepository& NetworkModuleRepository::Instance()
 {
@@ -2464,11 +2479,9 @@ std::shared_ptr<NetworkModuleFactory> NetworkModuleRepository::GetFactory(const 
 }
 
 
-
-
-// ===========================================================================
+// ======================================================
 // NetworkBuilder
-// ===========================================================================
+// ======================================================
 
 std::shared_ptr<Network> NetworkBuilder::BuildNetwork(
     const NetworkConfig& network_config,

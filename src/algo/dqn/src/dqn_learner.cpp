@@ -26,6 +26,11 @@
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// 学習バッチの行選択
+// ======================================================
+
 // DQN は本体を先頭の組に置く。混合束は組順に並び、件数不足による補充分もここに含む。
 static int64_t GetPrimaryRowCount(const anet::rl::ExperienceSamples& batch)
 {
@@ -41,6 +46,11 @@ static torch::Tensor SelectPrimaryRows(const torch::Tensor& values, int64_t coun
 }
 
 namespace {
+
+    // ======================================================
+    // 上位エピソードの記憶
+    // ======================================================
+
     enum class TopEpisodeScalar { Count, Transitions, ReturnMin, ReturnMax, Replaced, RankLost };
 }
 constexpr std::array<const char*, 6> kTopEpisodeStorageKeys{
@@ -51,6 +61,10 @@ constexpr std::string_view kTopEpisodeLoss = "top_episode_lb_loss";
 constexpr std::string_view kTopEpisodeActive = "top_episode_lb_active";
 
 namespace {
+
+    // ======================================================
+    // 観測の変換
+    // ======================================================
 
     class CompletedPerception final : public anet::SpecForwarder {
     public:
@@ -127,6 +141,11 @@ void anet::rl::dqn::RequirePerceptionSpecs(const anet::TensorSpecMap& expected, 
     }
 }
 
+
+// ======================================================
+// 学習指標とパラメータ群
+// ======================================================
+
 constexpr const char* kIntrinsicOptimizerKeyPrefix = "intrinsic_optimizer.";
 
 static constexpr std::string_view kPlasticityTargetPrefix = "plasticity_target_";
@@ -149,6 +168,11 @@ constexpr const char* kOptimizerSigmaRoleSuffix = "_sigma";
 constexpr const char* kArchiveParamGroups = "param_groups";
 
 constexpr const char* kArchiveParamGroupCount = "param_groups/size";
+
+
+// ======================================================
+// Replay fit の順位相関
+// ======================================================
 
 static std::vector<double> MakeAverageRanks(const std::vector<float>& values)
 {
@@ -212,6 +236,11 @@ static float CalculateSpearmanCorrelation(const torch::Tensor& lhs_cpu, const to
     return static_cast<float>(std::clamp(
         covariance / std::sqrt(lhs_square_sum * rhs_square_sum), -1.0, 1.0));
 }
+
+
+// ======================================================
+// Learner
+// ======================================================
 
 Learner::Learner(const LearnerConfig& config, NetworkModel& model,
     const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
@@ -357,6 +386,11 @@ std::optional<float> Learner::GetScalar(const std::string& key, int64_t index) c
 
     return std::nullopt;
 }
+
+
+// ======================================================
+// 学習診断の購読
+// ======================================================
 
 void Learner::ConfigureScalarMetricSubscriptions(const std::vector<ScalarMetricSubscription>& subscriptions)
 {
@@ -535,6 +569,11 @@ void Learner::PrepareDiagnosticResources()
     plasticity_.target_capture = anet::ForwardCapture({ config_.final_feature_branch_key });
 }
 
+
+// ======================================================
+// Replay fit
+// ======================================================
+
 ReplayFitRequirements anet::rl::dqn::ResolveReplayFitRequirements(
     const std::array<bool, kReplayFitMetricKeys.size()>& request, bool use_per)
 {
@@ -662,6 +701,11 @@ std::pair<float, float> Learner::EvaluateReplayFit(const ExperienceSamples& inpu
     return std::pair<float, float>{ td ? data[0] : nan, loss ? data[td ? 1 : 0] : nan };
 }
 
+
+// ======================================================
+// Noisy Network の診断
+// ======================================================
+
 void Learner::CaptureNoisyDiagnostics()
 {
     // 各更新で失効させ、購読 cadence が発火した項目だけを成立させる。
@@ -710,6 +754,11 @@ void Learner::CaptureNoisyDiagnostics()
 
 }
 
+
+// ======================================================
+// Attention の診断
+// ======================================================
+
 torch::Tensor Learner::CaptureAttentionEntropy()
 {
     bool due = false;
@@ -748,6 +797,11 @@ torch::Tensor Learner::CaptureAttentionEntropy()
     return torch::cat(values).to(torch::kCPU);
 }
 
+
+// ======================================================
+// 可塑性の診断
+// ======================================================
+
 void Learner::CapturePlasticityProbe()
 {
     ANET_PROFILE_SCOPE(plasticity_probe);
@@ -764,6 +818,11 @@ void Learner::CapturePlasticityProbe()
     }
     plasticity_.probe_metrics_cache.reset();
 }
+
+
+// ======================================================
+// 方策変化の診断
+// ======================================================
 
 void Learner::PreparePolicyChurnRequest()
 {
@@ -885,6 +944,11 @@ std::optional<std::vector<torch::Tensor>> Learner::GetTensorVector(const std::st
     return std::nullopt;
 }
 
+
+// ======================================================
+// Optimizer の構築
+// ======================================================
+
 std::vector<std::string> Learner::OptimizerRoles() const
 {
     if (model_.GetSkipOnlineNetwork()) return {kOptimizerRolePrimary, kOptimizerRolePrimarySigma, kOptimizerRoleSkip, kOptimizerRoleSkipSigma};
@@ -993,6 +1057,11 @@ void Learner::SetupOptimizer()
     }
 }
 
+
+// ======================================================
+// ReplayBuffer の構築
+// ======================================================
+
 void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec, seed_t seed,
     const LearnerPerceptionSetup* perception_setup)
 {
@@ -1096,6 +1165,11 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
     }
 }
 
+
+// ======================================================
+// 学習バッチの観測
+// ======================================================
+
 SamplePerception Learner::MakeSamplePerception(const anet::rl::ExperienceSamples& samples) const
 {
     auto obs = samples.obs;
@@ -1155,6 +1229,11 @@ std::optional<GradientNoiseMetrics> Learner::CaptureGradientNoise(const torch::T
     }
     return result;
 }
+
+
+// ======================================================
+// 勾配更新
+// ======================================================
 
 OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const torch::Tensor& weighted_element_loss,
     const torch::Tensor& skip_loss, const torch::Tensor& intrinsic_loss)
@@ -1429,6 +1508,11 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
     CapturePolicyChurnOnlineAfter();
     return result;
 }
+
+
+// ======================================================
+// PER 優先度の更新
+// ======================================================
 
 // 初回 priority（固定・最大・Actor 近似）由来の行をbool [B] のフラグに。
 // source は ReplayBuffer の CPU metadata なので、device へ送らずに CPU で判定する。
@@ -1725,6 +1809,11 @@ std::shared_ptr<anet::rl::dqn::BatchUpdateResult> Learner::MakeBatchUpdateResult
     return result;
 }
 
+
+// ======================================================
+// 学習ステップ
+// ======================================================
+
 void Learner::UpdateTargetNetwork(step_t step)
 {
     ANET_PROFILE_FUNC();
@@ -1994,6 +2083,11 @@ namespace {
 
 } // namespace
 
+
+// ======================================================
+// チェックポイントの読み込み
+// ======================================================
+
 int64_t Learner::LoadCheckpoint(InputArchive& archive, bool has_skip)
 {
     ANET_PROFILE_FUNC();
@@ -2149,6 +2243,11 @@ int64_t Learner::LoadCheckpoint(InputArchive& archive, bool has_skip)
     return size;
 }
 
+
+// ======================================================
+// Bellman 目標
+// ======================================================
+
 torch::Tensor Learner::MakeBellmanTarget(const ExperienceSamples& samples,
     const torch::Tensor& bootstrap_real, const torch::Tensor& bonus, std::optional<float> gamma) const
 {
@@ -2237,6 +2336,11 @@ MunchausenForwardResult Learner::ForwardMunchausenValues(
 
     return MunchausenForwardResult{ .current_values = current_values, .next_values = next_values };
 }
+
+
+// ======================================================
+// 分位点学習
+// ======================================================
 
 QuantileLearnerBase::QuantileLearnerBase(const LearnerConfig& config, NetworkModel& model,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
@@ -2462,6 +2566,11 @@ IqnLossResult QuantileLearnerBase::ComputeIqnQuantileHuberLoss(
         .cancellation_ratio = cancellation_ratio,
     };
 }
+
+
+// ======================================================
+// TDLearner
+// ======================================================
 
 TDLearner::TDLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
@@ -3014,6 +3123,11 @@ torch::Tensor Learner::MakeUpdateDiagnostics(const ExperienceSamples&,
     return {};
 }
 
+
+// ======================================================
+// QRLearner
+// ======================================================
+
 QRLearner::QRLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
     std::shared_ptr<ActionPolicy> target_policy, const LearnerForwardResources& forward_resources,
@@ -3038,6 +3152,11 @@ ElementError QRLearner::ComputeElementError(const torch::Tensor& current,
     // QRの固定分位点はLearnerが所有し、学習・診断の両経路で共有する。
     return QuantileLearnerBase::ComputeElementError(current, target, tau_i_, request, current_mean);
 }
+
+
+// ======================================================
+// IQNLearner
+// ======================================================
 
 IQNLearner::IQNLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
@@ -3349,6 +3468,11 @@ std::optional<float> BatchUpdateResult::GetScalar(const std::string& key, int64_
     }
     return std::nullopt;
 }
+
+
+// ======================================================
+// 更新結果の診断
+// ======================================================
 
 std::optional<float> BatchUpdateResult::GetAttentionEntropyScalar(const std::string& key) const
 {

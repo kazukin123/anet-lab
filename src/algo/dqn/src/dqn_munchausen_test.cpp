@@ -69,7 +69,6 @@ public:
     {
         bias_ = register_parameter("bias", torch::zeros({ 1 }));
     }
-
     TensorDict Forward(const TensorDict& features, const anet::nn::NetworkForwardContext& context) override
     {
         const auto input = features.At("feature");
@@ -93,9 +92,8 @@ public:
         if (mode_ == "none") return TensorDict{ { "q", values } };
         return TensorDict{ { "q", values.mean(2) }, { "q_dist", values } };
     }
-
+public:
     std::optional<TensorDictFunction> GetTensorDictFunction(const std::string&) override { return std::nullopt; }
-
 private:
     std::string mode_;
     float scale_;

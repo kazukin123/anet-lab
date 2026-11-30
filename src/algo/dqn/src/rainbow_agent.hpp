@@ -124,7 +124,6 @@ namespace anet::rl::dqn {
             const anet::nn::NetworkConfig& net_config,
             const anet::rl::BatchEnvSpec& batc_env_spec, const anet::rl::EnvSpec& env_spec, const torch::Device& device,
             std::optional<seed_t> seed = std::nullopt);
-
     public:
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
@@ -137,6 +136,7 @@ namespace anet::rl::dqn {
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override;
     private:
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const anet::rl::BatchExperience& experience) override;
+    private:
         RainbowAgentConfig config_;
         std::unique_ptr<anet::rl::dqn::NetworkModel> model_;
         std::shared_ptr<anet::rl::dqn::ActionPolicy> target_policy_;
@@ -146,7 +146,6 @@ namespace anet::rl::dqn {
     class RainbowAgentFactory : public anet::rl::AgentFactory {
     public:
         RainbowAgentFactory() { }
-
         std::shared_ptr<anet::rl::Agent> CreateAgent(
             const EnvSpec& env_spec,
             const BatchEnvSpec& batch_env_spec,
@@ -155,7 +154,6 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::rl::Notifier> notifier = nullptr,
             std::optional<anet::seed_t> seed = std::nullopt
         ) const override;
-
         std::string GetTargetAgentClassId() const override { return "RainbowAgent"; }
     };
 

@@ -10,9 +10,18 @@
 
 namespace anet {
 
+    // ======================================================
+    // Attention entropy
+    // ======================================================
+
     /// 入力[B,n,E]とQ/K結合重み[2E,E]から、層平均の正規化エントロピーをFP32 scalarで返す。
     torch::Tensor ComputeAttentionEntropy(const torch::Tensor& input, const torch::Tensor& qk_weight,
         const torch::Tensor& qk_bias, int64_t num_heads);
+
+
+    // ======================================================
+    // 重みの初期化
+    // ======================================================
 
     template <typename HolderType>
     void ApplyHeNormal(HolderType& holder, double alpha = 0.0) {
@@ -48,6 +57,11 @@ namespace anet {
         }
     }
 
+
+    // ======================================================
+    // 勾配のノルムとクリッピング
+    // ======================================================
+
     std::vector<torch::Tensor> CollectDefinedGrads(const std::vector<torch::Tensor>& parameters);
 
     torch::Tensor ForeachGradNorm(const std::vector<torch::Tensor>& grads);
@@ -81,6 +95,7 @@ namespace anet {
         torch::Tensor parameter;
         bool feature = false;
     };
+
     struct GradientNoiseRequest {
         bool raw = false;
         std::array<bool, 3> adam{}; ///< all、feature、readout。
@@ -94,6 +109,7 @@ namespace anet {
     GradientNoiseMeasurement MeasureGradientNoise(const torch::Tensor& weighted_element_loss,
         const std::vector<GradientNoiseParameter>& parameters, const torch::optim::AdamW& optimizer,
         int num_micro_batches, double epsilon, const GradientNoiseRequest& request);
+
 
     // ======================================================
     // Autocast

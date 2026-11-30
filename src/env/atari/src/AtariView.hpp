@@ -30,9 +30,7 @@ namespace anet::rl::env {
     public:
         explicit AtariPanel(wxWindow* parent);
         ~AtariPanel() override;
-
         void ApplyData(const AtariViewData& data);
-
     private:
         void OnPaint(wxPaintEvent& event);
         void OnSize(wxSizeEvent& event);
@@ -40,14 +38,15 @@ namespace anet::rl::env {
         void OnMiddleClick(wxMouseEvent& event);
         void Render();
         void DrawTensor(const torch::Tensor& image, int x, int y, int width, int height);
-
+    private:
         wxStaticText* overlay_ = nullptr;
         wxGLCanvas* canvas_ = nullptr;
         wxGLContext* context_ = nullptr;
         AtariViewData data_;
-
+    private:
         // 表示モードはPanelごとに保持し、データ更新では初期化しない。
         enum class ImageDrawMode { kRgbOnly, kGridOnly, kBoth };
+    private:
         ImageDrawMode image_draw_mode_ = ImageDrawMode::kRgbOnly;
     };
 
@@ -63,7 +62,6 @@ namespace anet::rl::env {
             wxWindow* parent,
             const anet::ConfigData& config_data,
             std::shared_ptr<anet::rl::Notifier> notifier) const override;
-
         std::string GetTargetClassId() const override { return "AtariEnv"; }
     };
 

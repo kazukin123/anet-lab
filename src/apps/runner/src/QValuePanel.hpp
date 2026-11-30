@@ -19,6 +19,7 @@
 class QValueHeatMapPanel : public anet::rl::gui::Panel {
 public:
     explicit QValueHeatMapPanel(wxWindow* parent);
+
     ~QValueHeatMapPanel() override = default;
 
     // y_offset: 左側のGridのヘッダー高さに合わせるためのオフセット
@@ -35,6 +36,11 @@ private:
     int scroll_y_ = 0;
     float guide_line_pos_ = -1.0f; // 追加: 線のX座標割合
 };
+
+
+// ======================================================
+// Q 値の表示データ
+// ======================================================
 
 struct QValueData {
 public:
@@ -57,6 +63,11 @@ public:
     std::vector<float> vv;
     //wxImage heatmap_image;
 };
+
+
+// ======================================================
+// Q 値のヒートマップ
+// ======================================================
 
 // 同期呼び出しの指定。重みは従来どおりPanel側で一度作る。
 struct QValueHeatMapRequest {
@@ -84,6 +95,11 @@ struct QValueHeatMapResult {
 // 非空の格子値と有効なHistogram設定を受け、画面の部品を読まずに加工する。重みは空または奇数個。
 QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     const QValueHeatMapRequest& request, QValueHeatMapRangeState& range);
+
+
+// ======================================================
+// QValuePanel
+// ======================================================
 
 class QValuePanel : public anet::rl::gui::Panel, public anet::rl::gui::TraceFollower {
 public:

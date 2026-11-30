@@ -51,7 +51,6 @@ namespace {
             config.run_name_tmpl = "muzero_actor_test";
             anet::MetricsLogger::Init(std::make_unique<NoopMetricsBackend>(), config, "out/test-tmp");
         }
-
         ~ScopedNoopMetricsLogger() { anet::MetricsLogger::Reset(); }
     };
 }

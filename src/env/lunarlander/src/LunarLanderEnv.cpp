@@ -16,14 +16,18 @@ namespace LOG = anet::log;
 
 // ボディの定義
 constexpr float kLanderDensity = 5.0f;
+
 constexpr float kLegDensity = 1.0f;
 
 // 脚の定義
 constexpr float kLegLength = 0.30f;
+
 constexpr float kLegOffsetX = 0.30f;
 constexpr float kPadHalfWidth = 0.60f;
+
 //constexpr float kLegAttachAngle = 0.5236f; // 30°
 constexpr float kLegAttachAngle = 0.7854f; // 45°
+
 constexpr float kLegWidth = 0.1f;
 constexpr float kLegRestAngle = 0.60f;         ///< 空中で自然に開く脚の目標角度
 constexpr float kLegWeldFrequencyHz = 8.0f;    ///< 脚を目標角へ戻す角度バネの周波数。大きいほど固いバネ。
@@ -31,6 +35,7 @@ constexpr float kLegWeldDampingRatio = 1.0f;   ///< 脚の角度バネの減衰�
 
 // 報酬関連の定数
 constexpr float kStepPenality = -0.01f;
+
 constexpr float kCrashPenalty = -100.0f;
 constexpr float kLandReward = 100.0f;
 

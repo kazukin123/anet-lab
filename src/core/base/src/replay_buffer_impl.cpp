@@ -26,6 +26,10 @@ namespace LOG = anet::log;
 
 namespace {
 
+// ======================================================
+// SampleWindowRule
+// ======================================================
+
 auto MakeReplayActionMatcher(const torch::Tensor& actions, int64_t env, int64_t time)
 {
     // CPUの離散行動は連続した整数配列として比較し、slotごとのTensor生成を避ける。
@@ -238,9 +242,10 @@ DecodedReplayItemKey anet::rl::DecodeReplayItemKeyChecked(int64_t key, int64_t a
  * （これをやると、エピソード開始直後の重要な数ステップの経験が永遠にサンプリングされず消失する）
  * ============================================================================== */
 
-// ===========================================================================
+
+// ======================================================
 // Valid Index Manager
-// ===========================================================================
+// ======================================================
 
 ValidIndexManager::ValidIndexManager(int64_t num_envs, int64_t capacity_per_env)
     : num_envs_(num_envs), capacity_per_env_(capacity_per_env)
@@ -343,9 +348,9 @@ bool ValidIndexManager::IsLogicalReady(
 }
 
 
-// ===========================================================================
+// ======================================================
 // Initial Priority Completer
-// ===========================================================================
+// ======================================================
 
 InitialPriorityCompleter::InitialPriorityCompleter(
     Config config, int64_t num_envs,
@@ -487,9 +492,9 @@ std::unique_ptr<InitialPriorityCompleter> anet::rl::CreateInitialPriorityComplet
 }
 
 
-// ===========================================================================
+// ======================================================
 // ReplayExperienceStorage
-// ===========================================================================
+// ======================================================
 
 ReplayExperienceStorage::ReplayExperienceStorage(int64_t num_envs, int64_t capacity_per_env, const EnvSpec& spec, const ReplayBufferConfig& config, torch::Device device, bool pin_memory)
     : num_envs_(num_envs), capacity_per_env_(capacity_per_env), reward_component_count_(config.reward_component_count), device_(device)
@@ -664,9 +669,9 @@ void ReplayExperienceStorage::DumpToLog() const
 }
 
 
-// ===========================================================================
+// ======================================================
 // Sampler (具象クラス)
-// ===========================================================================
+// ======================================================
 
 static bool IsReplayStackKey(const std::vector<std::string>& stack_keys, const std::string& key)
 {
@@ -788,7 +793,6 @@ namespace {
             kNextStateTerminal,
             kNStep,
         };
-
         Kind kind;
         std::string obs_subkey;
     };
@@ -897,7 +901,6 @@ namespace {
 
 class UniformSampler : public ReplayExperienceSampler, public anet::RandomHolder {
 public:
-    torch::Tensor SampleWindowLengths(const torch::Tensor& limits) override { return DrawWindowLengths(limits, gen_); }
     UniformSampler(std::optional<anet::seed_t> seed)
         : anet::RandomHolder(seed)
         , gen_(rnd_->GetTorchGenerator(torch::kCPU))
@@ -905,7 +908,7 @@ public:
         , opt_float_(torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCPU)) // idxはCPU固定
     {
     }
-
+    torch::Tensor SampleWindowLengths(const torch::Tensor& limits) override { return DrawWindowLengths(limits, gen_); }
     IndexSampleResult SampleIndices(int64_t batch_size, const torch::Tensor& valid_indices_1d, float beta) override
     {
         ANET_PROFILE_FUNC();
@@ -927,14 +930,13 @@ private:
 
 class UniqueUniformSampler final : public ReplayExperienceSampler {
 public:
-    torch::Tensor SampleWindowLengths(const torch::Tensor& limits) override { return DrawWindowLengths(limits, gen_); }
     explicit UniqueUniformSampler(anet::RandomGenerator& random)
         : gen_(random.GetTorchGenerator(torch::kCPU))
         , opt_long_(torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU))
         , opt_float_(torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCPU))
     {
     }
-
+    torch::Tensor SampleWindowLengths(const torch::Tensor& limits) override { return DrawWindowLengths(limits, gen_); }
     IndexSampleResult SampleIndices(int64_t batch_size, const torch::Tensor& valid_indices_1d, float) override
     {
         ANET_PROFILE_FUNC();
@@ -962,7 +964,6 @@ public:
         const auto ones = torch::ones({ batch_size }, opt_float_);
         return { indices, ones / valid_count, ones, torch::Tensor() };
     }
-
 private:
     torch::Generator gen_;
     torch::TensorOptions opt_long_;
@@ -1042,7 +1043,6 @@ void anet::rl::FillActorLearnerComparison(
 
 class PrioritizedSampler : public ReplayExperienceSampler, public ReplayPriorityStore, public anet::RandomHolder {
 public:
-    torch::Tensor SampleWindowLengths(const torch::Tensor& limits) override { return DrawWindowLengths(limits, gen_); }
     PrioritizedSampler(int64_t capacity, float alpha, std::optional<anet::seed_t> seed)
         : anet::RandomHolder(seed)
         , tree_(capacity)
@@ -1054,7 +1054,7 @@ public:
         , max_prio_(1.0f)
     {
     }
-
+    torch::Tensor SampleWindowLengths(const torch::Tensor& limits) override { return DrawWindowLengths(limits, gen_); }
     IndexSampleResult SampleIndices(int64_t batch_size, const torch::Tensor& valid_indices_1d, float beta) override
     {
         ANET_PROFILE_FUNC();
@@ -1121,7 +1121,7 @@ public:
 
         return { indices_t, probs_t, weights_t, source_t };
     }
-
+public:
     void InvalidateSlot(int64_t flat_slot_index) override
     {
         UpdateTreePriority(flat_slot_index, 0.0f, ReplayPrioritySource::NONE);
@@ -1161,7 +1161,7 @@ public:
         FillActorLearnerComparison(actor_pairs, &result);
         return result;
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key) const override
     {
         if (key == ReplayBuffer::PER_TOTAL) return static_cast<float>(tree_.GetTotalPriority());
@@ -1176,13 +1176,12 @@ public:
         if (key == ReplayBuffer::PER_ACTOR_INITIAL_MASS_RATIO) return SourceMassRatio(ReplayPrioritySource::ACTOR_INITIAL, total);
         return std::nullopt;
     }
-
+public:
     std::optional<torch::Tensor> GetPriorityTensor(int64_t index) const override
     {
         if (index < 0 || index >= tree_.Capacity()) return std::nullopt;
         return torch::tensor(static_cast<float>(tree_.GetPriority(index)), opt_float_);
     }
-
     torch::Tensor GatherPriorityRows(const torch::Tensor& indices) const override
     {
         ANET_PROFILE_FUNC();
@@ -1200,7 +1199,7 @@ private:
     {
         return static_cast<float>(std::clamp(source_mass_[static_cast<size_t>(source)], 0.0, total) / total);
     }
-
+private:
     void UpdateTreePriority(int64_t index, float adjusted_priority, ReplayPrioritySource source)
     {
         const size_t slot = static_cast<size_t>(index);
@@ -1211,7 +1210,7 @@ private:
         sources_[slot] = source;
         source_mass_[static_cast<size_t>(source)] += static_cast<double>(adjusted_priority);
     }
-
+private:
     SumTree<double> tree_;
     std::vector<ReplayPrioritySource> sources_;
     std::array<double, 5> source_mass_{};
@@ -1223,9 +1222,9 @@ private:
 };
 
 
-// ===========================================================================
+// ======================================================
 // Extractor (具象クラス)
-// ===========================================================================
+// ======================================================
 
 class DefaultSampleExtractor : public ExperienceSampleExtractor {
 public:
@@ -1241,7 +1240,6 @@ public:
             ANET_SYSTEM_ERROR("Scheduled return extraction: " << config.full_keys.GetFullKey("muzero.unroll_steps")
                 << "=" << config.muzero.unroll_steps << " expected=0");
     }
-
     void ExtractSamples(ExperienceSamples& out, const ReplayExperienceStorage& storage, const IndexSampleResult& idx_result, int stack_count, int unroll_steps, ReplayExperienceSampler& sampler, std::span<const float> gammas) const override
     {
         if (gammas.size() != static_cast<size_t>(reward_component_count_))
@@ -1435,9 +1433,9 @@ private:
 };
 
 
-// ===========================================================================
+// ======================================================
 // DefaultReplayBuffer ( Facade )
-// ===========================================================================
+// ======================================================
 
 DefaultReplayBuffer::DefaultReplayBuffer(
     const ReplayBufferConfig& config, const EnvSpec& env_spec, int64_t num_envs,
@@ -2387,9 +2385,9 @@ void DefaultReplayBuffer::DumpToLog() const
 }
 
 
-// ===========================================================================
+// ======================================================
 // Prefetching ReplayBuffer
-// ===========================================================================
+// ======================================================
 
 struct PrefetchingReplayBuffer::State {
     using PrefetchedBatch = anet::transfer::DeviceTransfer<ExperienceSamples>;
@@ -2676,19 +2674,18 @@ std::optional<std::vector<torch::Tensor>> PrefetchingReplayBuffer::GetTensorVect
     return inner_->GetTensorVector(key, index);
 }
 
-
-// ===========================================================================
-// Factory
-// ===========================================================================
-
 namespace anet::rl {
 
     namespace {
+
+        // ======================================================
+        // ReplayBuffer の委譲
+        // ======================================================
+
         template<class Base, class Primary = ReplayBuffer>
         class ReplayDelegate : public Base {
         public:
             explicit ReplayDelegate(std::shared_ptr<Primary> replay) : primary_(std::move(replay)) {}
-
             bool TryValidatePriorityKeys(std::span<const int64_t> keys) const override
             {
                 return primary_->TryValidatePriorityKeys(keys);
@@ -2696,6 +2693,7 @@ namespace anet::rl {
         public:
             const TensorSpecMap& GetSampleObsSpecs() const override { return primary_->GetSampleObsSpecs(); }
             int64_t Size() const override { return primary_->Size(); }
+        public:
             void Push(const BatchExperience& batch, std::span<const float> gammas) override { primary_->Push(batch, gammas); }
             void Sample(ExperienceSamples& out, int64_t count, float beta, std::span<const float> gammas) const override
             { primary_->Sample(out, count, beta, gammas); }
@@ -2703,8 +2701,10 @@ namespace anet::rl {
             { return primary_->SampleUniqueUniform(out, count, rng, gammas); }
             SamplingHistoryProbeResult ProbeSamplingHistory(const SamplingHistoryProbeRequest& request, RandomGenerator* rng, std::span<const float> gammas) const override
             { return primary_->ProbeSamplingHistory(request, rng, gammas); }
+        public:
             ReplayPriorityUpdateResult UpdatePriorities(const std::vector<int64_t>& keys, const std::vector<float>& values) override
             { return primary_->UpdatePriorities(keys, values); }
+        public:
             std::optional<float> GetScalar(const std::string& key, int64_t index) const override { return primary_->GetScalar(key, index); }
             std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override { return primary_->GetTensor(key, index); }
             std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override
@@ -2746,6 +2746,11 @@ namespace anet::rl {
             && a.sizes().slice(1) == b.sizes().slice(1), "Mixed replay part=" << part << " incompatible field=" << field);
         return torch::cat({a, b}, 0);
     }
+
+
+    // ======================================================
+    // MixedReplayBuffer
+    // ======================================================
 
     class MixedReplayBufferImpl final : public ReplayDelegate<MixedReplayBuffer> {
     public:
@@ -2930,6 +2935,11 @@ namespace anet::rl {
         return std::make_shared<MixedReplayBufferImpl>(std::move(parts), primary);
     }
 
+
+    // ======================================================
+    // Episode Capture
+    // ======================================================
+
     TopEpisodeMemory::TopEpisodeMemory(std::shared_ptr<EpisodeLaneController> destination, int64_t slots,
         int component, Notification notify)
         : destination_(std::move(destination)), component_(component), notify_(std::move(notify))
@@ -3072,6 +3082,11 @@ namespace anet::rl {
     }
 
 } // namespace anet::rl
+
+
+// ======================================================
+// 標準 ReplayBuffer の生成
+// ======================================================
 
 std::shared_ptr<EpisodeReplayBuffer> anet::rl::CreateReplayBuffer(
     const ReplayBufferConfig& config, const EnvSpec& env_spec, int64_t num_envs,

@@ -32,17 +32,34 @@
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// 観測の変換
+// ======================================================
+
 constexpr char kPerceptionSeed[] = "perception";
 constexpr char kPerceptionStructureTag[] = "perception.structure";
 constexpr char kPerceptionDetailTag[] = "perception.detail";
 
+
+// ======================================================
+// チェックポイント
+// ======================================================
+
 // Agent全体の保存形式。第1版の識別子は既存primary checkpointのため保持する。
 constexpr char kCheckpointFormatV1[] = "DefaultDQNAgent";
+
 constexpr char kCheckpointFormatV2[] = "DefaultDQNAgent-2";
 constexpr char kCheckpointIntrinsicV1[] = "DefaultDQNAgent;intrinsic";
 constexpr char kCheckpointIntrinsicV2[] = "DefaultDQNAgent-2;intrinsic";
 constexpr char kCheckpointFormatV3[] = "DefaultDQNAgent-3";
 constexpr char kCheckpointIntrinsicV3[] = "DefaultDQNAgent-3;intrinsic";
+
+
+// ======================================================
+// 内的報酬
+// ======================================================
+
 constexpr char kIntrinsicPrefix[] = "intrinsic.";
 constexpr char kIntrinsicRewardScale[] = "intrinsic.reward_scaler.scale";
 constexpr char kIntrinsicBonus[] = "intrinsic.bonus";
@@ -60,6 +77,11 @@ constexpr char kNetworkDetailSuffix[] = ".net.detail";
 constexpr const char* kSkipStructureTag = "skip.net.structure";
 constexpr const char* kSkipDetailTag = "skip.net.detail";
 constexpr const char* kSkipNetworkSeed = "skip_network";
+
+
+// ======================================================
+// Actor の観測
+// ======================================================
 
 static ReplayFrameStack ResolveReplayFrameStack(const DefaultDQNAgentConfig& config, const anet::TensorSpecMap& frame_specs)
 {
@@ -106,6 +128,11 @@ static std::shared_ptr<anet::SpecForwarder> BuildActorPerception(const anet::For
 }
 
 namespace {
+
+    // ======================================================
+    // 内的報酬の学習
+    // ======================================================
+
     // 読み出し順はエポックごとに作る。分散時は、ためる側と学ぶ側の領域を交代で使う。
     class IntrinsicLearnRolloutBatcher {
     public:
@@ -147,7 +174,6 @@ namespace {
             }
             return learned;
         }
-
         void Reset()
         {
             collecting_.Clear();
@@ -349,7 +375,7 @@ public:
         }
 
     }
-
+public:
     int64_t Save(anet::OutputArchive& archive) const
     {
         int64_t total_size = 0;
@@ -366,7 +392,6 @@ public:
         }
         return total_size;
     }
-
     void Load(anet::InputArchive& in)
     {
         // RND本体に続けて、Coordinatorのcredit・lane抽選の乱数状態・累計成功回数を復元し、診断へ反映する。
@@ -392,7 +417,7 @@ public:
             if (rollout_) rollout_->Reset();
         }
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key) const
     {
         if (key == kIntrinsicRewardScale)
@@ -402,7 +427,7 @@ public:
         if (!config_.enabled || !learning_enabled_) return std::numeric_limits<float>::quiet_NaN();
         return it->second.load(std::memory_order_relaxed);
     }
-
+public:
     static std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(
         const AgentStepDiagnosticsRequest& request,
         std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> base,
@@ -449,9 +474,9 @@ private:
     {
         return UsesNextState() ? experience.next_state.obs : experience.state.obs;
     }
-
+private:
     enum class BonusMaskOperation { Copy, InPlace };
-
+private:
     static torch::Tensor CalculateBonus(const torch::Tensor& multipliers, float beta,
         const torch::Tensor& done, bool mask, BonusMaskOperation operation)
     {
@@ -463,7 +488,6 @@ private:
         }
         return bonus;
     }
-
     std::map<std::string, torch::Tensor> ScoreTrace(intrinsic::LifelongNoveltyEstimator& estimator,
         std::optional<float> beta, const BatchExperience& experience, torch::Tensor* component = nullptr) const
     {
@@ -485,7 +509,7 @@ private:
         values.emplace(kIntrinsicBonus, std::move(bonus));
         return values;
     }
-
+private:
     const IntrinsicConfig config_;
     const bool learning_enabled_;
     std::unique_ptr<anet::rl::intrinsic::LifelongNoveltyEstimator> lifelong_novelty_;
@@ -503,6 +527,7 @@ void DefaultDQNAgent::IntrinsicRewardCoordinatorDeleter::operator()(IntrinsicRew
 {
     delete value;
 }
+
 
 // ======================================================
 // DefaultDQNAgent
@@ -947,7 +972,9 @@ namespace {
     public:
         using Estimator = anet::rl::intrinsic::LifelongNoveltyEstimator;
         using Capture = std::function<std::pair<std::unique_ptr<Estimator>, std::optional<float>>() >;
+    public:
         explicit IntrinsicSnapshot(Capture capture) : capture_(std::move(capture)) {}
+
         void OnActorSync() override
         {
             ANET_PROFILE_FUNC();
@@ -961,8 +988,10 @@ namespace {
                 beta.reset();
             }
         }
+
         void Suspend() { active_ = false; }
         bool Resume() { active_ = true; return !estimator; }
+    public:
         std::unique_ptr<Estimator> estimator;
         std::optional<float> beta;
     private:
@@ -970,12 +999,18 @@ namespace {
         bool active_ = true;
     };
 
+
+    // ======================================================
+    // 内的報酬のステップ診断
+    // ======================================================
+
     class IntrinsicStepDiagnosticsValues final : public anet::ModuleBase {
     public:
         IntrinsicStepDiagnosticsValues(std::unique_ptr<const anet::Module> base,
             std::map<std::string, torch::Tensor> values,
             std::shared_ptr<const std::vector<std::string>> keys, int64_t num_lanes)
             : base_(std::move(base)), values_(std::move(values)), keys_(std::move(keys)), num_lanes_(num_lanes) {}
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const override
         {
             const auto found = values_.find(key);
@@ -1002,11 +1037,13 @@ namespace {
     class IntrinsicStepDiagnosticsProvider final : public anet::rl::AgentStepDiagnosticsProvider {
     public:
         using Score = std::function<std::map<std::string, torch::Tensor>(const anet::rl::BatchExperience&, torch::Tensor*)>;
+    public:
         IntrinsicStepDiagnosticsProvider(std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> base,
             int64_t num_lanes, std::vector<std::string> keys, Score score,
             std::shared_ptr<IntrinsicSnapshot> snapshot, bool needs_component_rewards)
             : base_(std::move(base)), num_lanes_(num_lanes), keys_(std::make_shared<const std::vector<std::string>>(std::move(keys))),
               score_(std::move(score)), snapshot_(std::move(snapshot)), needs_component_rewards_(needs_component_rewards) {}
+
         anet::rl::AgentStepDiagnosticsResult Observe(const anet::rl::BatchExperience& experience) override
         {
             ANET_PROFILE_FUNC();

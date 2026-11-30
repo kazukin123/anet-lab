@@ -8,9 +8,19 @@
 
 using namespace anet::rl::ppo;
 
+// ======================================================
+// Actor・Critic のパラメータ
+// ======================================================
+
 // Network は Head を "head" の名前で登録し、合成の Head は中の Head を組の名前で登録する。
 constexpr char kHeadParameterPrefix[] = "head.";
+
 constexpr char kParameterNameSeparator[] = ".";
+
+
+// ======================================================
+// NetworkModel
+// ======================================================
 
 NetworkModel::NetworkModel(const anet::nn::NetworkConfig& network_config, const anet::TensorSpecMap& obs_specs,
     int64_t action_count, const anet::nn::WeightInitConfig& policy_init,

@@ -166,6 +166,7 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
 
     // 内部実装クラスの前方宣言
     class MuZeroNetworkModel;
+
     class MuZeroReplayBuffer;
 
     class MuZeroAgent : public anet::rl::AgentBase {
@@ -174,16 +175,13 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
             const MuZeroAgentConfig& config, const anet::ConfigData& config_data,
             const anet::rl::BatchEnvSpec& batch_env_spec, const anet::rl::EnvSpec& env_spec, const torch::Device device,
             std::optional<anet::seed_t> seed = std::nullopt);
-
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
-
     public: // anet::Module
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
     public:
-
         std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override { return std::nullopt; }
     public:
         int64_t Save(anet::OutputArchive& archive) const override { return 0; }
@@ -210,7 +208,6 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
             const anet::ConfigData& config_data = anet::EmptyConfigData,
             std::shared_ptr<anet::rl::Notifier> notifier = nullptr,
             std::optional<anet::seed_t> seed = std::nullopt) const override;
-
         std::string GetTargetAgentClassId() const override { return "MuZeroAgent"; }
     };
 

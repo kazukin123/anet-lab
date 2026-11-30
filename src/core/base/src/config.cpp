@@ -30,6 +30,10 @@ namespace anet {
 
     namespace {
 
+    // ======================================================
+    // 設定ファイルの読み込み
+    // ======================================================
+
     uint64_t GetCurrentProcessIdValue()
     {
 #ifdef _WIN32
@@ -281,6 +285,11 @@ namespace anet {
         if (inventory.exchange(true)) return;
         for (const auto& source : sources) source->MarkInventory();
     }
+
+
+    // ======================================================
+    // ConfigData
+    // ======================================================
 
     void ConfigData::MarkInventory(const std::string& prefix, const std::vector<std::string>& excluded_prefixes) const
     {
@@ -666,6 +675,11 @@ namespace anet {
         return tags;
     }
 
+
+    // ======================================================
+    // Properties
+    // ======================================================
+
     std::string Properties::Trim(const std::string& s)
     {
         const char* ws = " \t\r\n";
@@ -847,6 +861,11 @@ namespace anet {
         }
     }
 
+
+    // ======================================================
+    // 設定キーの管理
+    // ======================================================
+
     std::string ConfigFullKeyTable::FormatKeyNotReadFromConfig(const std::string& key)
     {
         if (key.empty()) {
@@ -896,7 +915,10 @@ namespace anet {
         }
     }
 
+
+    // ======================================================
     // ---- Config ----
+    // ======================================================
 
     Config::Config(const std::string& default_prefix)
         : default_prefix_(default_prefix)
@@ -975,7 +997,10 @@ namespace anet {
         return oss.str();
     }
 
+
+    // ======================================================
     // ---- ConfigManager ----
+    // ======================================================
 
     ConfigManager::ConfigManager(
         const std::filesystem::path& filePath,

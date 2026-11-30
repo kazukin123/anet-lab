@@ -12,14 +12,20 @@
 using namespace anet::rl::env::drop_merge;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// 観測とスポーン位置
+// ======================================================
+
 constexpr int kBaseScalarObsDim = 4;
 constexpr int kNoDropTimeoutScalarObsDim = 5;
 constexpr int kPrevActionScalarObsDim = 3;
 constexpr float kSpawnOverlapMargin = 0.95f;
 
-// -------------------------------------------------------------
+
+// ======================================================
 // Constants & UserData definition
-// -------------------------------------------------------------
+// ======================================================
 
 // Box2DのUserDataに格納する情報の定義
 enum class BodyType : uintptr_t {
@@ -48,14 +54,15 @@ static std::pair<BodyType, int> DecodeUserData(uintptr_t val)
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // Result Classes
-// -------------------------------------------------------------
+// ======================================================
 
 class DropMergeEnv::Result : virtual public anet::rl::SingleEnvResult {
 public:
     Result(const DropMergeEnv& env, float reward, float raw_reward);
     anet::rl::AuxData GetAuxData() const override;
+public:
     std::optional<float> GetScalar(const std::string& key) const override;
 private:
     torch::TensorOptions float_opt_;
@@ -107,6 +114,7 @@ public:
         // 確定と速報の規則を結果に固定し、元のenvの更新から独立させる。
         episode_ended_ = next_state.done || next_state.truncated;
     }
+public:
     std::optional<float> GetScalar(const std::string& key) const override;
 private:
     bool episode_ended_;
@@ -131,9 +139,9 @@ private:
 };
 
 
-// -------------------------------------------------------------
+// ======================================================
 // DropMergeEnv Implementation
-// -------------------------------------------------------------
+// ======================================================
 
 DropMergeEnv::DropMergeEnv(
     const DropMergeEnvConfig& config, const torch::Device& device, const std::string& name,
@@ -1277,9 +1285,10 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
         *this, accumulated_reward, accumulated_raw_reward, std::move(state));
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
 // Contact Listener
-// -------------------------------------------------------------
+// ======================================================
 
 void DropMergeEnv::ContactListener::BeginContact(b2Contact* contact)
 {
@@ -1319,9 +1328,10 @@ void DropMergeEnv::ContactListener::BeginContact(b2Contact* contact)
     }
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
 // Observation & Reward
-// -------------------------------------------------------------
+// ======================================================
 
 anet::rl::SingleState DropMergeEnv::makeState() const
 {
@@ -1704,9 +1714,9 @@ DropMergeEnv::GetTensorVector(const std::string& key, int64_t index) const
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // DropMergeEnvFactory
-// -------------------------------------------------------------
+// ======================================================
 
 std::shared_ptr<anet::rl::SingleDiscreteEnv>
 DropMergeEnvFactory::CreateSingleEnv(const anet::ConfigData& config_data, const torch::Device& device,

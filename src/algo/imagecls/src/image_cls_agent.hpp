@@ -19,8 +19,9 @@
 namespace anet::rl::img_cls {
 
     // ======================================================
-    // Config
+    // ImageClsAgent 共通設定
     // ======================================================
+
     struct ImageClsActorConfig {
         bool clone_model = false;
         bool bf16 = false;
@@ -98,7 +99,6 @@ namespace anet::rl::img_cls {
 
             Validate();
         }
-
     private:
         void Validate() const
         {
@@ -123,14 +123,12 @@ namespace anet::rl::img_cls {
                     << ". Expected >= 0.");
             }
         }
-
         static void ValidateNonNegative(const std::string& key, double value)
         {
             if (value < 0.0) {
                 ANET_SYSTEM_ERROR("Invalid config " << key << "=" << value << ". Expected >= 0.");
             }
         }
-
         static void ValidateUnitInterval(const std::string& key, double value)
         {
             if (value < 0.0 || value > 1.0) {
@@ -143,6 +141,7 @@ namespace anet::rl::img_cls {
     // ======================================================
     // Result (Metrics)
     // ======================================================
+
     class ImageClsUpdateResult final : public anet::rl::BatchUpdateResult {
     public:
         torch::Tensor loss;
@@ -155,7 +154,7 @@ namespace anet::rl::img_cls {
         torch::Tensor plasticity_weight_norms;
         std::shared_ptr<anet::nn::Network> plasticity_network;
         anet::nn::PlasticityMetricRequest plasticity_request;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index) const override
         {
             // 必要になって初めて scalar tensor を CPU 同期し、同じ event 内の再読みに備えて cache する。
@@ -206,17 +205,14 @@ namespace anet::rl::img_cls {
             }
             return std::nullopt;
         }
-
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override
         {
             return std::nullopt;
         }
-
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override
         {
             return std::nullopt;
         }
-
     private:
         void ValidateSpectralNormSentinel(float invalid_count) const
         {
@@ -238,7 +234,6 @@ namespace anet::rl::img_cls {
             ANET_SYSTEM_ERROR("ImageCls spectral normalization sentinel mismatch: invalid_count="
                 << invalid_count << ".");
         }
-
         static std::optional<float> GetCachedScalar(const torch::Tensor& tensor, std::optional<float>& cache)
         {
             if (!tensor.defined()) {
@@ -249,7 +244,7 @@ namespace anet::rl::img_cls {
             }
             return cache;
         }
-
+    private:
         mutable std::optional<float> loss_cache_;
         mutable std::optional<float> accuracy_cache_;
         mutable std::optional<float> target_prob_mix_norm_cache_;
@@ -264,6 +259,7 @@ namespace anet::rl::img_cls {
     // ======================================================
     // Actor
     // ======================================================
+
     class ImageClsActor final : public anet::rl::Actor {
     public:
         ImageClsActor(
@@ -287,6 +283,7 @@ namespace anet::rl::img_cls {
     // ======================================================
     // Learner
     // ======================================================
+
     class ImageClsLearner final : public anet::rl::Learner, public anet::RandomHolder {
     public:
         ImageClsLearner(const ImageClsAgentConfig& config,
@@ -295,13 +292,13 @@ namespace anet::rl::img_cls {
             std::shared_ptr<anet::ProfiledValue<double>> learning_rate,
             torch::Device device,
             std::optional<seed_t> seed = std::nullopt);
-
         anet::rl::BatchUpdateResultList UpdateFromBatch(
             const anet::rl::StepCounts& step,
             const anet::rl::BatchExperience& experiences) override;
+    public:
         void ConfigureScalarMetricSubscriptions(
             const std::vector<ScalarMetricSubscription>& subscriptions);
-
+    public:
         int64_t Save(anet::OutputArchive& archive) const;
         int64_t Load(anet::InputArchive& archive);
     private:
@@ -310,7 +307,6 @@ namespace anet::rl::img_cls {
         struct PlasticityDemandEntry {
             anet::nn::PlasticityMetric metric;
             anet::IntervalGate gate;
-
             PlasticityDemandEntry(anet::nn::PlasticityMetric metric, int interval)
                 : metric(metric), gate(static_cast<uint64_t>(interval)) {}
         };
@@ -339,20 +335,20 @@ namespace anet::rl::img_cls {
     // ======================================================
     // Agent
     // ======================================================
+
     class ImageClsAgent final : public anet::rl::AgentBase {
     public:
         ImageClsAgent(const ImageClsAgentConfig& config, const anet::nn::NetworkConfig& network_config,
             const anet::rl::EnvSpec& env_spec, const anet::rl::BatchEnvSpec& batch_env_spec, torch::Device device,
             std::optional<seed_t> seed = std::nullopt);
-
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
-
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
+    public:
         void ConfigureScalarMetricSubscriptions(
             const std::vector<ScalarMetricSubscription>& subscriptions) override;
-
+    public:
         int64_t Save(anet::OutputArchive& archive) const override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
@@ -368,10 +364,6 @@ namespace anet::rl::img_cls {
         std::shared_ptr<ImageClsLearner> learner_;
     };
 
-
-    // ======================================================
-    // Factory
-    // ======================================================
     class ImageClsAgentFactory final : public anet::rl::AgentFactory {
     public:
         std::shared_ptr<Agent> CreateAgent(
@@ -381,7 +373,6 @@ namespace anet::rl::img_cls {
             const anet::ConfigData& config_data = EmptyConfigData,
             std::shared_ptr<anet::rl::Notifier> notifier = nullptr,
             std::optional<anet::seed_t> seed = std::nullopt) const override;
-
         std::string GetTargetAgentClassId() const override { return "ImageClsAgent"; }
     };
 

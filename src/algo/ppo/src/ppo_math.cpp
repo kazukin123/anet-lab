@@ -7,10 +7,10 @@
 
 using namespace anet::rl::ppo;
 
-// 標準化の分母に足す値。参照実装（CleanRL・SB3）と同じ。
-constexpr double kAdvantageNormEpsilon = 1e-8;
-// value の損失は、二乗誤差の半分にする（勾配が、誤差そのものになる）。
-constexpr double kValueLossScale = 0.5;
+
+// ======================================================
+// PPO 損失の入力検査
+// ======================================================
 
 static void RequireSameRows(const torch::Tensor& tensor, const torch::Tensor& reference, const char* name)
 {
@@ -30,6 +30,14 @@ static void RequireRows(const torch::Tensor& tensor, const char* name, int64_t m
             << "; expected a tensor [rows] with rows >= " << min_rows << ".");
     }
 }
+
+
+// ======================================================
+// 方策の損失と診断
+// ======================================================
+
+// 標準化の分母に足す値。参照実装（CleanRL・SB3）と同じ。
+constexpr double kAdvantageNormEpsilon = 1e-8;
 
 torch::Tensor anet::rl::ppo::NormalizeAdvantages(const torch::Tensor& advantages)
 {
@@ -60,6 +68,23 @@ PolicyLoss anet::rl::ppo::ComputeClippedPolicyLoss(const torch::Tensor& new_log_
     return PolicyLoss{ .loss = std::move(loss), .ratio = std::move(ratio), .log_ratio = std::move(log_ratio) };
 }
 
+torch::Tensor anet::rl::ppo::ComputeApproxKl(const torch::Tensor& ratio, const torch::Tensor& log_ratio)
+{
+    RequireRows(ratio, "ratio", 1);
+    RequireSameRows(log_ratio, ratio, "log_ratio");
+    // KL(π_old ‖ π_θ) = E_old[−log r]。r − 1 ≥ log r なので、(r − 1) − log r は各サンプルで 0 以上になり、
+    // −log r の平均より分散が小さい（E_old[r − 1] = 0 を足しているだけなので、期待値は同じ）。
+    return ((ratio - 1.0f) - log_ratio).mean();
+}
+
+
+// ======================================================
+// 価値の損失と診断
+// ======================================================
+
+// value の損失は、二乗誤差の半分にする（勾配が、誤差そのものになる）。
+constexpr double kValueLossScale = 0.5;
+
 ValueLoss anet::rl::ppo::ComputeValueLoss(const torch::Tensor& new_values, const torch::Tensor& old_values,
     const torch::Tensor& value_targets, std::optional<float> clip_range)
 {
@@ -79,15 +104,6 @@ ValueLoss anet::rl::ppo::ComputeValueLoss(const torch::Tensor& new_values, const
     auto loss = kValueLossScale * torch::max(unclipped, clipped).mean();
     auto clip_fraction = (delta.abs() > *clip_range).to(torch::kFloat32).mean();
     return ValueLoss{ .loss = std::move(loss), .clip_fraction = std::move(clip_fraction) };
-}
-
-torch::Tensor anet::rl::ppo::ComputeApproxKl(const torch::Tensor& ratio, const torch::Tensor& log_ratio)
-{
-    RequireRows(ratio, "ratio", 1);
-    RequireSameRows(log_ratio, ratio, "log_ratio");
-    // KL(π_old ‖ π_θ) = E_old[−log r]。r − 1 ≥ log r なので、(r − 1) − log r は各サンプルで 0 以上になり、
-    // −log r の平均より分散が小さい（E_old[r − 1] = 0 を足しているだけなので、期待値は同じ）。
-    return ((ratio - 1.0f) - log_ratio).mean();
 }
 
 torch::Tensor anet::rl::ppo::ComputeExplainedVariance(const torch::Tensor& values, const torch::Tensor& value_targets)

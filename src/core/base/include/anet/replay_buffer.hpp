@@ -134,6 +134,7 @@ namespace anet::rl {
     class PrefetchingReplayBuffer final : public ReplayBuffer {
     public:
         PrefetchingReplayBuffer(std::shared_ptr<ReplayBuffer> inner, torch::Device target_device);
+
         ~PrefetchingReplayBuffer() override;
 
         void Push(const BatchExperience& batch_exp, std::span<const float> gammas) override;
@@ -146,13 +147,13 @@ namespace anet::rl {
         int64_t Size() const override;
         ReplayPriorityUpdateResult UpdatePriorities(
             const std::vector<int64_t>& item_keys, const std::vector<float>& priorities) override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override;
     private:
         struct State;
-
+    private:
         std::shared_ptr<ReplayBuffer> inner_;
         torch::Device target_device_;
         std::unique_ptr<State> state_;

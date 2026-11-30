@@ -10,9 +10,9 @@ using namespace anet::rl;
 namespace LOG = anet::log;
 
 
-// =============================================================
+// ======================================================
 // AgentBase
-// =============================================================
+// ======================================================
 
 AgentBase::AgentBase(torch::Device device,
     const BatchEnvSpec& batch_env_spec,
@@ -42,9 +42,9 @@ void AgentBase::ValidateActorDevice(bool clone_model, const torch::Device& actor
 }
 
 
-// =============================================================
+// ======================================================
 // AgentRepository
-// =============================================================
+// ======================================================
 
 void AgentRepository::Register(std::shared_ptr<AgentFactory> factory)
 {
@@ -79,9 +79,9 @@ void AgentRepository::MarkUnusedConfigInventory(const ConfigData& data, const st
 }
 
 
-// =============================================================
+// ======================================================
 // DefaultAgentFactory
-// =============================================================
+// ======================================================
 
 DefaultAgentFactory::DefaultAgentFactory(
     const DefaultAgentFactoryConfig& config,

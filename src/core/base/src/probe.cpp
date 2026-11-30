@@ -50,27 +50,30 @@ static std::optional<std::string> GetObservationSpecKey(const std::string& key)
 //    return event.update_result->GetScalar(key_);
 //}
 
-// ============================================================
+
+// ======================================================
 // StaticScalarProbe
-// ============================================================
+// ======================================================
 
 std::optional<float> StaticScalarProbe::GetFloat(const TrainEvent& event) const
 {
     return value_;
 }
 
-// ============================================================
+
+// ======================================================
 // FunctionScalarProbe
-// ============================================================
+// ======================================================
 
 std::optional<float> FunctionScalarProbe::GetFloat(const TrainEvent& event) const
 {
     return fn_(event);
 }
 
-// ============================================================
+
+// ======================================================
 // BatchExperience*Probe
-// ============================================================
+// ======================================================
 
 BatchExperienceStateProbe::BatchExperienceStateProbe(
     int64_t state_index, const anet::rl::StateSpec* spec, bool for_next_state, std::optional<std::string> name)
@@ -177,9 +180,10 @@ std::optional<std::vector<float>> BatchExperienceRewardProbe::GetVector(const Up
     return out;
 }
 
-// ============================================================
+
+// ======================================================
 // BatchExperienceVectorProbe
-// ============================================================
+// ======================================================
 
 BatchExperienceVectorProbe::BatchExperienceVectorProbe(
     const std::string& key, int index,
@@ -346,9 +350,10 @@ std::optional<std::vector<float>> BatchExperienceVectorProbe::GetVector(const Up
     return out;
 }
 
-// ============================================================
+
+// ======================================================
 // BatchUpdateResultTensorToVectorProbe
-// ============================================================
+// ======================================================
 
 BatchUpdateResultTensorToVectorProbe::BatchUpdateResultTensorToVectorProbe(const std::string& key, std::optional<float> min, std::optional<float> max)
     : key_(key), min_(min), max_(max)
@@ -414,9 +419,10 @@ std::optional<std::vector<float>> BatchUpdateResultTensorToVectorProbe::GetVecto
 //    return out;
 //}
 
-// ============================================================
+
+// ======================================================
 // AgentTensorVectorProbe
-// ============================================================
+// ======================================================
 
 AgentTensorVectorProbe::AgentTensorVectorProbe(
     const std::string& key, int index,
@@ -582,9 +588,10 @@ std::optional<std::vector<float>> AgentTensorVectorProbe::GetVector(const Update
     return out;
 }
 
-// ============================================================
+
+// ======================================================
 // StateSweepProcessor
-// ============================================================
+// ======================================================
 
 static const anet::TensorSpec& RequireSweepObservationSpec(
     const anet::rl::StateSpec& state_spec, const std::string& obs_key, const std::string& config_key)
@@ -685,9 +692,10 @@ StateSweepProcessor::StateSweepProcessor(
     y_max_ = y_max_override.value_or(ys_max);
 }
 
-// ===========================================================
+
+// ======================================================
 // ISweepInputGenerator
-// ===========================================================
+// ======================================================
 
 void StateSweepProcessor::ApplyGridSize(int width, int height)
 {
@@ -1069,6 +1077,7 @@ namespace anet::rl::extractor {
 
         return { qdelta_norm * qmax_norm };
     }
+
     /// QDELTA × |Qdiff|
     ExtractResult QdeltaQdiffCombinedAuto(
         const torch::Tensor& t, const std::unordered_set<std::string>& req,
@@ -1112,6 +1121,7 @@ namespace anet::rl::extractor {
 
         return { combined };
     }
+
     ExtractResult BoundaryMaskFromQdiffAuto(
         const torch::Tensor& t, const std::unordered_set<std::string>& req,
         int n_actions,

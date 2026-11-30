@@ -37,6 +37,7 @@ namespace anet::rl::dqn {
         static constexpr char kIntrinsicLearnIntake[] = "intake";
         static constexpr char kIntrinsicLearnRollout[] = "rollout";
         static constexpr bool kDefaultIntrinsicUseDoneMask = true;
+
         std::map<std::string, anet::ConfigData> nn_forward;
         NetworkModelConfig model;
         ConfigData perception_config;
@@ -91,14 +92,12 @@ namespace anet::rl::dqn {
         } qr;
         std::string quantile_mode = ActionPolicyConfig::kQuantileModeQr;
         bool use_optimistic_target = false;
-
     public:
         /// Agentの接頭辞を含む、選択されたNN実行設定の完全なキーを返す。
         std::string MakeForwardConfigKey(const std::string& key) const
         {
             return MakeDefaultConfigKey(MakeNetworkForwardConfigKey(key));
         }
-
         explicit DefaultDQNAgentConfig(const ConfigData& config_data = EmptyConfigData)
             : anet::Config(config_data, "DefaultDQNAgent")
         {
@@ -855,10 +854,11 @@ namespace anet::rl::dqn {
 			const anet::nn::NetworkConfig& net_config,
             const anet::rl::BatchEnvSpec& batc_env_spec, const anet::rl::EnvSpec& env_spec, const torch::Device device,
             std::optional<seed_t> seed = std::nullopt);
-
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
+    public:
         std::unique_ptr<AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const AgentStepDiagnosticsRequest& request) const override;
+    public:
         void ConfigureScalarMetricSubscriptions(
             const std::vector<ScalarMetricSubscription>& subscriptions) override;
     public:
@@ -882,6 +882,7 @@ namespace anet::rl::dqn {
         struct IntrinsicRewardCoordinatorDeleter {
             void operator()(IntrinsicRewardCoordinator* value) const;
         };
+    private:
         DefaultDQNAgentConfig config_;
         std::map<std::string, std::shared_ptr<const anet::nn::NetworkForwardConfig>> forward_configs_; ///< Agent 所有の実行設定 Resource
         std::unique_ptr<anet::rl::dqn::NetworkModel> model_;
@@ -898,7 +899,6 @@ namespace anet::rl::dqn {
     class DefaultDQNAgentFactory : public anet::rl::AgentFactory {
     public:
         DefaultDQNAgentFactory() {}
-
         std::shared_ptr<anet::rl::Agent> CreateAgent(
             const EnvSpec& env_spec,
             const BatchEnvSpec& batch_env_spec,
@@ -907,9 +907,7 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::rl::Notifier> notifier = nullptr,
             std::optional<anet::seed_t> seed = std::nullopt
         ) const override;
-
         std::string GetTargetAgentClassId() const override { return "DefaultDQNAgent"; }
-
     private:
         static void ValidateQuantileNetworkContract(
             const DefaultDQNAgentConfig& config,

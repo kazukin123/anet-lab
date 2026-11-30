@@ -102,13 +102,12 @@ public:
         if (key == "score" && !scores_.empty()) return scores_.at(lane < 0 ? 0 : static_cast<size_t>(lane));
         return BatchStepResult::GetScalar(key, lane);
     }
-
+public:
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     static uint32_t CountEpisodeEnds(const std::vector<bool>& done, const std::vector<bool>& truncated)
     {
@@ -118,7 +117,7 @@ private:
         }
         return count;
     }
-
+private:
     int num_envs_ = 0;
     std::vector<float> scores_;
 };
@@ -133,13 +132,11 @@ public:
         , num_envs_(static_cast<int>(num_envs))
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int num_envs_ = 0;
 };
@@ -174,7 +171,7 @@ public:
     }
 
     torch::Tensor GetLastAction() const { return last_action_; }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         if (key == "mean.env_score") return env_score_;
@@ -182,7 +179,6 @@ public:
     }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     rl::EnvSpec env_spec_;
@@ -223,6 +219,7 @@ public:
             std::vector<bool>{ true, true },
             std::vector<bool>{ false, false }, shared_, scores_);
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "score" && shared_ && index == -1) return scores_[0];
@@ -238,7 +235,6 @@ public:
     {
         return std::nullopt;
     }
-
 private:
     bool shared_;
     int step_ = 0;
@@ -271,6 +267,7 @@ public:
             std::vector<bool>{true, true},
             std::vector<bool>{false, false}, false, std::vector<float>{1.0f, 2.0f});
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "score" && index >= 0) return static_cast<float>(index + 1);
@@ -285,9 +282,8 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     int GetStepCount() const { return step_count_.load(); }
-
 private:
     std::atomic<int> step_count_ = 0;
 };
@@ -299,13 +295,12 @@ public:
         , score_(score)
     {
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "action_info_score") return score_;
         return BatchActionInfo::GetScalar(key, index);
     }
-
 private:
     float score_ = 0.0f;
 };
@@ -331,7 +326,6 @@ public:
     }
 
     void Sync() override {}
-
 private:
     int64_t num_envs_ = 1;
     int64_t num_actions_;
@@ -369,7 +363,7 @@ public:
     }
 
     torch::Device GetDevice() const override { return torch::Device(torch::kCPU); }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         if (key == "agent_score") return agent_score_;
@@ -377,7 +371,6 @@ public:
     }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     float agent_score_ = 0.0f;
     bool use_action_info_scalar_ = false;
@@ -397,7 +390,6 @@ public:
 
     rl::StepCounts DoStep(const anet::rl::MakeActionOptions& options = {}) override { return step_counts_; }
     void Shutdown() override {}
-
     bool FireEpisodeEnd(
         std::shared_ptr<const rl::BatchStepResult> result,
         const rl::StepCounts& event_counts)
@@ -412,12 +404,11 @@ public:
     {
         events.push_back(event);
     }
-
     std::string ToString() const override
     {
         return "CountingEpisodeEndObserver";
     }
-
+public:
     std::vector<rl::EpisodeEndEvent> events;
 };
 
@@ -426,7 +417,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -578,6 +569,7 @@ TEST_CASE("EpisodeEvalObserver suppresses the first scheduled evaluation by defa
     class SessionRecorder final : public rl::SessionEndObserver {
     public:
         std::vector<rl::step_t> learn_steps;
+    public:
         void OnSessionEnd(const rl::SessionEndEvent& event) override
         {
             learn_steps.push_back(event.counts.learn_step);
@@ -639,6 +631,7 @@ TEST_CASE("EpisodeEvalObserver shifts the sequence and counts observed firings w
     class FiringRecorder final : public rl::SessionEndObserver {
     public:
         std::vector<rl::step_t> steps;
+    public:
         void OnSessionEnd(const rl::SessionEndEvent& event) override { steps.push_back(event.counts.learn_step); }
         std::string ToString() const override { return "FiringRecorder"; }
     };
@@ -681,6 +674,7 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
         const CountingEpisodeEndObserver* episodes = nullptr;
         size_t episode_count_at_session = 0;
         std::vector<rl::SessionEndEvent> events;
+    public:
         void OnSessionEnd(const rl::SessionEndEvent& event) override
         {
             episode_count_at_session = episodes->events.size();
@@ -864,6 +858,7 @@ TEST_CASE("Notifier shutdown drains a scoped background evaluation", "[rfd0076][
     public:
         void OnSessionEnd(const rl::SessionEndEvent&) override { ++count; }
         std::string ToString() const override { return "SessionRecorder"; }
+    public:
         int count = 0;
     };
     auto sessions = std::make_shared<SessionRecorder>();
@@ -921,6 +916,7 @@ TEST_CASE("Notifier cancellation stops a background evaluation at the next Step 
     public:
         void OnSessionEnd(const rl::SessionEndEvent&) override { ++count; }
         std::string ToString() const override { return "SessionRecorder"; }
+    public:
         int count = 0;
     };
     auto sessions = std::make_shared<SessionRecorder>();
@@ -1032,6 +1028,7 @@ TEST_CASE("All scoped observer wrappers forward shutdown queries and calls", "[r
         }
         bool WillBlockOnShutdown() const override { return true; }
         std::string ToString() const override { return "MultiObserver"; }
+    public:
         int shutdown_count = 0;
     };
 

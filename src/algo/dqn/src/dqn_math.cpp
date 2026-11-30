@@ -151,6 +151,11 @@ MunchausenTargetTerms anet::rl::dqn::MakeMunchausenTargetTerms(
     };
 }
 
+
+// ======================================================
+// 分位点の抽選
+// ======================================================
+
 static void ValidateGenerateTausArguments(int64_t batch_size, int64_t num_taus, const std::string& sample_mode)
 {
     if (batch_size < 0) {
@@ -411,6 +416,10 @@ ActorQHintRow anet::rl::dqn::DecodeActorQHint(std::span<const float> payload)
 
 namespace {
 
+// ======================================================
+// 初期優先度
+// ======================================================
+
 class DqnInitialPriorityEstimator final : public anet::rl::InitialPriorityEstimator {
 public:
     explicit DqnInitialPriorityEstimator(const LearnerConfig& config)
@@ -419,7 +428,6 @@ public:
         , decomposed_(config.intrinsic.decomposed), priority_lambda_(config.intrinsic.priority_lambda)
     {
     }
-
     bool ValidateHint(std::span<const float> hint) const override
     {
         const auto decoded = DecodeActorQHint(hint);
@@ -427,7 +435,6 @@ public:
             && std::isfinite(decoded.munchausen_term) && std::isfinite(decoded.intrinsic_q_sa)
             && std::isfinite(decoded.intrinsic_state_value);
     }
-
     std::optional<float> Estimate(const anet::rl::InitialPriorityEstimateInput& input) const override
     {
         if (!ValidateHint(input.start_hint)
@@ -525,6 +532,11 @@ QuantileTailStatistics anet::rl::dqn::CalculateQuantileTailStatistics(const torc
     };
 }
 
+
+// ======================================================
+// 価値分解
+// ======================================================
+
 void DecomposedValueCombiner::Combine(anet::TensorDict& output, float beta, bool use_tbo, float epsilon)
 {
     ANET_PROFILE_FUNC();
@@ -544,6 +556,11 @@ void DecomposedValueCombiner::Combine(anet::TensorDict& output, float beta, bool
         output.Set(HeadFactoryBase::kQOutputKey, combine(output.At(DecomposedHeadFactory::kExtrinsicQOutputKey), output.At(DecomposedHeadFactory::kIntrinsicQOutputKey)));
     }
 }
+
+
+// ======================================================
+// DqnForwardExecutor
+// ======================================================
 
 anet::TensorDict DqnForwardExecutor::Forward(const anet::TensorDict& input,
     const anet::nn::NetworkForwardCallInfo& info, anet::ForwardCapture* capture) const

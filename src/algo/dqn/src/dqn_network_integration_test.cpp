@@ -76,12 +76,10 @@ namespace {
         {
             weight_ = register_parameter("weight", torch::ones({ 2, 3 }));
         }
-    
         torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
         {
             return input;
         }
-    
         anet::ConfigData GetCurrentConfigData() const override
         {
             anet::ConfigData cd;
@@ -90,7 +88,6 @@ namespace {
             cd.Set("mode", "test");
             return cd;
         }
-    
     private:
         torch::Tensor weight_;
     };

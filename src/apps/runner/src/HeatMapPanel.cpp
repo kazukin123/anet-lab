@@ -12,6 +12,10 @@
 
 namespace {
 
+// ======================================================
+// ヒートマップの設定
+// ======================================================
+
 wxString DefaultOutputKeyForFunction(const wxString& function_key)
 {
     if (function_key == "forward.dist") return "q_dist";
@@ -333,6 +337,11 @@ SweepHeatMapSettings SweepHeatMapDialog::GetSettings() const
 
     return settings;
 }
+
+
+// ======================================================
+// SweepHeatMapPanel
+// ======================================================
 
 SweepHeatMapPanel::SweepHeatMapPanel(wxWindow* parent, const wxString& title,
     const SweepHeatMapSettings& settings, std::shared_ptr<anet::rl::Runner> runner)

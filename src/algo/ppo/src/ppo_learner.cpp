@@ -17,16 +17,23 @@
 
 using namespace anet::rl::ppo;
 
+// ======================================================
+// Rollout の保存と検査
+// ======================================================
+
 // rollout の器の中の鍵。Network の入力は、Actor が付けた接頭辞つきの鍵のまま入れる。
 constexpr char kStoredActionKey[] = "action";
+
 constexpr char kStoredLogProbKey[] = "log_prob";
 constexpr char kStoredValueKey[] = "value";
 constexpr char kStoredSignalsKey[] = "signals";
 
 // CPU の器にためる 1 本の中の並び。
 constexpr int64_t kSignalReward = 0;
+
 constexpr int64_t kSignalTerminated = 1;
 constexpr int64_t kSignalTruncated = 2;
+
 // 印は 0 か 1 の float でためるので、中間の値で真偽に戻す。
 constexpr float kSignalTrueThreshold = 0.5f;
 
@@ -67,6 +74,7 @@ static std::optional<size_t> FindKey(const std::array<const char*, Count>& keys,
     for (size_t i = 0; i < Count; ++i) if (key == keys[i]) return i;
     return std::nullopt;
 }
+
 
 // ======================================================
 // UpdateResult
@@ -152,6 +160,7 @@ std::optional<float> UpdateResult::GetScalar(const std::string& key, int64_t ind
     if (!statistics_->device_values.defined()) return GetNaN();
     return statistics_->GetDeviceValuesOnHost().at(static_cast<size_t>(*position));
 }
+
 
 // ======================================================
 // Learner

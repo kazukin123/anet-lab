@@ -755,11 +755,6 @@ std::optional<float> ImageClsAgent::GetScalar(const std::string& key, int64_t in
     return std::nullopt;
 }
 
-
-// ======================================================
-// Factory
-// ======================================================
-
 std::shared_ptr<anet::rl::Agent> anet::rl::img_cls::ImageClsAgentFactory::CreateAgent(
     const anet::rl::EnvSpec& env_spec,
     const anet::rl::BatchEnvSpec& batch_env_spec,

@@ -151,9 +151,9 @@ static std::optional<torch::Tensor> GetObservationTensor(
 }
 
 
-// =============================================================
+// ======================================================
 // StateSpec
-// =============================================================
+// ======================================================
 
 void StateSpec::AssertSanity() const
 {
@@ -265,9 +265,9 @@ std::string StateSpec::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // ActionDimInfo
-// =============================================================
+// ======================================================
 
 anet::json ActionDimInfo::ToJson() const
 {
@@ -313,9 +313,9 @@ std::string ActionSpec::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // EnvSpec
-// =============================================================
+// ======================================================
 
 void EnvSpec::CheckSameStateActionSpec(const EnvSpec& actual) const
 {
@@ -363,9 +363,9 @@ std::string EnvSpec::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // BatchEnvSpec
-// =============================================================
+// ======================================================
 
 anet::json BatchEnvSpec::ToJson() const
 {
@@ -648,9 +648,9 @@ std::string SingleExperience::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // BatchExperience
-// =============================================================
+// ======================================================
 
 std::optional<torch::Tensor> BatchExperience::GetTensor(const std::string& key, int64_t index) const
 {
@@ -828,9 +828,9 @@ std::vector<SingleExperience> BatchExperience::ToExperienceList() const
 }
 
 
-// =============================================================
+// ======================================================
 // ExperienceSamples
-// =============================================================
+// ======================================================
 
 void ExperienceSamples::FinalizeReturns(std::span<const float> gammas)
 {
@@ -895,9 +895,9 @@ std::string ExperienceSamples::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // BatchExperience
-// -----------------------------------------------------------------
+// ======================================================
 
 std::string BatchExperience::ToString() const
 {
@@ -914,9 +914,9 @@ std::string BatchExperience::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // RunnerScopedTrainObserver
-// -----------------------------------------------------------------
+// ======================================================
 
 RunnerScopedTrainObserver::RunnerScopedTrainObserver(std::shared_ptr<TrainObserver> real_observer, std::shared_ptr<const Runner> target_runner)
     : real_observer_(real_observer), target_runner_(target_runner)
@@ -947,9 +947,10 @@ std::string RunnerScopedTrainObserver::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // RunnerScopedLearnObserver
-// -----------------------------------------------------------------
+// ======================================================
+
 RunnerScopedLearnObserver::RunnerScopedLearnObserver(std::shared_ptr<LearnObserver> real_observer, std::shared_ptr<const Runner> target_runner)
     : real_observer_(real_observer), target_runner_(target_runner)
 {
@@ -978,9 +979,10 @@ std::string RunnerScopedLearnObserver::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // RunnerScopedEpisodeEndObserver
-// -----------------------------------------------------------------
+// ======================================================
+
 RunnerScopedEpisodeEndObserver::RunnerScopedEpisodeEndObserver(std::shared_ptr<EpisodeEndObserver> real_observer, std::shared_ptr<const Runner> target_runner)
     : real_observer_(real_observer), target_runner_(target_runner)
 {
@@ -1039,9 +1041,9 @@ std::string RunnerScopedSessionEndObserver::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // Notifier
-// =============================================================
+// ======================================================
 
 Notifier::Notifier() = default;
 

@@ -26,6 +26,10 @@ namespace LOG = anet::log;
 
 namespace {
 
+// ======================================================
+// BatchEnv の実行
+// ======================================================
+
 // 同期的なEnv操作のworker例外を所有し、全laneの終了後に呼出元へ返す。
 class EnvTaskBatch {
 public:
@@ -36,6 +40,7 @@ public:
         // enqueue途中の失敗でも、ローカル変数を借りるworkerを残さない。
         if (!drained_) pool_.WaitAll();
     }
+
     template<typename Fn>
     void Enqueue(int64_t lane, int worker, Fn&& fn)
     {
@@ -67,9 +72,9 @@ private:
 } // namespace
 
 
-//----------------------------------------------
+// ======================================================
 // Env base classes
-//----------------------------------------------
+// ======================================================
 
 // Envログの出力元表記。評価セッション行の`eval.[<tag>]`と同じ設定記法で、BatchEnv nameを`env.[...]`へ包む。
 static std::string MakeEnvDisplayName(const std::string& batch_name)
@@ -231,6 +236,11 @@ std::vector<int64_t> anet::rl::ValidateEpisodeStructure(
     return completed_groups;
 }
 
+
+// ======================================================
+// エピソードの集計
+// ======================================================
+
 EpisodeStatsAccumulator::EpisodeStatsAccumulator(BatchEnvSpec batch_spec)
     : batch_spec_(batch_spec)
     , current_returns_(static_cast<size_t>(
@@ -299,6 +309,11 @@ std::vector<CompletedEpisodeResult> EpisodeStatsAccumulator::Add(const BatchStep
     }
     return completed;
 }
+
+
+// ======================================================
+// EvalSessionEnv
+// ======================================================
 
 EvalSessionEnv::EvalSessionEnv(
     std::shared_ptr<BatchEnv> inner,
@@ -472,9 +487,9 @@ std::optional<std::vector<torch::Tensor>> EvalSessionEnv::GetTensorVector(
 }
 
 
-//----------------------------------------------
+// ======================================================
 // DiscreteBatchEnvBase Result
-//----------------------------------------------
+// ======================================================
 
 class DiscreteBatchEnvBase::Result : virtual public BatchEnvResult {
 public:
@@ -482,7 +497,6 @@ public:
     {
         single_results.resize(num_envs);
     }
-
     std::vector<AuxData> GetAuxDataList(int env_index = -1) const override
     {
         std::vector<AuxData> auxs;
@@ -525,6 +539,7 @@ public:
     {
         ;
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t lane) const override
     {
         if (const auto value = BatchStepResult::GetScalar(key, lane)) return value;
@@ -534,9 +549,9 @@ public:
 };
 
 
-//----------------------------------------------
+// ======================================================
 // DiscreteBatchEnvBase
-//----------------------------------------------
+// ======================================================
 
 DiscreteBatchEnvBase::DiscreteBatchEnvBase(
     const ConfigData& config_data,
@@ -719,9 +734,9 @@ std::optional<std::vector<torch::Tensor>> DiscreteBatchEnvBase::GetTensorVector(
 }
 
 
-//----------------------------------------------
+// ======================================================
 // VectorizedDiscreteBatchEnv
-//----------------------------------------------
+// ======================================================
 
 VectorizedDiscreteBatchEnv::VectorizedDiscreteBatchEnv(
     const ConfigData& configData,
@@ -811,9 +826,9 @@ std::shared_ptr<const BatchStepResult> VectorizedDiscreteBatchEnv::Step(std::sha
 }
 
 
-//----------------------------------------------
+// ======================================================
 // ThreadPoolDiscreteEnv
-//----------------------------------------------
+// ======================================================
 
 ThreadPoolDiscreteEnv::ThreadPoolDiscreteEnv(
     const ConfigData& configData,
@@ -969,9 +984,9 @@ std::shared_ptr<const BatchStepResult> ThreadPoolDiscreteEnv::Step(std::shared_p
 }
 
 
-//----------------------------------------------
+// ======================================================
 // DiscreteBatchEnvBase
-//----------------------------------------------
+// ======================================================
 
 int WorkerThreadResolver::GetLogicalCores()
 {
@@ -1011,9 +1026,9 @@ int WorkerThreadResolver::Resolve(int worker_threads, int work_items)
 }
 
 
-//----------------------------------------------
+// ======================================================
 // BatchEnvBuilder
-//----------------------------------------------
+// ======================================================
 
 BatchEnvBuilder::BatchEnvBuilder(
     const BatchEnvBuilderConfig& config,
@@ -1130,9 +1145,9 @@ std::shared_ptr<SingleDiscreteEnvFactory> BatchEnvBuilder::GetSingleFactory() co
 }
 
 
-//----------------------------------------------
+// ======================================================
 // EnvRepository
-//----------------------------------------------
+// ======================================================
 
 void EnvRepository::Regist(std::shared_ptr<SingleDiscreteEnvFactory> factory)
 {

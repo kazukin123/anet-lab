@@ -13,6 +13,10 @@
 
 using namespace anet;
 
+// ======================================================
+// ForwardCapture
+// ======================================================
+
 // 完全一致と末尾スラッシュの接頭辞は、同じ要求判定を共有する。
 static bool MatchesCaptureRequest(std::string_view request, std::string_view key)
 {
@@ -75,6 +79,11 @@ void ForwardCapture::Reset()
     entries_.clear();
 }
 
+
+// ======================================================
+// Forwarder 部品の設定
+// ======================================================
+
 constexpr char kFrameStackType[] = "FrameStack";
 constexpr char kDropKeysType[] = "DropKeys";
 constexpr char kNormalizeType[] = "Normalize";
@@ -96,14 +105,12 @@ namespace {
     class ForwarderBlockConfig : public Config {
     protected:
         ForwarderBlockConfig(const ConfigData& data, BlockConfigRead read) : Config(data, ""), read_(read) {}
-
         template<typename T>
         void ReadConfig(const ConfigData& data, const std::string& key, T& value)
         {
             if (ReadsValues()) Config::ReadConfig(data, key, value);
             else (void)data.Get(key);
         }
-
         bool ReadsValues() const { return read_ == BlockConfigRead::Values; }
     private:
         BlockConfigRead read_;
@@ -260,7 +267,6 @@ namespace {
             static ForwarderFactories factories;
             return factories;
         }
-
         std::mutex mutex;
         std::unordered_map<std::string, std::shared_ptr<ForwarderModuleFactory>> by_type;
     };
@@ -350,6 +356,11 @@ namespace {
 
 }
 
+
+// ======================================================
+// Forwarder の構築
+// ======================================================
+
 struct ForwarderBuilder::Definition {
     struct Block {
         std::string name;
@@ -357,7 +368,6 @@ struct ForwarderBuilder::Definition {
         seed_t seed;
         std::shared_ptr<ForwarderModule> module;
     };
-
     std::optional<std::vector<ForwardKind>> forward_kinds;
     std::vector<Block> blocks;
 };
@@ -778,13 +788,12 @@ namespace {
                     return result;
                 });
         }
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index) const override
         {
             const std::lock_guard lock(mutex_);
             return metrics_normalizer_ ? metrics_normalizer_->GetScalar(key, index) : std::nullopt;
         }
-
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override
         {
             const std::lock_guard lock(mutex_);
@@ -901,7 +910,6 @@ namespace {
                 }
             }
         }
-
         std::shared_ptr<SpecForwarder> CreateForwarder(const ForwarderRequest& request,
             const TensorSpecMap& input_specs) const override
         {
@@ -957,7 +965,6 @@ namespace {
             if (spec.has_stack_axis && !spec.shape.empty()) spec.shape.erase(spec.shape.begin());
             return spec;
         }
-
         void CheckRangeCount(const std::string& key, const std::string& field,
             const std::vector<double>& values, int64_t expected) const
         {

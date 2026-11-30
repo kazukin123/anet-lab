@@ -47,6 +47,10 @@
 #include "dqn_learner.hpp"
 #include "dqn_assembler.hpp"
 
+// ======================================================
+// テスト用 Network
+// ======================================================
+
 constexpr char kFixtureFlatten[] = "Flatten";
 constexpr char kFixtureMainBranch[] = "main";
 
@@ -72,6 +76,11 @@ static void SaveRfd0170Trace(const anet::rl::AuxData& aux, const char* name)
     REQUIRE(output.good());
     output << snapshot.dump(2) << '\n';
 }
+
+
+// ======================================================
+// 価値分解の診断キー
+// ======================================================
 
 constexpr const char* kRfd0121AdvFeature = "adv_feature";
 
@@ -186,6 +195,11 @@ static constexpr const char* kPolicyForwardDistributionKey = "policy-net.forward
 
 static constexpr const char* kNoisyQAbsDiffKey = "noisy_q_abs_diff";
 
+
+// ======================================================
+// Forward の設定
+// ======================================================
+
 // テストの既定経路も、製品と同じ統合factoryで生成する。
 std::shared_ptr<anet::nn::NetworkForwardExecutor> MakeDefaultExecutor(
     const std::shared_ptr<anet::nn::Network>& network)
@@ -259,6 +273,11 @@ size_t CountProfileOperator(const std::function<void()>& operation, const std::s
     return count;
 }
 
+
+// ======================================================
+// Autocast の検査
+// ======================================================
+
 struct AutocastProbeState {
     void Record(torch::DeviceType device_type)
     {
@@ -280,13 +299,11 @@ public:
         : state_(std::move(state))
     {
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         state_->Record(input.device().type());
         return input;
     }
-
 private:
     std::shared_ptr<AutocastProbeState> state_;
 };
@@ -329,6 +346,11 @@ constexpr const char* kFeatureKey = "feature";
 
 constexpr const char* kVectorKey = rl::ObsKeys::kVector;
 
+
+// ======================================================
+// 学習用 Network
+// ======================================================
+
 class TestLinearHead final : public anet::nn::NetworkHead {
 public:
     explicit TestLinearHead(int64_t in_features, int64_t out_features)
@@ -337,12 +359,11 @@ public:
             "linear",
             torch::nn::Linear(torch::nn::LinearOptions(in_features, out_features).bias(false)));
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         return anet::TensorDict{ { "q", linear_->forward(feature_dict.At(kFeatureKey)) } };
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         if (key != "forward" && key != "forward.q") return std::nullopt;
@@ -352,7 +373,6 @@ public:
             return Forward(feature_dict, anet::nn::NetworkForwardContext::GetDefault());
         };
     }
-
 private:
     torch::nn::Linear linear_{ nullptr };
 };
@@ -586,7 +606,6 @@ public:
         }
         return nullptr;
     }
-
 private:
     bool run_plasticity_forward_ = false;
     bool run_plasticity_target_forward_ = false;
@@ -594,6 +613,11 @@ private:
     torch::Tensor optimizer_element_loss_scale_;
     std::optional<float> parameter_mutation_delta_;
 };
+
+
+// ======================================================
+// ReplayBuffer の呼び出し記録
+// ======================================================
 
 class RecordingReplayBuffer final : public rl::ReplayBuffer {
 public:
@@ -607,13 +631,14 @@ public:
         if (!request.sampled_batch_size) result.sampled.reset();
         return result;
     }
+public:
     mutable std::vector<float> sampled_betas;
     std::vector<float> pushed_gammas;
     mutable std::vector<float> sampled_gammas;
     mutable int history_probe_count = 0;
     mutable rl::SamplingHistoryProbeRequest last_history_request;
     rl::SamplingHistoryProbeResult history_result;
-
+public:
     void Push(const rl::BatchExperience&, std::span<const float> gammas) override
     {
         pushed_gammas.push_back(gammas.front());
@@ -655,9 +680,9 @@ public:
     }
 
     const anet::TensorSpecMap& GetSampleObsSpecs() const override { return sample_obs_specs; }
-
+public:
     anet::TensorSpecMap sample_obs_specs;
-
+public:
     int64_t Size() const override
     {
         ++size_count;
@@ -665,7 +690,6 @@ public:
         if (size_index >= size_values.size()) return size_values.back();
         return size_values[size_index++];
     }
-
     rl::ReplayPriorityUpdateResult UpdatePriorities(
         const std::vector<int64_t>& indices, const std::vector<float>& priorities) override
     {
@@ -679,29 +703,27 @@ public:
         result.applied_count = static_cast<int64_t>(indices.size());
         return result;
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override
     {
         return std::nullopt;
     }
-
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override
     {
         return std::nullopt;
     }
-
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override
     {
         return std::nullopt;
     }
-
+public:
     void SetSizeValues(std::vector<int64_t> values)
     {
         size_values = std::move(values);
         size_index = 0;
         size_count = 0;
     }
-
+public:
     std::vector<int64_t> last_indices;
     std::vector<float> last_priorities;
     int push_count = 0;
@@ -712,7 +734,6 @@ public:
     mutable int size_count = 0;
     int update_count = 0;
     std::optional<rl::ReplayPriorityUpdateResult> priority_update_result;
-
 private:
     std::vector<int64_t> size_values;
     mutable size_t size_index = 0;
@@ -746,6 +767,11 @@ anet::nn::NetworkConfig MakeAgentForwardNetworkConfig()
     config.output_keys[anet::nn::kKey_DefaultOutput] = kFixtureMainBranch;
     return config;
 }
+
+
+// ======================================================
+// IQN Trace
+// ======================================================
 
 rl::EnvSpec MakeIqnTracerEnvSpec()
 {
@@ -791,6 +817,11 @@ anet::ConfigData MakeIqnTracerConfigData()
     config_data.Set("DefaultDQNAgent.net.body.output.[features]", "fusion");
     return config_data;
 }
+
+
+// ======================================================
+// フレームスタック
+// ======================================================
 
 void PrepareNativeStackNetworkTest()
 {
@@ -891,22 +922,25 @@ public:
         : rl::AgentBase(device, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), 123)
     {
     }
-
     std::shared_ptr<rl::Actor> CreateActor(const rl::ActorRequest& request) const override
     {
         const auto& batch_env_spec = request.batch_env_spec;
         return nullptr;
     }
-
     std::shared_ptr<rl::Learner> CreateLearner() override
     {
         return nullptr;
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
 };
+
+
+// ======================================================
+// 実行順と再現性
+// ======================================================
 
 enum class DeterminismJitterPhase {
     BeforeUpdateFromBatch = 0,
@@ -935,7 +969,6 @@ public:
             }
         }
     }
-
     void Sleep(DeterminismJitterPhase phase) const
     {
         const auto phase_idx = static_cast<size_t>(phase);
@@ -949,7 +982,6 @@ public:
 
         std::this_thread::sleep_for(std::chrono::microseconds(delay_us));
     }
-
 private:
     std::array<std::vector<int>, kDeterminismJitterPhaseCount> delays_;
     mutable std::array<std::atomic<size_t>, kDeterminismJitterPhaseCount> counters_;
@@ -957,13 +989,13 @@ private:
 };
 
 struct DeterminismTraceEntry {
+    bool operator==(const DeterminismTraceEntry&) const = default;
+
     std::vector<int64_t> indices;
     std::vector<int64_t> n_steps;
     std::vector<float> target_returns;
     std::vector<float> is_weights;
     std::vector<float> priorities;
-
-    bool operator==(const DeterminismTraceEntry&) const = default;
 };
 
 class NoopMetricsBackend final : public anet::IBackend {
@@ -982,7 +1014,6 @@ public:
         logger_config.run_name_tmpl = "dqn_agent_device_test";
         anet::MetricsLogger::Init(std::make_unique<NoopMetricsBackend>(), logger_config, "out/test-tmp");
     }
-
     ~ScopedNoopMetricsLogger()
     {
         anet::MetricsLogger::Reset();
@@ -1177,7 +1208,6 @@ public:
         std::lock_guard<std::mutex> lock(trace_mutex_);
         return trace_;
     }
-
 protected:
     std::shared_ptr<anet::rl::dqn::BatchUpdateResult> UpdateFromSamples(
         const anet::rl::ExperienceSamples& samples) override
@@ -1209,7 +1239,6 @@ protected:
 
         return std::make_shared<dqn::BatchUpdateResult>();
     }
-
 private:
     std::shared_ptr<DeterminismJitterSchedule> jitter_;
     mutable std::mutex trace_mutex_;
@@ -1292,13 +1321,11 @@ public:
         , num_envs_(num_envs)
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int64_t num_envs_;
 };
@@ -1334,13 +1361,11 @@ public:
         , num_envs_(num_envs)
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int64_t num_envs_;
 };
@@ -1396,11 +1421,10 @@ public:
             num_envs,
             episode_end_count);
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     std::shared_ptr<DeterminismJitterSchedule> jitter_;
@@ -1421,7 +1445,6 @@ public:
     }
 
     void Sync() override {}
-
 private:
     int64_t num_envs_;
 };
@@ -1462,11 +1485,10 @@ public:
     {
         return learner_->Trace();
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     std::shared_ptr<TestNetworkModel> model_;
     std::shared_ptr<CapturingLearner> learner_;
@@ -1516,6 +1538,11 @@ RunnerDeterminismTrace RunPipelineDeterminismTrial(
         .learner_trace = std::move(trace),
     };
 }
+
+
+// ======================================================
+// 行動方策の入力
+// ======================================================
 
 std::shared_ptr<anet::nn::Network> MakePassthroughNetwork(int64_t n_actions, int64_t n_quantiles)
 {
@@ -1621,6 +1648,11 @@ anet::TensorDict MakeSpatialUQEInput()
     };
 }
 
+
+// ======================================================
+// 分位点の観測
+// ======================================================
+
 struct TauEchoState {
     int forward_count = 0;
     torch::Tensor last_taus;
@@ -1632,7 +1664,6 @@ public:
         : state_(std::move(state)), skip_(skip)
     {
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         const auto taus = feature_dict.At(anet::rl::dqn::kKey_Taus);
@@ -1645,12 +1676,11 @@ public:
             { skip_ ? "skip_q_dist" : "q_dist", q_dist },
         };
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string&) override
     {
         return std::nullopt;
     }
-
 private:
     std::shared_ptr<TauEchoState> state_;
     bool skip_;
@@ -1732,6 +1762,11 @@ anet::ConfigData MakeRfd0106IqnConfigData()
     return WithDefaultForwardConfig(data);
 }
 
+
+// ======================================================
+// Skip 方策
+// ======================================================
+
 // 行動選択の実装を通さず、同じ行動と公開特徴量を skip の入力へ渡す。
 class FixedSkipInputPolicy final : public dqn::ActionPolicy {
 public:
@@ -1749,6 +1784,11 @@ public:
 private:
     torch::Tensor features_;
 };
+
+
+// ======================================================
+// ForwardContext の記録
+// ======================================================
 
 struct ForwardContextRecord {
     std::string key;
@@ -1769,8 +1809,10 @@ public:
     std::unique_ptr<anet::nn::NetworkHeadExecutor> CreateExecutor(
         const anet::nn::NetworkForwardConfig& config, anet::nn::NetworkForwardClock clock) override
     { return std::make_unique<Prepared>(*this, config, clock); }
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     { return inner_->GetTensorDictFunction(key); }
+public:
     void ValidateForwardReuse(const anet::nn::NetworkForwardConfig& source, const anet::nn::NetworkForwardConfig& requested) const override
     { inner_->ValidateForwardReuse(source, requested); }
 private:
@@ -1790,6 +1832,7 @@ private:
         const std::unique_ptr<anet::nn::NetworkHeadExecutor> owned_;
         anet::nn::NetworkHeadExecutor* const inner_;
     };
+private:
     anet::TensorDict Run(const anet::TensorDict& input, const anet::nn::NetworkForwardContext& context,
         const std::string& key, float scale, anet::nn::NetworkHeadExecutor& inner)
     {
@@ -1801,6 +1844,7 @@ private:
         output.Set("q", output.At("q") * scale);
         return output;
     }
+private:
     std::shared_ptr<anet::nn::NetworkHead> inner_;
     std::shared_ptr<std::vector<ForwardContextRecord>> records_;
 };
@@ -1815,6 +1859,11 @@ private:
     std::shared_ptr<std::vector<ForwardContextRecord>> records_;
     dqn::LinearHeadFactory inner_;
 };
+
+
+// ======================================================
+// Noisy Optimizer
+// ======================================================
 
 // 3つのoptimizer契約は、同じ公開設定と実際のTD更新経路で確認する。
 anet::ConfigData MakeNoisyOptimizerTestData()
@@ -1861,6 +1910,11 @@ rl::BatchExperience MakeNoisyOptimizerExperience(rl::step_t step, float reward)
     experience.reward = torch::full({1}, reward);
     return experience;
 }
+
+
+// ======================================================
+// Attention の診断
+// ======================================================
 
 std::shared_ptr<anet::nn::Network> MakeAttentionProbeTestNetwork(bool transformer = true)
 {

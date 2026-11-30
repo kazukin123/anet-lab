@@ -10,6 +10,10 @@
 using namespace anet::rl::ppo;
 using namespace anet::rl::ppo::test;
 
+// ======================================================
+// PPO テスト環境
+// ======================================================
+
 constexpr char kSharedBodyBranch[] = "shared_body";
 constexpr char kMetricsRunName[] = "ppo_test";
 constexpr char kCorridorEnvName[] = "corridor";
@@ -49,6 +53,11 @@ namespace {
     };
 
 } // namespace
+
+
+// ======================================================
+// テスト用メトリクス
+// ======================================================
 
 ScopedNoopMetricsLogger::ScopedNoopMetricsLogger()
 {
@@ -218,6 +227,11 @@ Rig anet::rl::ppo::test::MakeRig(const anet::ConfigData& config_data, const anet
     rig.learner = rig.agent->CreateLearner();
     return rig;
 }
+
+
+// ======================================================
+// 状態と行動
+// ======================================================
 
 anet::rl::BatchState anet::rl::ppo::test::MakeState(const torch::Tensor& vector)
 {

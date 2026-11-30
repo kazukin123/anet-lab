@@ -66,6 +66,11 @@ static float ResolveMax(bool override_flag, float override_v, std::optional<floa
     return fallback;
 }
 
+
+// ======================================================
+// HeatMap Observer
+// ======================================================
+
 HeatMapVectorObserver::HeatMapVectorObserver(
     const std::string& tag,
     const HeatMapObserverConfig& config,
@@ -150,7 +155,10 @@ anet::rl::ImageData HeatMapVectorObserver::GetImageData(int width, int height)
     return { image, captured_step_ };
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
+// TimeHistogramObserver
+// ======================================================
 
 TimeHistogramObserver::TimeHistogramObserver(
     const std::string& tag, const TimeHistogramObserverConfig& config,
@@ -210,7 +218,10 @@ anet::rl::ImageData TimeHistogramObserver::GetImageData(int width, int height)
     return { image, captured_step_ };
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
+// MultiPairHeatMapObserver
+// ======================================================
 
 MultiPairHeatMapObserver::MultiPairHeatMapObserver(
     const std::string& tag,
@@ -369,7 +380,10 @@ void MultiPairHeatMapObserver::OnTrain(const TrainEvent& event)
     }
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
+// SweepedHeatMapObserver
+// ======================================================
 
 SweepedHeatMapObserver::SweepedHeatMapObserver(
     const std::string& tag,
@@ -525,7 +539,10 @@ std::pair<ExtractResult, std::vector<torch::Tensor>> SweepedHeatMapObserver::Ren
     return { extract_result, scalars_cpu };
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
+// EpisodeEvalObserver
+// ======================================================
 
 EpisodeEvalObserver::EpisodeEvalObserver(
     std::shared_ptr<EvalRunner> eval_runner,
@@ -703,7 +720,10 @@ std::string EpisodeEvalObserver::ToString() const
     return "EpisodeEvalObserver[" + eval_runner_->GetName() + "]";
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
+// 関数を呼び出す Observer
+// ======================================================
 
 FunctionTrainObserver::FunctionTrainObserver(Fn fn, std::optional<std::string> name)
     : fn_(std::move(fn))
@@ -718,9 +738,9 @@ FunctionLearnObserver::FunctionLearnObserver(Fn fn, std::optional<std::string> n
 }
 
 
-// ===========================================================================
+// ======================================================
 // Conv2dVisualizationObserver
-// ===========================================================================
+// ======================================================
 
 Conv2dVisualizationObserver::Conv2dVisualizationObserver(
     const std::string& tag, int episode_interval, const Conv2dVisualizerConfig& vis_config)
@@ -1181,9 +1201,9 @@ void MetricsLogObserverBase::OnGenericUpdate(
 }
 
 
-// ===========================================================================
+// ======================================================
 // GraphVizObserver
-// ===========================================================================
+// ======================================================
 
 GraphVizObserver::GraphVizObserver(
     const std::string& tag, int step_interval, int episode_interval, const std::string& provider_key,
@@ -1266,9 +1286,9 @@ void GraphVizObserver::OnTrain(const TrainEvent& event)
 }
 
 
-// ===========================================================================
+// ======================================================
 // ObserverFactory
-// ===========================================================================
+// ======================================================
 
 static constexpr const char* CONFIG_KEY_METRICS_SCALAR_PREFIX = "metrics.scalar.[";
 

@@ -80,13 +80,11 @@ namespace {
             , num_envs_(num_envs)
         {
         }
-    
         std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
         {
             if (env_index >= 0) return { rl::AuxData{} };
             return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
         }
-    
     private:
         int64_t num_envs_ = 0;
     };
@@ -105,13 +103,11 @@ namespace {
             , num_envs_(num_envs)
         {
         }
-    
         std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
         {
             if (env_index >= 0) return { rl::AuxData{} };
             return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
         }
-    
     private:
         int64_t num_envs_ = 0;
     };
@@ -135,14 +131,14 @@ namespace {
             , device_(std::move(device))
         {
         }
-    
         rl::EnvSpec GetSpec() const override { ++spec_read_count; return spec; }
-    
+    public:
         // 公開Runner経路で、拒否した入力の副作用と仕様の再取得を観測する。
         rl::EnvSpec spec = MakeEnvSpec();
         mutable int spec_read_count = 0;
         int reset_count = 0;
         std::vector<int64_t> actions;
+    public:
         rl::BatchEnvSpec GetBatchSpec() const override { return batch_spec_; }
         torch::Device GetDevice() const override { return device_; }
     
@@ -157,11 +153,10 @@ namespace {
             actions.push_back(action_info->GetAction()[0].item<int64_t>());
             return std::make_shared<TestStepResult>(batch_spec_.num_envs);
         }
-    
+    public:
         std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
         std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-    
     private:
         rl::BatchEnvSpec batch_spec_;
         torch::Device device_;
@@ -188,7 +183,6 @@ namespace {
             anet::MetricsLogger::Init(
                 std::make_unique<RunManagerNoopMetricsBackend>(), logger_config, "C:/tmp");
         }
-    
         ~ScopedRunManagerMetricsLogger()
         {
             anet::MetricsLogger::Reset();

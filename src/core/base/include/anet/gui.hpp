@@ -34,14 +34,15 @@ namespace anet::rl::gui {
     wxDECLARE_EVENT(EVT_FORWARDED_KEY, anet::rl::gui::ForwardedKeyEvent);
 
 
-    // ============================================================================
+    // ======================================================
     // イベントクラス定義
-    // ============================================================================
+    // ======================================================
 
     class ForwardedMouseEvent : public wxCommandEvent {
     public:
         ForwardedMouseEvent(wxEventType commandType = EVT_FORWARDED_MOUSE, int id = 0);
         ForwardedMouseEvent(const ForwardedMouseEvent& event);
+
         virtual wxEvent* Clone() const override;
 
         void SetMouseEvent(const wxMouseEvent& evt) { raw_event_ = evt; }
@@ -58,6 +59,7 @@ namespace anet::rl::gui {
     public:
         ForwardedKeyEvent(wxEventType commandType = EVT_FORWARDED_KEY, int id = 0);
         ForwardedKeyEvent(const ForwardedKeyEvent& event);
+
         virtual wxEvent* Clone() const override;
 
         void SetKeyEvent(const wxKeyEvent& evt) { raw_event_ = evt; }
@@ -71,9 +73,9 @@ namespace anet::rl::gui {
     };
 
 
-    // =============================================================
+    // ======================================================
     // Panel
-    // =============================================================
+    // ======================================================
 
     class Panel : public wxPanel
     {
@@ -82,16 +84,15 @@ namespace anet::rl::gui {
             const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize,
             long style = wxTAB_TRAVERSAL, const wxString& name = wxPanelNameStr);
         virtual ~Panel() {}
-
     protected:
         virtual void OnMouse(wxMouseEvent& event);
         virtual void OnKey(wxKeyEvent& event);
     };
 
 
-    // =============================================================
+    // ======================================================
     // AuiLayoutFrame
-    // =============================================================
+    // ======================================================
 
     /// 最大化による一時非表示を含め、利用者が開いているpaneかを返す。
     bool IsPaneOpen(const wxAuiPaneInfo& pane, bool has_maximized_pane);
@@ -132,13 +133,12 @@ namespace anet::rl::gui {
 
         /// 現在の構成で pane を隠せるか。各導線は変更の前に同じ判定を使う。
         virtual bool CanHidePane(const wxAuiPaneInfo& WXUNUSED(pane)) { return true; }
-
     protected:
         // ---- 派生クラスが使う道具 ----
 
         // レイアウトポリシーを適用する (フックの呼び出し口。派生からの明示適用もこれを使う)
         void ApplyLayoutPolicy() { OnApplyLayoutPolicy(); }
- 
+    protected:
         // pane とメニュー項目を対応付け、表示トグル・✕連動・チェック同期を有効にする
         void RegisterPaneMenu(int menu_id, wxWindow* window);
  
@@ -154,9 +154,9 @@ namespace anet::rl::gui {
  
         // 表示中 pane が属する dock の実サイズを pane.dock_size へ書き戻す (遷移時同期)
         void SyncDockSizesToPanes();
- 
+    protected:
         bool HasMaximizedPane() const;
- 
+    protected:
         // 現在レイアウトのスナップショット (非表示・浮動 pane の dock_size は記憶値で補完済み)
         std::vector<wxAuiPaneLayoutInfo> TakeLayoutSnapshot();
  
@@ -186,6 +186,7 @@ namespace anet::rl::gui {
         void OnAuiPaneClose(wxAuiManagerEvent& event);
         void OnAuiPaneMaximize(wxAuiManagerEvent& event);
         void OnAuiPaneRestore(wxAuiManagerEvent& event);
+    private:
         const PaneMenuBinding* FindBindingByMenuId(int menu_id) const;
         const PaneMenuBinding* FindBindingByWindow(wxWindow* window) const;
         void CheckPaneMenuItem(int menu_id, bool checked);
@@ -195,9 +196,9 @@ namespace anet::rl::gui {
     };
 
 
-    // =============================================================
+    // ======================================================
     // UIDataStore
-    // =============================================================
+    // ======================================================
 
     template<typename UIDataType>
     class UIDataStore {
@@ -258,7 +259,6 @@ namespace anet::rl::gui {
             data_request_.store(true);
             return data_;
         }
-
     private:
         const std::chrono::milliseconds force_update_interval_; ///< 強制更新間隔（ミリ秒単位）の指定値
         std::mutex mutex_;
@@ -269,9 +269,9 @@ namespace anet::rl::gui {
     };
 
 
-    // =============================================================
+    // ======================================================
     // View
-    // =============================================================
+    // ======================================================
 
     struct TraceSnapshot {
         std::function<void()> show;
@@ -282,6 +282,7 @@ namespace anet::rl::gui {
         virtual std::shared_ptr<const TraceSnapshot> CreateTraceSnapshot(const TrainEvent& event) = 0;
         virtual void ShowTraceSnapshot(std::shared_ptr<const TraceSnapshot> snapshot) = 0;
         virtual void ReturnToLive() = 0;
+
         virtual ~TraceFollower() = default;
     };
 
@@ -291,6 +292,7 @@ namespace anet::rl::gui {
         virtual void UpdateViewData(const anet::rl::LearnEvent& event, bool force = false) = 0;     ///< Trainerスレッド/Mainスレッド
         virtual void CaptureViewData() = 0;                                     ///< Mainスレッド
         virtual wxWindow* AsWindow() = 0;
+
 		virtual ~View() = default;
 	};
 
@@ -357,12 +359,14 @@ namespace anet::rl::gui {
             CaptureViewData();
         }
         wxWindow* AsWindow() override { return window_; }
+
         virtual ~ViewBase() = default;
     protected:
         struct Frame {
             anet::rl::step_t step = 0;
             std::shared_ptr<const ViewDataType> data;
         };
+    protected:
         wxWindow* parent_;
         anet::rl::gui::UIDataStore<Frame> data_store_;
         ViewWindowType* window_ = nullptr;
@@ -371,9 +375,9 @@ namespace anet::rl::gui {
     };
 
 
-    // =============================================================
+    // ======================================================
     // ViewCreator
-    // =============================================================
+    // ======================================================
 
 	class ViewCreator {
 	public:
@@ -384,9 +388,9 @@ namespace anet::rl::gui {
 	};
 
 
-    // =============================================================
+    // ======================================================
     // ViewRepository
-    // =============================================================
+    // ======================================================
 
     class ViewRepository {
     public:
@@ -395,7 +399,6 @@ namespace anet::rl::gui {
             static ViewRepository inst;
             return inst;
         }
-
         void Register(std::shared_ptr<ViewCreator> factory);
         std::shared_ptr<ViewCreator> GetViewCreator(const std::string& class_id) const;
     private:
@@ -413,25 +416,35 @@ namespace anet::rl::gui {
     }
 
 
-    // =============================================================
+    // ======================================================
     // DefaultViewFactory
-    // =============================================================
+    // ======================================================
 
     class DefaultViewFactory {
     public:
         DefaultViewFactory(const anet::ConfigData& config_data);
-
         std::shared_ptr<View> CreateView(wxWindow* parent, const std::string& class_id, std::shared_ptr<Notifier> notifier) const;
     private:
         anet::ConfigData config_data_;
     };
+
+
+    // ======================================================
+    // Trace 表示
+    // ======================================================
 
     // Evaluation Traceの表示と再生を、生成側から独立して扱う。
     float AppendTracePercentile(std::deque<float>& values, float value, size_t window_size);
 
     // 同じ16 DIPの記号をメインと履歴の操作バーで共有する。
     enum class PlaybackIcon { Play, Pause, Stop, StepBack, StepForward, Slower, Faster };
+
     wxBitmapBundle MakePlaybackBitmap(PlaybackIcon icon, const wxColour& colour);
+
+
+    // ======================================================
+    // Trace 行の並べ替え
+    // ======================================================
 
     /// 表の数値とstepだけを所有し、通知や画像の寿命から独立して順序を決める。
     class TraceRowSorter {
@@ -441,20 +454,28 @@ namespace anet::rl::gui {
             step_t step = 0;
             std::vector<float> values;
         };
+    public:
         void Reset(std::optional<size_t> step_column = std::nullopt);
         void ToggleColumn(size_t column);
         size_t Upsert(Row row);
         std::optional<int64_t> Trim(size_t max_rows);
+    public:
         std::vector<int64_t> GetDisplayOrder() const;
         std::optional<size_t> GetColumn() const { return column_; }
         bool IsAscending() const { return ascending_; }
     private:
         bool ComesBefore(const Row& left, const Row& right) const;
+    private:
         std::optional<size_t> step_column_;
         std::optional<size_t> column_;
         bool ascending_ = false;
         std::deque<Row> rows_;
     };
+
+
+    // ======================================================
+    // Trace の出力
+    // ======================================================
 
     /// 行の寿命で保持した通知内容を、明示要求時だけ文字列化する。
     class TraceDumpFormatter {
@@ -469,17 +490,24 @@ namespace anet::rl::gui {
             std::string agent_name;
             float forced = 0;
         };
+    public:
         static std::string FormatInfo(const Data& data, const StepTrace& trace,
             std::span<const StepTraceColumnSpec> columns, std::span<const float> displayed_values,
             const ActionSpec& actions);
         static std::string FormatVerbose(const Data& data, const StepTrace& trace);
     };
 
+
+    // ======================================================
+    // Trace の再生
+    // ======================================================
+
     class TracePlayer {
     public:
         /// 表の下端から上端の再生順。既定のstep降順では古い行から新しい行。
         void SetRows(std::vector<int64_t> playback_order);
         void Select(int64_t id, bool keep_playing = false);
+    public:
         bool CanPlay(double base_steps_per_second) const;
         std::string Play();
         std::string Pause();
@@ -489,6 +517,7 @@ namespace anet::rl::gui {
         std::string Faster();
         std::string Slower();
         std::string Tick(double seconds, double base_steps_per_second);
+    public:
         std::optional<int64_t> GetSelected() const { return selected_; }
         bool IsPlaying() const { return playing_; }
         double GetSpeed() const;

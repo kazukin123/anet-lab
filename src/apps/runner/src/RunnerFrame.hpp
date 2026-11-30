@@ -23,11 +23,11 @@
 class RunnerFrame final : public anet::rl::gui::AuiLayoutFrame {
 public:
     enum class MainView { Train, Eval, Both };
+public:
     static constexpr char kEvalPanelRunnerName[] = "EvalPanel";
-
+public:
     RunnerFrame(const wxString& title, const TrainPanelConfig& train_panel_config,
         const EvalPanelConfig& eval_panel_config, MainView main_view);
-
     void Initialize(std::shared_ptr<anet::rl::RunManager> run_manager);
 protected:
     // アプリ基本イベント
@@ -35,23 +35,25 @@ protected:
     void OnAbout(wxCommandEvent& event);
     void OnClose(wxCloseEvent& event);
     void OnSystemColourChanged(wxSysColourChangedEvent& event);
-
+protected:
     // Env への入力転送 (Training トグル・Eval 操作)
     void OnMouse(anet::rl::gui::ForwardedMouseEvent& event);
     void OnKey(anet::rl::gui::ForwardedKeyEvent& event);
-
+protected:
     // メニュー
     void OnHeatMap(wxCommandEvent& event);
     void OnConv2d(wxCommandEvent& event);
     void OnResetLayout(wxCommandEvent& event);
+protected:
     void OnToggleTraining(wxCommandEvent& event);
     void OnToggleEval(wxCommandEvent& event);
     void OnEvalStep(wxCommandEvent& event);
     void OnEvalStepsCustom(wxCommandEvent& event);
+protected:
     void OnSaveAgent(wxCommandEvent& event);
     void OnOpenRunFolder(wxCommandEvent& event);
     void OnUpdateTrainStatus(wxUpdateUIEvent& event);
-
+protected:
     // AuiLayoutFrame フック
     void OnApplyLayoutPolicy() override;
     void OnPaneHiding(wxAuiPaneInfo& pane) override;
@@ -63,7 +65,7 @@ private:
         Always,
         WhileRunning,
     };
-
+private:
     // 初期構築
     void SetupMenuBar();
     void CreateStatusBar();
@@ -73,27 +75,35 @@ private:
 private:
     void SetAlwaysOnTopMode(AlwaysOnTopMode mode);
     void ApplyAlwaysOnTopMode();
+private:
     void UpdateToggleBitmap(wxAuiToolBar* toolbar, int tool_id, bool running, std::optional<bool>& shown_as_running);
     void UpdateToolBarBitmaps();
     void UpdateLogAlertBadge();
+private:
     void UpdateTrainStatus();
+private:
     bool TrySaveAgent(const std::filesystem::path& file_path);
     void ShowEvalPaneIfHidden();
     void ToggleEvalPause();
+private:
     void AttachTrainStatusObserver(const std::shared_ptr<anet::rl::RunManager>& run_manager);
     void DetachTrainStatusObserver();
+private:
     bool ApplyMainPaneLayout(bool train_open, bool eval_open, wxWindow* showing = nullptr);
     void RestoreMainPanePosition(wxAuiPaneInfo& pane);
     bool UpdateMainPaneControls();
+private:
     struct PanePlacement {
+        bool operator==(const PanePlacement&) const = default;
+
         int direction;
         int layer;
         int row;
         int position;
         bool floating;
         bool shown;
-        bool operator==(const PanePlacement&) const = default;
     };
+private:
     static PanePlacement GetPanePlacement(const wxAuiPaneInfo& pane);
     std::array<PanePlacement, 2> GetMainPanePlacements();
     void ScheduleMainPaneUpdate(bool update_layout = true);
@@ -120,32 +130,33 @@ private:
         std::optional<float> elapsed_hour;
         std::chrono::steady_clock::time_point captured_at;
     };
-
+private:
     std::shared_ptr<anet::rl::EvalRunner> eval_runner_;
     std::shared_ptr<anet::rl::Notifier> train_status_notifier_;
     std::shared_ptr<anet::rl::TrainObserver> train_status_observer_;
     anet::rl::gui::UIDataStore<TrainStatusSnapshot> train_status_store_{0};
     std::optional<TrainStatusSnapshot> latest_train_status_;
-
+private:
     TrainPanel* train_panel_ = nullptr;
     EvalPanel* eval_panel_ = nullptr;
     LogPanel* log_panel_ = nullptr;
     QValuePanel* q_value_panel_ = nullptr;
     EvalTracePanel* eval_trace_panel_ = nullptr;
+private:
     wxAuiToolBar* run_control_toolbar_ = nullptr;
     wxAuiToolBar* step_toolbar_ = nullptr;
     wxAuiToolBar* run_ops_toolbar_ = nullptr;
     wxAuiToolBar* panel_toolbar_ = nullptr;
     wxTextCtrl* exp_step_text_ = nullptr;
     wxTextCtrl* train_step_text_ = nullptr;
-
+private:
     // toggle bitmap へ反映済みの実行状態 (未反映は nullopt)。再生/一時停止の差し替え判定に使う。
     std::optional<bool> train_toggle_running_;
     std::optional<bool> eval_toggle_running_;
     // Logs ボタンの印へ反映済みの未確認件数 (未反映は nullopt)。
     std::optional<LogPanel::UnviewedAlerts> shown_log_alerts_;
     AlwaysOnTopMode always_on_top_mode_ = AlwaysOnTopMode::Off;
-
+private:
     const Conv2dPanel::Config conv2d_config_;
     const MainView main_view_;
     const float train_config_fps_;
@@ -153,12 +164,14 @@ private:
     const int eval_config_step_per_frame_;
     int eval_steps_selection_ = wxID_NONE;
     bool initialized_ = false;
+private:
     struct MainPaneDockPosition {
         int direction;
         int layer;
         int row;
         int position;
     };
+private:
     std::optional<MainPaneDockPosition> promoted_dock_position_;
     std::array<PanePlacement, 2> main_pane_placements_{};
     std::optional<PanePlacement> q_value_placement_; ///< 最後に見た表示中の Q-Values の置き場

@@ -25,7 +25,6 @@ public:
         reward_layer_ = register_module("reward_layer", torch::nn::Linear(reward_feature_dim, 1));
         anet::nn::WeightInitializer::Initialize(reward_layer_, reward_init_config);
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -46,12 +45,12 @@ public:
         out.Set("reward", reward);             // rewardはLinearで集約した結果をセット
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -61,7 +60,6 @@ public:
         info.details.push_back({ "reward_feature_dim", std::to_string(reward_feature_dim_) });
         return info;
     }
-
 private:
     torch::nn::Linear reward_layer_{ nullptr };
     int64_t reward_feature_dim_;
@@ -72,7 +70,6 @@ public:
     explicit MuZeroDynamicsHeadFactory(const anet::nn::WeightInitConfig& reward_init_config)
         : reward_init_config_(reward_init_config) {
     }
-
     std::shared_ptr<anet::nn::NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const override
     {
         // Bodyから出力されたダミーTensorDictから次元数を取得
@@ -82,7 +79,6 @@ public:
 
         return std::make_shared<MuZeroDynamicsHead>(reward_feature_dim, reward_init_config_);
     }
-
 private:
     anet::nn::WeightInitConfig reward_init_config_;
 };
@@ -109,7 +105,6 @@ public:
         policy_layer_ = register_module("policy_layer", torch::nn::Linear(policy_feature_dim, num_actions));
         anet::nn::WeightInitializer::Initialize(policy_layer_, policy_init_config);
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -127,12 +122,12 @@ public:
         out.Set("policy_logits", policy_logits);
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -144,7 +139,6 @@ public:
         info.details.push_back({ "num_actions", std::to_string(num_actions_) });
         return info;
     }
-
 private:
     const int64_t num_actions_;
     const int64_t value_feature_dim_;
@@ -163,7 +157,6 @@ public:
         , value_init_config_(value_init_config), policy_init_config_(policy_init_config)
     {
     }
-
     std::shared_ptr<anet::nn::NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const override
     {
         // Bodyが計算した各特徴量の次元を直接取得
@@ -189,7 +182,6 @@ public:
     MuZeroRepresentationHeadFactory(int64_t expected_input_dim, std::string expected_input_dim_key)
         : expected_input_dim_(expected_input_dim), expected_input_dim_key_(std::move(expected_input_dim_key)) {
     }
-
     std::shared_ptr<anet::nn::NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const override
     {
         // ダミー特徴量から次元を取得して検証
@@ -742,7 +734,6 @@ public:
         : BatchActionInfo(action, info, aux), mcts_trees_(std::move(mcts_trees))
     {
     }
-
     std::shared_ptr<BatchActionInfo> To(torch::Device device) const override
     {
         // 自分自身(MuZeroActionInfo)を make_shared で構築し直す。
@@ -754,7 +745,6 @@ public:
         // 基底クラスの shared_ptr<BatchActionInfo> として返却（暗黙のアップキャスト）
         return cloned;
     }
-
     std::unique_ptr<anet::graphviz::GraphViz> CreateGraph(const std::string& key, int64_t index) const override
     {
         if (key != "mcts_tree" || mcts_trees_.empty()) return nullptr;

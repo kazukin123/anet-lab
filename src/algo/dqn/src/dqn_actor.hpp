@@ -24,6 +24,10 @@
 
 namespace anet::rl::dqn {
 
+    // ======================================================
+    // Actor の Q ヒント
+    // ======================================================
+
     struct ActorQHintBatch {
         torch::Tensor actor_q_sa;
         torch::Tensor actor_state_value;
@@ -37,6 +41,11 @@ namespace anet::rl::dqn {
         const torch::Tensor& intrinsic_q_sa, const torch::Tensor& intrinsic_state_value);
 
     ActorQHintBatch DecodeActorQHint(const torch::Tensor& payload);
+
+
+    // ======================================================
+    // Actor の診断
+    // ======================================================
 
     struct TrainActorSnapshotMetrics {
         float interval = std::numeric_limits<float>::quiet_NaN();
@@ -59,6 +68,15 @@ namespace anet::rl::dqn {
         static constexpr const char* kActionQValuesAuxKey = "q_values";
 
         using anet::rl::BatchActionInfo::BatchActionInfo;
+        std::shared_ptr<anet::rl::BatchActionInfo> To(torch::Device device) const override;
+    public:
+        std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
+    public:
+        void SetTrainActorSnapshotMetrics(TrainActorSnapshotMetrics metrics)
+        {
+            train_actor_snapshot_metrics_ = metrics;
+        }
+    public:
         anet::TensorDict forward_output; ///< Actor が skip 入力を組むまで保持する一時出力。
         int64_t risk_num_taus = 0;
         torch::Tensor selection_taus; ///< 同じforwardの別の価値へ方策を当て直すときに使う抽選済みτ。
@@ -66,17 +84,10 @@ namespace anet::rl::dqn {
         float effective_intrinsic_gamma = std::numeric_limits<float>::quiet_NaN();
         float munchausen_alpha = std::numeric_limits<float>::quiet_NaN();
         float munchausen_entropy_tau = std::numeric_limits<float>::quiet_NaN();
-
-        std::shared_ptr<anet::rl::BatchActionInfo> To(torch::Device device) const override;
-        std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
-        void SetTrainActorSnapshotMetrics(TrainActorSnapshotMetrics metrics)
-        {
-            train_actor_snapshot_metrics_ = metrics;
-        }
     private:
         friend class Actor;
         void ApplyForcedActions(const anet::rl::ForcedActions& forced_actions);
-
+    private:
         std::optional<TrainActorSnapshotMetrics> train_actor_snapshot_metrics_;
         mutable torch::Tensor iqn_policy_diagnostics_cpu_;
         mutable torch::Tensor quantile_tail_diagnostics_cpu_;
@@ -84,11 +95,17 @@ namespace anet::rl::dqn {
         mutable torch::Tensor value_selection_diagnostics_cpu_;
     };
 
+
+    // ======================================================
+    // 空間探索
+    // ======================================================
+
     class SpatialLadderSchedule {
     public:
         SpatialLadderSchedule(const ActionPolicyConfig::LadderConfig& config,
             std::string scale, int64_t lanes, torch::Device device,
             const std::string& scale_key);
+
         void Update(step_t step);
         const torch::Tensor& Tensor() const { return tensor_; }
         float Mean() const { return mean_; }
@@ -105,6 +122,11 @@ namespace anet::rl::dqn {
         float mean_ = 0.0f, minimum_ = 0.0f, maximum_ = 0.0f;
     };
 
+
+    // ======================================================
+    // 行動方策
+    // ======================================================
+
     class ActionPolicy : virtual public anet::ModuleBase {
     public:
         static constexpr const char* kUqeTauMetricKey = "uqe_tau";
@@ -118,6 +140,7 @@ namespace anet::rl::dqn {
             anet::ForwardCapture* capture = nullptr,
             const DiagnosticActionEvaluation* evaluation = nullptr, const torch::Tensor& additional_taus = {}) const = 0;
         virtual void UpdateSchedule(const StepCounts& counts) { }
+    public:
         virtual std::optional<RiskScoreSpec> GetRiskScoreSpec() const { return std::nullopt; }
         /// 同じforwardと抽選済みτでscoreを作り、乱数と探索を追加しない。
         virtual torch::Tensor MakeActionScores(const torch::Tensor& q, const torch::Tensor& distribution,
@@ -126,9 +149,9 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::RandomGenerator> random, bool iqn_risk_query = true,
             bool greedy_only = false, const torch::Tensor& selection_taus = {}) const;
         virtual torch::Tensor MakeValueQueryTaus(int64_t batch, const torch::Device& device, anet::RandomGenerator& random) const;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
-
+    public:
         const ActionPolicyConfig& GetConfig() const { return config_; }
         virtual ~ActionPolicy() = default;
     protected:
@@ -140,8 +163,10 @@ namespace anet::rl::dqn {
         torch::Tensor MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, float epsilon, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd) const;
         torch::Tensor MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, const torch::Tensor& epsilon_tensor, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd) const;
         std::shared_ptr<DQNActionInfo> MakeActionInfo(const torch::Tensor& action_values, const torch::Tensor& q_values, const torch::Tensor& q_quantiles) const;
+    protected:
         //torch::Tensor GetQuantiles(const torch::Tensor& obs, bool use_target) const;
         void UpdateEpsilon(step_t step, bool is_uqe = false);
+    protected:
         bool IsSpatialExplorationEnabled() const { return spatial_enabled_; }
         torch::Tensor GetSpatialEpsilonTensor(int64_t num_envs, const torch::Device& device, bool is_uqe) const;
         torch::Tensor GetSpatialTauTensor(int64_t num_envs, const torch::Device& device) const;
@@ -192,7 +217,6 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::RandomGenerator> random, bool iqn_risk_query = true,
             bool greedy_only = false, const torch::Tensor& selection_taus = {}) const override;
         torch::Tensor MakeValueQueryTaus(int64_t batch, const torch::Device& device, anet::RandomGenerator& random) const override;
-
         virtual ~UQEActionPolicy() = default;
         std::optional<RiskScoreSpec> GetRiskScoreSpec() const override
         {
@@ -224,6 +248,11 @@ namespace anet::rl::dqn {
         void UpdateSchedule(const StepCounts& counts) override;
     };
 
+
+    // ======================================================
+    // Q ヒントの生成
+    // ======================================================
+
     struct ActorQHintConfig {
         MunchausenConfig munchausen;
         bool use_tbo = false;
@@ -251,6 +280,11 @@ namespace anet::rl::dqn {
 
     torch::Tensor MakeActorQHint(const torch::Tensor& q_values,
         const torch::Tensor& action, const ActorQHintValues& config);
+
+
+    // ======================================================
+    // Actor
+    // ======================================================
 
     struct SkipActorResources {
         SkipConfig config;
@@ -284,11 +318,14 @@ namespace anet::rl::dqn {
         std::shared_ptr<BatchActionInfo> MakeAction(const StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override;
         void Sync() override;
         bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower> follower) override;
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     private:
         void ResetSessionDiagnostics() const;
+    private:
         void CopySourceNetwork() const;
         void UpdateSnapshot(const StepCounts& step) const;
+    private:
         std::shared_ptr<DQNActionInfo> ApplySkip(std::shared_ptr<DQNActionInfo> proposal,
             const anet::TensorDict& obs, const torch::Tensor& episode_start,
             const anet::nn::NetworkForwardCallInfo& info, int64_t dedicated_tau_count,
@@ -303,27 +340,33 @@ namespace anet::rl::dqn {
         std::shared_ptr<anet::nn::NetworkForwardExecutor> actor_forward_;
         mutable std::vector<std::weak_ptr<ActorSyncFollower>> sync_followers_;
         mutable uint64_t forward_clock_ = 0; ///< 行動選択ごとの時計。episodeやsnapshot同期でリセットしない。
+    private:
         bool emit_actor_q_hint_ = false; ///< 学習Actorから初期優先度推定用Qヒントを生成するか
         const ActorQHintConfig actor_q_hint_config_;
         anet::ProfiledValue<float> gamma_;
         anet::ProfiledValue<float> intrinsic_gamma_;
         anet::ProfiledValue<float> intrinsic_beta_;
         anet::ProfiledValue<float> munchausen_alpha_, munchausen_entropy_tau_;
+    private:
         mutable std::optional<anet::ProfiledValue<step_t>> snapshot_sync_interval_;
         mutable step_t last_snapshot_sync_train_step_ = 0;
         mutable bool reset_snapshot_age_on_next_action_ = false;
         bool emit_snapshot_metrics_ = false;
+    private:
         const std::optional<SkipActorResources> skip_;
         std::shared_ptr<anet::nn::NetworkForwardExecutor> skip_forward_;
         std::shared_ptr<anet::RandomGenerator> skip_random_;
         mutable torch::Tensor skip_remaining_;
         mutable std::optional<anet::ProfiledValue<int>> skip_max_length_;
+    private:
         mutable torch::Tensor skip_session_counts_; ///< 長さ別の判断回数。Actorと同じdeviceで加算する。
         mutable torch::Tensor skip_session_counts_cpu_;
         mutable int64_t skip_session_lane_steps_ = 0;
+    private:
         mutable torch::Tensor value_selection_session_sums_;
         mutable torch::Tensor value_selection_session_cpu_;
         mutable int64_t value_selection_session_lane_steps_ = 0;
+    private:
         mutable torch::Tensor skip_actions_;
         mutable torch::Tensor skip_lengths_;
     };

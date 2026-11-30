@@ -25,6 +25,11 @@
 #include <thread>
 #include <vector>
 
+
+// ======================================================
+// ExperienceSamples
+// ======================================================
+
 TEST_CASE("ExperienceSamples transfers and visits every populated field in order", "[rfd0128][replay_buffer]")
 {
     const bool cuda = GENERATE(false, true);
@@ -376,7 +381,6 @@ public:
         }
         return std::ranges::all_of(hint, [](float value) { return std::isfinite(value); });
     }
-
     std::optional<float> Estimate(const rl::InitialPriorityEstimateInput& input) const override
     {
         if (input.terminal && !input.bootstrap_hint.empty()) {
@@ -405,13 +409,11 @@ public:
         }
         return std::isfinite(hint[0]);
     }
-
     std::optional<float> Estimate(const rl::InitialPriorityEstimateInput&) const override
     {
         if (calls_) ++*calls_;
         return result_;
     }
-
 private:
     std::optional<float> result_;
     std::shared_ptr<int> calls_;
@@ -424,7 +426,7 @@ public:
         std::optional<float> raw_priority;
         rl::ReplayPrioritySource source = rl::ReplayPrioritySource::NONE;
     };
-
+public:
     void InvalidateSlot(int64_t flat_slot_index) override
     {
         invalidated_slots.push_back(flat_slot_index);
@@ -454,11 +456,12 @@ public:
     {
         return {};
     }
-
+public:
     std::optional<float> GetScalar(const std::string&) const override { return std::nullopt; }
+public:
     std::optional<torch::Tensor> GetPriorityTensor(int64_t) const override { return std::nullopt; }
     torch::Tensor GatherPriorityRows(const torch::Tensor&) const override { return torch::Tensor(); }
-
+public:
     std::vector<int64_t> invalidated_slots;
     std::vector<InitialWrite> initial_writes;
 };
@@ -590,9 +593,6 @@ public:
     }
 
     const anet::TensorSpecMap& GetSampleObsSpecs() const override { return sample_obs_specs; }
-
-    anet::TensorSpecMap sample_obs_specs;
-
     int64_t Size() const override
     {
         return size_value;
@@ -607,23 +607,21 @@ public:
         cv.notify_all();
         return priority_update_result;
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t) const override
     {
         if (key == rl::ReplayBuffer::PER_TOTAL) return scalar_value;
         return std::nullopt;
     }
-
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override
     {
         return tensor_value;
     }
-
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t) const override
     {
         return std::vector<torch::Tensor>{ tensor_value };
     }
-
+public:
     void WaitForFirstSampleStarted() const
     {
         std::unique_lock<std::mutex> lock(mutex);
@@ -746,7 +744,8 @@ public:
         std::lock_guard<std::mutex> lock(mutex);
         return push_called_before_second_sample_finished;
     }
-
+public:
+    anet::TensorSpecMap sample_obs_specs;
     bool block_first_sample = false;
     bool block_second_sample = true;
     mutable std::mutex mutex;
@@ -895,6 +894,11 @@ void RequireSlotsIn(
     }
 }
 
+
+// ======================================================
+// サンプリング窓とリターン
+// ======================================================
+
 TEST_CASE("Replay windows stop at the next decision and return discounted transitions", "[replay_buffer][rfd0098]")
 {
     const int execution = GENERATE(0, 1, 2);
@@ -1022,6 +1026,11 @@ TEST_CASE("Replay recomputes only the scheduled reward component", "[rfd0121][re
     config.reward_component_count = 0;
     CHECK_THROWS_WITH(MakeBuffer(config, 1), Catch::Matchers::ContainsSubstring("component"));
 }
+
+
+// ======================================================
+// MixedReplayBuffer とエピソードの取り込み
+// ======================================================
 
 TEST_CASE("Mixed replay checks return shape after both child samplers succeed", "[rfd0201][replay_buffer]")
 {
@@ -1382,6 +1391,11 @@ TEST_CASE("Copied episode rows match replay through true terminals and truncatio
     CHECK(memory->GetStats().replaced == 1);
 }
 
+
+// ======================================================
+// サンプリング窓の境界
+// ======================================================
+
 TEST_CASE("Replay windows retain episode boundaries through ring wrap and transfer", "[replay_buffer][rfd0098]")
 {
     auto config = MakeConfig(16, 2, 0.5f, 3, rl::ReplaySamplerType::UNIFORM);
@@ -1634,6 +1648,11 @@ TEST_CASE("Auxiliary window rules reject dummy slots inside a window", "[replay_
     CHECK_THROWS_WITH(make(2)->GetMaxLength(storage, 0, slot), Catch::Matchers::ContainsSubstring("dummy slot"));
 }
 
+
+// ======================================================
+// SumTree
+// ======================================================
+
 TEST_CASE("SumTree supports explicit floating-point value types", "[replay_buffer][per][precision]")
 {
     // float / double のどちらでも基本的な更新と重み付き探索が成立することを確認する。
@@ -1674,6 +1693,11 @@ TEST_CASE("SumTree double aggregation preserves small priority updates", "[repla
     const double expected_total = static_cast<double>(capacity) * static_cast<double>(updated_priority);
     REQUIRE(tree.GetTotalPriority() == Catch::Approx(expected_total).margin(1.0e-6));
 }
+
+
+// ======================================================
+// ExperienceSamples とデバイス転送
+// ======================================================
 
 TEST_CASE("ExperienceSamples ForEachTensor visits defined tensors", "[transfer]")
 {
@@ -1923,6 +1947,11 @@ void RequireOneStepSample(const rl::ExperienceSamples& samples, const TestBuffer
 
 } // namespace
 
+
+// ======================================================
+// 容量とサンプリング可能位置
+// ======================================================
+
 TEST_CASE("ReplayBufferConfig has default values", "[replay_buffer][config]")
 {
     TestReplayConfig config;
@@ -1997,6 +2026,11 @@ TEST_CASE("ReplayBuffer sampled indices are valid sampleable storage indices", "
         });
     }
 }
+
+
+// ======================================================
+// サンプリング履歴の診断
+// ======================================================
 
 TEST_CASE("ReplayBuffer reads a caller-random unique uniform probe batch without replacement", "[replay_buffer][probe][unique_uniform]")
 {
@@ -2178,6 +2212,11 @@ TEST_CASE("ReplayBuffer caller-owned probe RNG is deterministic and isolated", "
     normal_sample_control.rb->Sample(normal_control, 5, 0.4f, std::array{normal_sample_control.config.gamma});
     CHECK(torch::equal(normal_after_probe.replay_item_keys, normal_control.replay_item_keys));
 }
+
+
+// ======================================================
+// 遷移の保存と可視化
+// ======================================================
 
 TEST_CASE("ReplayBuffer samples one-step transitions for each env", "[replay_buffer][basic][multi_env]")
 {
@@ -2379,6 +2418,11 @@ TEST_CASE("ReplayBuffer visualization accessors expose PER priorities", "[replay
     REQUIRE(env0_value.has_value());
     RequireFlatApprox(*env0_value, { env0_priority });
 }
+
+
+// ======================================================
+// PER の初期優先度
+// ======================================================
 
 TEST_CASE("PER falls back once when repeated rejection draws cannot select a positive priority", "[replay_buffer][per][rfd0117_rejection]")
 {
@@ -2872,6 +2916,11 @@ TEST_CASE("Initial priority completer rejects a bootstrap logical time mismatch"
     CHECK(priority_store.initial_writes.empty());
 }
 
+
+// ======================================================
+// ValidIndexManager
+// ======================================================
+
 TEST_CASE("ValidIndexManager reuses sampleable index storage", "[replay_buffer][valid_index][rfd0077]")
 {
     rl::ValidIndexManager manager(1, 8);
@@ -3018,6 +3067,11 @@ TEST_CASE("ValidIndexManager filters dummy slots after applying frame stack hist
         == std::vector<int64_t>{ 0, 5 });
     CHECK(manager.GetSampleableCount(3, 0, 1) == 2);
 }
+
+
+// ======================================================
+// 初期優先度のヒント
+// ======================================================
 
 TEST_CASE("ReplayInitialPriorityHint validates and caches a packed payload", "[replay_buffer][per][actor_initial][hint]")
 {
@@ -3205,6 +3259,11 @@ TEST_CASE("ReplayBuffer rejects a hint batch mismatch before mutation", "[replay
         std::move(mismatched_hint)), std::array{buffer.config.gamma}));
     CHECK(buffer.rb->Size() == 0);
 }
+
+
+// ======================================================
+// 優先度更新と Replay item key
+// ======================================================
 
 TEST_CASE("ReplayBuffer drops stale replay item keys after slot overwrite", "[replay_buffer][per][generation]")
 {
@@ -3409,6 +3468,11 @@ TEST_CASE("ReplayBuffer duplicate priority updates preserve the largest applied 
     CHECK(buffer.rb->GetTensor(rl::ReplayBuffer::PER_VALUES, second_slot)->item<float>() == Catch::Approx(7.0f));
 }
 
+
+// ======================================================
+// PER のサンプリングと診断
+// ======================================================
+
 TEST_CASE("ReplayBuffer uses adjusted actual capacity as replay item key radix", "[replay_buffer][per][generation]")
 {
     constexpr int64_t configured_capacity = 10;
@@ -3604,6 +3668,11 @@ TEST_CASE("ReplayBuffer PER scalar keys report no data for uniform sampling", "[
     REQUIRE_FALSE(buffer.rb->GetTensorVector(rl::ReplayBuffer::PER_DIST).has_value());
 }
 
+
+// ======================================================
+// 並行アクセスとバッチサイズ
+// ======================================================
+
 TEST_CASE("ReplayBuffer samples while push and priority update run concurrently", "[replay_buffer][thread]")
 {
     auto buffer = MakeBuffer(MakeConfig(32, 1, 0.99f, 1, rl::ReplaySamplerType::PRIORITIZED), 2);
@@ -3671,6 +3740,11 @@ TEST_CASE("ReplayBuffer rejects a nonpositive n_step during construction", "[rfd
             && Catch::Matchers::ContainsSubstring(">= 1"));
     }
 }
+
+
+// ======================================================
+// PrefetchingReplayBuffer
+// ======================================================
 
 TEST_CASE("PrefetchingReplayBuffer consumes a failed delayed Push once", "[rfd0206][prefetch_push]")
 {
@@ -3979,6 +4053,11 @@ TEST_CASE("PrefetchingReplayBuffer keeps shallow armed push alive after caller s
     RequireFlatApprox(inner_state->LastPushedReward(), { 3.0f });
     RequireFlatApprox(inner_state->LastPushedStateObs(), { 1.0f });
 }
+
+
+// ======================================================
+// n-step とフレーム履歴
+// ======================================================
 
 TEST_CASE("ReplayBuffer computes n-step returns independently for each env", "[replay_buffer][n_step][multi_env]")
 {
@@ -5170,6 +5249,11 @@ TEST_CASE("ReplayBuffer integrity assay matches independent input histories acro
                         }
 }
 
+
+// ======================================================
+// サンプリング時の gamma
+// ======================================================
+
 TEST_CASE("RFD0101 scheduled gamma rebuilds sampled returns after the push boundary", "[rfd0101][replay_buffer]")
 {
     auto config = MakeConfig(32, 3, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
@@ -5282,6 +5366,11 @@ TEST_CASE("RFD0101 sampling-history diagnostics receive their own current gamma"
         CHECK(samples.target_returns[row].item<float>() == Catch::Approx(expected));
     }
 }
+
+
+// ======================================================
+// 優先度ストアと初期優先度の構築
+// ======================================================
 
 TEST_CASE("Replay constructor requires priority store and completer together", "[rfd0122][replay_buffer][per]")
 {

@@ -15,6 +15,7 @@ namespace {
 class DiagnosticScalars final : public anet::ModuleBase {
 public:
     explicit DiagnosticScalars(std::vector<std::map<std::string, float>> rows) : rows_(std::move(rows)) {}
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const override
     {
         ANET_CHECK(lane >= 0 && lane < static_cast<int64_t>(rows_.size()));
@@ -57,6 +58,7 @@ private:
     {
         return std::make_unique<DiagnosticScalars>(std::vector<std::map<std::string, float>>{{{key, value}}});
     }
+private:
     int64_t lanes_;
     int64_t step_ = 0;
 };
@@ -68,6 +70,7 @@ public:
     std::shared_ptr<Actor> CreateActor(const ActorRequest&) const override { return nullptr; }
     std::shared_ptr<Learner> CreateLearner() override { return nullptr; }
     torch::Device GetDevice() const override { return torch::kCPU; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }

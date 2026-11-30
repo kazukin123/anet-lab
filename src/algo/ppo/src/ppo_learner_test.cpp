@@ -16,6 +16,7 @@ constexpr char kStaleActorKey[] = "stale";
 
 // 2 か所以上で読む、更新結果の鍵。
 constexpr char kLossTotalKey[] = "loss_total";
+
 constexpr char kEpochsRunKey[] = "epochs_run";
 constexpr char kLearningRateKey[] = "learning_rate";
 constexpr char kGradNormKey[] = "grad_norm";

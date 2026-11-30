@@ -13,6 +13,11 @@ using namespace anet::rl;
 using anet::rl::gui::TracePlayer;
 
 namespace {
+
+// ======================================================
+// Trace 表
+// ======================================================
+
 // 見出しを中央寄せしても、右側のソート印と文字が重ならない余白を確保する。
 constexpr int kColumnLabelPaddingDip = 28;
 
@@ -50,9 +55,15 @@ static void RefreshColumnLabels(wxGrid& grid)
     if (auto* frozen = grid.GetFrozenColLabelWindow()) frozen->Refresh(false);
 }
 
+
+// ======================================================
+// EvalTracePanel
+// ======================================================
+
 class EvalTracePanel::Table final : public wxGridTableBase {
 public:
     explicit Table(EvalTracePanel& owner) : owner_(owner) {}
+
     int GetNumberRows() override { return static_cast<int>(owner_.rows_.size()); }
     int GetNumberCols() override { return static_cast<int>(owner_.columns_.size()); }
     bool IsEmptyCell(int row, int col) override { return GetValue(row, col).empty(); }

@@ -19,6 +19,10 @@
 
 namespace {
 
+// ======================================================
+// 動画プロセス
+// ======================================================
+
 class ProbeVideoLoggerProcess final : public anet::detail::VideoLoggerProcess {
 public:
     explicit ProbeVideoLoggerProcess(int& destruction_count)
@@ -27,6 +31,11 @@ public:
 private:
     int& destruction_count_; ///< このテスト呼び出しが所有する破棄回数を借用する。
 };
+
+
+// ======================================================
+// メトリクスの出力
+// ======================================================
 
 class NullBackend final : public anet::IBackend {
 public:
@@ -38,7 +47,7 @@ public:
 class LoggerSnapshotConfig final : public anet::Config {
 public:
     int value = 1;
-
+public:
     explicit LoggerSnapshotConfig(const anet::ConfigData& config_data)
         : Config(config_data, "LoggerSnapshot")
     {
@@ -57,13 +66,17 @@ bool ContainsText(const std::string& text, const std::string& pattern)
     return text.find(pattern) != std::string::npos;
 }
 
+
+// ======================================================
+// JSONL 入出力エラー
+// ======================================================
+
 class FailingWriteBuffer final : public std::streambuf {
 protected:
     std::streamsize xsputn(const char*, std::streamsize) override
     {
         return 0;
     }
-
     int_type overflow(int_type) override
     {
         return traits_type::eof();

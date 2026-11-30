@@ -13,6 +13,7 @@
 
 //const int limit_step = 500;  // 終了条件
 const float reward_scale = 1.0f;  // 2 10  20
+
 const float done_reward = 1.0f;  // 2 10  20
 
 const float limit_x = 2.4f;

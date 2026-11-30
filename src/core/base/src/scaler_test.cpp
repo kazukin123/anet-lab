@@ -10,6 +10,7 @@
 
 // RFD0121の入力・公開識別子を、同じ意味の検査で共有する。
 constexpr const char* kRfd0121IntrinsicRewardScaler = "intrinsic.reward_scaler";
+
 const std::string kDirectGammaKey = anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("gamma");
 
 TEST_CASE("Return reward scaling follows per-lane discounted returns", "[rfd0121][scaler]")

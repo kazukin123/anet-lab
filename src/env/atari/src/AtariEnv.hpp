@@ -22,6 +22,10 @@ namespace ale {
 
 namespace anet::rl::env {
 
+    // ======================================================
+    // Human Normalized Score
+    // ======================================================
+
     /**
      * @brief 人間正規化スコアの基準表。
      *
@@ -46,6 +50,11 @@ namespace anet::rl::env {
     std::optional<float> HumanNormalizedScore(
         const std::string& game, float raw_score, HnsBaseline baseline);
 
+
+    // ======================================================
+    // RAM の計測
+    // ======================================================
+
     enum class RamMetricReducer {
         MaxSeen, MinSeen, DistinctSeen, IncCount, DecCount, ReachCount, BitRiseCount, BitFallCount
     };
@@ -69,7 +78,18 @@ namespace anet::rl::env {
         int64_t Value() const { return value; }
     };
 
+
+    // ======================================================
+    // AtariEnv
+    // ======================================================
+
     struct AtariEnvConfig : public anet::Config {
+        explicit AtariEnvConfig(
+            const anet::ConfigData& config_data,
+            const std::string& config_prefix = "");
+
+        void Validate() const;
+
         std::string game;
         std::string rom_dir;
         int screen_size = 84;
@@ -90,11 +110,6 @@ namespace anet::rl::env {
         bool sound = false;
         std::map<std::string, std::map<int64_t, RamMetricDefinition>> ram_metrics;
         std::set<int64_t> known_ram_metric_numbers;
-
-        explicit AtariEnvConfig(
-            const anet::ConfigData& config_data,
-            const std::string& config_prefix = "");
-        void Validate() const;
     private:
         void ReadRamMetrics(const anet::ConfigData& config_data);
     };
@@ -111,33 +126,36 @@ namespace anet::rl::env {
             std::optional<anet::seed_t> seed = std::nullopt,
             RunMode run_mode = RunMode::Train);
         ~AtariEnv() override;
-
         EnvSpec GetSpec() const override;
+    public:
         std::shared_ptr<const SingleResetResult> Reset() override;
         std::shared_ptr<const SingleStepResult> Step(int64_t action) override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(
             const std::string& key, int64_t index = -1) const override;
-
     private:
         friend class AtariEnvTestAccess;  // RAM fixtureの初期条件設定だけに使うテスト専用の入口。
         std::string ResolveRomPath() const;
         void ConfigureAle(const std::string& rom_path);
+    private:
         void SelectActions();
         void ApplyResetActions();
         float ApplyFireReset();     ///< fire_reset有効時にFIREを1回打ち、その報酬を返す
+    private:
         torch::Tensor CaptureObservation();
         void CaptureRgbFrame();
         AuxData MakeAuxData() const;
         SingleState MakeState(torch::Tensor grid, bool done, bool truncated, bool episode_start) const;
+    private:
         void RecordGameCompletion(bool truncated);  ///< 実ゲーム完了値を確定し、同じ値を verbose ログへ 1 行出す
+    private:
         void BeginRamMetrics();
         void ObserveRamMetrics();
         float ActAndObserve(int action);
         void ResetAleGame();
-
+    private:
         AtariEnvConfig config_;
         std::shared_ptr<const AtariScalarContext> scalar_context_;
         torch::Device device_;

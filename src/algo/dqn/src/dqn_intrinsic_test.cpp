@@ -2089,6 +2089,7 @@ namespace {
             std::shared_ptr<anet::rl::Agent> GetAgent() const override { return agent_; }
             std::shared_ptr<anet::rl::Actor> GetActor() const override { return actor_; }
             std::shared_ptr<anet::rl::Notifier> GetNotifier() const override { return nullptr; }
+        public:
             std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return 0.0f; }
             std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
             std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }

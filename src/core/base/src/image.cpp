@@ -11,9 +11,9 @@ using namespace anet::rl;
 namespace LOG = anet::log;
 
 
-// ============================================================
+// ======================================================
 // ImageSource
-// ============================================================
+// ======================================================
 
 wxImage anet::ImageSource::Render(int width, int height) const
 {
@@ -41,9 +41,9 @@ void anet::ImageSource::SavePng(const std::string& filename, int width, int heig
 }
 
 
-// ============================================================
+// ======================================================
 // ImageProviderFactory
-// ============================================================
+// ======================================================
 
 static anet::HeatMapFlags ToFlag(const std::string& flag_str)
 {
@@ -348,9 +348,9 @@ static std::shared_ptr<Conv2dVisualizationObserver> MakeConv2dVisualizationObser
 }
 
 
-// ============================================================
+// ======================================================
 // Conv2dVisualizer
-// ============================================================
+// ======================================================
 
 // モノクロ (グレースケール)
 void ValueToRGB_Gray(float norm, unsigned char& r, unsigned char& g, unsigned char& b)
@@ -657,9 +657,10 @@ ImageProviderBundle ImageProviderFactory::CreateImageProvider(const std::string&
 	return {};
 }
 
-// ============================================================
+
+// ======================================================
 // ImageProviderManager
-// ============================================================
+// ======================================================
 
 ImageProviderManager::ImageProviderManager(const EnvSpec& env_spec, std::shared_ptr<Notifier> notifier)
 	: env_spec_(env_spec), notifier_(notifier)

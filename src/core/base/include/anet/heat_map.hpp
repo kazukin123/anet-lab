@@ -13,9 +13,9 @@
 namespace anet {
 
 
-    // ============================================================
+    // ======================================================
     // HeatMapConfig
-    // ============================================================
+    // ======================================================
 
     enum HeatMapFlags : uint32_t {
         HM_None = 0,
@@ -42,9 +42,9 @@ namespace anet {
     };
 
 
-    // ============================================================
+    // ======================================================
     // HeatMap : 任意 (x,y,value) の散布を2Dヒートマップ化
-    // ============================================================
+    // ======================================================
 
     class HeatMap : public ImageSource {
     public:
@@ -57,11 +57,12 @@ namespace anet {
         void AddData(float x, float y, float value);
         void AddDataBatch(const std::vector<float>& xv, const std::vector<float>& yv, const std::vector<float>& vv);
         void SetGridValues(const float* values, int width, int height);
+
         void Reset() override;
         wxImage RenderRaw() const override;
     protected:
         struct Sample { float x, y, value; };
-
+    protected:
         int width_, height_;
         float x_min_, x_max_, y_min_, y_max_;
         float value_min_, value_max_;
@@ -74,7 +75,7 @@ namespace anet {
         bool is_fixed_ = false;
 
         mutable std::mutex mtx_;
-
+    protected:
         void UpdateMinMax_(float value) {
             value_min_ = std::min(value_min_, value);
             value_max_ = std::max(value_max_, value);
@@ -101,6 +102,7 @@ namespace anet {
 
         void AddData(float in, float out);
         void NextFrame();
+
         void Reset() override;
         wxImage RenderRaw() const override;
 
@@ -112,29 +114,31 @@ namespace anet {
             value_max_ = max;
         }
     private:
+        void Scroll_();
+        void EraseCol_(int x_col);
+    private:
         const TimeFrameMode mode_;
         int cur_frame_;
         int total_frames_;
         int max_frames_;
         float smoothed_scale_x_;
-
-        void Scroll_();
-        void EraseCol_(int x_col);
     };
 
 
-    // ============================================================
+    // ======================================================
     // Histgram : 静的1Dヒストグラム
-    // ============================================================
+    // ======================================================
+
     class Histgram : public ImageSource {
     public:
         Histgram(int bins, float min_val, float max_val, int width = 256, int height = 128);
+
         std::string GetImageSubType() const override { return "histgram"; }
 
         void AddData(float value);
+
         void Reset() override;
         wxImage RenderRaw() const override;
-
     private:
         int bins_;
         int width_, height_;
@@ -161,6 +165,7 @@ namespace anet {
 
         void AddBatch(const std::vector<float>& values);
         void NextFrame();
+
         void Reset() override;
         wxImage RenderRaw() const override;
 
@@ -172,6 +177,11 @@ namespace anet {
     private:
         void RebuildFromRaw();
         void AppendCurrentFrameOnly();
+    private:
+        // 値→bin の写像
+        int MapToBin_(float v) const;
+        int MapToBinLinear_(float v) const;
+        int MapToBinLogAxis_(float v) const;
     private:
         std::vector<std::vector<float>> frames_raw_;   ///< 全フレームの生データ
         std::vector<float> cur_raw_;                  ///< 今フレームの生データ
@@ -190,17 +200,13 @@ namespace anet {
 
         // フレーム内カウントバッファ
         std::vector<float> buffer_;
-
-        // 値→bin の写像
-        int MapToBin_(float v) const;
-        int MapToBinLinear_(float v) const;
-        int MapToBinLogAxis_(float v) const;
     };
 
 
-    // ============================================================
+    // ======================================================
     // SweepedHeatMap : (x,y) 全域をスイープして値評価
-    // ============================================================
+    // ======================================================
+
     class SweepedHeatMap : public ImageSource {
     public:
         SweepedHeatMap(int width, int height, float x_min, float x_max,
@@ -209,10 +215,11 @@ namespace anet {
         std::string GetImageSubType() const override { return "sweeped_map"; }
 
         void Evaluate(const std::function<float(float, float)>& func);
+
         wxImage RenderRaw() const override;
         void Reset() override;
-        void SetValues(const torch::Tensor& grid);
 
+        void SetValues(const torch::Tensor& grid);
     private:
         int width_, height_;
         float x_min_, x_max_, y_min_, y_max_;

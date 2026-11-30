@@ -26,8 +26,17 @@
 
 namespace anet::rl::dqn {
 
+    // ======================================================
+    // ステップ診断
+    // ======================================================
+
     std::unique_ptr<AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const LearnerConfig& config,
         int64_t num_lanes, std::function<torch::Tensor(const torch::Tensor&)> scale_reward, bool needs_step_priority = true);
+
+
+    // ======================================================
+    // DqnComponentAssembler
+    // ======================================================
 
     class DqnComponentAssembler {
     public:
@@ -35,7 +44,7 @@ namespace anet::rl::dqn {
         static constexpr char kStepApproxPriorityKey[] = "approx_priority";
         static constexpr char kStepQSaKey[] = "q_sa";
         static constexpr char kStepStateValueKey[] = "state_value";
-
+    public:
         static std::shared_ptr<anet::nn::NetworkHeadFactory> CreateHeadFactory(
             const std::string& quantile_mode, bool dueling, int64_t num_actions, int num_quantiles,
             const anet::nn::WeightInitConfig& init,

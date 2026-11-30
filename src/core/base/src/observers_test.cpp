@@ -26,6 +26,11 @@ namespace {
 
 namespace rl = anet::rl;
 
+
+// ======================================================
+// Observer のテスト環境
+// ======================================================
+
 constexpr const char* kVectorKey = rl::ObsKeys::kVector;
 
 bool ContainsText(const std::string& text, const std::string& pattern)
@@ -109,13 +114,11 @@ public:
         , num_envs_(static_cast<int>(rewards.size()))
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     static uint32_t CountEpisodeEnds(const std::vector<bool>& done, const std::vector<bool>& truncated)
     {
@@ -125,7 +128,7 @@ private:
         }
         return count;
     }
-
+private:
     int num_envs_ = 0;
 };
 
@@ -139,13 +142,11 @@ public:
         , num_envs_(static_cast<int>(num_envs))
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int num_envs_ = 0;
 };
@@ -176,17 +177,18 @@ public:
             std::vector<bool>(static_cast<size_t>(batch_spec_.num_envs), false),
             std::vector<bool>(static_cast<size_t>(batch_spec_.num_envs), false));
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         scalar_query_count_++;
         if (key == "mean.env_score") return env_score_;
         return std::nullopt;
     }
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
+public:
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     float env_score_ = 0.0f;
@@ -201,14 +203,12 @@ public:
         , score_(score)
     {
     }
-
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "action_info_score") return score_;
         return BatchActionInfo::GetScalar(key, index);
     }
-
 private:
     float score_ = 0.0f;
 };
@@ -241,7 +241,6 @@ public:
     }
 
     void Sync() override {}
-
 private:
     int64_t num_envs_ = 1;
     bool use_action_info_scalar_ = false;
@@ -273,9 +272,8 @@ public:
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
         const std::string&, int64_t = -1) const override { return std::nullopt; }
-
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
-
 private:
     std::unordered_map<std::string, float> scalars_;
     mutable int scalar_query_count_ = 0;
@@ -313,17 +311,18 @@ public:
     torch::Device GetDevice() const override { return torch::Device(torch::kCPU); }
 
     void SetAgentScore(float value) { agent_score_ = value; }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         scalar_query_count_++;
         if (key == "agent_score") return agent_score_;
         return std::nullopt;
     }
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
+public:
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     float agent_score_ = 0.0f;
     bool use_action_info_scalar_ = false;
@@ -345,34 +344,36 @@ public:
 
     rl::StepCounts DoStep(const anet::rl::MakeActionOptions& options = {}) override { return step_counts_; }
     void Shutdown() override {}
-
     void SetScalar(std::string key, float value)
     {
         scalar_key_ = std::move(key);
         scalar_value_ = value;
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         scalar_query_count_++;
         if (key == scalar_key_) return scalar_value_;
         return RunnerBase::GetScalar(key, index);
     }
-
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
-
     bool FireEpisodeEnd(
         std::shared_ptr<const rl::BatchStepResult> result,
         const rl::StepCounts& event_counts)
     {
         return AccumulateAndNotifyEpisodeEnd(shared_from_this(), result, event_counts);
     }
-
 private:
     std::string scalar_key_;
     float scalar_value_ = 0.0f;
     mutable int scalar_query_count_ = 0;
 };
+
+
+// ======================================================
+// エピソード通知の検査
+// ======================================================
 
 class CountingEpisodeEndObserver final : public rl::EpisodeEndObserver {
 public:
@@ -380,12 +381,11 @@ public:
     {
         events.push_back(event);
     }
-
     std::string ToString() const override
     {
         return "CountingEpisodeEndObserver";
     }
-
+public:
     std::vector<rl::EpisodeEndEvent> events;
 };
 
@@ -394,7 +394,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -429,7 +429,6 @@ public:
     {
         return 2;
     }
-
 private:
     int grid_w_ = 2;
     int grid_h_ = 2;
@@ -442,12 +441,10 @@ public:
         grid_w_ = width;
         grid_h_ = height;
     }
-
     std::pair<int, int> GetGridSize() const override
     {
         return { grid_w_, grid_h_ };
     }
-
     rl::ExtractResult Extract(
         const torch::Tensor& output,
         const std::unordered_set<std::string>&) override
@@ -458,9 +455,8 @@ public:
         result.grid = output.reshape({ -1 }).to(torch::kFloat32);
         return result;
     }
-
+public:
     torch::Tensor last_output;
-
 private:
     int grid_w_ = 2;
     int grid_h_ = 2;
@@ -1810,7 +1806,9 @@ TEST_CASE("Train trace reads keys in declaration order and preserves nonfinite f
     class ProbeEnv final : public TestBatchEnv {
     public:
         ProbeEnv() : TestBatchEnv("probe", 2) {}
+    public:
         mutable std::vector<std::pair<std::string, int64_t>> queries;
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const override
         {
             queries.emplace_back(key, lane);
