@@ -2147,3 +2147,4 @@
 2026-12-02 ingest docs/adr/0102-top-episode-row-losses-are-configured-per-concern.md blob:b6636e93f80873fc085e16925aa9ac79cdd3a3e3 → docs/wiki/summary/adr/0102-top-episode-row-losses-are-configured-per-concern_summary.md, docs/wiki/concepts/methods/self_imitation.md
 2026-12-02 lint rev:1016c6b424cfa7a48ad700a2402bd8f6b324a9b2 承認された3資料の更新を照合。上位記憶の目標と損失を独立に選ぶ決定を反映 → docs/wiki/concepts/methods/self_imitation.md
 2026-12-02 fix 同じ観測履歴で記憶の行動が分かれる場合の margin 損失について未検証の見立てを追加 → docs/wiki/concepts/methods/self_imitation.md
+2026-12-02 writeback docs/memo/0216_top_episode_sail_form_10rfd.md blob:37980c1f1ec2fcee33b89ec9f0d26c80fb07c9b0 → docs/wiki/summary/rfd/0216_top_episode_sail_form_10rfd_summary.md, docs/wiki/concepts/framework/324_dqn.md（グリルを終えた最終本文と照合した。レビューの直しは受入の確かめ方と移行対象の割り振りで、サマリの中身は変わらない。324_dqn の案 B の再開条件を本文に合わせた）

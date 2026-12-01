@@ -1,7 +1,7 @@
 ---
 id: issue-20261129-fea3ad
 title: 上位エピソード記憶の下限の損失（lower_bound・lower_bound_td）が Munchausen と組めず構築時に止まるので、組める形（SAIL の形など）を足す
-status: 未着手
+status: 調査中
 raised: 2026-11-29
 phase: その他
 scope: DQN 系の Learner（上位エピソード記憶の下限の損失、Munchausen の目標、設定の検査 LearnerConfig::ValidateTopEpisodeLearning）
@@ -65,3 +65,7 @@ tags: []
 - 2026-12-02 Montezuma の Trace の分析: 開発者が、記憶の行動を選ばせる形（行動の差を作る形）を SAIL の形で進めると決めた。候補（どれも未検証）: (a) 上の 2 の SAIL の形を上位エピソード記憶の行だけに掛ける。(b) 論文どおり Replay の全行に掛ける（各遷移に収益 G を持たせ、報酬を r ＋ α(max(G, Q⁻(s,a)) − max_b Q⁻(s,b)) に書き換える。α 0.9、足す項は [−1, 1] に切る。[SIL のサーベイ](../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md) の §2.5）。Advantage Learning の部分が記憶の道の外の同点にも効くが、すべての目標が変わるので比べる土台が変わり、Munchausen と役割が重なる。Advantage Learning は、最適でない行動の Q だけを下げて行動の差を広げ、時間刻みの細かい系で特に大事とされる（[Bellemare ら 2016 の解説](../../../reports/paper/bellemare2016_increasing_action_gap_paper_2026-10-03.md)）。(c) 比べる案として、記憶の行に DQfD の型の幅つき損（記憶の行動を、ほかのどの行動より幅 m だけ上にする）を掛ける。人の手本での事例で、自分の上位エピソードでの事例は確かめていない。根拠に引く事実: Montezuma の RND β 0.01・Munchausen 有効の Run（`rnd_b001`）は、20.2〜29.2M の Greedy 160 ゲームのうち 106 本（66%）が 500 点だった（[実験記録](../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md) の 220 行）。Advantage Learning に近い項だけでは止まり方が直らない見込みがあり、SAIL のうち収益の高い行動を減点から外す部分が効くかが要点になる。記憶に何を残すか（[issue-20261130-eb5240](issue-20261130-eb5240.md)）は、記憶の道を強める分だけ大事になるので、一緒に決める。
 
 ## 対応内容
+
+## 備考
+
+- 2026-12-02 状態を `未着手` から `調査中` へ変更。工程の出来事による（RFD0216 のグリルを始めた）。
