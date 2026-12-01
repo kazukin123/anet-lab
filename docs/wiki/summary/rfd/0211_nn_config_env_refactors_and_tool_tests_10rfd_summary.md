@@ -11,13 +11,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 # NN・設定・Env 個別の挙動を変えない整理と道具のテストの案
 
 ## 元の材料
 
-[RFD0211　NN と設定の部品・Env 個別の、挙動を変えない整理と、道具のテストの追加](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) blob:f78f1479cb45d1d68acb1b7a9d5a737a7d0181d5
+[RFD0211　NN と設定の部品・Env 個別の、挙動を変えない整理と、道具のテストの追加](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) blob:f3354bbb00429b749803c68d223c92d82ad89d7d
 
 ## 要点
 
@@ -27,6 +27,7 @@ updated: 2026-11-30
 - 挙動は変えない。外から見える違いは、`shared_ptr` で持たない `LunarLanderEnv` の Reset と Step が止まらなくなることだけである。
 - 公開ヘッダの変更は、`Config` に「設定キー自体か配下が書かれているか」を答える protected の口を 1 つ足すことだけである。
 - 振る舞いが変わらないことは、RFD0103 の検証資材の 6 構成に SN の 2 構成を足した 8 構成の短い Run で、時間と資源を除く全 scalar を前後で比べて確かめる。速さは Release の交互の測定で確かめる。
+- 重みは source の登録順で照合し、後続の名前が欠けてもそれまでの即時コピー結果を保つ。DropMerge の行動方式別の比較や Viewer の Reload、BTR 変換は個別の検証資材で確かめる。
 
 ## 内容
 

@@ -13,13 +13,13 @@ concepts:
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 # 監査で見つかった基盤・道具・Metrics Viewer の不具合と小さな整理 10 件の案
 
 ## 元の材料
 
-[RFD0214　監査で見つかった基盤・道具・Metrics Viewer の不具合と小さな整理 10 件（空白の判定、JSON の空のオブジェクト、転送先のログのパス、補助ファイルの書き込みの失敗、NN の同名の入力と branch、Optuna の試行の終端とメトリクスの開き方、Viewer の統計と同値の極値、設計 200 の構築の手順）](../../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) blob:f5d7bd3894b5ad281b6fab905a15110cca848df7
+[RFD0214　監査で見つかった基盤・道具・Metrics Viewer の不具合と小さな整理 10 件（空白の判定、JSON の空のオブジェクト、転送先のログのパス、補助ファイルの書き込みの失敗、NN の同名の入力と branch、Optuna の試行の終端とメトリクスの開き方、Viewer の統計と同値の極値、設計 200 の構築の手順）](../../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) blob:7d79565e87c70f83fb4dc9b650ea96b6b66870b9
 
 ## 要点
 
@@ -29,6 +29,7 @@ updated: 2026-12-01
 - 変わる挙動は §5.1 の表の 9 行に限る。出荷している設定の Run の結果は変えず、Network の入力と同名の branch は出荷している設定に無い。
 - 範囲外に置いたものは、NN の設定の読み取りの同じ種類の符号の扱い、同名の branch を構築時に止めることと body output の参照元、通常の通知の文字列の変換、画像の tag の衝突、`run-study` の探索空間、Viewer の step の端と LOD の平均の計算である。起票の候補として未決表に残した。
 - 挙動が変わらないことは、RFD0103 の検証資材の 6 構成で、全 scalar・定義の記録・WARN と ERROR の行・個別の JSON と設定と DOT を前後で比べて確かめる。毎 forward の bind の読み取りは、Release の交互の実行で速さを比べる。
+- `run-trial` は不正な `--nhead` と固定した `d_model` との不整合を試行作成前に検査する。補助ログは書き出し後の flush までを検査し、同じ種類・タグの失敗を一度だけ知らせる。
 
 ## 内容
 

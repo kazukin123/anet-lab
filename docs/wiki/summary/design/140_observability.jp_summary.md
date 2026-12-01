@@ -9,13 +9,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 可観測性
 
 ## 元の材料
 
-[可観測性](../../../design/140_observability.jp.md) blob:8253b800db44f69798dabec409dd25c6cc742494
+[可観測性](../../../design/140_observability.jp.md) blob:0f9564e7ac8792652d41a5a0bfa0384f8468f9ca
 
 ## 要点
 
@@ -24,6 +24,7 @@ updated: 2026-11-28
 - 個体単位の trace と集約した scalar は、観測対象と記録のタイミングが異なる。
 - Evaluation Trace では、遷移の成立と後から届く採点結果の対応を保つ。
 - 画像メモリの寿命と終了時の出力確定を管理し、計測にかかる費用は学習の性能と分けて読む。
+- 構築時の `WireMetrics` が購読先を接続する。設定・JSON・DOT の個別ファイルへの書き込みに失敗したときは、種類とタグごとに Run 中に一度 WARN を出す。
 
 ## 内容
 

@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 321_agent_core
 description: Agent、Actor、Learnerの生成・行動・更新と、Agentが所有するResource、更新部品が所有するStateの境界を扱う。
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 # 321 Agent 共通基盤
 
@@ -106,9 +106,13 @@ updated: 2026-11-29
 - 2026-11-25: DQNのActorが、実行器の代わりに行動選択用のForwarderを持ち、episodeの開始の印を入力の鍵（`episode_start`）で渡すようにした。Learnerは、ReplayBufferを作ったあとに、ReplayBufferが答えた束のspecを渡してSample用のForwarderを作る（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.1 D1・§5.2 D14・§6.5）。
 - 2026-11-25: 行ごとのlogitsから作る離散行動の分布`CategoricalDistribution`（抽選、確率が最大の行動、log確率、entropy、全行動の確率とlog確率。機能グループ`distribution`）を足した（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§6.1・§7.1）。
 - 2026-11-28: DQN 系の共有部品で、Learner の設定検証と学習進行 State の責務をそろえ、未成立の UQE 診断を修正した（出典: [RFD0207](../../../memo/0207_dqn_small_fixes_and_refactors_10rfd.md)、§4・§5・§6）
+- 2026-11-29 通常の Replay と上位用の Replay を混合し、束に抽選元を残す。先読みは混合の外側に一つ置く（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§9）。
+- 2026-12-01 観測参照の base と subkey の切り分けを共有する（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
 
 ## 選ばなかった形
 
+- subkey が空のときの扱いや dtype の統一は経路ごとの挙動を変えるため採らなかった（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
+- Replay 内部に専用の区画を作る案は、抽選・診断・優先度更新の各経路で除外分岐を要するため退けた（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§9）。
 - ImageClsのTrain Actorにも遅延snapshotを適用する形 — 不採用: episodeを持たず、shared networkの即時反映を維持する（出典: [RFD0036](../../../memo/done/0036_train_actor_periodic_snapshot_10rfd.md)、対象範囲）。
 - ObservationPipelineクラスと専用ファイル・テストの追加 — 範囲外: 固定3段の観測加工はActor本体で満たせ、段の要件が揃う前のクラス化は作り直しになる。再開条件: 段の要件が揃う後続RFDで導入する。（出典: [RFD0083](../../../memo/done/0083_action_context_retire_10rfd.md)、複雑さ監査）。→ RFD0161 で、クラス1つではなく、Forwarderの並びとして採用（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.4 D25・§6.6）。
 - 独立した公開NoisyLinearブロック型 — 不採用: 既存LinearとHead最終射影へ対応する形を採る（出典: [RFD0084](../../../memo/done/0084_noisynet_10rfd.md)、§4.1）。
@@ -209,6 +213,8 @@ updated: 2026-11-29
 
 ## 変えるときの条件
 
+- 観測を読む経路ごとに、空の subkey、見つからないキー、返される dtype を確認する（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
+- 各行のキーを抽選元へ戻せること、採用後のコピーと次の抽選の順序を確認する（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§9）。
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
 
 - 明示的なActor::Syncは呼出時の強制同期として維持する。shared既定ではaction forward回数と保存形式を保つ（出典: [RFD0036](../../../memo/done/0036_train_actor_periodic_snapshot_10rfd.md)、目的）。
@@ -353,7 +359,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261125-0e98cb](../../../management/issues/issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
 | [issue-20261122-c1744a](../../../management/issues/issue-20261122-c1744a.md) | 対応中 | 2.6 | — | コード | RFD | 321_agent_core, 324_dqn | 学習基盤 | 機能改善 | [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) | 残件有り | RND と補助学習の設定キーが段階とモードの関係を表しておらず、warm-up の 1 つの件数が 2 つの待ちを束ねていて、設計文書 212 から設定と動きを引きにくい |
 | [issue-20261125-5cef87](../../../management/issues/issue-20261125-5cef87.md) | 対応中 | 2.2 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | 価値の分解の目標値（MakeDecomposedTargets）が、RFD0125 で 1 か所にした Munchausen の評価と hard target の行動選択を写し、分布ごとの違いを quantile_mode の分岐で書いている |
-| [issue-20261201-14fade](../../../management/issues/issue-20261201-14fade.md) | 未着手 | 6.5 | — | コード | 監査 | 321_agent_core, 326_ppo | アルゴリズム | 不具合 | — | 未確認 | 確率0の行動を含むと PPO のエントロピー勾配が NaN になる |
+| [issue-20261201-14fade](../../../management/issues/issue-20261201-14fade.md) | 未着手 | 6.5 | — | コード | 監査 | 321_agent_core, 326_ppo | アルゴリズム | 不具合 | — | 残件有り | 確率0の行動を含むと PPO のエントロピー勾配が NaN になる |
 | [issue-20261123-6b991d](../../../management/issues/issue-20261123-6b991d.md) | 未着手 | 4.0 | — | 文書 | 監査 | 311_dev_tools, 321_agent_core | 開発 | 調査 | — | 残件有り | 状態が中身と合わない課題が 3 件ある（対応中なのに実装計画も最近の作業も無い 23d185・52ffba、RFD が着手しないと書くのに未着手の 6f6c73） |
 | [issue-20261125-fe014b](../../../management/issues/issue-20261125-fe014b.md) | 未着手 | 4.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の行動選択の診断（extrinsic_q_gap など）が、IQN の UQE では平均の Q ではなく risk の τ（全分布の問い合わせがあれば risk と全範囲を混ぜた τ）の平均で作られる |
 | [issue-20261125-3cb74a](../../../management/issues/issue-20261125-3cb74a.md) | 未着手 | 3.5 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の split（feature_gradient=split）で勾配ノイズの指標を購読すると、内的の Head の state が外的の optimizer に無いため Adam 版が常に未成立になり、ERROR も WARN も無く tag が欠ける |

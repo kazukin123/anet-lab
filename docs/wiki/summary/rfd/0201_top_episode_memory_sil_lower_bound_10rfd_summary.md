@@ -9,23 +9,24 @@ concepts:
   - "[[docs/wiki/concepts/methods/prioritized_replay.md|優先度付き経験再生（PER）]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 # 上位エピソード記憶と SIL の下限の損失
 
 ## 元の材料
 
-[RFD0201　上位エピソード記憶と SIL の下限の損失](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) blob:8e82d6a2a8be0eebcc613662ffc3ae71a48aa8eb
+[RFD0201　上位エピソード記憶と SIL の下限の損失](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) blob:19fa21a5818f30282e27bdc5e246da7fef3acd4d
 
 ## 要点
 
-- 2026-11-29 のグリルで暫定の印を外し、再レビューを経て 22 件の決定（D1〜D22）を置いた。実装はまだである。
+- 2026-11-29 のグリルで暫定の印を外し、再レビューを経て 22 件の決定（D1〜D22）を置いた。実装と再測定の記録は設計216の第5章にある。
 - Montezuma の n-step 10 の 9 本中 8 本が部屋 23 の高い報酬を経験したが、Greedy がその道に定着したのは、学習側に数千本出た 2 本だけだった。
 - 報酬の和が上位のエピソードを、Replay 本体とは別の「上位エピソード記憶」に持ち続け、そこから引いた遷移の外的の Q を、実際に得た割引収益で下から引き上げる。
 - 上位エピソード記憶は 2 つ目の Replay として作り、混ぜる包みが Replay 本体の束と 1 つにつなぐ。Replay 本体の中には持たない。
 - 上位エピソード記憶から来た行に掛ける損失は、下限だけ・下限と通常の損失・通常の損失だけ、の 3 つの組を設定で切り替える。
 - 完走した 26 本の集計では、部屋 23 のゲームのうち lane 窓より長いのは 0.5% だが、定着しなかった Run の数本に偏る。報酬が出た位置は未確認。採用行と終端行を照合し、コピー範囲から外れた正味の報酬を調べる。
 - 優先度つきの抽選、成果に応じて引く件数を動かす形、Replay 本体の遷移への下限、checkpoint への保存、PPO 系からの利用は、入れないものに回した。
+- 真の終端に達した n-step 遷移では次観測の値だけを比較から外す。打ち切りだけの遷移はリセット前の次観測まで元の Replay と照合する。
 
 ## 内容
 

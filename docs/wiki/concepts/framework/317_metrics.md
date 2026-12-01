@@ -9,7 +9,7 @@ aliases:
   - SweepedHeatMap
   - wxImage
 description: eventからscalar、trace、画像、動画、GraphVizとartifactへ変換し、値の取得と保存の境界をまとめる。
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 317 可視化・メトリクス
 
@@ -44,9 +44,11 @@ updated: 2026-11-28
 - 2026-11-23: テストのタグで使う文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にそろえた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D12・§9.6）
 - 2026-11-28 — Observer の記録フローと trace の座標を設計文書に追記した。（出典: [RFD0205](../../../memo/0205_design_doc_and_glossary_alignment_10rfd.md)、§1.2）
 - 2026-11-28 — 数値属性を読み切り、値が不正なメトリクス設定を構築時に拒否するようにした。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§5.2）
+- 2026-12-01 メトリクス宣言の字句分類を共有し、Evaluation Trace の列の種類を解決時に確定する（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§5.2・§7）。
 
 ## 選ばなかった形
 
+- graph の未知の語や既定の間隔を scalar・trace に合わせる案は、受理する宣言を変えるため保留した（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§5.2・§7）。
 - graph 宣言の字句解析を scalar・trace と共通化する形 — 範囲外。受け付ける語が変わりうるため、数の読み取りの修正から分けた。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§1.3）
 
 - HeatMap派生の描画処理の統合と、画像処理全体の確保・入力検証の一括変更 — 範囲外: 画像の4経路の不具合修正とは別の関心。再開条件: 描画の重複整理、または別の具体的な不具合を修正対象に選んだとき（出典: [RFD0115](../../../memo/0115_heatmap_image_ownership_and_dropmerge_noop_penalty_10rfd.md)、§1.3）。
@@ -74,6 +76,7 @@ updated: 2026-11-28
 
 ## 変えるときの条件
 
+- graph の語の優先順と、既存の probe が値を取れないときの WARN 回数を確かめる（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§5.2・§7）。
 - 数値属性を読むときは値の全体を変換し、空値、余分な文字、型の範囲外を構築時に検出する。失敗時に設定キー、宣言、属性名、値を示す。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§5.2・§7）
 
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。

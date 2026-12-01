@@ -11,13 +11,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # ANET フレームワーク全体概要
 
 ## 元の材料
 
-[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:c9a07de2edfea794701b26542623e95224a4e952
+[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:a4a32d9002fa43c5fce284ac644110e39a0b4f52
 
 ## 要点
 
@@ -27,6 +27,7 @@ updated: 2026-11-28
 - Agent、Env、Network の追加は公開の拡張点を通し、設定から実装を構築する。
 - 具象 Agent には DQN 系、PPO 系、MuZero 試作、ImageCls がある。PPO 系は方策を直接学び、Replay を使わずに rollout をためて学ぶ。
 - Run の設定と出力を Run ディレクトリに集め、Runner の画面と事後の分析ツールから参照する。
+- Learner が Replay を構築する。上位エピソード記憶では `EpisodeLaneController` がコピーを受け持ち、`CreateMixedReplayBuffer` が抽選件数と Push の受け先をまとめる。
 
 ## 内容
 

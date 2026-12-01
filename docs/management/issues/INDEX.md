@@ -22,8 +22,11 @@
 | [issue-20261201-5f3ca7](issue-20261201-5f3ca7.md) | 未着手 | 7.0 | — | コード | 監査 | 312_util, 316_config | 基盤 | 不具合 | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | TrimCopy が UTF-8 の非 ASCII バイトを負の値のまま空白判定へ渡す |
 | [issue-20261201-9f029d](issue-20261201-9f029d.md) | 未着手 | 7.0 | — | コード | 監査 | 312_util, 317_metrics | 基盤 | 不具合 | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | JSON の数値を丸めると空のオブジェクトが null として記録される |
 | [issue-20261201-a75f81](issue-20261201-a75f81.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 314_tensor | 学習基盤 | 不整合 | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | 設計200の日英版が廃止済みの MakeNetworkInputSpec を案内している |
-| [issue-20261201-14fade](issue-20261201-14fade.md) | 未着手 | 6.5 | — | コード | 監査 | 321_agent_core, 326_ppo | アルゴリズム | 不具合 | — | 未確認 | 確率0の行動を含むと PPO のエントロピー勾配が NaN になる |
+| [issue-20261202-255bf8](issue-20261202-255bf8.md) | 未着手 | 7.0 | — | 文書 | 監査 | 318_rl_core | アルゴリズム | 不整合 | — | 未確認 | 設計115で GAE の λ=1 の説明に rollout 末尾の価値が抜けている |
+| [issue-20261201-14fade](issue-20261201-14fade.md) | 未着手 | 6.5 | — | コード | 監査 | 321_agent_core, 326_ppo | アルゴリズム | 不具合 | — | 残件有り | 確率0の行動を含むと PPO のエントロピー勾配が NaN になる |
 | [issue-20261201-fe9b95](issue-20261201-fe9b95.md) | 未着手 | 6.0 | — | コード | 監査 | 110_runner_app, 319_gui | UI | 不具合 | — | 未確認 | Runner の Close 後に予約済みのレイアウト処理が AUI 管理解除済みの frame に届く |
+| [issue-20261202-2c105c](issue-20261202-2c105c.md) | 未着手 | 6.0 | — | 文書 | 監査 | 326_ppo | アルゴリズム | 不整合 | — | 未確認 | 設計230で CPU 上のキーだけを購読した場合の device 統計の扱いが分からない |
+| [issue-20261202-6fcfdc](issue-20261202-6fcfdc.md) | 未着手 | 6.0 | — | コード | 監査 | 326_ppo | アルゴリズム | 不具合 | — | 残件有り | PPO の行動別メトリクスが負号付きのゼロを行動0のキーとして受け付ける |
 | [issue-20261123-abb245](issue-20261123-abb245.md) | 未着手 | 5.0 | — | ハーネス | 監査 | — | 開発 | 機能改善 | — | 判定不能 | docs/StampFly.md（約 100 KB）が 2026-08-23 から 3 か月、Git に追跡されないまま作業ツリーで書き足されている |
 | [issue-20261201-72b2db](issue-20261201-72b2db.md) | 未着手 | 5.0 | — | コード | 監査 | 325_muzero | アルゴリズム | 不具合 | [RFD0215](../../memo/0215_muzero_audit_fixes_10rfd.md) | 未確認 | MuZero で探索回数を0にすると総和0の方策ターゲットが学習に渡る |
 | [issue-20261201-d413e6](issue-20261201-d413e6.md) | 未着手 | 5.0 | — | コード | 監査 | 325_muzero | アルゴリズム | 不具合 | [RFD0215](../../memo/0215_muzero_audit_fixes_10rfd.md) | 未確認 | MuZero の低温で訪問回数の累乗があふれ、方策ターゲットが NaN になる |
@@ -32,7 +35,7 @@
 | [issue-20261129-6aec52](issue-20261129-6aec52.md) | 未着手 | 4.3 | — | コード | RFD | 322_env_individual, 317_metrics | Env | 機能追加 | — | 残件有り | Atari のゲーム終端の値に、最後に報酬が出た step（last_reward_len）が無く、長いゲームのどこで報酬が出たかを測れない |
 | [issue-20261123-6b991d](issue-20261123-6b991d.md) | 未着手 | 4.0 | — | 文書 | 監査 | 311_dev_tools, 321_agent_core | 開発 | 調査 | — | 残件有り | 状態が中身と合わない課題が 3 件ある（対応中なのに実装計画も最近の作業も無い 23d185・52ffba、RFD が着手しないと書くのに未着手の 6f6c73） |
 | [issue-20261125-fe014b](issue-20261125-fe014b.md) | 未着手 | 4.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の行動選択の診断（extrinsic_q_gap など）が、IQN の UQE では平均の Q ではなく risk の τ（全分布の問い合わせがあれば risk と全範囲を混ぜた τ）の平均で作られる |
-| [issue-20261201-254e13](issue-20261201-254e13.md) | 未着手 | 4.0 | — | コード | 監査 | 315_nn, 324_dqn, 325_muzero, 326_ppo | 学習基盤 | リファクタリング | — | 未確認 | NN 構造図の同じ8設定を4つの Agent がそれぞれ列挙して読む |
+| [issue-20261201-254e13](issue-20261201-254e13.md) | 未着手 | 4.0 | — | コード | 監査 | 315_nn, 324_dqn, 325_muzero, 326_ppo | 学習基盤 | リファクタリング | — | 残件有り | NN 構造図の同じ8設定を4つの Agent がそれぞれ列挙して読む |
 | [issue-20261201-ca50b8](issue-20261201-ca50b8.md) | 未着手 | 4.0 | — | コード | 監査 | 325_muzero | アルゴリズム | リファクタリング | [RFD0215](../../memo/0215_muzero_audit_fixes_10rfd.md) | 未確認 | MuZero の探索で訪問回数と割引した価値の逆伝播を確かめるテストがない |
 | [issue-20261123-b73a41](issue-20261123-b73a41.md) | 未着手 | 3.7 | — | ハーネス | 監査 | — | 開発 | 機能改善 | — | 残件有り | 実験記録の本文に名前の出る学習 Run のうち、実効 config が複製されていないものがある（KFM の RND 誤差の記録で 13 本、LunarLander の TempoRL の記録で 12 本ほか） |
 | [issue-20261201-064883](issue-20261201-064883.md) | 未着手 | 3.7 | — | コード | 監査 | 315_nn | 学習基盤 | 不具合 | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | NN 入力と branch が同名のとき通常 Forward と部分 Forward の参照元が異なる |
@@ -46,6 +49,7 @@
 | [issue-20261201-a50734](issue-20261201-a50734.md) | 未着手 | 3.5 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | Optuna が Run のメトリクスを raw と gzip から選んで開く処理を別に持つ |
 | [issue-20261201-a79486](issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 未確認 | Env 別の設定記録で浮動小数点数の有効桁が失われる |
 | [issue-20261201-b30f2f](issue-20261201-b30f2f.md) | 未着手 | 3.5 | — | コード | 監査 | 312_util, 110_runner_app | 開発 | 不具合 | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | Windows の非 ASCII workspace で標準出力の転送先ログだけがコードページに依存する |
+| [issue-20261202-ac0073](issue-20261202-ac0073.md) | 未着手 | 3.5 | — | コード | 監査 | 326_ppo | アルゴリズム | リファクタリング | — | 残件有り | PPO の統計キーと値の対応が別々の配列の並び順で決まる |
 | [issue-20261115-e5a0eb](issue-20261115-e5a0eb.md) | 未着手 | 3.4 | — | コード | RFD | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 性能改善 | — | 残件有り | 可塑性メトリクスの計算が、500 learn step ごとにメインスレッドで約 2 秒走り、その間は学習が止まる |
 | [issue-20261103-1beaf9](issue-20261103-1beaf9.md) | 未着手 | 3.3 | — | コード | 監査 | 318_rl_core | 学習基盤 | 不具合 | — | 残件有り | PipelineTrainRunnerのイベントで、経験と学習結果が1 stepずれた組になる |
 | [issue-20261123-c455b5](issue-20261123-c455b5.md) | 未着手 | 3.3 | — | コード | 実装 | 311_dev_tools, 110_runner_app | 開発 | 不具合 | — | 残件有り | 既定のスイートの batchrun_fatal_error_handling_test が、前の Run の重みを読む段を持つキューを既定にした bat で、重みが無い段を失敗に数えて落ちる |
@@ -83,7 +87,7 @@
 | [issue-20261103-34d35d](issue-20261103-34d35d.md) | 未着手 | 2.3 | — | コード | RFD | 318_rl_core | 学習基盤 | 不具合 | [RFD0177](../../memo/0177_episode_end_read_semantics_10rfd.md) | 残件有り | `@episode_end` で読む値を、どの target でもそのエピソードの値にそろえる |
 | [issue-20261111-360278](issue-20261111-360278.md) | 未着手 | 2.3 | — | コード | 監査 | 110_runner_app | UI | リファクタリング | — | 残件有り | Runner のパネルに描画と表の写しがある（GL キャンバスへ画像を貼る一式が 2 パネルに同文、EvalTracePanel の行の探索 8 か所と再生ツールの並び 3 か所） |
 | [issue-20261113-b96b2c](issue-20261113-b96b2c.md) | 未着手 | 2.3 | — | コード | RFD | 324_dqn, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | 観測の正規化の統計が checkpoint に保存されず、統計を使う構成では checkpoint 引き継ぎのたびに 0 から始まる |
-| [issue-20261201-04e3b4](issue-20261201-04e3b4.md) | 未着手 | 2.3 | — | コード | 監査 | 326_ppo | アルゴリズム | リファクタリング | — | 未確認 | PPO の rollout 末尾で打ち切ると全 lane の次観測を2回 Forward する |
+| [issue-20261201-04e3b4](issue-20261201-04e3b4.md) | 未着手 | 2.3 | — | コード | 監査 | 326_ppo | アルゴリズム | リファクタリング | — | 残件有り | PPO の rollout 末尾で打ち切ると全 lane の次観測を2回 Forward する |
 | [issue-20261201-06f84b](issue-20261201-06f84b.md) | 未着手 | 2.3 | — | コード | 監査 | 318_rl_core, 324_dqn | 学習基盤 | リファクタリング | — | 未確認 | 上位エピソード記憶でコピーできる末尾の長さを Replay と呼び出し側が別々に決める |
 | [issue-20261201-9ab26a](issue-20261201-9ab26a.md) | 未着手 | 2.3 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | Metrics Viewer の全期間統計と範囲統計が平均・分散を別々に計算している |
 | [issue-20261201-bdf47c](issue-20261201-bdf47c.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 調査 | — | 未確認 | ブランチのマージで移動前の wiki へのリンクを探す範囲を絞れるか調べる |
@@ -155,7 +159,7 @@
 | [issue-20261116-cc5942](issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
 | [issue-20261128-29cd97](issue-20261128-29cd97.md) | 未着手 | 1.1 | — | コード | RFD | 314_tensor, 318_rl_core, 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | 直近の系列（観測・行動・報酬・開始の印）を並びの外のバッファに置き、Forwarder の部品がいつでも見る形になっておらず、フレーム積層と直前の行動の観測が系列を別々に持つ |
 | [issue-20261129-fea3ad](issue-20261129-fea3ad.md) | 未着手 | 1.1 | — | コード | その他 | 324_dqn | アルゴリズム | 機能追加 | [RFD0216](../../memo/0216_top_episode_sail_form_10rfd.md) | 残件有り | 上位エピソード記憶の下限の損失（lower_bound・lower_bound_td）が Munchausen と組めず構築時に止まるので、組める形（SAIL の形など）を足す |
-| [issue-20261201-582789](issue-20261201-582789.md) | 未着手 | 1.1 | — | 文書 | 監査 | 326_ppo, 318_rl_core | アルゴリズム | 調査 | [RFD0209](../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md) | 未確認 | PPO 系の暫定仕様を実装結果と照らして再グリルする |
+| [issue-20261201-582789](issue-20261201-582789.md) | 未着手 | 1.1 | — | 文書 | 監査 | 326_ppo, 318_rl_core | アルゴリズム | 調査 | [RFD0209](../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md) | 残件有り | PPO 系の暫定仕様を実装結果と照らして再グリルする |
 | [issue-20261103-6f6c73](issue-20261103-6f6c73.md) | 未着手 | 1.0 | — | コード | RFD | 321_agent_core | アルゴリズム | 機能追加 | [RFD0183](../../memo/0183_temporl_skip_followups_10rfd.md) | 残件有り | TempoRL の後続（長い j の不確かさ・閉ループの割り込み・全 k の一括学習） |
 | [issue-20261103-c16aab](issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 | [issue-20261105-f4b870](issue-20261105-f4b870.md) | 未着手 | 1.0 | — | コード | その他 | 311_dev_tools, 315_nn | アルゴリズム | 調査 | — | 判定不能 | LLM が NN の重みを直接読み書きする試み（Weight-Space Programming）を anet で試す |
@@ -198,7 +202,7 @@
 | [issue-20261103-578986](issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 182 / 待ち 11 / 保留 0 / 次版 0 / 解決 0
+着手できる 186 / 待ち 11 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 

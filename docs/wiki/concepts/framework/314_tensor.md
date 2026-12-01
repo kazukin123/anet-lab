@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 # 314 テンソル処理
 
@@ -61,9 +61,11 @@ updated: 2026-11-29
 - 2026-11-25: `forwarder.hpp` の公開の口を作り直し、実行するものを `Forwarder` の 1 つにして、並び（`ForwarderBuilder`）と部品は依頼ごとに Forwarder を作る側に限り、spec は依頼ごとに渡し、部品の種類は登録制にした。並びの決まりを外し、spec の宣言を変える部品 `SetSpec` を足し、図は作った Forwarder が答える形にした（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、題・§5.1 D1〜D10・§5.3 D19・§5.4 D22・D23）。
 - 2026-11-25: Forwarder の並びは、全 block の未読キーを確かめ、次に値の型と値域、最後に並びで使える Forward の種類との組み合わせを確かめる。外部の工場と部品にもこの順を適用する（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§6.3・§6.7）。
 - 2026-11-25: 方策ベースの学習の共通部品として、`LaneTimeTensorStore`に、たまっている範囲の全体を時刻×laneの形のまま複製せずに読む口（`GetAll`）を足した（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§6.1・§7.7）。
+- 2026-12-01 ProfiledValue の存在判定と scaler の変換・clip の共通部分を整理した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 
 ## 選ばなかった形
 
+- optional の読み取りを既定値ごと一本化する案は、呼び出し元ごとに初期値と下限が異なるため採らなかった（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 - 重ねる枚数とキーを ReplayBuffer と FrameStack の両方で設定する案は不採用。同じ入力の設定元が二つになり、双方の一致を保つ必要が生じる（出典: [ADR 0095](../../../adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md)、Considered Options）。
 
 - 低解像度動画をNVENC用にpaddingする形 — 先送り: 出力寸法と毎frame処理の複雑化に見合う実需要がない。再開条件: NVENCを強制維持する実需要が出たとき（出典: [RFD0025](../../../memo/done/0025_videolog_codec_auto_ffmpeg_guard_10rfd.md)、ゴール / 非ゴール）。
@@ -102,6 +104,7 @@ updated: 2026-11-29
 
 ## 変えるときの条件
 
+- 明示した値と配下の設定の有無を分け、呼び出し元の既定値と clip 無効時の診断値を保つ（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
 
 - H2DとLearner streamを安全につなぐeventのrecord/waitを維持し、性能改善のために消さない（出典: [RFD0020](../../../memo/done/0020_device_transfer_common_part_10rfd.md)、Context / Problem Statement）。

@@ -8,13 +8,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # Metrics Viewer
 
 ## 元の材料
 
-[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:f468bce7519636a35fb4b858171f50e94916e1d9
+[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:b1b60e7c094bef359a3303e5750015f23b2799fd
 
 ## 要点
 
@@ -23,6 +23,7 @@ updated: 2026-11-28
 - 複数の解像度と点数上限を使い、広い範囲の俯瞰と狭い範囲の詳細を同じ画面で切り替える。
 - サーバの取り込み状態とキャッシュ世代、ブラウザが保持する範囲を照合し、古い応答で新しい表示を上書きしない。
 - API は系列の取得、設定、タグセット、範囲統計などを分担し、workspace と Run の境界を保つ。
+- 取り込みと範囲集計は `ScalarStatsAccumulator` で統計量を同じ順序で更新する。LOD 保存と射影は `LodExtremeOrder` を使い、同じ極値を持つ点のうち序数が最小のものを選ぶ。
 
 ## 内容
 

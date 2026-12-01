@@ -7,7 +7,7 @@ aliases:
   - 範囲統計
   - Run比較
 description: MetricsマスタをRunごとのSQLiteキャッシュへ取り込み、range queryとブラウザ描画を通して長いRunを比較する。
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # Metrics Viewer
 
@@ -43,9 +43,11 @@ updated: 2026-11-28
 - 2026-11-22: 設定表はRunフォルダの`config/config_data.txt`を、UTF-8として読めないバイト列と`$include`を失敗とするほかはC++の`Properties::Load`と同じ行の規則で読む（出典: [ADR 0089](../../../adr/0089-run-config-table-reads-config-data-txt-by-framework-reader-rules.md)、本文）。
 - 2026-11-22: query channelの単位を、ブラウザタブと問い合わせの種類（グラフの描画、範囲統計）の組にした（出典: [ADR 0090](../../../adr/0090-query-channel-is-per-tab-and-query-kind.md)、本文）。
 - 2026-11-23: 文書の呼び名をRFDに改めるのに合わせ、テストが使う一時フォルダと検証の出力先の名前の旧い呼び名（`prdNNN`）をRFDの4桁の番号（`rfdNNNN`）へ改めた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§5.2・§6 D1・D9）。
+- 2026-12-01 BTR の変換、途中失敗した Optuna の試行、Viewer のキャッシュ・コピー・数列の符号化にテストを追加した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§6・§7）。
 
 ## 選ばなかった形
 
+- 容量やコピーを試すための製品用 API は増やさず、既存の呼び出し経路を使う（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§6・§7）。
 - 設計160の処理フローにも保存 LOD の集約数を明記する形 — 不採用。2 か所に同じ値を持つと片方の改訂で食い違うため。（出典: [RFD0188](../../../memo/0188_metrics_viewer_lod_documentation_consistency_10rfd.md)、§3 D2）
 
 - 任意factor設定・旧DB変換・新しい永続ストア — 不採用: 比較粒度の障害解消に不要で、マスタから再構築する既存の境界で足りる（出典: [RFD0089](../../../memo/done/0089_metricsviewer_comparison_resolution_10rfd.md)、複雑性監査）。
@@ -81,6 +83,7 @@ updated: 2026-11-28
 
 ## 変えるときの条件
 
+- 試験用の少量の入力で、出力形式・失敗時の状態・Reload 後の内容をそれぞれ確かめる（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§6・§7）。
 - 設計160では LOD の集約数を §2.2 にまとめる。§7.2 では完成した bucket だけを保存する契約を説明し、集約数の仕組みは設計210を引く。（出典: [RFD0188](../../../memo/0188_metrics_viewer_lod_documentation_consistency_10rfd.md)、§3 D2・§6）
 
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。

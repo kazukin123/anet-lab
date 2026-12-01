@@ -59,6 +59,7 @@
     "Forwarder の依頼": "Forwarder request",
     "Forward の種類": "forward kind",
     "stack 軸": "stack axis",
-    "値のスケール": "value scale"
+    "値のスケール": "value scale",
+    "PPO系エージェント": "PPO agents"
   }
 }

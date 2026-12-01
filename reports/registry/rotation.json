@@ -1,6 +1,6 @@
 {
   "_doc": "anet-audit の巡回状態。next_lens は次回の観点。scopes の last_seen は観点ごとの最終実施日。",
-  "next_lens": "refactor",
+  "next_lens": "test-gap",
   "scopes": [
     {
       "key": "318_rl_core",
@@ -165,7 +165,12 @@
     {
       "key": "326_ppo",
       "kind": "code",
-      "last_seen": {}
+      "last_seen": {
+        "refactor": "2026-12-02",
+        "defect": "2026-12-02",
+        "architecture": "2026-12-02",
+        "test-gap": "2026-12-02"
+      }
     },
     {
       "key": "docs/design/100_runtime_and_configuration.jp.md",
@@ -184,7 +189,9 @@
     {
       "key": "docs/design/115_on_policy_learning.jp.md",
       "kind": "doc",
-      "last_seen": {}
+      "last_seen": {
+        "drift": "2026-12-02"
+      }
     },
     {
       "key": "docs/design/120_environments.jp.md",
@@ -265,7 +272,9 @@
     {
       "key": "docs/design/230_ppo_agents.jp.md",
       "kind": "doc",
-      "last_seen": {}
+      "last_seen": {
+        "drift": "2026-12-02"
+      }
     },
     {
       "key": "CONTEXT.md",

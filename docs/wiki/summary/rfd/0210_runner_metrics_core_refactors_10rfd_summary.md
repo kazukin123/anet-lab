@@ -9,13 +9,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/320_env_core.md|320 Env 共通基盤]]"
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 # Runner・メトリクスの宣言・Env 基盤の、挙動を変えない整理 10 件の案
 
 ## 元の材料
 
-[RFD0210　Runner・メトリクスの宣言・Env 基盤の、挙動を変えない整理 10 件（設定の記録のファイル名、RunManager と EvalRunner の分割、episode group の対応、メトリクスの宣言の語と定義、Evaluation Trace の列、probe、観測のキー、テストの文字列）](../../../memo/0210_runner_metrics_core_refactors_10rfd.md) blob:7743fb84dd82b33cd4ad4b2aec380994ae36e730
+[RFD0210　Runner・メトリクスの宣言・Env 基盤の、挙動を変えない整理 10 件（設定の記録のファイル名、RunManager と EvalRunner の分割、episode group の対応、メトリクスの宣言の語と定義、Evaluation Trace の列、probe、観測のキー、テストの文字列）](../../../memo/0210_runner_metrics_core_refactors_10rfd.md) blob:4a1a01e495071a3bc25d716eed234c69b31a1f45
 
 ## 要点
 
@@ -26,6 +26,7 @@ updated: 2026-11-30
 - 挙動は変えない。わざと変えるのは、probe が値を取れないときの WARN の文言の中のクラス名だけである。課題が「別に決める」とした食い違い（graph の宣言の文法、宣言の語の 2 つの食い違い、観測のキーの空の subkey の扱いなど）は揃えない。
 - 公開の口は、`BatchEnvSpec` の group と lane の対応の 4 関数、`MetricsLogger::ConfigDumpFileName`、`StepTraceColumnSpec` の種類の値と `StepTraceDisplay`、解決済みの定義の共通の欄、`TensorVectorProbe` と `SelectIdxExtractor` を足すか変える。観測のキーを分ける関数は内部のヘッダ `rl_impl.hpp` に置く。
 - 挙動が変わらないことは、RFD0103 の検証資材の 6 構成（評価停止）に評価を通す 1 構成を足した 7 構成で、全 scalar・定義の記録・WARN と ERROR の行を前後で比べて確かめる。毎 step の経路は Release の交互の実行で速さを比べる。
+- group と lane の対応は `BatchEnvSpec` に集め、EvalRunner の二つの生成経路で seed・lane 数・session の違いを保つ。速度は変更後の中央値を変更前の最小値と比べる。
 
 ## 内容
 

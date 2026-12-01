@@ -1,4 +1,4 @@
-<!-- translated-from: 110_agents_and_learning.jp.md blob:61b9e537fa06a7f22e2798308425c2a8f0123466 date:2026-11-25 progress:done -->
+<!-- translated-from: 110_agents_and_learning.jp.md blob:b5f70c84387a52e98fe40a3c671f56773f7ae287 date:2026-12-02 progress:done -->
 # Agents and Learning
 
 > Primary perspective: function (shared Agent, Actor, and Learner contracts, with processing stages in chronological order)
@@ -19,7 +19,7 @@ Independently of concrete algorithms, it clarifies the boundaries through which 
 ### 1.3 Scope
 
 This document covers current shared Agent interfaces, `AgentBase`, factories, repositories, and registered Agents.
-See [DQN Agents](200_dqn_agents.en.md) for DQN-specific structures and algorithms, [ReplayBuffer](150_replay_buffer.en.md) for ReplayBuffer internals, and [Neural Networks](130_neural_networks.en.md) for Network internals.
+For family-specific architecture and learning, see [DQN Agents](200_dqn_agents.en.md) and [PPO Agents](230_ppo_agents.en.md). See [Shared components for policy-based learning](115_on_policy_learning.en.md) for the components used by policy-based Agents, [ReplayBuffer](150_replay_buffer.en.md) for replay internals, and [Neural Networks](130_neural_networks.en.md) for Network internals.
 Future designs and unimplemented proposals are not normative specifications.
 
 ## 2. Basic Concepts and External Contracts
@@ -45,7 +45,7 @@ Pass forced actions for the current call in `MakeActionOptions::forced_actions`.
 
 Actor is also a Module: epsilon, temperature, and similar values are available through `Runner::GetActor()` and metrics `$actor`. Policy schedules advance using the training-side counts passed to `MakeAction`. EvalRunner retains training-side counts via `Sync(source_counts)` while counting evaluation-event steps separately.
 
-DefaultDQN accepts experiences and constructs ReplayBuffer with the same single-frame specs as the Env. Action selection, experience acceptance, Sample, and visualization use the same Builder, passing their respective input specs to create a Forwarder. ReplayBuffer returns the input specs for Sample. See [Forwarder and Perception](135_forwarder_and_perception.en.md#3-defaultdqn-observation-processing).
+DefaultDQN accepts experience and constructs its ReplayBuffer using the same single-frame specs as the Env. Action selection, experience intake, Sample, and visualization share a Builder and supply their own input specs when building a Forwarder. ReplayBuffer supplies the Sample input specs. See [Forwarder and Perception, §6](135_forwarder_and_perception.en.md#6-processing-flows).
 
 ### 2.3 State and Resources
 
@@ -65,6 +65,7 @@ The [Agent Implementation Ownership Guidelines](../ownership_guideline.md) are a
 |---|---|---|
 | `DefaultDQNAgent` | Configurable DQN Agent | [DQN Agents](200_dqn_agents.en.md) |
 | `RainbowAgent` | Second Agent used to check responsibility boundaries in shared DQN components; not used for Runs | [DQN Agents](200_dqn_agents.en.md) |
+| `PPOAgent` | PPO Agent that learns a discrete action policy directly from accumulated rollouts | [PPO Agents](230_ppo_agents.en.md) |
 | `MuZeroAgent` | Prototype MuZero implementation | See current code |
 | `ImageClsAgent` | Image classification on the shared Run/Agent contracts | See current code |
 
@@ -91,6 +92,8 @@ Repeated calls to the same public initialization function register the factories
 | Shared contracts | [rl.hpp](../../src/core/base/include/anet/rl.hpp) |
 | Agent infrastructure, repository, factories | [agent.hpp](../../src/core/base/include/anet/agent.hpp), [agent.cpp](../../src/core/base/src/agent.cpp) |
 | DQN family | [DQN Agents](200_dqn_agents.en.md) |
+| PPO family | [PPO Agents](230_ppo_agents.en.md) |
+| Shared policy-based components (action distributions and advantage estimation) | [distribution.hpp](../../src/core/base/include/anet/distribution.hpp), [advantage.hpp](../../src/core/base/include/anet/advantage.hpp). See [Shared components for policy-based learning](115_on_policy_learning.en.md). |
 | ImageCls | [image_cls_agent.hpp](../../src/algo/imagecls/src/image_cls_agent.hpp), [image_cls_agent.cpp](../../src/algo/imagecls/src/image_cls_agent.cpp) |
 | MuZero prototype | [muzero_proto_agent.hpp](../../src/algo/muzero/src/muzero_proto_agent.hpp), [muzero_proto_agent.cpp](../../src/algo/muzero/src/muzero_proto_agent.cpp) |
 | Initial registration | [init.cpp](../../src/core/base/src/init.cpp) |
@@ -186,7 +189,7 @@ sequenceDiagram
     end
 ```
 
-Runner, not Learner, creates `LearnEvent` after receiving update results. Concrete implementations decide whether Learner uses ReplayBuffer and how many updates occur per call.
+The Runner creates the `LearnEvent` after it receives the update results. The concrete Learner determines whether to use ReplayBuffer and how many updates to perform per call. A PPO Learner returns an empty result while accumulating experience. The call that fills the rollout returns the results of multiple updates together.
 
 ## 7. Configuration, Lifetimes, Errors, and Performance
 
@@ -248,7 +251,9 @@ When adding or modifying an Agent, check at least the following:
 - [Observability](140_observability.en.md)
 - [ReplayBuffer](150_replay_buffer.en.md)
 - [Applications and Tools](160_applications_and_tools.en.md)
+- [Shared components for policy-based learning](115_on_policy_learning.en.md)
 - [DQN Agents](200_dqn_agents.en.md)
+- [PPO Agents](230_ppo_agents.en.md)
 - [Agent Implementation Ownership Guidelines](../ownership_guideline.md)
 - [Glossary](../../CONTEXT.md)
 - [ADR Index](../adr/)

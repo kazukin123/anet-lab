@@ -9,13 +9,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/325_muzero.md|325 Agent個別実装 MuZero系列]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # Agentと学習
 
 ## 元の材料
 
-[Agentと学習](../../../design/110_agents_and_learning.jp.md) blob:4a2b98643ddeb2c51551e7888da27e573df7bbfd
+[Agentと学習](../../../design/110_agents_and_learning.jp.md) blob:b5f70c84387a52e98fe40a3c671f56773f7ae287
 
 ## 要点
 

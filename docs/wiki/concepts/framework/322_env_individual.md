@@ -11,7 +11,7 @@ aliases:
   - RAMメトリクス
   - distinct_seen
 description: 共通Env contract上のCartPole、GridMaze、LunarLander、DropMerge、ImageCls、Atariなどの具象環境の所在をまとめる。
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 # 322 Env個別実装
 
@@ -61,9 +61,13 @@ updated: 2026-11-29
 - 2026-11-23: 各Envの観測のspecに値のスケールを宣言し、LunarLander・CartPoleのfloatのvectorを`Unscaled`、GridMaze・DropMerge・Atariを`Scaled`とした（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.3 D18）。
 - 2026-11-23: テストのタグと GridMazeEnv のコメントで使う文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にそろえた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D12・§9.6）
 - 2026-11-28: ImageCls Env の単独テストで画像機能を初期化し、Env の観測検証を例外の有無で確かめる形へ移した（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§4・§5.3・§7）
+- 2026-11-29 Env の終端行と Learner の採用行を、学習 lane と episode_count で照合できる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
+- 2026-12-01 DropMerge の行動解釈・物理・終了判定を分け、LunarLander の結果が生成時の値を保つようにした（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 
 ## 選ばなかった形
 
+- 範囲外の action への応答を行動方式間で統一すると統計と行動結果が変わるため採らなかった（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
+- 採用側で Env 固有の部屋や盤面の情報まで重ねて記録する必要はない。終端行を利用する（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 - NOOPの判定修正と同時にDropMergeの罰の値・行動集合・報酬設計を変える形 — 範囲外: 行動モードに意味をそろえる修正とは別の関心。再開条件: 学習上の報酬設計を見直す実験を選んだとき（出典: [RFD0115](../../../memo/0115_heatmap_image_ownership_and_dropmerge_noop_penalty_10rfd.md)、§1.3）。
 - OpenCV依存の追加・84専用制限・OpenCV全分岐の厳密再現 — 不採用: 自前前処理の境界と縮小全範囲の設定を保ち、anetの数値規則と固定画像の許容差を定める（出典: [RFD0099](../../../memo/done/0099_atari_resize_mode_10rfd.md)、§7）。
 - 詰み判定のために内部の盤面を進めて裁定する方式 — 不採用: 問題設定が複雑化し、人間のプレイ感覚から乖離する（出典: [RFD0039](../../../memo/done/0039_dropmerge_nolegal_adjudication_10rfd.md)、決定経緯の要約）。
@@ -103,6 +107,8 @@ updated: 2026-11-29
 
 ## 変えるときの条件
 
+- DropMerge は行動方式ごとの盤面・報酬・統計、LunarLander は共有所有していない Env も確認する（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
+- ライフ喪失、真の終端、打ち切りを含めて、同じ lane 内でエピソード番号が対応することを確かめる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
 
 - 縮小方式追加では既定の学習系列のchecksumを保持し、84×84の各参照画像で全画素差1以下・99.9%以上一致を確認する。64 envの速度比中央値0.98以上を要求し、対照測定の揺れが1%を超える場合は判定保留にする（出典: [RFD0099](../../../memo/done/0099_atari_resize_mode_10rfd.md)、§6）。

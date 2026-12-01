@@ -12,7 +12,7 @@ aliases:
   - gdiScaling
   - PerMonitorV2
 description: RunnerFrame・TrainPanel・EvalPanel・QValuePanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # RunnerApp（110）
 
@@ -69,9 +69,13 @@ updated: 2026-11-28
 - 2026-11-25: Runnerに`anet-algo-ppo`をリンクし、起動時にPPO系の初期化関数`InitPpo()`を呼んで`PPOAgent`を登録するようにした（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§8 のビルドと Runner の行）。
 
 - 2026-11-28 — QValuePanel の `hist_bins` を構築時に検証し、Runner が予約 Env 名を RunManager に渡すようにした。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§5.1・§5.3）
+- 2026-11-29 Env の終端行と Learner の採用行を、学習 lane と episode_count で照合できる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
+- 2026-12-01 Run の構築・評価・通知の処理を分け、episode group と lane の対応を BatchEnvSpec に集めた（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
 
 ## 選ばなかった形
 
+- group と lane の集約で、範囲外の env_index の扱いや lane ごとの Reset と Step の仕様を変える案は別課題に残した（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
+- 採用側で Env 固有の部屋や盤面の情報まで重ねて記録する必要はない。終端行を利用する（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 - workspace選択のCancelで `_default` へ進む案 — 不採用: 選んでいないworkspaceの箱が作られる副作用がある（出典: [RFD0046](../../../memo/done/0046_workspace_10rfd.md)、§2.1）。
 - Runner GUIで実行中にworkspaceを切り替える — 範囲外: 現状は再起動で切り替え、後続RFDへ分ける（出典: [RFD0046](../../../memo/done/0046_workspace_10rfd.md)、§7）。
 - `RunManager` が `EpisodeEvalObserver` を直接保持して排水する案 — 不採用: 背景スレッドを持つobserver一般の終了の口を優先した（出典: [RFD0076](../../../memo/done/0076_eval_session_drain_on_exit_10rfd.md)、Complexity audit・9）。
@@ -157,6 +161,8 @@ updated: 2026-11-28
 
 ## 変えるときの条件
 
+- 評価経路ごとの seed、lane 数、通知の順序と、SHARED・PER_LANE の group 対応を保つ（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
+- ライフ喪失、真の終端、打ち切りを含めて、同じ lane 内でエピソード番号が対応することを確かめる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 - 固定名 `train`、設定された評価タグ、アプリが予約した Env 名を最初の BatchEnv の構築前にまとめて照合する。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§5.3・§7）
 
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。

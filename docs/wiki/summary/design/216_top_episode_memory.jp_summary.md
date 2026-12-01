@@ -8,27 +8,27 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/subjects/montezuma_revenge.md|Montezuma's Revenge]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 # 上位エピソード記憶と SIL の下限の損失
 
 ## 元の材料
 
-[216 上位エピソード記憶と SIL の下限の損失](../../../design/216_top_episode_memory.jp.md) blob:d040c36c973d6d0de37f7ff8ca544e2ddc7bb17a
+[216 上位エピソード記憶と SIL の下限の損失](../../../design/216_top_episode_memory.jp.md) blob:c276a71f7d6b8d84d262bb8a232db64cc2b6ef20
 
 ## 要点
 
-- RFD0201 の実装前の設計である。設定キーはまだ使えない。
+- 両 DQN の `learner.top_episode.mode` で上位エピソード記憶を選べる。既定は無効。
 - 終わったエピソードのうち Replay に残る末尾の報酬和で採用を決め、その経験を別の Replay に保持する。
 - 混合バッチの各行に掛ける損失をモードで切り替え、下限には割引収益が Q を上回る分だけ Huber を掛ける。
 - 共通の記憶は格納完了を通知し、DQN Learner が VERBOSE を出す。元の lane と終了したエピソードの通算本数 `episode_count` で Atari・DropMerge の終端行と照合する。DropMerge では Env の VERBOSE 終端行から得点・手数・終了理由を引ける。両行は Run ファイルに残り、通常画面では隠れる。
-- 設定例、実際のログ、速度と抽選の測定結果は実装時に追記する。
+- Breakout の再測定で、下限有効時の速度中央値は 5,645.96 exp step/s、変更前の 98.75% だった。採用の確認には Atari と DropMerge の終端ログを使った。
 
 ## 内容
 
 ### 保存・設定・損失
 
-採用には割り引かない末尾の報酬和、学習の下限には遷移ごとの割引収益を使う。既定は無効。使うときの既定は 16 枠、最長 4,096 遷移、混合バッチのうち 32 行で、打ち切りは除外する。下限だけ、下限と TD、TD だけの 3 モードがある。下限の差には通常 TD の clip を掛けない。TBO では収益を変換し、Q と同じ尺度で比較する。
+採用には割り引かない末尾の報酬和、学習の下限には遷移ごとの割引収益を使う。既定は無効。使うときの既定は 16 枠、最長 4,096 遷移、混合バッチのうち 32 行で、打ち切りは除外する。下限だけ、下限と TD、TD だけの 3 モードがある。下限の差には通常 TD の clip を掛けない。TBO では収益を変換し、Q と同じスケールで比較する。
 
 ### ログと指標の読み方
 

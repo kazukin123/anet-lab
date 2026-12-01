@@ -9,13 +9,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 実行基盤と設定
 
 ## 元の材料
 
-[実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md) blob:b787a9446a19a30a41447d88c45e4d06710a8021
+[実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md) blob:217af283d1ea56b32fb6cccb632b3c4beb29d626
 
 ## 要点
 
@@ -44,7 +44,7 @@ updated: 2026-11-28
 ### 5. 静的構造
 
 - 主Train EnvはTrainRunnerが使用し、EvalRunnerごとに別のEnvとActorを作る。AgentとNotifierはRun内で共有される。
-- `RunManager`はprivateな入れ子`MetricsWiring`を所有し、Run構築時にscope解決、dormant tagのRunごとに一度だけのINFO、event別のObserver登録、attach済みのscalar/trace定義の出力、scalar購読ヒントの通知を委譲する。宣言はtrainer.hppのRunManager内部、定義はtrainer.cppに置く。`ObserverFactory`の解析と、Observerによる値の取得・集約は別の責務である。構築後の鏡写しinstanceへのtrace配線は本機構には含めない。
+- Run 構築時に trainer.cpp の `WireMetrics` が scope を解決し、Observer を登録する。dormant tag の INFO は Run ごとに一度だけ出し、接続済みの定義と購読情報を確定する。
 
 ### 6. 処理フロー
 

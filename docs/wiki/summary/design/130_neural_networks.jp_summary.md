@@ -9,13 +9,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # ニューラルネットワーク
 
 ## 元の材料
 
-[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:d7b801752ba655c87203d84c89b5c3282aee4271
+[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:13b5645857915efe6018655d81373fdd515c20ec
 
 ## 要点
 
@@ -24,6 +24,7 @@ updated: 2026-11-28
 - フレームを重ねる軸と入力の形は構築時の契約に含まれ、Forward への入力がその仕様に合う必要がある。
 - clone とモデル同期では複製先の所有・更新のタイミングを扱う。dtype と device は呼び出す側の実行条件にも依存する。
 - 中間出力の取得や部分 Forward、Noisy Linear の実行状態は、通常の学習・評価から区別して指定する。
+- 入力キーと branch 名が同じ場合、構築時に選んだ入力を参照元として記録する。全体と部分の Forward、依存探索、構造図が同じ参照元を使う。
 
 ## 内容
 

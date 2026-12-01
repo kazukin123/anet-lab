@@ -9,13 +9,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/subjects/gridmaze.md|GridMaze]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 環境
 
 ## 元の材料
 
-[環境](../../../design/120_environments.jp.md) blob:3fede7bf243005699373bcec92e8c6684b71d863
+[環境](../../../design/120_environments.jp.md) blob:462384d6f89cdc95e5deb0c9f9d6a9a433832ab0
 
 ## 要点
 
@@ -24,6 +24,7 @@ updated: 2026-11-28
 - 単体環境を batch にまとめた場合も、完了した group の数と次の episode_start が対応する。
 - 具象 Env は共通契約を保ちつつ、GridMaze の迷路、LunarLander の画面、DropMerge の報酬などを個別に実装する。
 - 終了時の処理と返した結果の所有を明示し、利用側が無効なバッファを参照するのを防ぐ。
+- `BatchEnvSpec` が lane と episode group の対応を返す。DropMerge は終端理由・得点・手数を記録し、学習 lane と `episode_count` で Learner の採用行と照合できる。
 
 ## 内容
 

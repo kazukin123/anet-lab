@@ -11,13 +11,13 @@ concepts:
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # DQN系Agent
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:9c10f7138623e7554b9942ca099db9f8fd8b62a8
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:97ea10f29f53356a908d19d7c6f3980d3b4a5fa6
 
 ## 要点
 
@@ -26,6 +26,7 @@ updated: 2026-11-28
 - ReplayBuffer から N-step の Sample を引き、設定した更新方法に応じた目標値と損失を計算する。
 - DefaultDQN には Noisy、スキップ方策、Munchausen、外的・内的価値の分解などがあり、適用範囲と組み合わせが異なる。
 - Actor が使用するモデルの同期、checkpoint に保存する状態、診断を計算するタイミングを区別する。
+- DefaultDQN は可視化用 Perception の出力 spec から Network を構築し、行動選択・Sample と照合する。両 DQN の `learner.top_episode.mode` で通常の TD と実収益による下限の使い方を選ぶ。
 
 ## 内容
 

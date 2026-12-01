@@ -6,7 +6,7 @@ aliases:
   - ll
   - ホバリング
 description: 同条件の 3 seed では、ホバリングを抜ける時期に QR と IQN で明確な差はなかった。持続的に T180 に達したのは QR が 1 本、IQN が 3 本だった。
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 # LunarLander
 
@@ -90,6 +90,8 @@ padへの接触で着陸とする編集したEnvでは、Munchausenありで上�
 - 2026-11-05: 「立ち上がりの速さの差が同じ重みの評価でどう分かれるかは分からない」→「基準の同じRunのfullとsingleは立ち上がりでも同じ帯だった」（出典: [Trainの繰り返しの時期と長さの比較](../../../experiments/default-dqn/lunarlander/2026-11-05_temporl-train-repeat-timing.md)、現時点のまとめ5）。
 
 ## 関連
+
+- [上位エピソードの長さと抽選行の割合についての見立て](../methods/self_imitation.md#見立て)。
 
 - [atari](atari.md)。
 - [evaluation](../measurement/evaluation.md)。

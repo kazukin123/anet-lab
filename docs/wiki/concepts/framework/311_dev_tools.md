@@ -28,7 +28,7 @@ aliases:
   - hook
   - compact_cue
 description: 開発・検証、分析ツール、探索harnessとCIの関係を引く
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 開発プロセス・開発ツール・テスト基盤（311）
 
@@ -99,9 +99,11 @@ updated: 2026-11-28
 - 2026-11-28 — 作業ノートとハーネスの知見を記録する規約を整備し、サマリに `_summary` を付けて課題の RFD リンクを一意にした。（出典: [RFD0208](../../../memo/0208_work_notes_harness_kind_summary_names_10rfd.md)、§1.2・§8）
 - 2026-11-28: `reports/` の下は、記録を作った流れ（survey スキル、paper-details スキル、作業ノート）でフォルダに分け、直下には索引だけを置く（出典: [ADR 0099](../../../adr/0099-reports-are-split-into-folders-by-the-flow-that-made-them.md)）。
 - 2026-11-28: wiki の知見のページに、分野で分ける種類「ハーネス」を足し、主語に AI のエージェント、ハーネスのファイル、`src/` と `apps/` が組み込むか起動するもののほかのソフトウェアが入る知見を置く（出典: [ADR 0100](../../../adr/0100-wiki-adds-a-harness-kind-split-by-domain.md)）。
+- 2026-12-01 BTR の変換、途中失敗した Optuna の試行、Viewer のキャッシュ・コピー・数列の符号化にテストを追加した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§6・§7）。
 
 ## 選ばなかった形
 
+- 容量やコピーを試すための製品用 API は増やさず、既存の呼び出し経路を使う（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§6・§7）。
 - inspect_runによるcacheの生成・更新・修復・migration・削除 — 不採用: 読み取り専用の抽出ツールから分ける（出典: [RFD0054](../../../memo/done/0054_inspect_run_10rfd.md)、§10）。
 - inspect_runによるmetricの意味解釈・採否判断・Run ranking — 不採用: 分析の判断をツールへ統合しない（出典: [RFD0054](../../../memo/done/0054_inspect_run_10rfd.md)、§10・§11）。
 - inspect_runのraw全点の無制限出力・plot画像生成・interactive viewer — 不採用: 分析用の材料抽出と分ける（出典: [RFD0054](../../../memo/done/0054_inspect_run_10rfd.md)、§10）。
@@ -249,6 +251,7 @@ updated: 2026-11-28
 
 ## 変えるときの条件
 
+- 試験用の少量の入力で、出力形式・失敗時の状態・Reload 後の内容をそれぞれ確かめる（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§6・§7）。
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
 
 - workspaceの箱を移動・削除・退避しても、Run・cache・Optuna履歴・基底configが一体で移動する自己完結性を保つ（出典: [RFD0046](../../../memo/done/0046_workspace_10rfd.md)、§1の不変条件）。

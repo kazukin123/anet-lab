@@ -10,13 +10,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/prioritized_replay.md|優先度付き経験再生（PER）]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # ReplayBuffer
 
 ## 元の材料
 
-[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:a46bd90e820356eed4ba576432f4ca7c57b2bcdc
+[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:30bb0de3a47c78172cb12144bb7dce38505ee790
 
 ## 要点
 
@@ -26,6 +26,7 @@ updated: 2026-11-28
 - 事前取得と CUDA 転送を使う場合も、Sample のテンソルと CPU に残す識別用の情報を区別する。
 - 診断用の抽選は一様・非復元や抽選履歴別の条件に対応する。通常の学習 sample と目的を区別して読む。
 - 共通 ReplayBuffer を使うかは具象 Agent が決める。PPOAgent は使わず、今の方策で集めた経験を `LaneTimeTensorStore` にため、1 回の更新で使い切る。
+- 上位に採用したエピソードの末尾を別の Replay にコピーする。混合時は `replay_index` と Replay ごとのキーで優先度の更新先を特定し、先読みは混合後の束に掛ける。
 
 ## 内容
 

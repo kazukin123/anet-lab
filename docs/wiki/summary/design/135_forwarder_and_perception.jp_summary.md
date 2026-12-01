@@ -8,21 +8,22 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # Forwarder と Perception
 
 ## 元の材料
 
-[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md) blob:ebacf41daac668178c1fb44d4ff202d60afc1968
+[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md) blob:b18d1985a5aa1a766edcc49a5d84416f8262f719
 
 ## 要点
 
 - Forwarder は入力を変換する共通の口で、Builder は依頼と実際の入力 spec から必要な部品の並びを作る。
-- TensorSpec は batch 軸を除いた形を持ち、値の尺度と stack 軸を明示できる。
+- TensorSpec は batch 軸を除いた形を持ち、値のスケールと stack 軸を明示できる。
 - DefaultDQN の行動選択、経験の格納、Sample の各経路では、入力と必要な出力に合わせて部品を選ぶ。
 - 重ねる枚数と対象キーは Agent が配り、ReplayBuffer が Sample で返す束の spec を答える。
 - 標準部品による変換は適用されるキーと形を検査し、同じ設定でも対象に合わない経路を区別する。
+- 行動選択では Actor ごとの履歴を `episode_start` で更新する。学習では Replay が返す束、可視化では単一の Frame を使う。Rainbow はこの Builder を使わず、DefaultDQN の RND は経験の観測を直接処理する。
 
 ## 内容
 
@@ -32,7 +33,7 @@ updated: 2026-11-28
 
 ### 2. 観測の spec
 
-- `TensorSpec` の shape は batch 軸を除いた形です。値の尺度と stack 軸は、JSON の `scale` と `stack_axis` に記録します。
+- `TensorSpec` の shape は batch 軸を除いた形です。値のスケールと stack 軸は、JSON の `scale` と `stack_axis` に記録します。
 
 ### 3. DefaultDQN の観測加工
 

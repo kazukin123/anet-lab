@@ -8,13 +8,13 @@ concepts:
   - "[[docs/wiki/concepts/methods/intrinsic_novelty.md|内的報酬による探索の比較]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 外的と内的の価値の分解
 
 ## 元の材料
 
-[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:d5ff3626e00c8b1fcf086da7e0616ffb22ac50ef
+[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:a534f0f4e337b69e51e57dde43f7e4ae199b413c
 
 ## 要点
 
@@ -23,6 +23,7 @@ updated: 2026-11-28
 - 外的報酬と RND 由来の内的報酬は、それぞれのスケーラと終端の扱いを通す。
 - 目標値・損失・優先度をどう構成するかは、分離した Head、最適化の方法と対応する。
 - 診断は Head 別の値、結合値と行動への影響を区別する。選択した構成で成立しない値は NaN になる。
+- 上位エピソードから引いた行の下限損失は外的 Head に掛ける。その行の内的 Head と skip の損失は 0 で、勾配を分ける設定でも外的側で更新する。
 
 ## 内容
 

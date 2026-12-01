@@ -8,13 +8,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
   - "[[docs/wiki/concepts/framework/320_env_core.md|320 Env 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # Atari Env（ALE 統合）
 
 ## 元の材料
 
-[Atari Env（ALE 統合）](../../../design/220_atari_env.jp.md) blob:d947c8f8df150ae243a2796dd9699cccb30a0420
+[Atari Env（ALE 統合）](../../../design/220_atari_env.jp.md) blob:0b4015ae3e36c59acc53fbb094525b28d02bf9ba
 
 ## 要点
 
@@ -23,6 +23,7 @@ updated: 2026-11-28
 - 観測画像の前処理、行動の繰り返し、報酬・終端、seed の扱いが学習・評価条件を決める。
 - 生スコアと人間正規化スコアを区別する。正規化では人間とランダム方策の基準の差を符号付きのまま使う。
 - 環境の accessor、RAM メトリクス、AtariView は、ゲームの状態を読み出す経路と表示側の責務を分ける。
+- ライフ喪失とゲーム終了のどちらでも、Step が返す終端・打ち切りを lane ごとに数える。学習側の `episode_count` と Learner の採用行を突き合わせて該当する経験を探せる。
 
 ## 内容
 

@@ -7,7 +7,7 @@ aliases:
   - 在庫
   - 完全キー
 description: ConfigDataに設定を集約し、ConfigResolverがinclude・selection・Run・CLI・継承とprofileを解決する。
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 316 設定管理
 
@@ -54,9 +54,11 @@ updated: 2026-11-28
 - 2026-11-21: エラー・WARN・INFOが示す設定キーを完全キーで書くため、ConfigDataの項目と読み口（anet::Config）が値を与えた完全キーを記録し、設定の型と一緒に部品へ運ぶようにし、上書きの接頭辞が空の読み口がroot直下の相対キーを読まないようにした（出典: [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md)、§5 D4・D18・§6.2；[ADR 0087](../../../adr/0087-messages-name-config-keys-by-full-key-recorded-at-read-time.md)、本文）。
 - 2026-11-23: テストのタグで使う文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にそろえた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D12・§9.6）
 - 2026-11-23: 観測加工の出荷設定を移行し、設定の固定入力と未読キー検査を新しい配置にそろえた（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§7.5・§7.8）
+- 2026-12-01 ProfiledValue の存在判定と scaler の変換・clip の共通部分を整理した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 
 ## 選ばなかった形
 
+- optional の読み取りを既定値ごと一本化する案は、呼び出し元ごとに初期値と下限が異なるため採らなかった（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 - RFD0072固定入力・goldenの再採取 — 不採用: resolver契約は変わらず過去入力の固定資料を保持し、現用設定は別に前後比較する（出典: [RFD0093](../../../memo/done/0093_attention_entropy_diagnostics_10rfd.md)、§9 複雑さ監査）。
 - 上書き層の予約名・ドット数による判定・明示登録 — 不採用（cut）: 通常の prefix の差分合成で扱え、名前だけで意味を変えない（出典: [RFD0072](../../../memo/done/0072_config_selection_final_value_10rfd.md)、8. 検討経緯と簡素化の判断）。
 - 弱い既定値を @defaults プロファイルへ移す形（全面移行とチェーン先頭での明示、先頭プロファイルが継承する慣用句、暗黙の補完） — 不採用（cut・取り下げ）: 既定値の脱落が実際に起き、C++ の既定値と一致して気づけない。空プロファイルの定義と静的検査、分類規約や予約名が増え、現行設定での利得は 0 件だった（出典: [RFD0072](../../../memo/done/0072_config_selection_final_value_10rfd.md)、8. 検討経緯と簡素化の判断）。
@@ -86,6 +88,7 @@ updated: 2026-11-28
 
 ## 変えるときの条件
 
+- 明示した値と配下の設定の有無を分け、呼び出し元の既定値と clip 無効時の診断値を保つ（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
 
 - 通常型は既存のConfigData::Readによる読み取りを維持する（出典: [RFD0031](../../../memo/done/0031_imagecls_cosine_lr_10rfd.md)、Config 読み取り仕様）。

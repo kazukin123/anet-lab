@@ -7,13 +7,13 @@ concepts:
   - "[[docs/wiki/concepts/methods/prioritized_replay.md|優先度付き経験再生（PER）]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # Actor Qヒントを3列へ拡張し、近似Actor初期優先度をMunchausenターゲットと同型にする
 
 ## 元の材料
 
-[ADR 0036](../../../adr/0036-actor-q-hint-three-columns-munchausen.md) blob:94c2ffc40737ea053853574cf753e4246cd6468a
+[ADR 0036](../../../adr/0036-actor-q-hint-three-columns-munchausen.md) blob:0f419159fbcfe0ff8ae660d17a44a869688c7e74
 
 ## 要点
 
@@ -22,6 +22,7 @@ updated: 2026-11-28
 - 無効な列には0を入れ、有効・無効によって payload の幅を変えない。
 - 価値の分解では内的 Head の2列が追加され、ヒントは常に5列になった。
 - 強制行動は Actor が先に確定し、実際の行動に対応する値を計算する。
+- Munchausen と TBO の共通設定は `ActorActionValueConfig` にある。`ActorQHintConfig` が決めるのはヒントの出力と外的価値の bootstrap 方式である。
 
 ## 内容
 

@@ -7,13 +7,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 # DQN の Actor・Learner・Replay・RND の挙動を変えない整理の案
 
 ## 元の材料
 
-[RFD0212　DQN の Actor・Learner・Replay・RND の、挙動を変えない整理（UQE の問い合わせと探索、行動側の診断の読み出し、Actor の設定の分け方、RND の方式の分岐、合わせた Q、分解の目標値、窓の規則と PER の鍵）](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) blob:85c0429602223e044c0ee79f7e299f0c38ac750f
+[RFD0212　DQN の Actor・Learner・Replay・RND の、挙動を変えない整理（UQE の問い合わせと探索、行動側の診断の読み出し、Actor の設定の分け方、RND の方式の分岐、合わせた Q、分解の目標値、窓の規則と PER の鍵）](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) blob:0a1708c70524e274b734854c394ddb3808601e80
 
 ## 要点
 
@@ -25,6 +25,7 @@ updated: 2026-11-30
 - 学習器の側: 合わせた Q を足す Learner の関数を 1 つ置き、`DqnForwardExecutor` の暗黙の変換を無くす。分解の目標値が、Munchausen の評価と hard target の行動選択の共通の関数を使う。
 - 基盤の側: RND の統計の型が、倍率・clip・ボーナスの抑止・知らせる待ちを答え、推定器の外側の方式の分岐を無くす。窓の規則の走査を 1 つにし、公開の factory を種類の列挙を受ける 1 つにする。PER の鍵は 1 つの表から引く。
 - 今の挙動の癖（PER が有効で優先度の合計が 0 以下のとき知らない鍵にも NaN を返すこと、RND の `variance_feedback` と `error_norm.mode = none` の組を止めないこと）は写して残し、課題の候補にした。
+- 入口レビューで探索の閾値と target capture の対象行を明記した。RND の待機時の通知とボーナス抑止、Rainbow のヒントを出す条件は変更前の試験と照合する。
 
 ## 内容
 
