@@ -2088,5 +2088,35 @@
 2026-11-30 query SIL の段 90 が最後に伸び悩んだのは Run ごとのぶれか、SIL の性質か（学習側のゲームが長くなっている） → なし（実験記録は 90〜92 のあとにまとめて書く）（判定: 無い。根拠: なし）
 2026-11-30 ingest docs/experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md blob:5ca57c69dc79fd07f83d95cdc7ac6e55fd261e0b → docs/wiki/summary/experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned_summary.md, docs/wiki/concepts/subjects/montezuma_revenge.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/methods/intrinsic_novelty.md, docs/wiki/concepts/methods/reward_scale_discount.md, docs/wiki/concepts/methods/nstep_return.md, docs/wiki/index.md
 2026-11-30 ingest docs/experiments/default-dqn/atari/README.md blob:d4714b5cb87e143e7eb808f8b13683c4007fbc49 → docs/wiki/summary/experiments/default-dqn/atari/README_summary.md
+2026-11-30 query SIL の段 91（seed 2）が終わったので分析 → なし（実験記録は 92 のあとに足す）（判定: 無い。根拠: なし）
+2026-11-30 query SIL の段 91 の鍵 3 本は初めてか。学習側の報酬の最高は新記録か → なし（実験記録は 92 のあとに足す）（判定: 答えの種がある。根拠: なし）
+2026-11-30 query エピソード報酬で見たとき、骸骨の道は局所解か、RND の押し上げは足りないか、SIL で 1 ゲームが長くなるのはなぜか、上位エピソードを学び尽くしたあと道草を食うのか → なし（実験記録は 92 のあとに足す）（判定: 無い。根拠: なし）
+2026-12-01 query SIL の段 92（seed 3）が終わったので、報酬を主に現状を分析 → なし（実験記録は 92 のあとに足す予定、まとめて書く）（判定: 無い。根拠: なし）
+2026-12-01 query SIL で 1 ゲームが長くなる仕組みの手順 1（今ある Run の集計） → なし（実験記録は SIL と 93〜96・延長がそろってから書く）（判定: 無い。根拠: なし）
+2026-12-01 query 段 93（点を切らない r1k に SIL、seed 1）が終わったので分析と、再開する bat の案 → なし（実験記録は SIL と 93〜96・延長がそろってから書く）（判定: 無い。根拠: なし）
+2026-12-01 query 段 101（93 を 50M まで延長）が終わったので現状分析 → なし（実験記録は延長がそろってから書く）（判定: 無い。根拠: なし）
+2026-12-01 query 帰宅後の現状分析（段 94 の 28M までを、SIL なしの段 86 と比べる） → なし（実験記録は延長がそろってから書く）（判定: 無い。根拠: なし）
+2026-12-01 query 上位エピソード記憶と下限の損失は作りどおり動いているか。期待とどこが違うのか → なし（実験記録は延長がそろってから書く）（判定: 答えの種がある。根拠: なし）
+2026-12-01 query 段 94（r1k＋SIL s2）が終わったので分析と、留まる状態の Q を Evaluation Trace で見る準備 → なし（実験記録は延長がそろってから書く）（判定: 無い。根拠: なし）
+2026-12-01 query Evaluation Trace はどの場面で採ればよいか（段 90 の Greedy が 4,500 点で留まっていた） → なし（実験記録は延長がそろってから書く）（判定: 無い。根拠: なし）
+2026-12-01 query 段 90 の Greedy が 4,500 点で留まる場面のダンプ（行動ごとの外的・内的の Q）の読み → なし（実験記録は延長がそろってから書く）（判定: 答えがある。根拠: memory の Greedy が打ち切りで止まる件の記録だけで、wiki のページには無い）
+2026-12-01 query 段 90 の 2 ゲーム目（3,500 点で RIGHTFIRE の往復）のダンプの読みと、同じ重みの裏の評価の結果 → なし（実験記録は延長がそろってから書く）（判定: 答えの種がある。根拠: なし）
+2026-12-01 query 段 90 の 3 ゲーム目（部屋 22 の点滅する青い線の手前で UP を押して待ち続ける）のダンプの読み → なし（実験記録は延長がそろってから書く）（判定: 答えの種がある。根拠: なし）
+2026-12-01 発言 Train View でも部屋 22 の青い線の所でうまくいかない様子をよく見る。ちらっと見た限りではよく落ちる（ユーザー、12/01 23 時台） → なし（memory に記録）（判定: 発言。根拠: なし）
+2026-12-01 query 段 90 の部屋 22 で線が消えている間に右を 6 step 強制したら命を失った。落ちたのか、見えない敵にぶつかったのか → なし（memory に記録）（判定: 無い。根拠: なし）
+2026-12-01 発言 段 90 の部屋 22 で死んだ所には見えない蛇がいるはずで、敵に当たっている。一度当たると蛇は消えるので状況が変わる（ユーザー、攻略の地図を見て） → なし（memory に記録）（判定: 発言。根拠: なし）
+2026-12-01 query 復活直後の 2 行の読みと、膠着から抜けたゲームをそのまま流すか → なし（判定: 無い。根拠: なし）
 2026-12-01 writeback docs/memo/0214_core_tools_viewer_audit_fixes_10rfd.md blob:f5d7bd3894b5ad281b6fab905a15110cca848df7 → docs/wiki/summary/rfd/0214_core_tools_viewer_audit_fixes_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
 2026-12-01 writeback docs/memo/0215_muzero_audit_fixes_10rfd.md blob:f6f905ab3b16c1176b3683767ddf0a603c7f04d5 → docs/wiki/summary/rfd/0215_muzero_audit_fixes_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
+2026-12-02 発言 同じ画面でも見えない敵がいるかどうかが変わるなら、見分けるには履歴から追うしかなく RNN 系がよい。無い今はスタック数を上げるしかないか（ユーザー、段 90 の部屋 22 の蛇を見て） → なし（memory に記録）（判定: 発言。根拠: なし）
+2026-12-02 query 部屋 21 と 22 の行き来のループでどこをダンプするか。見えない敵の見分けにスタック数を上げるのは効くか → なし（判定: 無い。根拠: なし）
+2026-12-02 query 部屋 21 と 22 の行き来のダンプ（行動の切り替わり 3 か所）の読み → なし（memory に記録）（判定: 答えの種がある。根拠: なし）
+2026-12-02 query 段 48 の Trace（部屋 14 から部屋 22 へ下り、青い線を越えて部屋 23 へ）のダンプ 392 の読みと、90 との違い → なし（memory に記録）（判定: 無い。根拠: なし）
+2026-12-02 query 段 48 の 421・422 の読み。48 は梯子で青い線の中ほどへ下り、90 が待った左の足場を通らない（ユーザーの観察） → なし（memory に記録。前の応答の「48 は左の足場から跳んだ」を取り下げ）（判定: 無い。根拠: なし）
+2026-12-02 query 段 48 の 405・406（梯子の途中で青い線を待って下り始める所）の読み → なし（memory に記録）（判定: 無い。根拠: なし）
+2026-12-02 query 今夜の Trace の結果を観測事実・想定機序・対策案に整理 → なし（まとめページに置いた。実験記録は延長がそろってから）（判定: 無い。根拠: なし）
+2026-12-02 発言 Greedy の結果は学習の結果が遅れて出るので、Greedy に同点崩しを入れる案は取らない。今の探索は行き詰まっていたので、Trace の結果をもとに仕切り直すのはあり。LSTM は通るべき道（ユーザー） → なし（memory に記録）（判定: 発言。根拠: なし）
+2026-12-02 query C4（SIL を差を作る形に）の中身と、C4・C5・C7 の順番 → なし（判定: 無い。根拠: なし）
+2026-12-02 query C4 は SAIL ではなく別の事例（DQfD）か。既存の課題に当たるか、eb5240 と別か → なし（判定: 答えがある。根拠: concepts/methods/self_imitation.md の SAIL の項と、reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md §2.5）
+2026-12-02 query C4 を SAIL の形で進め、課題 fea3ad に足す（開発者の指示） → docs/management/issues/issue-20261129-fea3ad.md の背景・事象・影響・対応方針に追記（判定: 無い。根拠: なし）
+2026-12-02 writeback docs/memo/0216_top_episode_sail_form_10rfd.md blob:fdbd5d6f04a5341b03341a694dcf5ea8eaed9957 → docs/wiki/summary/rfd/0216_top_episode_sail_form_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
