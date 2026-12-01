@@ -10,7 +10,7 @@ area: []
 type: 機能改善
 domain: 開発
 ai_judge: 残件有り
-ai_judged: 2026-11-23
+ai_judged: 2026-12-01
 docs:
   - AGENTS.md
   - docs/wiki/README.md
@@ -84,6 +84,7 @@ ADR（`docs/adr/`）は「なぜ今この形か」の記録で、[AGENTS.md](../
 - 2026-11-23 監査（backlog）: a35fe5d9（2026-11-23）で取り込み漏れ 146 本が wiki に入り、ADR 0069〜0071 がトピック別まとめに載った。ADR は 93 件で、まとめが指すのは 74 件。0001・0017・0020・0023・0047・0050・0052・0053・0056・0061 はどのまとめにも載らない。
 - 2026-11-23 監査（drift）: `CONTEXT.md` から ADR へのリンクは 246 行の ADR 0042 の 1 件だけである（ADR は 93 件）。用語の定義の根拠の ADR（0011 replay item key、0024・0063 sampleable range、0065・0073 target return、0083〜0086 強制行動・Forwarder・値の尺度・stack 軸など）へ、用語集から直接たどれない。
 - 2026-11-25 会話の調べ（wiki の引き方。2026-10-19 以降の手元の Claude の会話記録）: RFD づくりの 72 セッションのうち 70 が、スキルを始めてから最初の応答の終わりまでに wiki の目録を開いた。wiki を含む呼び出しの結果は、中央値で約 4.6 万文字だった（一緒に読んだ別のファイルの分を含む）。wiki の引き方の手順は、AGENTS.md の「wiki(docs/wiki)を引く条件」、`anet-create-rfd`、`anet-audit` に分かれて書かれている。レビュー用（`anet-review-agent`）と別モデル用（`anet-other-model`）のエージェント定義は Skill の道具を持たず、スキルとしては呼べない。
+- 2026-12-01 監査: 設計210は共通 Step 区間と問い合わせの種類ごとの channel を説明する。追跡中の設計文書の日英版を調べると、対応する ADR0052 と ADR0090 のファイル名を使った直接リンクがない。設計220も ADR0025・0026 を番号で案内する。[210_metrics_viewer.jp.md 198行](../../../docs/design/210_metrics_viewer.jp.md#L198)・[210_metrics_viewer.jp.md 286行](../../../docs/design/210_metrics_viewer.jp.md#L286)・[220_atari_env.jp.md 11行](../../../docs/design/220_atari_env.jp.md#L11)
 
 ## 影響
 

@@ -10,8 +10,8 @@ area:
   - 324_dqn
 type: 機能追加
 domain: アルゴリズム
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件有り
+ai_judged: 2026-12-01
 docs:
   - docs/memo/0201_top_episode_memory_sil_lower_bound_10rfd.md
   - docs/design/216_top_episode_memory.jp.md

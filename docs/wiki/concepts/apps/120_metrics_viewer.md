@@ -256,9 +256,11 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261125-fd5a4a](../../../management/issues/issue-20261125-fd5a4a.md) | 対応中 | 3.7 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) | 残件有り | Viewer のブラウザで、詳細キャッシュが 64 MiB を超えたときの解放と先読みの停止、Copy Name の代替のコピー、分割した数列の復号を、通すテストが無い |
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
+| [issue-20261201-9bef9e](../../../management/issues/issue-20261201-9bef9e.md) | 未着手 | 3.5 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 未確認 | LOD 保存と表示範囲への射影が同値の極値の選び方を別々に持つ |
+| [issue-20261201-9ab26a](../../../management/issues/issue-20261201-9ab26a.md) | 未着手 | 2.3 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 未確認 | Metrics Viewer の全期間統計と範囲統計が平均・分散を別々に計算している |
 | [issue-20261103-0ef7b8](../../../management/issues/issue-20261103-0ef7b8.md) | 未着手 | 1.6 | — | コード | RFD | 317_metrics, 311_dev_tools, 316_config, 318_rl_core, 321_agent_core, 120_metrics_viewer, 110_runner_app | UI | 機能改善 | [RFD0108](../../../memo/0108_metrics_tag_numbering_10rfd.md) | 残件有り | メトリクスの tag の番号を全体で振り直す（群の番号と群の中の番号） |
 | [issue-20261103-52bda0](../../../management/issues/issue-20261103-52bda0.md) | 未着手 | 1.4 | — | コード | RFD | 318_rl_core, 321_agent_core, 120_metrics_viewer, 311_dev_tools | UI | 機能改善 | [RFD0096](../../../memo/0096_metrics_step_axis_interval_10rfd.md) | 残件有り | メトリクスの横軸と間隔を数える単位を分ける |
 | [issue-20261103-c16aab](../../../management/issues/issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 
-着手できる 5 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
+着手できる 7 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->
