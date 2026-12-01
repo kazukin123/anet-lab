@@ -186,7 +186,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261201-a75f81](../../../management/issues/issue-20261201-a75f81.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 314_tensor | 学習基盤 | 不整合 | — | 未確認 | 設計200の日英版が廃止済みの MakeNetworkInputSpec を案内している |
+| [issue-20261201-a75f81](../../../management/issues/issue-20261201-a75f81.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 314_tensor | 学習基盤 | 不整合 | [RFD0214](../../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | 設計200の日英版が廃止済みの MakeNetworkInputSpec を案内している |
 | [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 未確認 | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
 | [issue-20261113-b96b2c](../../../management/issues/issue-20261113-b96b2c.md) | 未着手 | 2.3 | — | コード | RFD | 324_dqn, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | 観測の正規化の統計が checkpoint に保存されず、統計を使う構成では checkpoint 引き継ぎのたびに 0 から始まる |

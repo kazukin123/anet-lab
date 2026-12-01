@@ -155,7 +155,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261201-5f3ca7](../../../management/issues/issue-20261201-5f3ca7.md) | 未着手 | 7.0 | — | コード | 監査 | 312_util, 316_config | 基盤 | 不具合 | — | 未確認 | TrimCopy が UTF-8 の非 ASCII バイトを負の値のまま空白判定へ渡す |
+| [issue-20261201-5f3ca7](../../../management/issues/issue-20261201-5f3ca7.md) | 未着手 | 7.0 | — | コード | 監査 | 312_util, 316_config | 基盤 | 不具合 | [RFD0214](../../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 未確認 | TrimCopy が UTF-8 の非 ASCII バイトを負の値のまま空白判定へ渡す |
 | [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 未確認 | Env 別の設定記録で浮動小数点数の有効桁が失われる |
 | [issue-20261111-cdc102](../../../management/issues/issue-20261111-cdc102.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 315_nn, 324_dqn | 基盤 | リファクタリング | — | 残件有り | WeightInitConfig などの設定の部品に読み取りの口が無く、使う側が 1 キーずつ読むので、同じ 6〜8 行が十数か所にあり、読み方も食い違っている |
 | [issue-20261108-06a3f0](../../../management/issues/issue-20261108-06a3f0.md) | 未着手 | 2.6 | — | コード | その他 | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari.txt の本流（サンプル効率優先・実時間優先）が Run プロファイル 11〜14 個の連結と本体の A2 の行と bat の引数の重ね合わせで定義され、人が読んで構成を理解できない |
