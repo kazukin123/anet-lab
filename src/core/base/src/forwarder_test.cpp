@@ -128,6 +128,32 @@ TEST_CASE("Builder rejects invalid registrations, configuration and requests", "
         Catch::Matchers::ContainsSubstring("pipeline.block.[another].version"));
 }
 
+TEST_CASE("Builder names the configured type when a factory returns no module", "[forwarder][rfd0194]")
+{
+    class EmptyFactory final : public anet::ForwarderModuleFactory {
+    public:
+        std::optional<std::vector<anet::ForwardKind>> GetForwardKinds() const override
+        {
+            return std::nullopt;
+        }
+        std::shared_ptr<anet::ForwarderModule> CreateModule(const anet::ConfigData&,
+            const anet::ForwarderModuleContext&) const override
+        {
+            return {};
+        }
+    };
+
+    constexpr char kEmptyType[] = "ForwarderTestEmptyFactory";
+    constexpr char kTypeKey[] = "pipeline.block.[empty].type";
+    anet::RegisterForwarderModuleFactory(kEmptyType, std::make_shared<EmptyFactory>());
+    anet::ConfigData config;
+    config.Set("pipeline.structure", "empty");
+    config.Set(kTypeKey, kEmptyType);
+
+    CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "pipeline", 42),
+        Catch::Matchers::ContainsSubstring(std::string(kTypeKey) + "='" + kEmptyType + "'"));
+}
+
 TEST_CASE("Builder reports earlier configuration errors before later ones across blocks", "[forwarder][perception]")
 {
     anet::ConfigData config;

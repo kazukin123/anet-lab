@@ -6,11 +6,6 @@
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261107-949e8a](issue-20261107-949e8a.md) | 対応中 | 5.0 | — | コード | その他 | 322_env_individual | Env | 機能追加 | [RFD0126](../../memo/0126_atari_ram_metric_distinct_and_bit_reducers_10rfd.md) | 残件無し | AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない |
 | [issue-20261125-8eff2e](issue-20261125-8eff2e.md) | 対応中 | 5.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | DQN の Learner が、forward のあとに「価値の分解なら合わせた Q を作る」処理を 6 か所に条件つきで書き、同じ目的の DqnForwardExecutor と 2 つの道になっている |
-| [issue-20261125-fd5a4a](issue-20261125-fd5a4a.md) | 対応中 | 3.7 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | [RFD0211](../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) | 残件有り | Viewer のブラウザで、詳細キャッシュが 64 MiB を超えたときの解放と先読みの停止、Copy Name の代替のコピー、分割した数列の復号を、通すテストが無い |
-| [issue-20261111-a5370c](issue-20261111-a5370c.md) | 対応中 | 3.3 | — | コード | 監査 | 315_nn | 基盤 | リファクタリング | [RFD0211](../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) | 残件有り | NetworkBody の走査（branch→struct→block→module）が 6 か所に写され、null の検査の有無が場所ごとに違う |
-| [issue-20261111-c5c9a7](issue-20261111-c5c9a7.md) | 対応中 | 3.3 | — | コード | 監査 | 315_nn | 基盤 | リファクタリング | [RFD0211](../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) | 残件有り | spectral norm の式（行列化・実効の分母・無効の判定・単位化）が 3〜5 か所ずつ写され、無効の数を返す口も 2 つある |
-| [issue-20261111-7c926a](issue-20261111-7c926a.md) | 対応中 | 3.0 | — | コード | 監査 | 315_nn | 基盤 | リファクタリング | [RFD0211](../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) | 残件有り | Network の CopyTo と SoftCopyTo が parameter と buffer を名前で対にする処理を別々に持ち、SoftCopyTo は learn step ごとに名前つきの一覧を 4 つ作る |
-| [issue-20261123-55c396](issue-20261123-55c396.md) | 対応中 | 3.0 | — | コード | 監査 | 324_dqn, 316_config | 基盤 | リファクタリング | [RFD0211](../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) | 残件有り | DefaultDQNAgentConfig が「任意の ProfiledValue の設定キーが書かれているか」を 3 か所で別々の書き方で調べ、うち 2 か所は常に空の override 接頭辞のための分岐を持つ |
 | [issue-20261125-0e98cb](issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
 | [issue-20261111-61ad60](issue-20261111-61ad60.md) | 調査中 | 2.7 | — | コード | 実装 | 110_runner_app | 開発 | 調査 | — | 判定不能 | GUI既定スイートのLogs折り返し整列テストが変更前から失敗する |
 | [issue-20261117-eedd0c](issue-20261117-eedd0c.md) | 調査中 | 2.6 | — | コード | 実装 | 110_runner_app | UI | 不具合 | — | 残件無し | Evaluation Trace の単一行選択テストが合成ドラッグ後に失敗する |
@@ -204,7 +199,7 @@
 | [issue-20261103-578986](issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 188 / 待ち 11 / 保留 0 / 次版 0 / 解決 0
+着手できる 183 / 待ち 11 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 

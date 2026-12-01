@@ -116,3 +116,48 @@ mvn -B test
 - DropMerge は短縮比較の入力に `NZREP` の ε 指定を適用し、seed 1、8 lane、batch 16、評価停止、50,000 経験に固定した。変更前の3本の幅が中央値の2.72%だったため、5巡に延長した。変更前は 105.00、107.41、104.55、103.00、103.44 秒、変更後は 107.91、105.68、103.86、103.25、105.22 秒。変更後の中央値 105.22 秒が変更前の最大 107.41 秒以下となり、A14（速さ）の DropMerge 側を満たした。変更前の中央値は 104.55 秒。入力と集計は `.scratch/rfd0210-0212/performance-20261201-105035/211-dropmerge/` に保存した。
 - SN は Atari qbert、`run.@btrsn`、IQN、128 lane、batch 256、RR1、BF16、評価停止で、soft update の τ が 0.001、hard interval が -1。learn step 64 から256の経過時間を192で割った。変更前は 51.703、52.068、51.797 ms/更新、変更後は 51.411、54.057、53.391 ms/更新。変更後の中央値が変更前の最大値を2.54%超え、A14（速さ）の NN 側は不合格。変更前の中央値は 51.797。実効設定は新旧で一致し、原因の切り分けが残る。入力、Run、集計は `.scratch/rfd0210-0212/performance-20261201-111407/211-atari-btrsn/` に保存した。
 - 最初の捨て Run では既存の `run.@hard125` が τ を0にしていた。実効設定の検査で検出し、当該 Run を測定から除いた。訂正後は捨て Run から測り直した。最初の記録は `.scratch/rfd0210-0212/performance-20261201-105035/summary.json` に保存した。
+
+### 2026-12-01 21:31 最終版の Atari btrsn 再測定
+
+- VsDevCmd 経由で `cmake --build --preset x64-Release --parallel 2 --target AnetRLRunner` を実行して成功した。ソースは `7bdc24c7` の実装、最終版の SHA256 は `f4c8b61558d3bd34fd122d3b953dda9a4a728de4a10e02f1f33016e9f49d1806`。ビルドログは `.scratch/rfd0210-0212/btrsn-final-release-build.log`。
+- `python -B .scratch/rfd0210-0212/recheck_btrsn_performance.py f4c8b61558d3bd34fd122d3b953dda9a4a728de4a10e02f1f33016e9f49d1806` で、最初の測定と同じ旧版・凍結設定を使用。Pause 中の Runner が同居する状態で、捨て Run の後に新旧を交互に3巡。全7本が終了値0で、新旧の実効設定と、Agent が使う軟更新係数 0.001・ハード更新間隔 -1 の一致を検査した。
+- 旧版は 53.661、51.193、53.849 ms/更新、最終版は 51.964、52.922、54.391 ms/更新。旧版の中央値は 53.661 ms/更新、最大は 53.849 ms/更新。最終版の中央値は 52.922 ms/更新で、今回の上限を1.72%下回り、A14 の Atari 側に合格した。Pause 中の Runner の CPU 時間増分は測定6本それぞれ 0.156〜0.438 秒だった。
+- 前回は 53.391 ms/更新で、前回の上限52.068 ms/更新を超えた。今回の最終版中央値も前回の上限を1.64%超える。前回と今回の旧版の分布が異なるため、改善の原因や性能差の大きさはこの2回から特定できない。今回の集計と Run は `.scratch/rfd0210-0212/performance-btrsn-final-20261201-213057/`。
+
+### 2026-12-01 設定診断の標準監査の再確認（55c396）
+
+標準監査の初回は終了値1。着手前からあった37組の追加65行と、RFD0212 で減った RND の呼び出し3行を照合した。RFD0194 §8.1・§8.7 に従い、設定を完全キー付きで表示する箇所と実行時データの名前を期待一覧に反映した。設定から読んだ Forwarder の型の診断1行は完全キーを出すよう修正した。RND は廃止した直接呼び出しの分だけ各1行を削り、設定の妥当性検査が使う同名の3行は残した。
+
+| ファイル | 期待一覧を更新した根拠 |
+| --- | --- |
+| `src/algo/dqn/src/default_dqn_agent.cpp` | Frame spec は設定元を示す。intrinsic・step の key は診断の要求や結果の鍵。 |
+| `src/algo/dqn/src/dqn_config.cpp` | TopEpisode の5組は設定の検査。`ValidateTrainingValues` が `LearnerConfig::full_keys.GetFullKey` を通してから診断する。 |
+| `src/algo/dqn/src/dqn_learner.cpp` | Forwarder 出力の spec と attention capture の鍵。 |
+| `src/algo/dqn/src/dqn_math.cpp` | Munchausen の `mean` は値テンソルの形。 |
+| `src/algo/ppo/src/ppo_learner.cpp` | `next_state.done` と `next_state.truncated` は経験の値。device は受け取った Actor 値と Learner の実効 device。 |
+| `src/algo/ppo/src/ppo_network_model.cpp` | stack 軸検査で示す観測の鍵。 |
+| `src/core/base/include/anet/agent.hpp` | 定義済み Actor 名の並び。未定義の項目には設定カタログの完全なパスを表示する。 |
+| `src/core/base/src/advantage.cpp` | `gamma` は GAE 関数の入力。PPO は設定の読み取り時に `learner.gamma` の完全キーで値域を検査する。 |
+| `src/core/base/src/env.cpp` | `continue_state.episode_start` は Env の戻り値のマスク。 |
+| `src/core/base/src/forwarder.cpp` | 範囲・ラベルの読み取りと検査は完全キーを通す。Capture・Normalize・FrameStack の鍵と spec、登録時に渡すFactory の型名は実行時の値。設定から読んだ型で生成が空になる診断は今回完全キー表示へ修正した。 |
+| `src/core/base/src/intrinsic_rnd.cpp` | EMA の `mean` は checkpoint 内の蓄積値。待機ログ3組の直接呼び出しは廃止され、同じ名前を `LogWarmup` が完全キーにして表示する。 |
+| `src/core/base/src/nn_impl.cpp` | 警告の `key` は入力 tensor の鍵。 |
+| `src/core/base/src/replay_buffer_impl.cpp` | Replay の項目キー、sample 数、episode の引数、実際の容量、混合時の値の構造。保持するエピソード長と設定上の batch size の関係は Learner 側が先に完全キーで検査する。 |
+| `src/core/base/src/rl.cpp` | 実行時の TensorSpec の鍵・scale・分類数。Forwarder の SetSpec が設定から変更する経路には完全キーの診断がある。 |
+| `src/core/base/src/tensor_store.cpp` | store の入力と実際の容量。PPO の設定では生成前に `rollout.length` を完全キー付きで検査する。 |
+
+- `.venv/Scripts/python.exe -B src/core/base/testdata/rfd0194/audit_config_messages.py --expected src/core/base/testdata/rfd0194/expected.jsonl` は、期待一覧の見直し後、Forwarder の製品コード修正前に `type` の1行だけを検出して終了値1。完全キー表示の修正後は273行一致し、終了値0。
+- VsDevCmd 経由の `cmake --build --preset x64-Debug --parallel 2 --target anet-core-base-test` で検証した。空の Factory を登録する回帰テストは旧表示で失敗し、修正後の `out/test/Debug/anet-core-base-test.exe "[forwarder],[rfd0211],[rnd_warmup_count]"` は13ケース・174アサーションが成功した。ログは `.scratch/rfd0211/55c396-forwarder-before-test.log` と `55c396-forwarder-final-test.log`。
+
+### 2026-12-01 Viewer の Edge 目視確認（fd5a4a）
+
+A12 の目視項目を、開発者の依頼で Codex が実際の Edge で確認した。ワークスペースは `AtariRnd-01`。各 Run の scalar tag 数は、Viewer の `/api/runs.json` で記録点数が 1 以上のものを数えた。
+
+| Run | scalar tag 数 |
+| --- | ---: |
+| `run_20261117-142732_mz_tg_r121_g99ne_s2` | 205 |
+| `run_20261116-173557_mz_tg_r121_g99ne_s1` | 205 |
+| `run_20261116-005336_mz_tg_g99ne_split_s1` | 207 |
+| `run_20261115-055326_mz_tg_r121_vd_s1` | 205 |
+
+4 本を重ねて `Select All` で 207 グラフを表示。グラフ欄の最下部まで移動し、`90_perf/90_elapse_hour` で 4 本の系列を確認した。上に戻る途中の `77_agent_value/24_eval_int_gap` と、先頭に戻った後の `10_train/11_eps_count` でも、画面内に 4 本の系列が描画された。追加した自動テストを含む Maven の前回結果は 327 件成功、失敗・skip 0 件。

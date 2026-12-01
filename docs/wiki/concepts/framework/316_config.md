@@ -155,7 +155,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261123-55c396](../../../management/issues/issue-20261123-55c396.md) | 対応中 | 3.0 | — | コード | 監査 | 324_dqn, 316_config | 基盤 | リファクタリング | [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) | 残件有り | DefaultDQNAgentConfig が「任意の ProfiledValue の設定キーが書かれているか」を 3 か所で別々の書き方で調べ、うち 2 か所は常に空の override 接頭辞のための分岐を持つ |
 | [issue-20261201-5f3ca7](../../../management/issues/issue-20261201-5f3ca7.md) | 未着手 | 7.0 | — | コード | 監査 | 312_util, 316_config | 基盤 | 不具合 | — | 未確認 | TrimCopy が UTF-8 の非 ASCII バイトを負の値のまま空白判定へ渡す |
 | [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 未確認 | Env 別の設定記録で浮動小数点数の有効桁が失われる |
 | [issue-20261111-cdc102](../../../management/issues/issue-20261111-cdc102.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 315_nn, 324_dqn | 基盤 | リファクタリング | — | 残件有り | WeightInitConfig などの設定の部品に読み取りの口が無く、使う側が 1 キーずつ読むので、同じ 6〜8 行が十数か所にあり、読み方も食い違っている |
@@ -174,5 +173,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261129-3b0dfd](../../../management/issues/issue-20261129-3b0dfd.md) | 未着手 | 1.4 | [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) | コード | その他 | 316_config, 110_runner_app | 基盤 | 機能改善 | — | 残件有り | 設定ファイルをalgoごとに分け、使うalgoのファイルだけを読み込んで、使わないAgentのキーを実効設定に入れない案 |
 | [issue-20261115-b02db6](../../../management/issues/issue-20261115-b02db6.md) | 未着手 | 1.3 | [issue-20261103-b4e5c9](../../../management/issues/issue-20261103-b4e5c9.md) | コード | その他 | 316_config, 324_dqn, 315_nn | 基盤 | リファクタリング | — | 残件有り | RND の Head の出力次元 intrinsic.rnd.output_dim が rnd の直下にあり、Head の初期値 intrinsic.rnd.head.init.* と置き場が分かれている |
 
-着手できる 16 / 待ち 2 / 保留 0 / 次版 0 / 解決 0
+着手できる 15 / 待ち 2 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

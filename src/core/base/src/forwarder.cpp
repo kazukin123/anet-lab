@@ -448,7 +448,8 @@ ForwarderBuilder::ForwarderBuilder(const ConfigData& config_data, const std::str
         };
         auto module = block_factories[index]->CreateModule(block.config, context);
         if (!module) {
-            ANET_SYSTEM_ERROR("Forwarder factory type='" << block.type << "' returned an empty module for block '" << block.name << "'.");
+            ANET_SYSTEM_ERROR("Forwarder factory " << block.config.GetFullKey("type") << "='" << block.type
+                << "' returned an empty module for block '" << block.name << "'.");
         }
         definition_->blocks.push_back({ .name = block.name, .type = block.type, .seed = context.seed, .module = std::move(module) });
     }
