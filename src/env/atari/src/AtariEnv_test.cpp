@@ -106,6 +106,8 @@ public:
     }
 };
 
+constexpr char kAtariFrameFixture[] = "src/core/base/testdata/rfd0099/frames_210x160.u8";
+
 namespace {
 
     // 2026-10-24の高速化前の実装を固定したテスト参照。式と積算順を変更しない。
@@ -2078,7 +2080,7 @@ TEST_CASE("Pixel area optimization preserves the fixed integer reference", "[.][
     };
 
     // 固定24枚はS=84だけでなく、対応する全160サイズで比較する。
-    const auto path = std::filesystem::path(ANET_SOURCE_DIR) / "src/core/base/testdata/rfd0099/frames_210x160.u8";
+    const auto path = std::filesystem::path(ANET_SOURCE_DIR) / kAtariFrameFixture;
     std::ifstream stream(path, std::ios::binary);
     REQUIRE(stream.good());
     const std::vector<uint8_t> frames(std::istreambuf_iterator<char>(stream), {});
@@ -2121,7 +2123,7 @@ TEST_CASE("Pixel area optimization preserves the fixed integer reference", "[.][
 TEST_CASE("RFD0099 resize prototype timings", "[.][rfd0099-resize-probe]")
 {
     // 同じ実行体の中で高速化前の参照・現在方式・既定を交互に測る。正式なEnv Step受入ではない。
-    const auto path = std::filesystem::path(ANET_SOURCE_DIR) / "src/core/base/testdata/rfd0099/frames_210x160.u8";
+    const auto path = std::filesystem::path(ANET_SOURCE_DIR) / kAtariFrameFixture;
     std::ifstream stream(path, std::ios::binary);
     REQUIRE(stream.good());
     const std::vector<uint8_t> frames(std::istreambuf_iterator<char>(stream), {});

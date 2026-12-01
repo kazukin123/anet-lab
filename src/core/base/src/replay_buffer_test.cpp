@@ -904,7 +904,7 @@ TEST_CASE("Replay windows stop at the next decision and return discounted transi
     const int execution = GENERATE(0, 1, 2);
     if (execution == 2 && !torch::cuda::is_available()) return;
     auto config = MakeConfig(32, 1, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
-    config.window_rule = rl::CreateDecisionWindowRule(4);
+    config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 4);
     auto buffer = MakeBuffer(config, 1);
     if (execution) buffer.rb = std::make_shared<rl::PrefetchingReplayBuffer>(buffer.rb,
         execution == 2 ? torch::Device(torch::kCUDA) : torch::Device(torch::kCPU));
@@ -944,7 +944,7 @@ TEST_CASE("Decision window margin does not delay PER initial-priority completion
 {
     // J=4のsampleableは8件だが、n_step=2の優先度は10件完成している。
     auto config = MakeConfig(32, 2, 0.5f, 1, rl::ReplaySamplerType::PRIORITIZED);
-    config.window_rule = rl::CreateDecisionWindowRule(4);
+    config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 4);
     config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     const auto calls = std::make_shared<int>(0);
     const auto buffer = MakeBuffer(config, 1, false, 98, std::make_unique<ConstantInitialPriorityEstimator>(1.0f, calls));
@@ -1020,7 +1020,7 @@ TEST_CASE("Replay recomputes only the scheduled reward component", "[rfd0121][re
         buffer.rb->Sample(samples, buffer.rb->Size(), 0, sample_gammas);
         check();
     }
-    config.window_rule = rl::CreateDecisionWindowRule(2);
+    config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 2);
     CHECK_THROWS_WITH(MakeBuffer(config, 1), Catch::Matchers::ContainsSubstring("component"));
     config.window_rule.reset();
     config.reward_component_count = 0;
@@ -1399,7 +1399,7 @@ TEST_CASE("Copied episode rows match replay through true terminals and truncatio
 TEST_CASE("Replay windows retain episode boundaries through ring wrap and transfer", "[replay_buffer][rfd0098]")
 {
     auto config = MakeConfig(16, 2, 0.5f, 3, rl::ReplaySamplerType::UNIFORM);
-    config.window_rule = rl::CreateDecisionWindowRule(4);
+    config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 4);
     const auto buffer = MakeBuffer(config, 1);
     bool episode_start = true;
     for (int t = 0; t < 60; ++t) {
@@ -1452,7 +1452,7 @@ TEST_CASE("Perception round trips actor observations through replay and decision
     const anet::ForwarderBuilder builder(data, "perception", 161);
     auto replay_config = MakeConfig(32, 4, 0.5f, stack_count, rl::ReplaySamplerType::UNIFORM);
     replay_config.stack_keys = stack_keys;
-    replay_config.window_rule = rl::CreateDecisionWindowRule(3);
+    replay_config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 3);
     CHECK(replay_config.stack_count == stack_count);
     CHECK(replay_config.stack_keys == std::vector<std::string>{kVectorKey});
     const auto replay = MakeBuffer(replay_config, 1, true);
@@ -1523,7 +1523,7 @@ TEST_CASE("Replay decision windows preserve margins and sample lengths uniformly
 {
     auto config = MakeConfig(32, 1, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
     const auto ordinary = MakeBuffer(config, 1);
-    config.window_rule = rl::CreateDecisionWindowRule(4);
+    config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 4);
     const auto windowed = MakeBuffer(config, 1);
     for (int step = 0; step < 16; ++step) {
         anet::TensorDict info{{"decision", torch::tensor({step == 0}, torch::kBool)}};
@@ -1553,7 +1553,7 @@ TEST_CASE("Replay decision windows preserve margins and sample lengths uniformly
 TEST_CASE("Replay rejects action changes inside a decision window", "[replay_buffer][rfd0098]")
 {
     auto config = MakeConfig(16, 1, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
-    config.window_rule = rl::CreateDecisionWindowRule(3);
+    config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 3);
     const bool continuous = GENERATE(false, true);
     auto env = MakeEnvSpec();
     env.action_spec.is_discrete = !continuous;
@@ -1577,7 +1577,7 @@ TEST_CASE("Auxiliary windows preserve remaining runs terminals stacks and ring w
     const bool action_change = GENERATE(false, true);
     const bool prefetch = GENERATE(false, true);
     auto config = MakeConfig(16, 2, 0.5f, 3, rl::ReplaySamplerType::UNIFORM);
-    config.window_rule = action_change ? rl::CreateActionChangeWindowRule(4) : rl::CreateEpisodeEndWindowRule(4);
+    config.window_rule = action_change ? rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::ACTION_CHANGE, 4) : rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::EPISODE_END, 4);
     auto buffer = MakeBuffer(config, 1);
     if (prefetch) buffer.rb = std::make_shared<rl::PrefetchingReplayBuffer>(buffer.rb, torch::kCPU);
     bool episode_start = true;
@@ -1635,7 +1635,7 @@ TEST_CASE("Auxiliary window rules reject dummy slots inside a window", "[replay_
     const bool action_change = GENERATE(false, true);
     auto config = MakeConfig(8, 1, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
     const auto make = [&](int limit) {
-        return action_change ? rl::CreateActionChangeWindowRule(limit) : rl::CreateEpisodeEndWindowRule(limit);
+        return action_change ? rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::ACTION_CHANGE, limit) : rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::EPISODE_END, limit);
     };
     CHECK_THROWS(make(0));
     CHECK_THROWS(make(-1));
@@ -2349,7 +2349,7 @@ TEST_CASE("ReplayBuffer visualization accessors expose single frames when sample
     });
 }
 
-TEST_CASE("ReplayBuffer visualization accessors expose observation subkeys", "[replay_buffer][visualization]")
+TEST_CASE("ReplayBuffer visualization accessors expose observation subkeys", "[replay_buffer][visualization][rfd0210]")
 {
     constexpr int64_t num_envs = 1;
     auto buffer = MakeBuffer(MakeConfig(20), num_envs, true);
@@ -2358,6 +2358,9 @@ TEST_CASE("ReplayBuffer visualization accessors expose observation subkeys", "[r
     PushTime(buffer, 1, {}, {}, {}, {}, true);
 
     REQUIRE(buffer.rb->Size() == 1);
+
+    CHECK_THROWS_WITH(buffer.rb->GetTensorVector("replaybuffer.storage.state."),
+        Catch::Matchers::ContainsSubstring("ReplayBuffer observation key requires a subkey after 'replaybuffer.storage.state.'."));
 
     const std::string next_vector_key = std::string(rl::ReplayBuffer::NEXT_STATE_OBS) + ".vector";
     auto next_vector = RequireSingleTensorVector(buffer.rb->GetTensorVector(next_vector_key));
@@ -5288,7 +5291,7 @@ TEST_CASE("RFD0101 prefetch keeps reward snapshots through wrap and episode boun
     }
     auto config = MakeConfig(16, 3, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
     config.needs_return_recompute = {true};
-    if (windows) config.window_rule = rl::CreateDecisionWindowRule(4);
+    if (windows) config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 4);
     auto buffer = MakeBuffer(config, 1);
     auto replay = std::make_shared<rl::PrefetchingReplayBuffer>(buffer.rb,
         torch::Device(cuda ? torch::kCUDA : torch::kCPU));
@@ -5393,4 +5396,68 @@ TEST_CASE("Replay constructor requires priority store and completer together", "
             store_present ? rl::ReplaySamplerType::PRIORITIZED : rl::ReplaySamplerType::UNIFORM);
         CHECK_NOTHROW(MakeBuffer(complete_config, 1));
     }
+}
+
+TEST_CASE("Replay priority scalar inventory preserves empty and populated results", "[rfd0212][replay_buffer][per]")
+{
+    using rb = rl::ReplayBuffer;
+    const auto uniform = MakeBuffer(MakeConfig(20, 1, 0.99f, 1, rl::ReplaySamplerType::UNIFORM), 1);
+    auto empty = MakeBuffer(MakeConfig(20), 1);
+    auto actor_config = MakeConfig(20);
+    actor_config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    auto positive = MakeBuffer(actor_config, 1, false, 777,
+        std::make_unique<ConstantInitialPriorityEstimator>(1.0f));
+    positive.rb->Push(MakeBatch(
+        {0.0f}, {1.0f}, {1.0f}, {false}, {false}, {true}, false, {},
+        rl::ReplayInitialPriorityHint(torch::ones({1, 1}))), std::array{positive.config.gamma});
+    positive.rb->Push(MakeBatch(
+        {1.0f}, {2.0f}, {0.0f}, {false}, {false}, {false}, false, {},
+        rl::ReplayInitialPriorityHint(torch::ones({1, 1}))), std::array{positive.config.gamma});
+    REQUIRE(positive.rb->Size() == 1);
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    struct Scalar {
+        const char* key;
+        float empty;
+        float positive;
+    };
+    const Scalar metrics[]{
+        {.key = rb::PER_TOTAL, .empty = 0.0f, .positive = 1.0f},
+        {.key = rb::PER_INITIAL_MASS_RATIO, .empty = nan, .positive = 1.0f},
+        {.key = rb::PER_FIXED_INITIAL_MASS_RATIO, .empty = nan, .positive = 0.0f},
+        {.key = rb::PER_MAX_INITIAL_MASS_RATIO, .empty = nan, .positive = 0.0f},
+        {.key = rb::PER_ACTOR_INITIAL_MASS_RATIO, .empty = nan, .positive = 1.0f},
+        {.key = rb::PER_ACTOR_COMPLETION_ATTEMPT_COUNT, .empty = 0.0f, .positive = 1.0f},
+        {.key = rb::PER_ACTOR_COMPLETION_SUCCESS_COUNT, .empty = 0.0f, .positive = 1.0f},
+        {.key = rb::PER_ACTOR_COMPLETION_SUCCESS_RATIO, .empty = nan, .positive = 1.0f},
+        {.key = rb::PER_ACTOR_TRUNCATION_FALLBACK_COUNT, .empty = 0.0f, .positive = 0.0f},
+        {.key = rb::PER_ACTOR_TRUNCATION_FALLBACK_RATIO, .empty = nan, .positive = 0.0f},
+        {.key = rb::PER_ACTOR_NONFINITE_FALLBACK_COUNT, .empty = 0.0f, .positive = 0.0f},
+        {.key = rb::PER_ACTOR_NONFINITE_FALLBACK_RATIO, .empty = nan, .positive = 0.0f},
+        {.key = rb::PER_PRIORITY_UPDATE_STALE_DROP_COUNT, .empty = 0.0f, .positive = 0.0f},
+        {.key = rb::PER_LAST_EVICTED_NEVER_SAMPLED_RATIO, .empty = nan, .positive = nan},
+    };
+    const auto check = [](std::optional<float> actual, float expected) {
+        REQUIRE(actual.has_value());
+        if (std::isnan(expected)) CHECK(std::isnan(*actual));
+        else CHECK(*actual == expected);
+    };
+    for (const auto& metric : metrics) {
+        CAPTURE(metric.key);
+        check(uniform.rb->GetScalar(metric.key), nan);
+        check(empty.rb->GetScalar(metric.key), metric.empty);
+        check(positive.rb->GetScalar(metric.key), metric.positive);
+    }
+    constexpr char kUnknown[] = "replaybuffer.per.unknown_key";
+    CHECK_FALSE(uniform.rb->GetScalar(kUnknown).has_value());
+    check(empty.rb->GetScalar(kUnknown), nan);
+    CHECK_FALSE(positive.rb->GetScalar(kUnknown).has_value());
+}
+
+TEST_CASE("Replay window factory validates the limit before the kind", "[rfd0212][replay_buffer][rfd0104]")
+{
+    const auto unknown = static_cast<rl::SampleWindowRuleKind>(-1);
+    CHECK_THROWS_WITH(rl::CreateSampleWindowRule(unknown, 0),
+        Catch::Matchers::ContainsSubstring("Invalid window limit: value=0 expected >= 1"));
+    CHECK_THROWS_WITH(rl::CreateSampleWindowRule(unknown, 1),
+        Catch::Matchers::ContainsSubstring("Unknown sample window rule kind: value=-1"));
 }

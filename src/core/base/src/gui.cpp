@@ -957,14 +957,14 @@ std::string anet::rl::gui::FormatTraceValue(const StepTraceColumnSpec& column, f
 {
     // 空欄は非有限値だけに使い、大きな整数を有効数字で丸めない。
     if (!std::isfinite(value)) return {};
-    if (column.target == "$action_info" && column.key == "action") {
+    if (column.IsDiscreteActionColumn()) {
         ANET_CHECK_MSG(actions.is_discrete && std::trunc(value) == value && value >= 0
             && value < static_cast<float>(actions.value_labels.size()),
             "Trace action is out of range. column=" << column.number << " value=" << value
                 << " expected=[0," << actions.value_labels.size() << ").");
         const auto index = static_cast<size_t>(value);
-        if (column.display == "name") return actions.value_labels[index];
-        if (column.display == "value_name") return std::to_string(index) + ":" + actions.value_labels[index];
+        if (column.display == anet::rl::StepTraceDisplay::NAME) return actions.value_labels[index];
+        if (column.display == anet::rl::StepTraceDisplay::VALUE_NAME) return std::to_string(index) + ":" + actions.value_labels[index];
     }
     return std::trunc(value) == value ? std::format("{:.0f}", value) : std::format("{:.4g}", value);
 }

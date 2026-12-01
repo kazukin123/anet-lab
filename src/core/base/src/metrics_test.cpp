@@ -1,13 +1,78 @@
 #include "anet/test/catch.hpp"
-#include "anet/metrics.hpp"
-#include "anet/env.hpp"
-#include "anet/gui.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include "anet/env.hpp"
+#include "anet/gui.hpp"
+#include "anet/metrics.hpp"
+#include "metrics_impl.hpp"
 
 using namespace anet::rl;
 using anet::rl::gui::AppendTracePercentile;
+
+TEST_CASE("Metric declarations retain their typed token and attribute vocabulary", "[metrics][rfd0210]")
+{
+    using namespace metric_tokens;
+    // 表記ごとの意味を固定し、旧来の $ 形と属性形の差も含めて照合する。
+    for (const auto& [name, event] : std::vector<std::pair<std::string, EventType>>{
+        {"train", EventType::TRAIN}, {"learn", EventType::LEARN},
+        {"episode_end", EventType::EPISODE_END}, {"session_end", EventType::SESSION_END}}) {
+        for (const auto& prefix : {"@", "event:"}) {
+            const auto tokens = ParseMetricTokens(prefix + name);
+            REQUIRE(tokens.size() == 1);
+            CHECK(tokens.front().kind == Kind::EVENT);
+            CHECK(tokens.front().value == name);
+            CHECK(tokens.front().event == event);
+        }
+    }
+    for (const auto& [name, step] : std::vector<std::pair<std::string, StepAxis>>{
+        {"train", StepAxis::TRAIN}, {"learn", StepAxis::LEARN}, {"exp", StepAxis::EXP},
+        {"episode", StepAxis::EPISODE}, {"sim", StepAxis::SIM}, {"update", StepAxis::UPDATE}}) {
+        for (const auto& prefix : {"$", "step:", "step_axis:"}) {
+            const bool shorthand = std::string_view(prefix) == "$";
+            for (const bool suffix : {false, true}) {
+                if (shorthand && !suffix) continue;
+                const auto value = name + (suffix ? "_step" : "");
+                const auto token = ParseMetricTokens(prefix + value).at(0);
+                CHECK(token.kind == Kind::STEP);
+                CHECK(token.value == value);
+                if (!shorthand && suffix && (name == "train" || name == "learn")) {
+                    CHECK_FALSE(token.step.has_value());
+                } else {
+                    CHECK(token.step == step);
+                }
+            }
+        }
+    }
+    for (const auto& [name, field] : std::vector<std::pair<std::string, EventField>>{
+        {"actor", EventField::ACTOR}, {"agent", EventField::AGENT}, {"env", EventField::ENV},
+        {"env_step", EventField::ENV_STEP}, {"runner", EventField::RUNNER}, {"exp", EventField::EXPERIENCE},
+        {"batch_experience", EventField::EXPERIENCE}, {"result", EventField::UPDATE_RESULT},
+        {"batch_update_result", EventField::UPDATE_RESULT}, {"update_result", EventField::UPDATE_RESULT},
+        {"action", EventField::ACTION_INFO}, {"action_info", EventField::ACTION_INFO}}) {
+        for (const auto& prefix : {"$", "target:"}) {
+            const auto token = ParseMetricTokens(prefix + name).at(0);
+            CHECK(token.kind == Kind::TARGET);
+            CHECK(token.value == name);
+            CHECK(token.field == field);
+        }
+    }
+    const auto controls = ParseMetricTokens("$train $eval.[evaluation] $ema key:reward bare");
+    REQUIRE(controls.size() == 5);
+    CHECK(controls[0].kind == Kind::SCOPE);
+    CHECK(controls[0].value == "train");
+    CHECK(controls[1].kind == Kind::SCOPE);
+    CHECK(controls[1].value == "evaluation");
+    CHECK(controls[2].kind == Kind::EMA);
+    CHECK(controls[2].value == "$ema");
+    CHECK(controls[3].kind == Kind::ATTRIBUTE);
+    CHECK(controls[3].attribute == "key");
+    CHECK(controls[3].value == "reward");
+    CHECK(controls[4].kind == Kind::KEY);
+    CHECK(controls[4].value == "bare");
+    CHECK(ParseMetricTokens("$agent_step").at(0).kind == Kind::KEY);
+    CHECK_FALSE(ParseMetricTokens("target:agent_step").at(0).field.has_value());
+}
 
 namespace {
 
@@ -244,9 +309,9 @@ TEST_CASE("Step trace columns parse ordered declarations and reject invalid cont
     REQUIRE(columns.size() == 2);
     CHECK(columns[0].number == 2);
     CHECK(columns[0].label == "action");
-    CHECK(columns[0].display == "name");
+    CHECK(columns[0].display == anet::rl::StepTraceDisplay::NAME);
     CHECK(columns[1].label == "r");
-    CHECK(columns[1].display == "pct");
+    CHECK(columns[1].display == anet::rl::StepTraceDisplay::PCT);
 
     // 閉じた列DSLはmetricsの制御トークンや時点の違うtargetを受け付けない。
     const std::string invalid = GENERATE(

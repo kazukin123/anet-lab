@@ -242,16 +242,7 @@ namespace anet::rl::dqn {
             learner.intrinsic.decomposed = intrinsic.value_mode == kValueModeDecomposed;
             ANET_READ_CONFIG(config_data, learner.intrinsic.discount_mode);
             const auto gamma_key = MakeDefaultConfigKey("learner.intrinsic.gamma");
-            const auto gamma_override = MakeOverrideConfigKey("learner.intrinsic.gamma");
-            bool has_gamma = false;
-            for (const auto& [key, value] : config_data.Map()) {
-                if (key == gamma_key || key.starts_with(gamma_key + ".")
-                    || (!GetOverridePrefix().empty()
-                        && (key == gamma_override || key.starts_with(gamma_override + ".")))) {
-                    has_gamma = true;
-                    break;
-                }
-            }
+            const bool has_gamma = HasConfigValueOrChildren(config_data, "learner.intrinsic.gamma");
             ANET_READ_CONFIG(config_data, learner.intrinsic.terminal_mode);
             ANET_READ_CONFIG(config_data, learner.intrinsic.loss_weight);
             ANET_READ_CONFIG(config_data, learner.intrinsic.priority_lambda);
@@ -417,13 +408,10 @@ namespace anet::rl::dqn {
                 ReadConfig(actor_data, prefix + ".clone_model", entry.clone_model);
                 ValidateForwardReference(actor_data, prefix + ".nn_forward_key", entry.nn_forward_key);
                 ValidateChoice(GetFullKey(prefix + ".network"), entry.network, {"online", "target"});
-                for (const auto& [leaf, value] : sub.Map()) {
-                    if (leaf == "sync_interval" || leaf.starts_with("sync_interval.")) {
-                        entry.sync_interval.emplace(anet::ProfiledValueConfig<step_t>{
-                            .type = "constant", .value = 400, .min_value = 1});
-                        ReadConfig(actor_data, prefix + ".sync_interval", *entry.sync_interval);
-                        break;
-                    }
+                if (HasConfigValueOrChildren(actor_data, prefix + ".sync_interval")) {
+                    entry.sync_interval.emplace(anet::ProfiledValueConfig<step_t>{
+                        .type = "constant", .value = 400, .min_value = 1});
+                    ReadConfig(actor_data, prefix + ".sync_interval", *entry.sync_interval);
                 }
             }
             return actor_read_scopes;
@@ -699,17 +687,11 @@ namespace anet::rl::dqn {
                 // Jが確定したあとで、bareと配下の指定を検出して共通の値域検証へ渡す。
                 const auto length_key = skip_prefix + ".max_length";
                 const auto default_key = MakeDefaultConfigKey(length_key);
-                const auto override_key = MakeOverrideConfigKey(length_key);
-                for (const auto& [name, value] : config_data.Map()) {
-                    if (name == default_key || name.starts_with(default_key + ".")
-                        || (!GetOverridePrefix().empty()
-                            && (name == override_key || name.starts_with(override_key + ".")))) {
-                        entry.skip.max_length.emplace();
-                        entry.skip.max_length->min_value = 1;
-                        if (skip.enabled) entry.skip.max_length->max_value = skip.max_length;
-                        ReadConfig(config_data, length_key, *entry.skip.max_length);
-                        break;
-                    }
+                if (HasConfigValueOrChildren(config_data, length_key)) {
+                    entry.skip.max_length.emplace();
+                    entry.skip.max_length->min_value = 1;
+                    if (skip.enabled) entry.skip.max_length->max_value = skip.max_length;
+                    ReadConfig(config_data, length_key, *entry.skip.max_length);
                 }
                 if (skip.enabled && entry.skip.max_length_mode == DQNActorConfig::kMaxLengthVariable
                     && !entry.skip.max_length) {

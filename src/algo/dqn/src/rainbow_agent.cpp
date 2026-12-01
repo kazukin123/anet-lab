@@ -122,7 +122,7 @@ std::shared_ptr<anet::rl::Actor> RainbowAgent::CreateActor(const ActorRequest& r
         cfg.policy.spatial.enabled, request.batch_env_spec.num_envs, request.device);
     return DqnComponentAssembler::CreateActor(cfg, config_.learner, request, *model_, mutex_, policy,
         anet::nn::NetworkForwardConfig::GetDefault(), nullptr, false,
-        ActorQHintConfig{.munchausen = config_.learner.munchausen, .gamma = config_.learner.gamma});
+        ActorActionValueConfig{.munchausen = config_.learner.munchausen, .gamma = config_.learner.gamma});
 }
 
 std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> RainbowAgent::CreateStepDiagnosticsProvider(const AgentStepDiagnosticsRequest& request) const

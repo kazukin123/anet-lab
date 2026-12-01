@@ -13,6 +13,18 @@ constexpr char kConstantNormalizerFormat[] = "ConstantSingleTensorNormalizer-1";
 constexpr char kRunningNormalizerFormat[] = "RunningStdSingleTensorNormalizer-1";
 constexpr char kDictNormalizerFormat[] = "DictObservationNormalizer-1";
 
+// 読み取り専用の正規化では clip の割合を数えず、device の同期を避ける。
+static std::pair<torch::Tensor, float> ClipValues(
+    const torch::Tensor& values, const std::optional<float>& limit, bool measure_ratio)
+{
+    if (!limit) return {values, 0.0f};
+    float ratio = 0.0f;
+    if (measure_ratio) {
+        ratio = (values.abs() > *limit).to(torch::kFloat32).mean().item<float>();
+    }
+    return {torch::clamp(values, -*limit, *limit), ratio};
+}
+
 static int64_t ReadNormalizerFormat(anet::InputArchive& archive, const char* expected)
 {
     std::string actual;
@@ -286,17 +298,7 @@ ConstantSingleTensorNormalizer::normalizeInternal(const torch::Tensor& obs, bool
     torch::Tensor normalized = (obs - mean_dev) / std_dev;
 
     // クリッピング
-    float clipped = 0.0f;
-    if (clip_range_.has_value()) {
-        float clip_val = *clip_range_;
-        if (measure_clip_ratio) {
-            auto out_of_range = (normalized.abs() > clip_val).to(torch::kFloat32);
-            clipped = out_of_range.mean().item<float>();
-        }
-        normalized = torch::clamp(normalized, -clip_val, clip_val);
-    }
-
-    return { normalized, clipped };
+    return ClipValues(normalized, clip_range_, measure_clip_ratio);
 }
 
 torch::Tensor ConstantSingleTensorNormalizer::Normalize(const torch::Tensor& obs) const
@@ -434,20 +436,7 @@ RunningStdSingleTensorNormalizer::normalizeInternal(const torch::Tensor& obs, bo
 
     // クリッピング
     ANET_PROFILE_SCOPE_NEXT(clip);
-    float clipped = 0.0f;
-    if (clip_range_.has_value()) {
-        float limit = *clip_range_;
-
-        // 範囲外の要素数をカウント
-        if (measure_clip_ratio) {
-            auto out_of_range = (normalized.abs() > limit).to(torch::kFloat32);
-            clipped = out_of_range.mean().item<float>();
-        }
-
-        normalized = torch::clamp(normalized, -limit, limit);
-    }
-
-    return { normalized, clipped };
+    return ClipValues(normalized, clip_range_, measure_clip_ratio);
 }
 
 torch::Tensor RunningStdSingleTensorNormalizer::Normalize(const torch::Tensor& obs) const
@@ -783,33 +772,24 @@ ConstantRewardScaler::ConstantRewardScaler(float scale_factor, const std::option
     ;
 }
 
+torch::Tensor ConstantRewardScaler::Transform(const torch::Tensor& reward) const
+{
+    return reward * scale_factor_;
+}
+
 torch::Tensor ConstantRewardScaler::Scale(const torch::Tensor& reward)
 {
     ANET_PROFILE_FUNC();
-
-    // スケーリング
-    auto scaled = reward * scale_factor_;
-
-    // クリッピング
-    if (clip_range_.has_value()) {
-        // クリップ判定
-        auto out_of_range = (scaled.abs() > *clip_range_).to(torch::kFloat32);
-        last_clip_ratio_ = out_of_range.mean().item<float>();
-
-        // クリッピング実行
-        return torch::clamp(scaled, -*clip_range_, *clip_range_);
-    }
-    // クリップ無効時も今回の適用率を確定し、未初期化値をメトリクスへ流さない。
-    last_clip_ratio_ = 0.0f;
+    const auto [scaled, ratio] = ClipValues(Transform(reward), clip_range_, true);
+    // clip が無効のときも、今回の適用率を 0 として記録する。
+    last_clip_ratio_ = ratio;
     return scaled;
 }
 
 torch::Tensor ConstantRewardScaler::ScaleWithoutUpdate(const torch::Tensor& reward) const
 {
     ANET_PROFILE_FUNC();
-    // 学習と同じ順序で変換し、診断は統計を書き換えない。
-    const auto scaled = reward * scale_factor_;
-    return clip_range_ ? torch::clamp(scaled, -*clip_range_, *clip_range_) : scaled;
+    return ClipValues(Transform(reward), clip_range_, false).first;
 }
 
 std::optional<float> ConstantRewardScaler::GetScalar(const std::string& key, int64_t index) const
@@ -866,33 +846,25 @@ torch::Tensor RunningStdRewardScaler::Scale(const torch::Tensor& reward)
     diagnostic_std_.store(stdev_val, std::memory_order_relaxed);
 
 
-    // 正規化
-    torch::Tensor scaled = reward / stdev_val;
+    const auto [scaled, ratio] = ClipValues(Transform(reward, stdev_val), clip_range_, true);
+    // clip 無効時は、RunningStd の従来どおり割合の記録を進めない。
+    if (clip_range_) last_clip_ratio_ = ratio;
+    return scaled;
+}
 
-    // ポストスケーリング
-    if (post_scale_ != 1.0f)
-        scaled *= post_scale_;
-
-    // クリッピング
-    if (clip_range_.has_value()) {
-        // クリップ判定
-        auto out_of_range = (scaled.abs() > *clip_range_).to(torch::kFloat32);
-        last_clip_ratio_ = out_of_range.mean().item<float>();
-
-        // クリッピング実行
-        return torch::clamp(scaled, -*clip_range_, *clip_range_);
-    }
+torch::Tensor RunningStdRewardScaler::Transform(const torch::Tensor& reward, float stdev) const
+{
+    auto scaled = reward / stdev;
+    if (post_scale_ != 1.0f) scaled *= post_scale_;
     return scaled;
 }
 
 torch::Tensor RunningStdRewardScaler::ScaleWithoutUpdate(const torch::Tensor& reward) const
 {
     ANET_PROFILE_FUNC();
-    // Scaleの統計更新後と同じ現在のstdで、除算・post scale・clipの順を守る。
+    // 診断は公開済みの標準偏差で変換し、学習の統計と割合を書き換えない。
     const float stdev = diagnostic_std_.load(std::memory_order_relaxed);
-    auto scaled = reward / stdev;
-    if (post_scale_ != 1.0f) scaled *= post_scale_;
-    return clip_range_ ? torch::clamp(scaled, -*clip_range_, *clip_range_) : scaled;
+    return ClipValues(Transform(reward, stdev), clip_range_, false).first;
 }
 
 std::optional<float> RunningStdRewardScaler::GetScalar(const std::string& key, int64_t index) const

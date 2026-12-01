@@ -12,17 +12,6 @@ namespace anet::rl {
     // Probe interface
     // ======================================================
 
-    class ScalarProbe {
-    public:
-        virtual std::optional<float> GetFloat(const TrainEvent& event) const = 0;
-
-        virtual std::string GetName() const = 0;
-        virtual std::optional<float> GetMin() const = 0;
-        virtual std::optional<float> GetMax() const = 0;
-
-        virtual ~ScalarProbe() = default;
-    };
-
     /**
      * @brief TimeHistogram 用の float ベクトル Probe
      */
@@ -38,151 +27,12 @@ namespace anet::rl {
         virtual ~VectorProbe() = default;
     };
 
-    //==============================================================
-    // ScalarProbe impl
-    //==============================================================
-
-    ///**
-    // * @brief MetricsMap に格納された scalar を参照する Probe。
-    // */
-    //class MetricsScalarProbe : public ScalarProbe {
-    //public:
-    //    explicit MetricsScalarProbe(std::string key, std::optional<std::string> name = std::nullopt)
-    //        : key_(std::move(key)), name_(name.has_value() ? *name : "") {
-    //    }
-    //    std::optional<float> GetFloat(const TrainEvent& event) const override;
-    //    std::string GetName() const override { return name_.empty() ? key_: name_; }
-    //    std::optional<float> GetMin() const override { return std::nullopt; }
-    //    std::optional<float> GetMax() const override { return std::nullopt; }
-    //private:
-    //    std::string name_;
-    //    std::string key_;
-    //};
-
-    /**
-     * @brief 固定値を返す Probe。
-     */
-    class StaticScalarProbe : public ScalarProbe {
+    class TensorVectorProbe : public VectorProbe {
     public:
-        explicit StaticScalarProbe(float value, const std::string& name)
-            : value_(value), name_(name) {
-        }
-
-        std::optional<float> GetFloat(const TrainEvent& event) const override;
-
-        std::string GetName() const override { return name_; }
-        std::optional<float> GetMin() const override { return value_; }
-        std::optional<float> GetMax() const override { return value_; }
-    private:
-        std::string name_;
-        float value_;
-    };
-
-    /**
-     * @brief 関数オブジェクトから値を生成する汎用 Probe。
-     */
-    class FunctionScalarProbe : public ScalarProbe {
+        enum class Source { EXPERIENCE, AGENT };
     public:
-        using Fn = std::function<std::optional<float>(const TrainEvent& event)>;
-    public:
-        FunctionScalarProbe(
-            const std::string& name,
-            Fn fn,
-            std::optional<float> min = std::nullopt,
-            std::optional<float> max = std::nullopt)
-            : fn_(std::move(fn)), min_(min), max_(max) {
-        }
-
-        std::optional<float> GetFloat(const TrainEvent& event) const override;
-
-        std::string GetName() const override { return name_; }
-        std::optional<float> GetMin() const override { return min_; }
-        std::optional<float> GetMax() const override { return max_; }
-    private:
-        std::string name_;
-        Fn fn_;
-        std::optional<float> min_;
-        std::optional<float> max_;
-    };
-
-
-    // ======================================================
-    // VectorProbe impl
-    // ======================================================
-
-    class BatchExperienceBasedVectorProbe : public VectorProbe {
-    public:
-        virtual std::optional<std::vector<float>> GetVectorFromExperience(const UpdateEvent& event) const = 0;
-    public:
-        /**
-         * @brief Float値を生成
-         */
-		std::optional<std::vector<float>> GetVector(const UpdateEvent& event) const override
-        {
-			/// @todo step_counts のどれを使うか選択できるようにする
-			auto step = event.counts.train_step;
-
-            std::vector<float> ret;
-            auto exps = event.experience.ToExperienceList();
-            for (auto e : exps) {
-                auto vec = GetVectorFromExperience(event);
-                if (vec.has_value()) {
-                    ret.insert(ret.begin(), vec->begin(), vec->end());
-                }
-            }
-            return ret;
-        };
-        virtual ~BatchExperienceBasedVectorProbe() = default;
-    };
-
-    /**
-     * @brief EnvSpec.state_spec と index を用いて state から float を抽出する Probe。
-     */
-    class BatchExperienceStateProbe : public VectorProbe {
-    public:
-        /**
-         * @param spec  値範囲抽出に使うSteteSpec。nullptrの場合は値範囲を定義しない。
-         * @param index 抽出する state の次元（flatten 後の index）
-         */
-        BatchExperienceStateProbe(
-            int64_t state_index, const anet::rl::StateSpec* spec = nullptr, bool for_next_state = true,
-            const std::optional<std::string> name = std::nullopt);
-
-        std::optional<std::vector<float>> GetVector(const UpdateEvent& event) const override;
-
-        std::string GetName() const override { return name_; }
-        std::optional<float> GetMin() const override { return min_; }
-        std::optional<float> GetMax() const override { return max_; }
-    private:
-        std::string name_;
-        int state_index_;
-        bool for_next_state_;
-        std::optional<float> min_;
-        std::optional<float> max_;
-    };
-
-    class BatchExperienceRewardProbe : public VectorProbe {
-    public:
-        /**
-         * @param spec 値範囲抽出に使うEnvSpec。nullの場合は値範囲を定義しない。
-         */
-        BatchExperienceRewardProbe(const anet::rl::EnvSpec* spec = nullptr, std::optional<std::string> name = std::nullopt);
-
-        std::optional<std::vector<float>> GetVector(const UpdateEvent& event) const override;
-
-        std::string GetName() const override { return name_; }
-        std::optional<float> GetMin() const override { return min_; }
-        std::optional<float> GetMax() const override { return max_; }
-    private:
-        std::string name_;
-        std::optional<float> min_;
-        std::optional<float> max_;
-    };
-
-    class BatchExperienceVectorProbe : public VectorProbe {
-    public:
-        BatchExperienceVectorProbe(
-            const std::string& key,
+        TensorVectorProbe(
+            Source source, const std::string& key,
             int index,
             const anet::rl::StateSpec* state_spec = nullptr,
             const anet::rl::ActionSpec* action_spec = nullptr,
@@ -196,88 +46,13 @@ namespace anet::rl {
         std::optional<float> GetMin() const override { return min_; }
         std::optional<float> GetMax() const override { return max_; }
     private:
+        Source source_;
         std::string name_;
         std::string key_;
         int index_;
         std::optional<float> min_;
         std::optional<float> max_;
     };
-
-
-    // ======================================================
-    // BatchExperience*BatchUpdateResultTensorToVectorProbe
-    // ======================================================
-
-    class BatchUpdateResultTensorToVectorProbe : public VectorProbe {
-    public:
-        BatchUpdateResultTensorToVectorProbe(const std::string& key, std::optional<float> min = std::nullopt, std::optional<float> max = std::nullopt);
-
-        std::optional<std::vector<float>> GetVector(const UpdateEvent& event) const override;
-
-        std::string GetName() const override { return name_; }
-        std::optional<float> GetMin() const override { return min_; }
-        std::optional<float> GetMax() const override { return max_; }
-    private:
-        std::string key_;
-        std::string name_;
-        std::optional<float> min_;
-        std::optional<float> max_;
-    };
-
-    //class BatchActionInfoToVectorProbe : public VectorProbe {
-    //public:
-    //    BatchActionInfoToVectorProbe(const std::string& key, std::optional<float> min = std::nullopt, std::optional<float> max = std::nullopt);
-
-    //    std::optional<std::vector<float>> GetVector(const UpdateEvent& event) const override { return std::nullopt; }
-    //    std::optional<std::vector<float>> GetVector(const TrainEvent& event) const override;
-
-    //    std::string GetName() const override { return name_; }
-    //    std::optional<float> GetMin() const override { return min_; }
-    //    std::optional<float> GetMax() const override { return max_; }
-    //private:
-    //    std::string key_;
-    //    std::string name_;
-    //    std::optional<float> min_;
-    //    std::optional<float> max_;
-    //};
-
-
-    // ======================================================
-    // AgentTensorVectorProbe
-    // ======================================================
-
-    class AgentTensorVectorProbe : public VectorProbe {
-    public:
-        enum AutoScaleMode {
-            DISABLE,
-            PER_STEP,
-            GLOBAL,
-        };
-    public:
-        AgentTensorVectorProbe(
-            const std::string& key,
-            int index,
-            const anet::rl::StateSpec* state_spec = nullptr,
-            const anet::rl::ActionSpec* action_spec = nullptr,
-            AutoScaleMode auto_scale_mode = AutoScaleMode::DISABLE,
-            std::optional<float> min_override = std::nullopt,
-            std::optional<float> max_override = std::nullopt,
-            std::optional<std::string> name = std::nullopt);
-
-        std::optional<std::vector<float>> GetVector(const UpdateEvent& event) const override;
-
-        std::string GetName() const override { return name_; }
-        std::optional<float> GetMin() const override { return min_; }
-        std::optional<float> GetMax() const override { return max_; }
-    private:
-        std::string name_;
-        std::string key_;
-        int index_;
-        AutoScaleMode auto_scale_mode_;
-        mutable std::optional<float> min_;  ///< @todo mutable除去
-        mutable std::optional<float> max_;  ///< @todo mutable除去
-    };
-
 
     // ======================================================
     // Sweep
@@ -296,11 +71,6 @@ namespace anet::rl {
 
         /// @return TensorDict: 各Tensorは [W*H, ...obs_shape]、device上
         virtual anet::TensorDict BuildInputTensor() = 0;
-
-        /**
-         * @brief flatten された state のサイズを返す
-         */
-        virtual int64_t GetFlattenSize() const = 0;
 
         virtual ~ISweepInputGenerator() = default;
     };
@@ -344,43 +114,8 @@ namespace anet::rl {
     };
 
     namespace extractor {
-        ExtractResult MaxExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req);
-        ExtractResult MinExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req);
-        ExtractResult MeanExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req);
-        ExtractResult StdExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req);
-        ExtractResult ArgmaxExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req);
-
-        ExtractResult MaxIdxExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req, int idx = -1);
-        ExtractResult MinIdxExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req, int idx = -1);
-        ExtractResult MeanIdxExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req, int idx = -1);
-        ExtractResult StdIdxExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req, int idx = -1);
-        ExtractResult ArgmaxIdxExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req, int idx = -1);
-
-        ExtractResult DiffIndexExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req, int plus_idx, int minus_idx);
-        ExtractResult PairDiffExtractor(const torch::Tensor& t, const std::unordered_set<std::string>& req, int n_actions);
-        ExtractResult QdeltaQmaxCombined(
-            const torch::Tensor& t, const std::unordered_set<std::string>& req,
-            int n_actions,
-            float qdelta_scale,      // ex: 0.5f
-            float qmax_threshold);    // ex: 20.0f;
-        ExtractResult QdeltaQmaxCombinedAuto(
-            const torch::Tensor& t, const std::unordered_set<std::string>& req,
-            int n_actions);
-        ExtractResult QdeltaQdiffCombinedAuto(
-            const torch::Tensor& t, const std::unordered_set<std::string>& req,
-            int n_actions,
-            int action_index_a,
-            int action_index_b);
-        ExtractResult BoundaryMaskFromQdiffAuto(
-            const torch::Tensor& t, const std::unordered_set<std::string>& req,
-            int n_actions,
-            int action_index_a,
-            int action_index_b);
-        ExtractResult BoundaryMaskedQdeltaAuto(
-            const torch::Tensor& t, const std::unordered_set<std::string>& req,
-            int n_actions,
-            int action_index_a,
-            int action_index_b);
+        using IdxExtractor = std::function<ExtractResult(const torch::Tensor&, const std::unordered_set<std::string>&, int)>;
+        IdxExtractor SelectIdxExtractor(const std::string& name);
     }
 
     /**
@@ -423,7 +158,6 @@ namespace anet::rl {
         std::pair<int, int> GetGridSize() const override;
     public:
         anet::TensorDict BuildInputTensor() override;
-        int64_t GetFlattenSize() const override;
     public:
         ExtractResult Extract(const torch::Tensor& batched_out,
             const std::unordered_set<std::string>& required_labels) override;
@@ -440,11 +174,6 @@ namespace anet::rl {
         float x_max_;
         float y_min_;
         float y_max_;
-
-        bool x_min_overridden_ = false;
-        bool x_max_overridden_ = false;
-        bool y_min_overridden_ = false;
-        bool y_max_overridden_ = false;
 
         // Base(flatten) state
         torch::Tensor base_flatten_;

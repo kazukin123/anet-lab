@@ -52,26 +52,15 @@ std::vector<Token> anet::rl::metric_tokens::ParseMetricTokens(const std::string&
     std::vector<Token> tokens;
     for (const auto& raw : anet::Split(definition, { " " }, true)) {
         Token token{ .raw = raw, .value = raw };
-        if (raw == "@train" || raw == "@learn" || raw == "@episode_end" || raw == "@session_end") {
-            token.kind = Kind::EVENT;
-            token.value = raw.substr(1);
-        } else if (raw == "$train_step" || raw == "$learn_step" || raw == "$episode_step"
-            || raw == "$exp_step" || raw == "$update_step" || raw == "$sim_step") {
-            token.kind = Kind::STEP;
-            token.value = raw.substr(1);
-        } else if (raw == "$actor" || raw == "$agent" || raw == "$env" || raw == "$env_step" || raw == "$runner"
-            || raw == "$batch_experience" || raw == "$exp" || raw == "$batch_update_result"
-            || raw == "$update_result" || raw == "$result" || raw == "$action" || raw == "$action_info") {
-            token.kind = Kind::TARGET;
-            token.value = raw.substr(1);
-        } else if (raw == "$train" || anet::StartsWith(raw, "$eval.[")) {
+        const auto attr = anet::Split(raw, { ":" }, true);
+        if (raw == "$train" || anet::StartsWith(raw, "$eval.[")) {
             token.kind = Kind::SCOPE;
             token.value = raw == "$train" ? "train" : anet::ExtractBetween(raw, "$eval.[", "]");
         } else if (raw == "$ema") {
             token.kind = Kind::EMA;
         } else {
-            const auto attr = anet::Split(raw, { ":" }, true);
-            if (attr.size() == 2) {
+            const bool attribute = attr.size() == 2;
+            if (attribute) {
                 token.kind = Kind::ATTRIBUTE;
                 token.attribute = attr[0];
                 token.value = attr[1];
@@ -79,29 +68,27 @@ std::vector<Token> anet::rl::metric_tokens::ParseMetricTokens(const std::string&
                 else if (attr[0] == "step" || attr[0] == "step_axis") token.kind = Kind::STEP;
                 else if (attr[0] == "target") token.kind = Kind::TARGET;
             }
-        }
-        if (token.kind == Kind::EVENT) {
-            if (token.value == "train") token.event = EventType::TRAIN;
-            else if (token.value == "learn") token.event = EventType::LEARN;
-            else if (token.value == "episode_end") token.event = EventType::EPISODE_END;
-            else if (token.value == "session_end") token.event = EventType::SESSION_END;
-        } else if (token.kind == Kind::STEP) {
-            // 属性形は従来の短縮名を受理し、$ 形だけ train_step / learn_step を受理する。
-            if (token.value == "train" || (token.attribute.empty() && token.value == "train_step")) token.step = StepAxis::TRAIN;
-            else if (token.value == "learn" || (token.attribute.empty() && token.value == "learn_step")) token.step = StepAxis::LEARN;
-            else if (token.value == "episode" || token.value == "episode_step") token.step = StepAxis::EPISODE;
-            else if (token.value == "exp" || token.value == "exp_step") token.step = StepAxis::EXP;
-            else if (token.value == "update" || token.value == "update_step") token.step = StepAxis::UPDATE;
-            else if (token.value == "sim" || token.value == "sim_step") token.step = StepAxis::SIM;
-        } else if (token.kind == Kind::TARGET) {
-            if (token.value == "actor") token.field = EventField::ACTOR;
-            else if (token.value == "agent") token.field = EventField::AGENT;
-            else if (token.value == "env") token.field = EventField::ENV;
-            else if (token.value == "env_step") token.field = EventField::ENV_STEP;
-            else if (token.value == "runner") token.field = EventField::RUNNER;
-            else if (token.value == "exp" || token.value == "batch_experience") token.field = EventField::EXPERIENCE;
-            else if (token.value == "update_result" || token.value == "batch_update_result" || token.value == "result") token.field = EventField::UPDATE_RESULT;
-            else if (token.value == "action_info" || token.value == "action") token.field = EventField::ACTION_INFO;
+            const std::string_view name = attribute ? std::string_view(token.value) : std::string_view(raw).substr(1);
+            for (const auto& word : kMetricWords) {
+                if (word.name != name || !(attribute ? word.attribute : word.shorthand)) continue;
+                if (const auto* event = std::get_if<EventType>(&word.value);
+                    event && (attribute ? token.kind == Kind::EVENT : raw.front() == '@')) {
+                    token.kind = Kind::EVENT;
+                    token.event = *event;
+                } else if (const auto* step = std::get_if<StepAxis>(&word.value);
+                    step && (attribute ? token.kind == Kind::STEP : raw.front() == '$')) {
+                    token.kind = Kind::STEP;
+                    token.step = *step;
+                } else if (const auto* field = std::get_if<EventField>(&word.value);
+                    field && (attribute ? token.kind == Kind::TARGET : raw.front() == '$')) {
+                    token.kind = Kind::TARGET;
+                    token.field = *field;
+                } else {
+                    continue;
+                }
+                if (!attribute) token.value = name;
+                break;
+            }
         }
         tokens.push_back(std::move(token));
     }
@@ -112,6 +99,11 @@ std::vector<Token> anet::rl::metric_tokens::ParseMetricTokens(const std::string&
 // ======================================================
 // StepTrace
 // ======================================================
+
+bool StepTraceColumnSpec::IsDiscreteActionColumn() const
+{
+    return target == EventField::ACTION_INFO && key == "action";
+}
 
 std::vector<StepTraceColumnSpec> StepTraceColumnSpec::Parse(const anet::ConfigData& config, const EnvSpec& spec)
 {
@@ -136,6 +128,8 @@ std::vector<StepTraceColumnSpec> StepTraceColumnSpec::Parse(const anet::ConfigDa
         }
         bool label_seen = false;
         bool display_seen = false;
+        bool known_display = true;
+        bool target_seen = false;
         for (const auto& token : metric_tokens::ParseMetricTokens(definition)) {
             const auto& raw = token.raw;
             if (raw.starts_with("label:") || raw.starts_with("display:")) {
@@ -146,11 +140,17 @@ std::vector<StepTraceColumnSpec> StepTraceColumnSpec::Parse(const anet::ConfigDa
                     invalid("one nonempty label/display attribute");
                 }
                 seen = true;
-                (label ? column.label : column.display) = value;
+                if (label) column.label = value;
+                else if (value == "value") column.display = StepTraceDisplay::VALUE;
+                else if (value == "name") column.display = StepTraceDisplay::NAME;
+                else if (value == "value_name") column.display = StepTraceDisplay::VALUE_NAME;
+                else if (value == "pct") column.display = StepTraceDisplay::PCT;
+                else known_display = false;
             } else if (raw == "$runner" || raw == "$actor" || raw == "$env_step"
                 || raw == "$action_info" || raw == "$agent_step") {
-                if (!column.target.empty()) invalid("exactly one target");
-                column.target = raw;
+                if (target_seen) invalid("exactly one target");
+                target_seen = true;
+                column.target = raw == "$agent_step" ? EventField::AGENT_STEP : *token.field;
             } else if (token.kind == metric_tokens::Kind::KEY && !raw.starts_with("$")
                 && !raw.starts_with("@") && raw.find(':') == std::string::npos) {
                 if (!column.key.empty()) invalid("exactly one scalar key");
@@ -159,15 +159,15 @@ std::vector<StepTraceColumnSpec> StepTraceColumnSpec::Parse(const anet::ConfigDa
                 invalid("$runner, $actor, $env_step, $action_info or $agent_step, one key, label:/display:");
             }
         }
-        if (column.target.empty() || column.key.empty()) invalid("exactly one target and one scalar key");
+        if (!target_seen || column.key.empty()) invalid("exactly one target and one scalar key");
         if (!label_seen) column.label = column.key;
         const auto aggregation = anet::ParseScalarAggregationKey(column.key);
-        if (aggregation && !(column.target == "$runner"
+        if (aggregation && !(column.target == anet::rl::EventField::RUNNER
             && (aggregation->base_key == "episode_return" || aggregation->base_key == "episode_steps"))) {
             invalid("aggregation only for $runner episode_return/episode_steps");
         }
-        const bool action = column.target == "$action_info" && column.key == "action";
-        const bool action_dimension = column.target == "$action_info" && column.key.starts_with("action.[");
+        const bool action = column.IsDiscreteActionColumn();
+        const bool action_dimension = column.target == anet::rl::EventField::ACTION_INFO && column.key.starts_with("action.[");
         if (action && !spec.action_spec.is_discrete) invalid("action.[dimension] for continuous actions");
         if (action_dimension) {
             int dimension = -1;
@@ -179,11 +179,11 @@ std::vector<StepTraceColumnSpec> StepTraceColumnSpec::Parse(const anet::ConfigDa
                 invalid("an existing continuous action.[dimension]");
             }
         }
-        if (!display_seen && action) column.display = "value_name";
+        if (!display_seen && action) column.display = anet::rl::StepTraceDisplay::VALUE_NAME;
         const bool display_valid = action
-            ? (column.display == "value" || column.display == "name" || column.display == "value_name")
-            : (column.display == "value" || (!action_dimension && column.display == "pct"));
-        if (!display_valid) invalid("a display compatible with the column and action space");
+            ? (column.display == anet::rl::StepTraceDisplay::VALUE || column.display == anet::rl::StepTraceDisplay::NAME || column.display == anet::rl::StepTraceDisplay::VALUE_NAME)
+            : (column.display == anet::rl::StepTraceDisplay::VALUE || (!action_dimension && column.display == anet::rl::StepTraceDisplay::PCT));
+        if (!known_display || !display_valid) invalid("a display compatible with the column and action space");
         columns.push_back(std::move(column));
     }
     std::sort(columns.begin(), columns.end(), [](const auto& a, const auto& b) { return a.number < b.number; });
@@ -198,7 +198,7 @@ StepTraceBuilder::StepTraceBuilder(const anet::ConfigData& config, const EnvSpec
     // 列の宣言は固定なので、必要な鍵を構築時に重複なく一度だけ渡す。
     std::set<std::string> keys;
     for (const auto& column : columns_)
-        if (column.target == "$agent_step") keys.insert(column.key);
+        if (column.target == anet::rl::EventField::AGENT_STEP) keys.insert(column.key);
     diagnostics_ = agent ? agent->CreateStepDiagnosticsProvider({.num_lanes = num_lanes,
         .keys = {keys.begin(), keys.end()}, .actor = std::move(actor)}) : nullptr;
     lane_steps_.resize(static_cast<size_t>(num_lanes), 0);
@@ -253,16 +253,13 @@ void StepTraceBuilder::OnTrain(const TrainEvent& event)
         row->done = event.step_result->GetScalar("done", lane).value() != 0;
         row->truncated = event.step_result->GetScalar("truncated", lane).value() != 0;
         for (const auto& column : columns_) {
-            const auto field = column.target == "$runner" ? EventField::RUNNER
-                : column.target == "$actor" ? EventField::ACTOR
-                : column.target == "$action_info" ? EventField::ACTION_INFO
-                : column.target == "$agent_step" ? EventField::AGENT_STEP : EventField::ENV_STEP;
+            const auto field = column.target;
             const auto value = field == EventField::AGENT_STEP && !diagnostics_
                 ? std::optional(std::numeric_limits<float>::quiet_NaN())
                 : MetricValueReader::Read(context, field, column.key, lane);
             if (!value) {
                 ANET_SYSTEM_ERROR("Step trace scalar is unavailable. column=" << column.number
-                    << " target='" << column.target << "' key='" << column.key << "' lane=" << lane
+                    << " target='$" << metric_tokens::GetCanonicalName(column.target) << "' key='" << column.key << "' lane=" << lane
                     << " expected=recognized scalar key.");
             }
             row->values.push_back(*value);
@@ -292,7 +289,7 @@ void StepTraceBuilder::OnTrain(const TrainEvent& event)
         std::vector<size_t> resolved_columns;
         for (size_t i = 0; i < columns_.size(); ++i) {
             const auto& column = columns_[i];
-            if (row->value_ready[i] || column.target != "$agent_step"
+            if (row->value_ready[i] || column.target != anet::rl::EventField::AGENT_STEP
                 || std::find(completion.resolved_keys.begin(), completion.resolved_keys.end(), column.key)
                     == completion.resolved_keys.end()) continue;
             const auto value = completion.values->GetScalar(column.key, 0);

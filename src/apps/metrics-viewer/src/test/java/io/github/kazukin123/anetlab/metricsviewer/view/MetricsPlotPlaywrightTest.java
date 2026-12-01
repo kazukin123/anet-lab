@@ -44,6 +44,23 @@ import com.microsoft.playwright.options.WaitUntilState;
 class MetricsPlotPlaywrightTest extends MetricsViewerPlaywrightTestSupport {
 
 	@Test
+	void base64ChunksAreConcatenatedInOrderForStepsAndValues() {
+		page.navigate(baseUrl);
+		for (String type : List.of("Float64", "Float32")) {
+			final Object decoded = page.evaluate("""
+					type => {
+						const arrayType = type === 'Float64' ? Float64Array : Float32Array;
+						const encode = xs => btoa(String.fromCharCode(...new Uint8Array(new arrayType(xs).buffer)));
+						const chunks = [encode([1.25, -2.5]), encode([4.75])];
+						const result = type === 'Float64' ? base64ToFloat64Array(chunks) : base64ToFloat32Array(chunks);
+						return Array.from(result);
+					}
+					""", type);
+			assertEquals(List.of(1.25, -2.5, 4.75), decoded);
+		}
+	}
+
+	@Test
 	void paletteColorsRenderForRunChipsAndInitialTrace() throws Exception {
 		page.route("**/api/runs.json", route -> fulfillJson(route, runsJson()));
 		page.route("**/api/metrics.json", route -> fulfillJson(route, metricsJson()));

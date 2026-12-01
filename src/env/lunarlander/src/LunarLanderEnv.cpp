@@ -199,16 +199,16 @@ private:
 class LunarLanderEnv::ResetResult : public anet::rl::SingleResetResult, public LunarLanderEnv::Result {
 public:
     ResetResult(
-        std::shared_ptr<const LunarLanderEnv> env, const anet::rl::SingleState state)
-        : Result(*env, 0.0f, 0.0f), SingleResetResult(std::move(state)) { }
+        const LunarLanderEnv& env, const anet::rl::SingleState state)
+        : Result(env, 0.0f, 0.0f), SingleResetResult(std::move(state)) { }
 };
 
 class LunarLanderEnv::StepResult : public anet::rl::SingleStepResult, public LunarLanderEnv::Result {
 public:
     StepResult(
-        std::shared_ptr<const LunarLanderEnv> env, float reward, float raw_reward,
+        const LunarLanderEnv& env, float reward, float raw_reward,
         anet::rl::SingleState next_state)
-        : Result(*env, reward, raw_reward), SingleStepResult(reward, std::move(next_state)) { }
+        : Result(env, reward, raw_reward), SingleStepResult(reward, std::move(next_state)) { }
 };
 
 // ===== LunarLanderEnv =====
@@ -684,7 +684,7 @@ std::shared_ptr<const anet::rl::SingleResetResult> LunarLanderEnv::Reset()
     state.episode_start = true;
     state.done = false;
     state.truncated = false;
-    auto ret = std::make_shared<ResetResult>(this->shared_from_this(), std::move(state));
+    auto ret = std::make_shared<ResetResult>(*this, std::move(state));
 
     return ret;
 }
@@ -939,7 +939,7 @@ std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderEnv::Step(int64_t a
     state.truncated = truncated;
     const auto rewards = calcReward(state, crashed, landed, action);
     const auto result = std::make_shared<LunarLanderEnv::StepResult>(
-        this->shared_from_this(), rewards.first, rewards.second, std::move(state));
+        *this, rewards.first, rewards.second, std::move(state));
 
     return result;
 }

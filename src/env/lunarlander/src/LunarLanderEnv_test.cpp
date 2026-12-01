@@ -305,3 +305,19 @@ TEST_CASE("LunarLander results retain their drawing data after later Step and Re
         CHECK(torch::equal(value, after_reset.at(key)));
     }
 }
+
+TEST_CASE("LunarLander results outlive a stack-owned environment", "[lunarlander][rfd0211]")
+{
+    std::shared_ptr<const anet::rl::SingleResetResult> reset;
+    std::shared_ptr<const anet::rl::SingleStepResult> step;
+    {
+        anet::rl::env::LunarLanderEnv env(MakeConfig(false), torch::Device(torch::kCPU), "lunar-stack", 42);
+        reset = env.Reset();
+        step = env.Step(0);
+    }
+    REQUIRE(reset);
+    REQUIRE(step);
+    CHECK(reset->state.obs.At(kVectorKey).numel() > 0);
+    CHECK(step->next_state.obs.At(kVectorKey).numel() > 0);
+    CHECK_FALSE(step->GetAuxData().empty());
+}

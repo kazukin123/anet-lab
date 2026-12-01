@@ -206,6 +206,8 @@ namespace anet::rl {
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     private:
+        torch::Tensor Transform(const torch::Tensor& reward) const;
+    private:
         float scale_factor_;
         const std::optional<float> clip_range_;
         float last_clip_ratio_;
@@ -226,6 +228,8 @@ namespace anet::rl {
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     protected:
         virtual void UpdateStatistics(const torch::Tensor& reward);
+    private:
+        torch::Tensor Transform(const torch::Tensor& reward, float stdev) const;
     protected:
         RunningMeanStd stats_;
     private:

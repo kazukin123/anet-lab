@@ -310,6 +310,10 @@ namespace anet::rl {
     };
 
     struct BatchEnvSpec {
+        int64_t GroupCount() const;
+        int64_t LaneOfGroup(int64_t group) const;
+        int64_t EnvIndexOfGroup(int64_t group) const;
+        int64_t GroupOfLane(int64_t lane) const;
         anet::json ToJson() const;
         std::string ToString() const;
 

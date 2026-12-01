@@ -605,6 +605,11 @@ std::string MetricsLogger::GetCurrentTimeStr()
     return buf;
 }
 
+std::string MetricsLogger::ConfigDumpFileName(const std::string& tag)
+{
+    return SanitizeFilename(tag) + ".txt";
+}
+
 std::string MetricsLogger::SanitizeFilename(const std::string& s)
 {
     std::string r = s;
@@ -702,10 +707,9 @@ void MetricsLogger::Log(const std::string& tag, const anet::Config& config)
     auto config_str = config.ToConfigString();
 
     // バラのファイルにダンプ
-    std::string safe_tag = SanitizeFilename(tag);
     auto config_dir = this->run_dir_ / "config";
     std::filesystem::create_directories(config_dir);
-    auto config_txt_path = config_dir / (safe_tag + ".txt");
+    auto config_txt_path = config_dir / ConfigDumpFileName(tag);
     {
         std::ofstream ofs(config_txt_path, std::ios_base::out);
         ofs << config_str;
@@ -719,10 +723,9 @@ void MetricsLogger::Log(const std::string& tag, const ConfigData& config_data)
     const auto config_str = config_data.ToPropertiesString();
 
     // Configと同じディレクトリにバラのファイルとしてダンプ
-    std::string safe_tag = SanitizeFilename(tag);
     auto config_dir = this->run_dir_ / "config";
     std::filesystem::create_directories(config_dir);
-    auto config_txt_path = config_dir / (safe_tag + ".txt");
+    auto config_txt_path = config_dir / ConfigDumpFileName(tag);
     {
         std::ofstream ofs(config_txt_path, std::ios_base::out);
         ofs << config_str;

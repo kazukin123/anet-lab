@@ -341,6 +341,22 @@ namespace anet {
 
             return !override_prefix_.empty() && config_data.Has(MakeOverrideConfigKey(key));
         }
+
+        /// プロファイルの直接指定と配下の指定を、未読状態を変えずに探す。
+        bool HasConfigValueOrChildren(const ConfigData& data, const std::string& key) const
+        {
+            if (key.empty()) return false;
+            const auto matches = [&](const std::string& full_key) {
+                if (data.Has(full_key)) return true;
+                const auto prefix = full_key + ".";
+                for (const auto& item : data.Map()) {
+                    if (item.first.starts_with(prefix)) return true;
+                }
+                return false;
+            };
+            return matches(MakeDefaultConfigKey(key))
+                || (!override_prefix_.empty() && matches(MakeOverrideConfigKey(key)));
+        }
     protected:
         std::string MakeDefaultConfigKey(const std::string& key) const
         {

@@ -454,7 +454,7 @@ TEST_CASE("MetricsLogger pins auto video fallback only for the current Run", "[.
         "libx264\nh264_nvenc\nlibx264\nlibx264\nh264_nvenc\nlibx264\n");
 }
 
-TEST_CASE("MetricsLogger writes ConfigData text file", "[metrics][config]")
+TEST_CASE("MetricsLogger writes ConfigData text file", "[metrics][config][rfd0210]")
 {
     const auto root = std::filesystem::current_path() / "out" / "test-tmp" / "anet-core-config-data-test";
     std::filesystem::remove_all(root);
@@ -470,6 +470,10 @@ TEST_CASE("MetricsLogger writes ConfigData text file", "[metrics][config]")
     config_data.Set("run.train.num_envs", "8");
     config_data.Set("StubAgent.batch_size", "128");
     anet::MetricsLogger::Instance()->Log("config_data", config_data);
+    const auto filename = anet::MetricsLogger::ConfigDumpFileName("env.a/b:c");
+    CHECK(filename == "env.a-b-c.txt");
+    anet::MetricsLogger::Instance()->Log("env.a/b:c", config_data);
+    CHECK(ReadTextFile(root / "runs" / "config_data_test" / "config" / filename) == config_data.ToPropertiesString());
 
     const auto config_path = root / "runs" / "config_data_test" / "config" / "config_data.txt";
     REQUIRE(std::filesystem::exists(config_path));

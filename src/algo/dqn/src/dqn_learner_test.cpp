@@ -1044,6 +1044,68 @@ TEST_CASE("Skip scalar readback timing", "[.][rfd0098-readback]")
     }
 }
 
+TEST_CASE("TempoRL exposes only the ordinary bootstrap rows in target capture", "[rfd0212][dqn][plasticity][rfd0098]")
+{
+    class CaptureLearner final : public dqn::Learner {
+    public:
+        using dqn::Learner::Learner;
+        void PrepareTargetCapture()
+        {
+            SetupOptimizer();
+            plasticity_.target_request.Add(anet::nn::PlasticityMetric::FEATURE_NORM);
+        }
+    };
+
+    static constexpr char kMunchausenDisabled[] = "off";
+    const std::string mode = GENERATE(kMunchausenDisabled, dqn::MunchausenValues::kLogPolicyTarget,
+        dqn::MunchausenValues::kLogPolicyOnline, dqn::MunchausenValues::kLogPolicyOnlineReuse);
+    CAPTURE(mode);
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto env = MakeLearnerEnvSpec();
+    anet::nn::NetworkConfig skip_net;
+    skip_net.output_keys[anet::nn::kKey_DefaultOutput] = anet::nn::kKey_DefaultOutput;
+    const anet::nn::WeightInitConfig init;
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 1}, .network_config = skip_net,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(1, 1, dqn::SkipNetworkMode::ActionOut, "none", 1, init), .seed = 99};
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 1,
+        std::make_shared<dqn::LinearHeadFactory>(1, init), false, 98, &skip);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.final_feature_branch_key = kFixtureMainBranch;
+    config.use_per = false;
+    config.use_tbo = false;
+    config.use_amp = false;
+    config.use_fused_optimizer = false;
+    config.munchausen.enabled = mode != kMunchausenDisabled;
+    if (config.munchausen.enabled) config.munchausen.log_policy_mode = mode;
+    CaptureLearner learner(config, model, {2, 1}, env, torch::kCPU, 98, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    learner.ConfigureScalarMetricSubscriptions({{.source_key = kRfd0121PlasticityTargetSrank,
+        .event = rl::EventType::LEARN, .interval = 1, .scope = rl::RunnerScope::TRAIN}});
+    learner.PrepareTargetCapture();
+
+    // Flatten で特徴を作る。current、通常の next、窓の next を値で見分けられるようにする。
+    const auto bootstrap = torch::tensor({{5.0f, 6.0f}, {7.0f, 8.0f}});
+    rl::ExperienceSamples samples;
+    samples.obs = anet::TensorDict(kVectorKey, torch::ones({2, 2}));
+    samples.actions = torch::zeros({2}, torch::kInt64);
+    samples.target_returns = torch::ones({2});
+    samples.n_steps = torch::ones({2}, torch::kInt64);
+    samples.next_state.next_obs = anet::TensorDict(kVectorKey, bootstrap);
+    samples.next_state.terminals = torch::zeros({2}, torch::kBool);
+    samples.window.lengths = samples.n_steps;
+    samples.window.max_lengths = samples.n_steps;
+    samples.window.returns = samples.target_returns;
+    samples.window.next_obs = anet::TensorDict(kVectorKey, torch::full({2, 2}, 12.0f));
+    samples.window.terminals = samples.next_state.terminals;
+    samples.window.truncated = torch::zeros({2}, torch::kBool);
+
+    const auto result = learner.UpdateFromSamples(samples);
+    REQUIRE(result->plasticity_target_features.defined());
+    CHECK(torch::equal(result->plasticity_target_features, bootstrap));
+}
+
 TEST_CASE("DQN checkpoint does not attribute fixed skip-primary decay to config", "[dqn][rfd0194]")
 {
     anet::test::RegisterStandardNetworkModules();
@@ -1726,7 +1788,7 @@ TEST_CASE("QR selected crossing depth aggregates BF16 quantiles in float32", "[d
     dqn::EpsilonGreedyActionPolicy policy(config);
     const anet::nn::NetworkForwardCallInfo call_info_4({});
     auto action_info = policy.SelectAction(
-        obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakePassthroughNetwork(1, 5)),
+        obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(1, 5))},
         std::make_shared<anet::RandomGenerator>(123), call_info_4, {});
 
     CHECK(*action_info->GetScalar("policy_selected_crossing_depth_p90_ratio")

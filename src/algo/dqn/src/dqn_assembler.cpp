@@ -87,8 +87,9 @@ public:
     DqnAgentStepDiagnosticsProvider(const LearnerConfig& config, int64_t num_lanes,
         std::function<torch::Tensor(const torch::Tensor&)> scale_reward, bool needs_step_priority)
         : config_(config)
-        , hint_config_{ .munchausen = config.munchausen, .use_tbo = config.use_tbo, .tbo_epsilon = config.tbo_epsilon,
-            .decomposed = config.intrinsic.decomposed, .extrinsic_bootstrap_mode = config.intrinsic.extrinsic_bootstrap_mode }
+        , action_value_config_{.munchausen = config.munchausen, .use_tbo = config.use_tbo,
+            .tbo_epsilon = config.tbo_epsilon, .decomposed = config.intrinsic.decomposed}
+        , hint_config_{.extrinsic_bootstrap_mode = config.intrinsic.extrinsic_bootstrap_mode}
         , num_lanes_(num_lanes), scale_reward_(std::move(scale_reward)), needs_step_priority_(needs_step_priority)
         , controller_(anet::rl::CreateNStepQueueController(config.use_n_step ? config.n_step : 1))
         , builder_(anet::rl::CreateDefaultExperienceBuilder())
@@ -133,7 +134,7 @@ public:
             && q->second.size(0) == num_lanes_,
             "DQN step diagnostics require aux[q_values] with shape [lanes, actions]. expected_lanes=" << num_lanes_);
         // carrierの既存hintは使わず、強制後のactionと現在Qから必ず作り直す。
-        const auto values = ResolveActorQHintValues(aux, hint_config_,
+        const auto values = ResolveActorQHintValues(aux, action_value_config_, hint_config_,
             scalar(LearnerScheduleMetric::MunchausenAlpha), scalar(LearnerScheduleMetric::MunchausenEntropyTau));
         const auto action = experience.action->GetAction(q->second.device());
         // 合成 Q の列は従来と同じ combined の変換と soft value で求める。
@@ -141,7 +142,7 @@ public:
             .use_tbo = values.use_tbo, .tbo_epsilon = values.tbo_epsilon};
         auto hint = MakeActorQHint(q->second, action, combined).detach().to(torch::kCPU).contiguous();
         torch::Tensor component_hint;
-        if (hint_config_.decomposed) {
+        if (action_value_config_.decomposed) {
             component_hint = MakeActorQHint(q->second, action, values).detach().to(torch::kCPU).contiguous();
         }
         // Q列のみの要求では、未要求の報酬・系列窓・priorityを計算しない。
@@ -234,6 +235,7 @@ public:
     }
 private:
     LearnerConfig config_;
+    ActorActionValueConfig action_value_config_;
     ActorQHintConfig hint_config_;
     int64_t num_lanes_;
     std::function<torch::Tensor(const torch::Tensor&)> scale_reward_;
@@ -368,7 +370,7 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
     const std::shared_ptr<std::shared_mutex>& mutex, std::shared_ptr<ActionPolicy> policy,
     const anet::nn::NetworkForwardConfig& forward,
     std::shared_ptr<anet::Forwarder> perception,
-    bool emit_snapshot_metrics, ActorQHintConfig hint,
+    bool emit_snapshot_metrics, ActorActionValueConfig action_value, ActorQHintConfig hint,
     std::optional<anet::ProfiledValueConfig<step_t>> sync_interval,
     std::optional<SkipActorResources> skip)
 {
@@ -384,11 +386,11 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
             skip->network->eval();
         }
     }
-    const bool emit_hint = learner_config.use_per
+    hint.enabled = learner_config.use_per
         && ParseReplayInitialPriorityMode(learner_config) == ReplayInitialPriorityMode::ACTOR_APPROX;
     return std::make_shared<Actor>(std::move(policy), std::move(perception),
-        request.device, request.seed, mutex, network, source, forward, emit_hint,
-        sync_interval, emit_snapshot_metrics, hint, std::move(skip));
+        request.device, request.seed, mutex, network, source, forward, std::move(action_value),
+        std::move(hint), sync_interval, emit_snapshot_metrics, std::move(skip));
 }
 
 std::optional<float> DqnComponentAssembler::GetScalar(

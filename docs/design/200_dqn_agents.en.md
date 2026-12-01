@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:6e4a378aead79c001d7bb712207e273ae3dea2a8 date:2026-11-29 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:25e92e8819a2611107a3e7fcd1f03ba64b7e1cc2 date:2026-12-01 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -269,7 +269,7 @@ When PER is enabled and the initial priority mode is `actor_approx`, every Actor
 
 Shared ReplayBuffer transports opaque rows; only DQN's `InitialPriorityEstimator` validates and decodes `K = 5`. After N-step finalization, it adds the starting hint's bonus once to finalized returns and estimates pre-Learner raw priority using the bootstrap hint's state value and discount. True terminals retain the bonus and omit only bootstrap. With TBO, state values are converted back to real space for composition, then the completed target is transformed to h-space.
 
-Ordinary Q/QR hints use existing mean Q. IQN+UQE hints use the same risk-biased action score as action selection: upper-tail mean with `uqe.use_tail_mean=true`, or `Zτ` otherwise. Full queries do not substitute the full-distribution mean into Actor Q hints. Munchausen ON adds no forward; it approximates by softening the existing scores. With forced actions too, Actor finalizes the action before placing that action's Q and bonus in the hint. `ActorQHintConfig` contains shared `MunchausenConfig` as `munchausen`, plus TBO settings. `munchausen.enabled` controls only Munchausen computation; `emit_actor_q_hint` controls hint output as a whole. Shared `log_policy_mode` is Learner-only and ignored by Actor. Rainbow uses the same five-column transport with Munchausen OFF.
+Ordinary Q/QR hints use existing mean Q. IQN+UQE hints use the same risk-biased action score as action selection: upper-tail mean with `uqe.use_tail_mean=true`, or `Zτ` otherwise. Full queries do not substitute the full-distribution mean into Actor Q hints. Munchausen ON adds no forward; it approximates by softening the existing scores. With forced actions too, Actor finalizes the action before placing that action's Q and bonus in the hint. `ActorActionValueConfig` holds the shared `MunchausenConfig`, TBO, discount rates, value decomposition, and β settings. `ActorQHintConfig` specifies whether to emit hints and which policy to use for extrinsic bootstrapping with decomposed values. `munchausen.enabled` controls the Munchausen calculation, and `ActorQHintConfig::enabled` controls hint output. Shared `log_policy_mode` is Learner-only and ignored by Actor. Rainbow leaves Munchausen disabled and emits the same five-column hint when PER is enabled with actor-approximate initial priority (`actor_approx`).
 
 Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `munchausen.entropy_tau`, and `model.soft_update_tau` are evaluated from `exp_step` at the start of `UpdateFromBatch`, including during warmup. They update lr in all optimizer groups and decay in ordinary groups; σ groups retain fixed `noisy_weight_decay`. Soft updates receive the current τ. Only `per_beta` starts with its step-0 value and is evaluated at the end of each update for the next sampling request. Sampling-request order, including prefetch, is unchanged.
 
@@ -818,6 +818,8 @@ Each value averages over a layer's heads, queries, and samples and normalizes by
 [214 Value Decomposition](214_value_decomposition.en.md) defines the Heads, combination, component targets/losses/PER, merge/split, intrinsic scaler, Actor diagnostics, and Trace contracts for `intrinsic.value_mode=decomposed`. The optional `77_agent_value` group selected by `metrics.scalar.@value_decomposition` publishes per-Head loss, Q, gradient norms, intrinsic-Q share and scaler multiplier, training-Actor lane means, and eval/eval_target session aggregates. Default subscriptions do not include it.
 
 ## 10. Tests and Extension Checklist
+
+Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check reward scaler outputs and clipping statistics.
 
 Use the [RFD0182 validation assets](../../src/core/base/testdata/rfd0182/README.md) to confirm that definitions and test bodies match before and after the file split, and that Runner learning results match.
 

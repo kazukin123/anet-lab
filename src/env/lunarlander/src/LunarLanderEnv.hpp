@@ -100,7 +100,7 @@ namespace anet::rl::env {
 
     /// LunarLander 単一環境クラス（離散アクション）
     /// Box2D を用いて 2D 物理を簡易再現する。
-    class LunarLanderEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder, public std::enable_shared_from_this<LunarLanderEnv> {
+    class LunarLanderEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder {
     public:
         LunarLanderEnv(
             const LunarLanderEnvConfig& config,

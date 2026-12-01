@@ -216,6 +216,12 @@ public:
 // 設定のスナップショット
 // ======================================================
 
+class ConfigPresenceProbe final : public anet::Config {
+public:
+    using Config::Config;
+    using Config::HasConfigValueOrChildren;
+};
+
 class ScopedSnapshotConfig final : public anet::Config {
 public:
     int value = 1;
@@ -232,6 +238,36 @@ public:
 };
 
 } // namespace
+
+TEST_CASE("Config presence accepts complete paths and preserves unread keys", "[config][rfd0211]")
+{
+    constexpr char kGamma[] = "gamma";
+    constexpr char kDefaultPrefix[] = "base";
+    constexpr char kOverridePrefix[] = "run";
+    // 同じ bare key でも、空の既定接頭辞と空の上書き接頭辞では意味が異なる。
+    const auto check = [&](const std::string& defaults, const std::string& overrides,
+                          const std::string& stored, bool expected) {
+        CAPTURE(defaults, overrides, stored);
+        anet::ConfigData data;
+        data.Set(stored, "1");
+        const auto scope = data.CreateReadScope();
+        const ConfigPresenceProbe config(scope, defaults, overrides);
+        CHECK(config.HasConfigValueOrChildren(scope, kGamma) == expected);
+        CHECK_THROWS_WITH(scope.RequireAllKeysRead(), Catch::Matchers::ContainsSubstring(stored));
+    };
+    check(kDefaultPrefix, kOverridePrefix, "base.gamma", true);
+    check(kDefaultPrefix, kOverridePrefix, "base.gamma.value", true);
+    check(kDefaultPrefix, kOverridePrefix, "run.gamma", true);
+    check(kDefaultPrefix, kOverridePrefix, "run.gamma.value", true);
+    check(kDefaultPrefix, kOverridePrefix, "base.gamma2.value", false);
+    check(kDefaultPrefix, "", kGamma, false);
+    check("", "", kGamma, true);
+
+    anet::ConfigData data;
+    data.Set("base.", "1");
+    const ConfigPresenceProbe config(data, kDefaultPrefix, "");
+    CHECK_FALSE(config.HasConfigValueOrChildren(data, ""));
+}
 
 TEST_CASE("ConfigData Read rejects present invalid values", "[config]")
 {

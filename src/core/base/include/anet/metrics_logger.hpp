@@ -217,6 +217,8 @@ namespace anet {
             backend_->WriteJsonl(obj);
         }
 
+        /// config ディレクトリへ書き出すファイル名を返す。
+        static std::string ConfigDumpFileName(const std::string& tag);
         void Log(const std::string& tag, const anet::Config& config);
         void Log(const anet::Config& config);
         void Log(const std::string& tag, const anet::ConfigData& config_data);

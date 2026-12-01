@@ -230,5 +230,5 @@ TEST_CASE("Runner selects an Actor catalog entry and exposes its epsilon", "[tra
     CHECK(*runner->GetActor()->GetScalar("epsilon") == Catch::Approx(0.3f));
     const rl::ObserverFactory observers(config);
     REQUIRE(observers.GetScalarMetricDefs().size() == 1);
-    CHECK(observers.GetScalarMetricDefs().front().subscription.target == rl::EventField::ACTOR);
+    CHECK(observers.GetScalarMetricDefs().front().ToSubscription().target == rl::EventField::ACTOR);
 }

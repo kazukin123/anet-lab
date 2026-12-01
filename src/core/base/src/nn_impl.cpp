@@ -190,12 +190,9 @@ void Network::ValidateForwardReuse(const NetworkForwardConfig& source, const Net
     ANET_PROFILE_FUNC();
     // 再利用の両立条件も各計算部品が所有し、共通層は設定の差を解釈しない。
     for (const auto& branch : body_->GetBranches()) {
-        const auto network_struct = branch->GetNetworkStruct();
-        if (!network_struct) continue;
-        for (const auto& block : network_struct->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (module) module->ValidateForwardReuse(source, requested);
-        }
+        body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
+            module->ValidateForwardReuse(source, requested);
+        });
     }
     if (head_) head_->ValidateForwardReuse(source, requested);
 }
@@ -262,9 +259,42 @@ std::shared_ptr<anet::RandomGenerator> ModuleRandomSource::Get(const std::string
     return generator;
 }
 
+constexpr double kEps = 1.0e-12;
+
+static torch::Tensor ReshapeSpectralWeight(const torch::Tensor& weight)
+{
+    return weight.reshape({weight.size(0), -1});
+}
+
+static torch::Tensor NormalizeSpectralVector(const torch::Tensor& value)
+{
+    return value / value.norm().clamp_min(kEps);
+}
+
+static torch::Tensor ComputeEntrySpectralSigma(const SpectralNormEntry& entry)
+{
+    return ComputeSpectralSigma(ReshapeSpectralWeight(entry.weight), entry.u, entry.v);
+}
+
+static torch::Tensor ComputeSpectralDenominator(WeightNormMode mode, const torch::Tensor& sigma)
+{
+    return mode == WeightNormMode::kSpectralCap ? sigma.abs().clamp_min(1.0) : sigma;
+}
+
+static torch::Tensor IsSpectralSigmaInvalid(WeightNormMode mode, const torch::Tensor& sigma)
+{
+    auto invalid = torch::logical_not(torch::isfinite(sigma));
+    if (mode == WeightNormMode::kSpectral) invalid = torch::logical_or(invalid, sigma.le(0.0));
+    return invalid;
+}
+
+static bool IsSpectralSigmaInvalid(WeightNormMode mode, double sigma)
+{
+    return !std::isfinite(sigma) || (mode == WeightNormMode::kSpectral && sigma <= 0.0);
+}
+
 void anet::nn::PowerIterationStep(const torch::Tensor& weight_mat, SpectralNormState& state)
 {
-    constexpr double kEps = 1.0e-12;
     torch::NoGradGuard no_grad;
     anet::Autocast disable_amp(weight_mat.device(), false, torch::kFloat32);
     const auto weight_fp32 = weight_mat.to(torch::kFloat32);
@@ -294,12 +324,11 @@ void anet::nn::PowerIterationStep(const torch::Tensor& weight_mat, SpectralNormS
 torch::Tensor anet::nn::ComputeSpectralSigma(
     const torch::Tensor& weight_mat, const torch::Tensor& u, const torch::Tensor& v)
 {
-    constexpr double kEps = 1.0e-12;
     anet::Autocast disable_amp(weight_mat.device(), false, torch::kFloat32);
     const auto u_fp32 = u.detach().to(torch::kFloat32);
     const auto v_fp32 = v.detach().to(torch::kFloat32);
-    const auto normalized_u = u_fp32 / u_fp32.norm().clamp_min(kEps);
-    const auto normalized_v = v_fp32 / v_fp32.norm().clamp_min(kEps);
+    const auto normalized_u = NormalizeSpectralVector(u_fp32);
+    const auto normalized_v = NormalizeSpectralVector(v_fp32);
     return torch::dot(normalized_u, torch::mv(weight_mat.to(torch::kFloat32), normalized_v));
 }
 
@@ -309,8 +338,7 @@ SpectralNormState anet::nn::MakeSpectralNormState(
     const std::string& name,
     anet::RandomGenerator& rnd, std::string_view mode_key, std::optional<std::string_view> init2_mode_key)
 {
-    constexpr double kEps = 1.0e-12;
-    const auto weight_mat = weight.reshape({ weight.size(0), -1 });
+    const auto weight_mat = ReshapeSpectralWeight(weight);
     const auto options = weight.options().dtype(torch::kFloat32).requires_grad(false);
     auto generator = rnd.GetTorchGenerator(weight.device());
 
@@ -318,8 +346,8 @@ SpectralNormState anet::nn::MakeSpectralNormState(
         .u = torch::randn({ weight_mat.size(0) }, generator, options),
         .v = torch::randn({ weight_mat.size(1) }, generator, options),
     };
-    state.u = state.u / state.u.norm().clamp_min(kEps);
-    state.v = state.v / state.v.norm().clamp_min(kEps);
+    state.u = NormalizeSpectralVector(state.u);
+    state.v = NormalizeSpectralVector(state.v);
 
     // 参照実装と同じ回数で初期ベクトルを重みに馴染ませる。
     for (int i = 0; i < kSpectralNormWarmStartIters; ++i) {
@@ -327,8 +355,7 @@ SpectralNormState anet::nn::MakeSpectralNormState(
     }
 
     const double sigma = ComputeSpectralSigma(weight_mat, state.u, state.v).detach().item<double>();
-    if (!std::isfinite(sigma)
-        || (mode == WeightNormMode::kSpectral && sigma <= 0.0)) {
+    if (IsSpectralSigmaInvalid(mode, sigma)) {
         std::string init2_hint;
         if (init2_mode_key) {
             init2_hint = " For a zero-initialized ResBlock conv2, set " + std::string(*init2_mode_key) + "=he.";
@@ -350,13 +377,10 @@ torch::Tensor anet::nn::MakeSpectralNormalizedWeight(
 {
     ANET_CHECK_MSG(mode != WeightNormMode::kNone,
         "MakeSpectralNormalizedWeight requires spectral or spectral_cap mode.");
-    const auto weight_mat = weight.reshape({ weight.size(0), -1 });
+    const auto weight_mat = ReshapeSpectralWeight(weight);
     if (update_state) PowerIterationStep(weight_mat, state);
     const auto sigma = ComputeSpectralSigma(weight_mat, state.u, state.v);
-    if (mode == WeightNormMode::kSpectralCap) {
-        return weight / sigma.abs().clamp_min(1.0);
-    }
-    return weight / sigma;
+    return weight / ComputeSpectralDenominator(mode, sigma);
 }
 
 
@@ -1860,14 +1884,11 @@ struct NetworkForwardExecutor::Impl {
         // 各具象部品が解釈結果を所有し、共通層は具体型や設定の意味を扱わない。
         for (const auto& branch : network->body_->GetBranches()) {
             auto& calls = body_calls.emplace_back();
-            // 空のbranchにも対応する配列枠を残し、他の走査と同じnullスキップを行う。
-            if (!branch || !branch->GetNetworkStruct()) continue;
-            for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) {
-                auto module = block->GetModule();
+            network->body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
                 auto prepared = module->CreateExecutor(config, clock_kind);
                 calls.push_back(prepared ? prepared.get() : module.get());
                 if (prepared) owned_modules.push_back(std::move(prepared));
-            }
+            });
         }
         call_table = &body_calls;
         if (network->head_) {
@@ -1928,16 +1949,12 @@ std::vector<NetworkNoisyParameterEntry> Network::GetNoisyParameterEntries() cons
     std::vector<NetworkNoisyParameterEntry> result;
     // Body の所有単位を辿り、計算部品が列挙した対応へ所属 branch だけを付ける。
     for (const auto& branch : body_->GetBranches()) {
-        const auto structure = branch->GetNetworkStruct();
-        if (!structure) continue;
-        for (const auto& block : structure->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (!module) continue;
+        body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
             for (auto entry : module->GetNoisyParameterEntries()) {
                 entry.branch = branch->GetName();
                 result.push_back(std::move(entry));
             }
-        }
+        });
     }
     // Head の射影も同じ対応として返し、利用先で readout 群へ分類できるようにする。
     if (head_) {
@@ -1978,8 +1995,8 @@ torch::Tensor Network::ComputeNoisyParameterStatistics(const std::string& featur
         // SN の永続 buffer を更新せず、既存 parameter norm と同じ実効 mu に換算する。
         if (const auto found = spectral.find(entry.mean.unsafeGetTensorImpl()); found != spectral.end()) {
             const auto& sn = found->second;
-            const auto raw = ComputeSpectralSigma(sn.weight.reshape({sn.weight.size(0), -1}), sn.u, sn.v);
-            const auto denominator = sn.mode == WeightNormMode::kSpectralCap ? raw.abs().clamp_min(1.0) : raw;
+            const auto raw = ComputeEntrySpectralSigma(sn);
+            const auto denominator = ComputeSpectralDenominator(sn.mode, raw);
             squared = squared / denominator.square();
         }
         mean_squared[group].add_(squared);
@@ -2052,14 +2069,11 @@ NetworkParameterNormSplit Network::ComputeParameterNormSplit(const std::string& 
         const SpectralNormEntry& entry,
         torch::Tensor& effective_squared_norm,
         torch::Tensor& sigma_max) {
-        const auto weight_mat = entry.weight.reshape({ entry.weight.size(0), -1 });
-        const auto sigma_raw = ComputeSpectralSigma(weight_mat, entry.u, entry.v);
+        const auto sigma_raw = ComputeEntrySpectralSigma(entry);
         const auto sigma_report = entry.mode == WeightNormMode::kSpectralCap
             ? sigma_raw.abs()
             : sigma_raw;
-        const auto denominator = entry.mode == WeightNormMode::kSpectralCap
-            ? sigma_raw.abs().clamp_min(1.0)
-            : sigma_raw;
+        const auto denominator = ComputeSpectralDenominator(entry.mode, sigma_raw);
 
         // parameter norm の既存契約に合わせ、学習対象weightだけを実効値へ置換する。
         if (entry.weight.requires_grad()) {
@@ -2069,11 +2083,7 @@ NetworkParameterNormSplit Network::ComputeParameterNormSplit(const std::string& 
         }
 
         sigma_max = sigma_max.defined() ? torch::maximum(sigma_max, sigma_report) : sigma_report;
-        auto invalid = torch::logical_not(torch::isfinite(sigma_raw));
-        if (entry.mode == WeightNormMode::kSpectral) {
-            invalid = torch::logical_or(invalid, sigma_raw.le(0.0));
-        }
-        invalid_count.add_(invalid.to(torch::kFloat32));
+        invalid_count.add_(IsSpectralSigmaInvalid(entry.mode, sigma_raw).to(torch::kFloat32));
     };
 
     // branchを依存閉包の内外で分け、headは常にreadoutへ帰属させる。
@@ -2087,15 +2097,11 @@ NetworkParameterNormSplit Network::ComputeParameterNormSplit(const std::string& 
         accumulate(*branch, squared_norm);
         accumulate(*branch, effective_squared_norm);
 
-        const auto network_struct = branch->GetNetworkStruct();
-        if (!network_struct) continue;
-        for (const auto& block : network_struct->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (!module) continue;
+        body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
             for (const auto& entry : module->GetSpectralNormEntries()) {
                 accumulate_spectral(entry, effective_squared_norm, sigma_max);
             }
-        }
+        });
     }
     if (head_) {
         accumulate(*head_, readout_squared_norm);
@@ -2135,13 +2141,8 @@ torch::Tensor Network::ComputeSpectralNormValidity() const
     }
     auto invalid_count = torch::zeros({}, torch::TensorOptions().dtype(torch::kFloat32).device(device));
     for (const auto& entry : entries) {
-        const auto sigma = ComputeSpectralSigma(
-            entry.weight.reshape({ entry.weight.size(0), -1 }), entry.u, entry.v);
-        auto invalid = torch::logical_not(torch::isfinite(sigma));
-        if (entry.mode == WeightNormMode::kSpectral) {
-            invalid = torch::logical_or(invalid, sigma.le(0.0));
-        }
-        invalid_count.add_(invalid.to(torch::kFloat32));
+        const auto sigma = ComputeEntrySpectralSigma(entry);
+        invalid_count.add_(IsSpectralSigmaInvalid(entry.mode, sigma).to(torch::kFloat32));
     }
     return invalid_count;
 }
@@ -2150,16 +2151,12 @@ std::vector<SpectralNormEntry> Network::GetSpectralNormEntries() const
 {
     std::vector<SpectralNormEntry> entries;
     for (const auto& branch : body_->GetBranches()) {
-        const auto network_struct = branch->GetNetworkStruct();
-        if (!network_struct) continue;
-        for (const auto& block : network_struct->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (!module) continue;
+        body_->VisitBranchModules(branch, [&](const auto& block, const auto& module) {
             for (auto entry : module->GetSpectralNormEntries()) {
                 entry.name = branch->GetName() + "." + block->GetName() + "." + entry.name;
                 entries.push_back(std::move(entry));
             }
-        }
+        });
     }
     return entries;
 }
@@ -2253,36 +2250,32 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
         }
 
         std::string prev_id = branch_id;
-        if (auto network_struct = branch->GetNetworkStruct()) {
-            int block_index = 0;
-            for (const auto& block : network_struct->GetBlocks()) {
-                const std::string block_id = MakeDotNodeId(
-                    "block",
-                    branch_name + "." + block->GetName() + "." + std::to_string(block_index++));
-                auto& block_node = tree->AddNode(block_id, "block");
-                block_node.label.SetTitle(block->GetName());
+        int block_index = 0;
+        body_->VisitBranchModules(branch, [&](const auto& block, const auto& module) {
+            const std::string block_id = MakeDotNodeId(
+                "block",
+                branch_name + "." + block->GetName() + "." + std::to_string(block_index++));
+            auto& block_node = tree->AddNode(block_id, "block");
+            block_node.label.SetTitle(block->GetName());
 
-                if (viz_config.show_param_shapes) {
-                    if (auto module = block->GetModule()) {
-                        const auto current_config = module->GetCurrentConfigData();
-                        for (const auto& [key, value] : current_config.Map()) {
-                            AddConfigAttr(block_node.label, key, value, viz_config.float_precision);
-                        }
-                    }
+            if (viz_config.show_param_shapes) {
+                const auto current_config = module->GetCurrentConfigData();
+                for (const auto& [key, value] : current_config.Map()) {
+                    AddConfigAttr(block_node.label, key, value, viz_config.float_precision);
                 }
-
-                if (viz_config.show_param_count) {
-                    int64_t param_count = 0;
-                    for (const auto& param : block->parameters(true)) {
-                        param_count += param.numel();
-                    }
-                    block_node.label.AddAttr("params", param_count);
-                }
-
-                tree->AddEdge(prev_id, block_id);
-                prev_id = block_id;
             }
-        }
+
+            if (viz_config.show_param_count) {
+                int64_t param_count = 0;
+                for (const auto& param : block->parameters(true)) {
+                    param_count += param.numel();
+                }
+                block_node.label.AddAttr("params", param_count);
+            }
+
+            tree->AddEdge(prev_id, block_id);
+            prev_id = block_id;
+        });
         branch_output_nodes[branch_name] = prev_id;
     }
 
@@ -2360,25 +2353,39 @@ std::shared_ptr<Network> Network::Clone(std::optional<torch::Device> device) con
     return cloned_net;
 }
 
+static auto GetNetworkTensorMaps(const Network& source, Network& target, bool buffers)
+{
+    // Debug の assert は式を診断文に出すので、parameter と buffer の式名を保つ。
+    if (buffers) {
+        auto src_buffers = source.named_buffers(true);
+        auto dst_buffers = target.named_buffers(true);
+        ANET_ASSERT(src_buffers.size() == dst_buffers.size());
+        return std::pair{std::move(src_buffers), std::move(dst_buffers)};
+    }
+    auto src_params = source.named_parameters(true);
+    auto dst_params = target.named_parameters(true);
+    ANET_ASSERT(src_params.size() == dst_params.size());
+    return std::pair{std::move(src_params), std::move(dst_params)};
+}
+
+// 次の名前を引く前に対を処理し、途中で失敗してもコピー済みの値を保つ。
+static void ForEachMatchedNetworkTensor(const auto& source, const auto& target, const auto& visit)
+{
+    for (const auto& item : source) {
+        visit(item.value(), target[item.key()]);
+    }
+}
+
 void Network::CopyTo(Network& target) const
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard no_grad;
 
-    // パラメータ (Weight, Bias等) のコピー
-    auto src_params = this->named_parameters(true);
-    auto dst_params = target.named_parameters(true);
-    ANET_ASSERT(src_params.size() == dst_params.size());
-    for (const auto& kv : src_params) {
-        dst_params[kv.key()].copy_(kv.value());
-    }
-
-    // バッファ (BatchNormの移動平均等) のコピー
-    auto src_buffers = this->named_buffers(true);
-    auto dst_buffers = target.named_buffers(true);
-    ANET_ASSERT(src_buffers.size() == dst_buffers.size());
-    for (const auto& kv : src_buffers) {
-        dst_buffers[kv.key()].copy_(kv.value());
+    for (const bool buffers : {false, true}) {
+        const auto [source, destination] = GetNetworkTensorMaps(*this, target, buffers);
+        ForEachMatchedNetworkTensor(source, destination, [](const auto& src, const auto& dst) {
+            dst.copy_(src);
+        });
     }
 }
 
@@ -2400,49 +2407,43 @@ void Network::SoftCopyTo(Network& target, double tau) const
         : std::vector<SpectralNormEntry>{};
 
     // パラメータのブレンド: target = tau * src + (1 - tau) * target
-    auto src_params = this->named_parameters(true);
-    auto dst_params = target.named_parameters(true);
-    ANET_ASSERT(src_params.size() == dst_params.size());
+    const auto [src_params, dst_params] = GetNetworkTensorMaps(*this, target, false);
     std::vector<torch::Tensor> src_param_tensors;
     std::vector<torch::Tensor> dst_param_tensors;
     src_param_tensors.reserve(src_params.size());
-    dst_param_tensors.reserve(dst_params.size());
-    for (const auto& kv : src_params) {
-        src_param_tensors.push_back(kv.value());
-        dst_param_tensors.push_back(dst_params[kv.key()]);
-    }
+    dst_param_tensors.reserve(src_params.size());
+    ForEachMatchedNetworkTensor(src_params, dst_params, [&](const auto& src, const auto& dst) {
+        src_param_tensors.push_back(src);
+        dst_param_tensors.push_back(dst);
+    });
     if (!dst_param_tensors.empty()) {
         torch::_foreach_lerp_(dst_param_tensors, src_param_tensors, tau);
     }
 
     // バッファのブレンド
-    auto src_buffers = this->named_buffers(true);
-    auto dst_buffers = target.named_buffers(true);
-    ANET_ASSERT(src_buffers.size() == dst_buffers.size());
+    const auto [src_buffers, dst_buffers] = GetNetworkTensorMaps(*this, target, true);
     std::vector<torch::Tensor> src_float_buffers;
     std::vector<torch::Tensor> dst_float_buffers;
     src_float_buffers.reserve(src_buffers.size());
-    dst_float_buffers.reserve(dst_buffers.size());
-    for (const auto& kv : src_buffers) {
-        // float系のテンソル以外(intのカウンタ等)はlerpできないためそのままcopy_
-        if (kv.value().is_floating_point()) {
-            src_float_buffers.push_back(kv.value());
-            dst_float_buffers.push_back(dst_buffers[kv.key()]);
+    dst_float_buffers.reserve(src_buffers.size());
+    ForEachMatchedNetworkTensor(src_buffers, dst_buffers, [&](const auto& src, const auto& dst) {
+        if (src.is_floating_point()) {
+            src_float_buffers.push_back(src);
+            dst_float_buffers.push_back(dst);
         } else {
-            dst_buffers[kv.key()].copy_(kv.value());
+            dst.copy_(src);
         }
-    }
+    });
     if (!dst_float_buffers.empty()) {
         torch::_foreach_lerp_(dst_float_buffers, src_float_buffers, tau);
     }
 
     if (!target_sn_entries.empty()) {
         ANET_PROFILE_SCOPE(spectral_norm_buffers);
-        constexpr double kEps = 1.0e-12;
-        // soft update 後も次回 forward が単位ベクトルを前提にできるよう buffer を復元する。
+            // soft update 後も次回 forward が単位ベクトルを前提にできるよう buffer を復元する。
         for (const auto& entry : target_sn_entries) {
-            entry.u.copy_(entry.u / entry.u.norm().clamp_min(kEps));
-            entry.v.copy_(entry.v / entry.v.norm().clamp_min(kEps));
+            entry.u.copy_(NormalizeSpectralVector(entry.u));
+            entry.v.copy_(NormalizeSpectralVector(entry.v));
         }
     }
 }

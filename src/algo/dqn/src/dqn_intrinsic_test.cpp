@@ -2126,7 +2126,7 @@ TEST_CASE("Shipped RND profiles expose readable intrinsic Trace columns only whe
             const auto resolved = anet::ConfigManager(path).GetConfigData();
             const auto columns = anet::rl::StepTraceColumnSpec::Parse(resolved, trace_spec);
             const auto intrinsic = [](const auto& column) {
-                return column.target == "$agent_step" && column.key.starts_with("intrinsic.");
+                return column.target == anet::rl::EventField::AGENT_STEP && column.key.starts_with("intrinsic.");
             };
             CHECK(std::any_of(columns.begin(), columns.end(), intrinsic) == selected);
             if (!selected || std::string(env) != kShippedLunarConfig) continue;

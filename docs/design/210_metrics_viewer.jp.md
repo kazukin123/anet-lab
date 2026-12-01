@@ -1118,6 +1118,7 @@ Plotlyはjarに含むWebJarから配信するため、ブラウザが外部へ�
 |---|---|
 | cache DBの様式・破棄再構築 | `MetricsCacheDatabaseIntegrationTest`、`MetricsCacheIntegrationTest` |
 | 取り込み（block、gzip、error、隔離） | `MetricsIngestorIntegrationTest` |
+| 数列を分割した Base64 への符号化 | `MetricTraceEncoderTest` |
 | LODの構築と射影 | `MetricsLodIntegrationTest`、`LodPageCacheTest` |
 | scheduling / workspace lifetime | `IngestSchedulerTest`、`LoadingThreadTest`、`WorkspaceManagerTest`、`WorkspaceSnapshotIntegrationTest` |
 | query計画とsnapshot | `MetricsQueryPlannerTest`、`MetricsRepositorySnapshotIntegrationTest`、`MetricsRepositoryStepRangeIntegrationTest`、`MetricsQueryConcurrencyTest` |

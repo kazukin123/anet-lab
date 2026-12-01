@@ -75,7 +75,7 @@ TEST_CASE("Skip Actor retains an action and resets its duration on a new decisio
     const auto actor_primary = cloned ? primary->Clone() : primary;
     const auto actor_skip = cloned ? skip->Clone() : skip;
     dqn::Actor actor(policy, nullptr, torch::kCPU, 98, std::make_shared<std::shared_mutex>(),
-        actor_primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), true, std::nullopt, false, {},
+        actor_primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), {}, {.enabled = true}, std::nullopt, false,
         dqn::SkipActorResources{.config = skip_config, .policy = policy, .network = actor_skip, .source = skip,
             .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>(anet::nn::NetworkForwardConfig::GetDefault())});
     const auto flags = torch::zeros({1}, torch::kBool);
@@ -134,7 +134,7 @@ TEST_CASE("Skip Actor session statistics count decision lanes and reset on Sync"
         .policy = policy, .network = skip, .source = skip,
         .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>(anet::nn::NetworkForwardConfig::GetDefault())};
     dqn::Actor actor(policy, nullptr, torch::kCPU, 98, std::make_shared<std::shared_mutex>(),
-        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), false, std::nullopt, false, {}, resources);
+        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, std::nullopt, false, resources);
     for (const auto* key : {"skip_session_decision_rate", "skip_session_length_mean", "skip_session_length_rate.[1]"}) {
         const auto value = actor.GetScalar(key);
         REQUIRE(value.has_value());
@@ -213,7 +213,7 @@ TEST_CASE("Dedicated IQN skip policy queries its own mean or risk range in one s
     else if (kind == "UQE") dedicated = std::make_shared<dqn::UQEActionPolicy>(dedicated_config, spatial, 2);
     else dedicated = std::make_shared<dqn::ThompsonSamplingActionPolicy>(dedicated_config, spatial, 2);
     dqn::Actor actor(policy, nullptr, torch::kCPU, 98, std::make_shared<std::shared_mutex>(),
-        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), false, std::nullopt, false, {},
+        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, std::nullopt, false,
         dqn::SkipActorResources{.config = {.enabled = true, .max_length = 2, .network_mode = dqn::SkipNetworkMode::ActionIn},
         .policy = dedicated, .network = skip, .source = skip,
         .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>(anet::nn::NetworkForwardConfig::GetDefault()), .shared_policy = false,
@@ -253,7 +253,7 @@ TEST_CASE("Skip forward samples only its execution config with fixed observation
     execution.Set("noisy.share", "batch");
     const auto policy = std::make_shared<FixedSkipInputPolicy>(torch::ones({2, 2}));
     dqn::Actor actor(policy, nullptr, torch::kCPU, 106, std::make_shared<std::shared_mutex>(), primary, primary,
-        anet::nn::NetworkForwardConfig::GetDefault(), false, std::nullopt, false, {},
+        anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, std::nullopt, false,
         dqn::SkipActorResources{.config = {.enabled = true, .max_length = 3}, .policy = policy, .network = skip, .source = skip,
             .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>("fixed_skip", execution), .max_length_mode = "single"});
     const auto flags = torch::zeros({2}, torch::kBool);
@@ -357,7 +357,7 @@ TEST_CASE("Variable Actor preserves a held action when its scheduled limit drops
     policy_config.epsilon.value = policy_config.epsilon.start = policy_config.epsilon.end = 0;
     const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy_config);
     dqn::Actor actor(policy, nullptr, torch::kCPU, 104, std::make_shared<std::shared_mutex>(),
-        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), false, std::nullopt, false, {},
+        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, std::nullopt, false,
         dqn::SkipActorResources{.config = {.enabled = true, .max_length = 3}, .policy = policy,
             .network = skip, .source = skip,
             .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>(anet::nn::NetworkForwardConfig::GetDefault()), .max_length_mode = "variable",
@@ -401,7 +401,7 @@ TEST_CASE("Variable IQN skip selection keeps full auxiliary values for each poli
     else if (kind == "UQE") policy = std::make_shared<dqn::UQEActionPolicy>(config, false, 2);
     else policy = std::make_shared<dqn::ThompsonSamplingActionPolicy>(config, false, 2);
     dqn::Actor actor(policy, nullptr, torch::kCPU, 104, std::make_shared<std::shared_mutex>(),
-        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), false, std::nullopt, false, {},
+        primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, std::nullopt, false,
         dqn::SkipActorResources{.config = {.enabled = true, .max_length = 2, .network_mode = dqn::SkipNetworkMode::ActionIn},
             .policy = policy, .network = skip, .source = skip,
             .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>(anet::nn::NetworkForwardConfig::GetDefault()), .max_length_mode = "variable",
@@ -510,7 +510,7 @@ TEST_CASE("DQN Actor keeps a Train network snapshot until the sync interval", "[
     anet::ProfiledValueConfig<rl::step_t> sync_interval;
     sync_interval.value = 2;
     dqn::Actor actor(
-        policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, src_network, anet::nn::NetworkForwardConfig::GetDefault(), false, sync_interval, true);
+        policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, src_network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, sync_interval, true);
 
     {
         torch::NoGradGuard no_grad;
@@ -570,7 +570,7 @@ TEST_CASE("DQN Actor forced Sync resets snapshot age without a duplicate copy", 
     anet::ProfiledValueConfig<rl::step_t> sync_interval;
     sync_interval.value = 5;
     dqn::Actor actor(
-        policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, src_network, anet::nn::NetworkForwardConfig::GetDefault(), false, sync_interval, true);
+        policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, src_network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, sync_interval, true);
 
     {
         torch::NoGradGuard no_grad;
@@ -612,7 +612,7 @@ TEST_CASE("DQN Actor applies snapshot interval shortening and extension at actio
         auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
         auto mutex = std::make_shared<std::shared_mutex>();
         dqn::Actor actor(
-            policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, src_network, anet::nn::NetworkForwardConfig::GetDefault(), false, sync_interval, true);
+            policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, src_network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, sync_interval, true);
         {
             torch::NoGradGuard no_grad;
             src_network->parameters()[0].fill_(2.0f);
@@ -668,7 +668,7 @@ TEST_CASE("DQN Actor exposes NaN snapshot metrics when periodic sync is disabled
     auto network = MakeLinearNetwork();
     auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
     auto mutex = std::make_shared<std::shared_mutex>();
-    dqn::Actor actor(policy, nullptr, torch::kCPU, 123, mutex, network, network, anet::nn::NetworkForwardConfig::GetDefault(), false, std::nullopt, true);
+    dqn::Actor actor(policy, nullptr, torch::kCPU, 123, mutex, network, network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, std::nullopt, true);
     auto flags = torch::zeros({ 1 }, torch::TensorOptions().dtype(torch::kBool));
     rl::BatchState state(
         anet::TensorDict{ { kVectorKey, torch::tensor({ { 1.0f, 2.0f } }) } },
@@ -704,7 +704,7 @@ TEST_CASE("ActionPolicy variants preserve action info keys and shapes", "[dqn][a
         INFO(name);
         auto rnd = std::make_shared<anet::RandomGenerator>(123);
         const anet::nn::NetworkForwardCallInfo call_info_0({});
-        auto action_info = policy->SelectAction(obs, /*greedy_only=*/true, *MakeDefaultExecutor(network), rnd, call_info_0);
+        auto action_info = policy->SelectAction(obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_0);
 
         auto action = action_info->GetAction();
         REQUIRE(ShapeOf(action) == std::vector<int64_t>{ 2 });
@@ -768,7 +768,7 @@ TEST_CASE("QR policy exposes quantile tail diagnostics through action info", "[d
     dqn::EpsilonGreedyActionPolicy policy(config);
     auto rnd = std::make_shared<anet::RandomGenerator>(123);
     const anet::nn::NetworkForwardCallInfo call_info_1({});
-    auto action_info = policy.SelectAction(obs, /*greedy_only=*/true, *MakeDefaultExecutor(network), rnd, call_info_1, {});
+    auto action_info = policy.SelectAction(obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_1, {});
 
     const float selected_tail_mean = std::sqrt(1.25f) / 2.0f;
     const auto crossing_depth_p90 =
@@ -813,7 +813,7 @@ TEST_CASE("QR policy exposes selected action crossing depth p90", "[dqn][qr][act
     dqn::EpsilonGreedyActionPolicy policy(config);
     const anet::nn::NetworkForwardCallInfo call_info_2({});
     auto action_info = policy.SelectAction(
-        obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakePassthroughNetwork(1, 5)),
+        obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(1, 5))},
         std::make_shared<anet::RandomGenerator>(123), call_info_2, {});
 
     const auto crossing_depth_p90 =
@@ -838,7 +838,7 @@ TEST_CASE("QR policy reports zero crossing depth without positive crossings", "[
     dqn::EpsilonGreedyActionPolicy policy(config);
     const anet::nn::NetworkForwardCallInfo call_info_3({});
     auto action_info = policy.SelectAction(
-        obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakePassthroughNetwork(1, 5)),
+        obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(1, 5))},
         std::make_shared<anet::RandomGenerator>(123), call_info_3, {});
 
     CHECK(*action_info->GetScalar("policy_selected_crossing_depth_p90_ratio")
@@ -867,7 +867,7 @@ TEST_CASE("QR selected crossing depth follows the final action per lane", "[dqn]
     dqn::EpsilonGreedyActionPolicy policy(config);
     const anet::nn::NetworkForwardCallInfo call_info_5({});
     auto action_info = policy.SelectAction(
-        obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakePassthroughNetwork(2, 5)),
+        obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(2, 5))},
         std::make_shared<anet::RandomGenerator>(123), call_info_5, {});
     CHECK(*action_info->GetScalar("policy_selected_crossing_depth_p90_ratio")
         == Catch::Approx(0.25f));
@@ -892,7 +892,7 @@ TEST_CASE("QR policy tail diagnostics exclude the odd median and reject K below 
     };
     const anet::nn::NetworkForwardCallInfo call_info_6({});
     auto odd_info = policy.SelectAction(
-        odd_obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakePassthroughNetwork(1, 3)), rnd, call_info_6, {});
+        odd_obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(1, 3))}, rnd, call_info_6, {});
     CHECK(*odd_info->GetScalar("policy_upper_truncated_std") == Catch::Approx(4.0f));
     CHECK(*odd_info->GetScalar("policy_lower_truncated_std") == Catch::Approx(1.0f));
 
@@ -903,7 +903,7 @@ TEST_CASE("QR policy tail diagnostics exclude the odd median and reject K below 
     };
     const anet::nn::NetworkForwardCallInfo call_info_7({});
     auto one_info = policy.SelectAction(
-        one_obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakePassthroughNetwork(1, 1)), rnd, call_info_7, {});
+        one_obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(1, 1))}, rnd, call_info_7, {});
     CHECK(std::isnan(*one_info->GetScalar("policy_upper_truncated_std")));
     CHECK(std::isnan(*one_info->GetScalar("policy_lower_truncated_std")));
     CHECK(std::isnan(*one_info->GetScalar("lower_risk_full_q_argmax_disagreement")));
@@ -923,7 +923,7 @@ TEST_CASE("IQN action policies inject their tau rules without mutating observati
 
         REQUIRE_FALSE(obs.Contains(anet::rl::dqn::kKey_Taus));
         const anet::nn::NetworkForwardCallInfo call_info_8({});
-        auto action_info = policy->SelectAction(obs, /*greedy_only=*/true, *MakeDefaultExecutor(network), rnd, call_info_8);
+        auto action_info = policy->SelectAction(obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_8);
 
         REQUIRE(state->forward_count == 1);
         REQUIRE(state->last_taus.defined());
@@ -1088,7 +1088,7 @@ TEST_CASE("IQN UQE point query exports a full distribution from the same forward
 
     REQUIRE_FALSE(obs.Contains(anet::rl::dqn::kKey_Taus));
     const anet::nn::NetworkForwardCallInfo call_info_9({});
-    auto action_info = policy->SelectAction(obs, /*greedy_only=*/true, *MakeDefaultExecutor(network), rnd, call_info_9, {});
+    auto action_info = policy->SelectAction(obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_9, {});
 
     const auto expected_taus = torch::tensor({ 0.4f, 0.125f, 0.375f, 0.625f, 0.875f }).repeat({ 2, 1 });
     REQUIRE(state->forward_count == 1);
@@ -1142,7 +1142,7 @@ TEST_CASE("IQN UQE tail score excludes the optional full distribution", "[dqn][i
     dqn::UQEActionPolicy policy(config);
 
     const anet::nn::NetworkForwardCallInfo call_info_10({});
-    auto action_info = policy.SelectAction(obs, /*greedy_only=*/true, *MakeDefaultExecutor(network), rnd, call_info_10, {});
+    auto action_info = policy.SelectAction(obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_10, {});
 
     const auto expected_taus = torch::tensor({ 0.625f, 0.875f, 0.25f, 0.75f }).repeat({ 2, 1 });
     REQUIRE(state->forward_count == 1);
@@ -1181,7 +1181,7 @@ TEST_CASE("IQN UQE tail score excludes the optional full distribution", "[dqn][i
     auto risk_only_state = std::make_shared<TauEchoState>();
     const anet::nn::NetworkForwardCallInfo call_info_11({});
     auto risk_only = dqn::UQEActionPolicy(config).SelectAction(
-        obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakeTauEchoNetwork(2, risk_only_state)), rnd, call_info_11, {});
+        obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakeTauEchoNetwork(2, risk_only_state))}, rnd, call_info_11, {});
     CHECK_FALSE(std::isnan(*risk_only->GetScalar("iqn_policy_margin_mc_ratio")));
     CHECK(std::isnan(*risk_only->GetScalar("iqn_uqe_full_q_argmax_disagreement")));
     CHECK(std::isnan(*risk_only->GetScalar("action_full_q_margin.[0]")));
@@ -1198,7 +1198,7 @@ TEST_CASE("IQN UQE tail score excludes the optional full distribution", "[dqn][i
     auto random_full_state = std::make_shared<TauEchoState>();
     const anet::nn::NetworkForwardCallInfo call_info_12({});
     auto random_full = dqn::UQEActionPolicy(config).SelectAction(
-        obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakeTauEchoNetwork(4, random_full_state)), rnd, call_info_12, {});
+        obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakeTauEchoNetwork(4, random_full_state))}, rnd, call_info_12, {});
     CHECK(std::isnan(*random_full->GetScalar("policy_upper_truncated_std")));
     CHECK(std::isnan(*random_full->GetScalar("policy_lower_truncated_std")));
     CHECK(std::isnan(*random_full->GetScalar("lower_risk_full_q_argmax_disagreement")));
@@ -1230,7 +1230,7 @@ TEST_CASE("DQN action policy BF16 autocast follows observation device", "[dqn][a
         const bool original_enabled = at::autocast::is_autocast_enabled(device_type);
         auto rnd = std::make_shared<anet::RandomGenerator>(123);
         const anet::nn::NetworkForwardCallInfo call_info_13({});
-        auto action_info = policy.SelectAction(obs, /*greedy_only=*/true, *MakeDefaultExecutor(network), rnd, call_info_13, {});
+        auto action_info = policy.SelectAction(obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_13, {});
 
         REQUIRE(action_info->GetAction().device().type() == device_type);
         REQUIRE(probe_state->forward_count > 0);
@@ -1247,7 +1247,7 @@ TEST_CASE("DQN Actor emits a packed priority hint without another forward", "[dq
         auto network = MakeAutocastProbeNetwork(probe_state, torch::kCPU);
         auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
         auto mutex = std::make_shared<std::shared_mutex>();
-        dqn::Actor actor(policy, nullptr, torch::kCPU, 123, mutex, network, network, anet::nn::NetworkForwardConfig::GetDefault(), emit_hint);
+        dqn::Actor actor(policy, nullptr, torch::kCPU, 123, mutex, network, network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {.enabled = emit_hint});
 
         auto flags = torch::zeros({ 2 }, torch::TensorOptions().dtype(torch::kBool));
         auto episode_start = torch::tensor({ true, false }, torch::TensorOptions().dtype(torch::kBool));
@@ -1285,7 +1285,7 @@ TEST_CASE("DQN Actor snapshot synchronization performs one forward per action", 
     anet::ProfiledValueConfig<rl::step_t> sync_interval;
     sync_interval.value = 1;
     dqn::Actor actor(
-        policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, source_network, anet::nn::NetworkForwardConfig::GetDefault(), false, sync_interval, true);
+        policy, nullptr, torch::kCPU, 123, mutex, snapshot_network, source_network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {}, sync_interval, true);
 
     auto flags = torch::zeros({ 2 }, torch::TensorOptions().dtype(torch::kBool));
     rl::BatchState state(MakeAutocastProbePolicyInput(torch::kCPU), flags, flags, flags);
@@ -1485,12 +1485,12 @@ TEST_CASE("Decomposed Actor hints reuse policy selection and exclude full querie
     config.full_distribution_query.enabled = iqn;
     config.full_distribution_query.tau_rule = {.sample_mode = kRfd0121FixedTauMode, .num_taus = 4};
     auto policy = dqn::DqnComponentAssembler::CreateActionPolicy(config, config.quantile_mode, false, 1, torch::kCPU);
-    dqn::ActorQHintConfig hint;
-    hint.decomposed = true;
-    hint.beta.value = 0.5f;
-    hint.extrinsic_bootstrap_mode = dqn::LearnerConfig::kBootstrapExtrinsic;
+    dqn::ActorActionValueConfig action_value;
+    action_value.decomposed = true;
+    action_value.beta.value = 0.5f;
     dqn::Actor actor(policy, nullptr, torch::kCPU, 121, std::make_shared<std::shared_mutex>(), network, network,
-        anet::nn::NetworkForwardConfig::GetDefault(), true, std::nullopt, false, hint);
+        anet::nn::NetworkForwardConfig::GetDefault(), action_value,
+        {.enabled = true, .extrinsic_bootstrap_mode = dqn::LearnerConfig::kBootstrapExtrinsic});
     const auto flags = torch::zeros({1}, torch::kBool);
     const auto info = actor.MakeAction({}, rl::BatchState(observations, flags, flags, ~flags));
     REQUIRE(info->GetReplayInitialPriorityHint());
@@ -1885,7 +1885,7 @@ TEST_CASE("Spatial UQE policies use per-env tau tensor", "[dqn][action_policy][s
         INFO(name);
         auto rnd = std::make_shared<anet::RandomGenerator>(123);
         const anet::nn::NetworkForwardCallInfo call_info_14({});
-        auto action_info = policy->SelectAction(obs, /*greedy_only=*/false, *MakeDefaultExecutor(network), rnd, call_info_14);
+        auto action_info = policy->SelectAction(obs, /*greedy_only=*/false, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_14);
         CHECK(torch::equal(action_info->GetAction().cpu(), expected_actions));
     }
 }
@@ -1906,7 +1906,7 @@ TEST_CASE("Replay fit policy evaluation suppresses inner AMP and stochastic auxi
         {
             anet::Autocast outer(device, true, torch::kBFloat16);
             const anet::nn::NetworkForwardCallInfo call_info_15({});
-            greedy.SelectAction(MakeAutocastProbePolicyInput(device), true, *MakeDefaultExecutor(network), random, call_info_15, {}, &evaluation);
+            greedy.SelectAction(MakeAutocastProbePolicyInput(device), true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, random, call_info_15, {}, &evaluation);
         }
         CHECK(probe->forward_count == 1);
         CHECK(probe->enabled_count == 0);
@@ -1928,7 +1928,7 @@ TEST_CASE("Replay fit policy evaluation suppresses inner AMP and stochastic auxi
             dqn::UQEActionPolicy policy(config);
             const auto rng_before = random->GetTorchGenerator(device).get_state();
             const anet::nn::NetworkForwardCallInfo call_info_16({});
-            const auto result = policy.SelectAction(MakeTauEchoObservation().To(device), true, *MakeDefaultExecutor(iqn_network), random, call_info_16, {}, &evaluation);
+            const auto result = policy.SelectAction(MakeTauEchoObservation().To(device), true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(iqn_network)}, random, call_info_16, {}, &evaluation);
             CHECK(echo->forward_count == 1);
             CHECK(echo->last_taus.size(1) == (tail ? 4 : 1));
             const auto expected = tail ? torch::tensor({ 0.5625f, 0.6875f, 0.8125f, 0.9375f }) : torch::tensor({ 0.5f });
@@ -2311,7 +2311,7 @@ TEST_CASE("QR UQE preserves sorted point and tail scores", "[dqn][qr][uqe][munch
         config.uqe.use_tail_mean = tail_mean;
         dqn::UQEActionPolicy policy(config);
         const anet::nn::NetworkForwardCallInfo call_info_17({});
-        const auto result = policy.SelectAction(obs, true, *MakeDefaultExecutor(MakePassthroughNetwork(2, 4)),
+        const auto result = policy.SelectAction(obs, true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(2, 4))},
             std::make_shared<anet::RandomGenerator>(67001), call_info_17, {});
         const auto expected = tail_mean ? torch::tensor({ { 5.0f, 32.0f / 3.0f } })
                                         : torch::tensor({ { 3.0f, 2.0f } });
@@ -2773,15 +2773,15 @@ TEST_CASE("Decomposed Actor reports the intrinsic effect on action selection", "
     dqn::ActionPolicyConfig policy_config;
     policy_config.policy_type = dqn::kActionPolicyTypeStr_Greedy;
     policy_config.tau_rule.num_taus = quantiles;
-    dqn::ActorQHintConfig hint;
-    hint.use_tbo = tbo;
-    hint.decomposed = true;
-    hint.beta.value = zero_beta ? 0.0f : 0.01f;
+    dqn::ActorActionValueConfig action_value;
+    action_value.use_tbo = tbo;
+    action_value.decomposed = true;
+    action_value.beta.value = zero_beta ? 0.0f : 0.01f;
     const auto make_actor = [&] {
         auto policy = dqn::DqnComponentAssembler::CreateActionPolicy(policy_config, mode, false, 2, torch::kCPU);
         return std::make_shared<dqn::Actor>(policy, nullptr, torch::kCPU, 121,
             std::make_shared<std::shared_mutex>(), network, network, anet::nn::NetworkForwardConfig::GetDefault(),
-            true, std::nullopt, false, hint);
+            action_value, dqn::ActorQHintConfig{.enabled = true});
     };
     const auto actor = make_actor();
     const auto flags = torch::zeros({2}, torch::kBool);
@@ -2872,4 +2872,89 @@ TEST_CASE("DQN action without a request does not create nn_trace", "[rfd0170][dq
     CHECK(std::none_of(aux.begin(), aux.end(), [](const auto& entry) {
         return entry.first.starts_with(anet::nn::kNnTracePrefix);
     }));
+}
+
+TEST_CASE("DQN action scalar reads preserve values and absence across every metric group", "[rfd0212][dqn][action_policy]")
+{
+    const auto actions = torch::tensor({0, 2}, torch::kInt64);
+    const auto scores = torch::tensor({{5.0f, 1.0f, 0.0f}, {7.0f, 6.0f, 5.0f}});
+    rl::AuxData aux;
+    aux.emplace("value_selection_diagnostics", torch::tensor({{1.0f, 2.0f, 3.0f, 4.0f}, {5.0f, 6.0f, 7.0f, 8.0f}}));
+    aux.emplace(dqn::DQNActionInfo::kSkipDecision, torch::tensor({true, false}, torch::kBool));
+    aux.emplace(dqn::DQNActionInfo::kSkipLength, torch::tensor({2, 1}, torch::kInt64));
+    aux.emplace(dqn::DQNActionInfo::kSkipQValues, torch::tensor({{0.5f, 1.5f}, {2.0f, 3.0f}}));
+    aux.emplace("iqn_policy_diagnostics", torch::tensor({0.5f, 0.75f, 1.0f, 2.0f, 3.0f}));
+    aux.emplace("quantile_tail_upper_std", torch::tensor({{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}}));
+    aux.emplace("quantile_tail_lower_std", torch::tensor({{7.0f, 8.0f, 9.0f}, {10.0f, 11.0f, 12.0f}}));
+    aux.emplace("quantile_tail_full_quantiles", torch::tensor({0.0f, 1.0f}).repeat({2, 3, 1}));
+    aux.emplace("quantile_tail_global_diagnostics", torch::tensor({0.25f, 0.125f}));
+    aux.emplace(dqn::DQNActionInfo::kActionQValuesAuxKey, scores);
+    aux.emplace("uqe_values", scores);
+    aux.emplace("episode_start", torch::tensor({true, true}, torch::kBool));
+
+    dqn::DQNActionInfo present(actions, anet::TensorDict{}, aux);
+    present.effective_gamma = 0.5f;
+    present.effective_intrinsic_gamma = 0.25f;
+    present.munchausen_alpha = 0.75f;
+    present.munchausen_entropy_tau = 0.125f;
+    present.SetTrainActorSnapshotMetrics({.interval = 32.0f, .age = 7.0f});
+    const dqn::DQNActionInfo absent(actions);
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    struct Metric {
+        const char* key;
+        int index;
+        float expected;
+        std::optional<float> empty;
+    };
+
+    const Metric metrics[] = {
+        {"extrinsic_q_argmax_disagreement", 1, 5.0f, nan},
+        {"extrinsic_q_regret", 1, 6.0f, nan},
+        {"extrinsic_q_gap", 1, 7.0f, nan},
+        {"intrinsic_q_gap", 1, 8.0f, nan},
+        {"extrinsic_q_argmax_disagreement_rate", -1, 3.0f, nan},
+        {"extrinsic_q_regret_mean", -1, 4.0f, nan},
+        {"extrinsic_q_gap_mean", -1, 5.0f, nan},
+        {"intrinsic_q_gap_mean", -1, 6.0f, nan},
+        {"gamma", -1, 0.5f, nan},
+        {"intrinsic_gamma", -1, 0.25f, nan},
+        {"munchausen_alpha", -1, 0.75f, nan},
+        {"munchausen_entropy_tau", -1, 0.125f, nan},
+        {"skip_decision_rate", -1, 0.5f, nan},
+        {"skip_length_mean", -1, 2.0f, nan},
+        {"skip_q_gap", -1, 1.0f, nan},
+        {"skip_decision", 0, 1.0f, nan},
+        {"skip_length", 0, 2.0f, nan},
+        {"skip_length_rate.[2]", -1, 1.0f, nan},
+        {"skip_q.[1]", 1, 2.0f, nan},
+        {"train_actor_snapshot_interval", -1, 32.0f, {}},
+        {"train_actor_snapshot_age", -1, 7.0f, {}},
+        {"iqn_policy_margin_mc_ratio", -1, 0.5f, nan},
+        {"iqn_uqe_full_q_argmax_disagreement", -1, 0.75f, nan},
+        {"action_full_q_margin.[1]", -1, 2.0f, nan},
+        {"policy_upper_truncated_std", -1, 3.5f, nan},
+        {"policy_lower_truncated_std", -1, 9.5f, nan},
+        {"lower_risk_full_q_argmax_disagreement", -1, 0.25f, nan},
+        {"quantile_crossing_ratio", -1, 0.125f, nan},
+        {"policy_selected_crossing_depth_p90_ratio", -1, 0.0f, nan},
+        {"action_uqe_win_rate.[0]", -1, 1.0f, nan},
+        {"action_uqe_margin.[1]", -1, -2.5f, nan},
+        {"episode_start_action_uqe_margin.[0]", -1, 2.5f, nan},
+    };
+    for (const auto& metric : metrics) {
+        CAPTURE(metric.key, metric.index);
+        const auto value = present.GetScalar(metric.key, metric.index);
+        REQUIRE(value.has_value());
+        CHECK(*value == metric.expected);
+        const auto no_data = absent.GetScalar(metric.key, metric.index);
+        CHECK(no_data.has_value() == metric.empty.has_value());
+        if (metric.empty) {
+            REQUIRE(no_data.has_value());
+            CHECK(std::isnan(*no_data));
+        }
+    }
+    constexpr char kEpisodeQMargin[] = "episode_start_action_q_margin.[0]";
+    CHECK(present.GetScalar(kEpisodeQMargin) == 2.5f);
+    CHECK_THROWS(absent.GetScalar(kEpisodeQMargin));
+    CHECK_FALSE(absent.GetScalar("unused_diagnostic").has_value());
 }

@@ -1,4 +1,4 @@
-<!-- translated-from: 140_observability.jp.md blob:8253b800db44f69798dabec409dd25c6cc742494 date:2026-11-27 progress:done -->
+<!-- translated-from: 140_observability.jp.md blob:9180c2070a6e704c83c064ea29d6ad3248003cc5 date:2026-11-30 progress:done -->
 # Observability
 
 > Primary perspective: function (Events, Observers, metrics, logs, profiling, and artifacts)
@@ -372,7 +372,7 @@ Metrics Viewer stores traces in existing `json_lines`, separately from scalars. 
 
 ### 6.3 Evaluation Trace Columns and Value Reading
 
-`MetricValueContext`, `MetricValueReader`, `StepTraceColumnSpec`, `StepTrace`, and `StepTraceBuilder` belong to the shared metrics functional group (include/anet/metrics.hpp and src/metrics.cpp). `MetricValueReader` retrieves values using a target, key, lane, and borrowed notification. Shared DSL token classification is declared internally in src/metrics_impl.hpp and implemented in metrics.cpp. Metrics does not include observers or gui. Scalar lookup/aggregation/EMA and trace unknown-key diagnostics remain in their respective Observers. `RunManager::MetricsWiring` connects subscriptions, while `StepTraceBuilder` generates a `StepTrace` per lane from a mirror EvalRunner's `TrainEvent`. Columns are chosen independently of metrics definitions through `app.eval_trace_panel.columns.[number]`. Numbers are at least 1, may have gaps, and appear in ascending order. `StepTrace.step` uses the same step_t coordinate as counts.exp_step.
+`MetricValueContext`, `MetricValueReader`, `StepTraceColumnSpec`, `StepTrace`, and `StepTraceBuilder` belong to the shared metrics functional group (include/anet/metrics.hpp and src/metrics.cpp). `MetricValueReader` retrieves values using a target, key, lane, and borrowed notification. Shared DSL token classification is declared internally in src/metrics_impl.hpp and implemented in metrics.cpp. Metrics does not include observers or gui. Scalar lookup/aggregation/EMA and trace unknown-key diagnostics remain in their respective Observers. `WireMetrics`, called during RunManager construction, connects subscriptions, while `StepTraceBuilder` generates a `StepTrace` per lane from a mirror EvalRunner's `TrainEvent`. Columns are chosen independently of metrics definitions through `app.eval_trace_panel.columns.[number]`. Numbers are at least 1, may have gaps, and appear in ascending order. `StepTrace.step` uses the same step_t coordinate as counts.exp_step.
 
 | target | Timing and keys |
 |---|---|

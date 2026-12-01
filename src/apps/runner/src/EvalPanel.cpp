@@ -233,9 +233,8 @@ void EvalPanel::DoStep(int64_t action)
 	Refresh();
     // 実行できた強制行動だけを、Traceの行動列と同じ表示名で知らせる。
     if (action_spec_.is_discrete) {
-        constexpr const char* kActionInfoTarget = "$action_info";
         constexpr const char* kActionKey = "action";
-        const anet::rl::StepTraceColumnSpec column{.target=kActionInfoTarget, .key=kActionKey, .display="value_name"};
+        const anet::rl::StepTraceColumnSpec column{.target=anet::rl::EventField::ACTION_INFO, .key=kActionKey, .display=anet::rl::StepTraceDisplay::VALUE_NAME};
         const auto name = anet::rl::gui::FormatTraceValue(column, static_cast<float>(action), action_spec_);
         wxGetApp().GetMainFrame()->SetStatusText(wxString::FromUTF8("Forced action: " + name), 0);
     }

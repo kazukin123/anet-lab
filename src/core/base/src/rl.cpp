@@ -15,6 +15,7 @@
 #include "anet/tensor_check.hpp"
 #include "anet/log.hpp"
 #include "anet/nn.hpp"
+#include "rl_impl.hpp"
 
 using namespace anet::rl;
 namespace LOG = anet::log;
@@ -124,20 +125,25 @@ anet::TensorDict anet::rl::ExtractNnTrace(const AuxData& aux)
     return dict;
 }
 
+std::optional<anet::rl::detail::ObservationKeyParts> anet::rl::detail::SplitObservationKey(
+    const std::string& key, std::string_view base_key)
+{
+    using Kind = ObservationKeyParts::Kind;
+    if (key == base_key) return ObservationKeyParts{.kind = Kind::WHOLE, .subkey = {}};
+    if (!key.starts_with(base_key) || key[base_key.size()] != '.') return std::nullopt;
+    auto subkey = key.substr(base_key.size() + 1);
+    const auto kind = subkey.empty() ? Kind::EMPTY_SUBKEY : Kind::SUBKEY;
+    return ObservationKeyParts{.kind = kind, .subkey = std::move(subkey)};
+}
+
 static std::optional<torch::Tensor> GetObservationTensor(
     const anet::TensorDict& obs, const std::string& key, const char* base_key)
 {
-    if (key == base_key) {
-        return anet::rl::ToUnifiedObservation(obs);
-    }
-
-    const std::string prefix = std::string(base_key) + ".";
-    if (!anet::StartsWith(key, prefix)) {
-        return std::nullopt;
-    }
-
-    const std::string sub_key = anet::RemovePrefix(key, prefix);
-    if (sub_key.empty()) {
+    const auto parts = anet::rl::detail::SplitObservationKey(key, base_key);
+    if (!parts) return std::nullopt;
+    if (parts->kind == anet::rl::detail::ObservationKeyParts::Kind::WHOLE) return anet::rl::ToUnifiedObservation(obs);
+    const auto& sub_key = parts->subkey;
+    if (parts->kind == anet::rl::detail::ObservationKeyParts::Kind::EMPTY_SUBKEY) {
         ANET_SYSTEM_ERROR("BatchExperience::GetTensor: empty observation subkey. key=" << key);
     }
 
@@ -366,6 +372,26 @@ std::string EnvSpec::ToString() const
 // ======================================================
 // BatchEnvSpec
 // ======================================================
+
+int64_t BatchEnvSpec::GroupCount() const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? num_envs : 1;
+}
+
+int64_t BatchEnvSpec::LaneOfGroup(int64_t group) const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? group : 0;
+}
+
+int64_t BatchEnvSpec::EnvIndexOfGroup(int64_t group) const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? group : -1;
+}
+
+int64_t BatchEnvSpec::GroupOfLane(int64_t lane) const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? lane : 0;
+}
 
 anet::json BatchEnvSpec::ToJson() const
 {

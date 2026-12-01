@@ -16,6 +16,24 @@ import optuna
 import optuna_common
 
 
+def run_partial_seed_study(root):
+    # SQLite ハンドルはこの子プロセスの終了時にすべて閉じる。
+    def run_seed(args, ctx):
+        if args.seed == 29:
+            return 1
+        step = optuna_common.resolve_score_window(args).end
+        rows = [{"type": "scalar", "tag": tag, "step": step, "value": 3.5}
+                for tag in subject.PRIMARY_TAGS]
+        (Path(ctx.run_dir) / "metrics.jsonl").write_text(
+            "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        return 0
+
+    with mock.patch.object(optuna_common, "run_runner", side_effect=run_seed):
+        subject.main(["run-study", "--repo-root", root, "--workspace", "partial",
+                      "--study-name", "partialStudy", "--seeds", "17,29", "--n-trials", "1",
+                      "--cost-budget", "1e20", "--heartbeat-interval-sec", "0"])
+
+
 class OptunaWorkspaceTest(unittest.TestCase):
     def test_dry_run_writes_workspace_config_under_workspace_runs(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -118,6 +136,31 @@ class OptunaWorkspaceTest(unittest.TestCase):
             self.assertEqual(result, 2)
             self.assertIn("Storage file does not exist", errors.getvalue())
             self.assertFalse(storage_path.parent.exists())
+
+    def test_failed_second_seed_keeps_both_runs_and_fails_the_trial(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            workspace = root / "data" / "workspaces" / "partial"
+            config = workspace / "config" / "_main.txt"
+            config.parent.mkdir(parents=True)
+            config.write_text("$include <DropMerge.txt>\n", encoding="utf-8")
+            subprocess.run([sys.executable, "-c",
+                            "import optuna_workspace_test as test, sys; test.run_partial_seed_study(sys.argv[1])",
+                            str(root)], cwd=Path(__file__).parent, check=True)
+            storage_path = workspace / "optuna" / "optuna.db"
+            storage = optuna.storages.RDBStorage(url=f"sqlite:///{storage_path.as_posix()}")
+            try:
+                trial, = optuna.load_study(study_name="partialStudy", storage=storage).trials
+                self.assertEqual(trial.state, optuna.trial.TrialState.FAIL)
+                self.assertIsNone(trial.value)
+            finally:
+                storage.remove_session()
+                storage.engine.dispose()
+            summary_path, = (workspace / "runs").glob("*/trial/multiseed_summary.json")
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertEqual([(run["seed"], run["status"], run["score"]) for run in summary["runs"]],
+                             [(17, "complete", 3.5), (29, "failed", None)])
+            self.assertIn("returncode=1", summary["runs"][1]["error"])
 
     def test_run_study_uses_workspace_optuna_outputs_and_workspace_restart_attrs(self):
         with tempfile.TemporaryDirectory() as temp_dir:

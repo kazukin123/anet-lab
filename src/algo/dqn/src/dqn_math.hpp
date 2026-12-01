@@ -325,7 +325,7 @@ namespace anet::rl::dqn {
     /// DQN側だけで結合する同期呼び出し。NNの出力契約へβを持ち込まない。
     class DqnForwardExecutor {
     public:
-        DqnForwardExecutor(anet::nn::NetworkForwardExecutor& forward,
+        explicit DqnForwardExecutor(anet::nn::NetworkForwardExecutor& forward,
             std::optional<float> beta = std::nullopt, bool use_tbo = false, float epsilon = 0.01f)
             : forward_(forward), beta_(beta), use_tbo_(use_tbo), epsilon_(epsilon) {}
         anet::TensorDict Forward(const anet::TensorDict& input, const anet::nn::NetworkForwardCallInfo& info,

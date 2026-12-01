@@ -23,6 +23,8 @@
 #include <wx/stattext.h>
 #include <wx/utils.h>
 
+constexpr char kDarkThemeEnvironment[] = "RFD0094_UI_DARK";
+
 namespace {
 
 // ======================================================
@@ -1054,7 +1056,7 @@ TEST_CASE("Trace control bar renders a stable border across playback Live and th
     const auto directory = capture_directory ? std::filesystem::path(capture_directory) : TraceUiOutputDirectory() / "captures";
     std::filesystem::create_directories(directory);
     std::cout << "TRACE_UI_CAPTURE_DIR " << directory.string() << '\n';
-    const std::string theme = std::getenv("RFD0094_UI_DARK") ? "dark" : "light";
+    const std::string theme = std::getenv(kDarkThemeEnvironment) ? "dark" : "light";
     const auto capture = [&](const std::string& name) {
         ui.panel->Refresh();
         ui.panel->Update();
@@ -1646,7 +1648,7 @@ int main(int argc, char** argv)
     wxSetAssertHandler([](const wxString&, int, const wxString&, const wxString& condition, const wxString& message) {
         throw std::runtime_error((condition + ": " + message).ToStdString());
     });
-    wxTheApp->SetAppearance(std::getenv("RFD0094_UI_DARK") ? wxApp::Appearance::Dark : wxApp::Appearance::Light);
+    wxTheApp->SetAppearance(std::getenv(kDarkThemeEnvironment) ? wxApp::Appearance::Dark : wxApp::Appearance::Light);
     // RunnerAppを起動する明示tagは別process専用。Env登録はOnInit側へ任せる。
     bool starts_runner_app = false;
     for (int i = 1; i < arguments.Argc(); ++i) {

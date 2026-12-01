@@ -1,4 +1,5 @@
 #include "anet/test/catch.hpp"
+#include "anet/test/rfd0211_characterization.hpp"
 
 #include <algorithm>
 
@@ -1971,6 +1972,46 @@ TEST_CASE("Branch config profile diagnostics identify the profile's full locatio
 // ======================================================
 // Network のコピーと出力
 // ======================================================
+
+TEST_CASE("Network copies preceding tensors before a missing target key", "[nn][soft-copy][rfd0211]")
+{
+    constexpr char kFirstTensor[] = "first_tensor";
+    constexpr char kMissingTensor[] = "missing_tensor";
+    constexpr char kOtherTensor[] = "other_tensor";
+
+    auto source = MakeSoftCopyTestNetwork(10.0f, 42);
+    auto target = MakeSoftCopyTestNetwork(2.0f, 7);
+    const auto missing_key = Catch::Matchers::ContainsSubstring(kMissingTensor);
+
+    SECTION("hard update copies preceding parameters") {
+        source->register_parameter(kFirstTensor, torch::tensor({10.0f, 11.0f}));
+        source->register_parameter(kMissingTensor, torch::tensor(20.0f));
+        const auto copied = target->register_parameter(kFirstTensor, torch::zeros({2}));
+        const auto other = target->register_parameter(kOtherTensor, torch::tensor(7.0f));
+
+        CHECK_THROWS_WITH(source->CopyTo(*target), missing_key);
+        CHECK(torch::equal(copied, torch::tensor({10.0f, 11.0f})));
+        CHECK(other.item<float>() == 7.0f);
+    }
+    SECTION("hard update reports an earlier shape mismatch first") {
+        source->register_parameter(kFirstTensor, torch::zeros({2}));
+        source->register_parameter(kMissingTensor, torch::tensor(20.0f));
+        target->register_parameter(kFirstTensor, torch::zeros({3}));
+        target->register_parameter(kOtherTensor, torch::tensor(7.0f));
+
+        CHECK_THROWS_WITH(source->CopyTo(*target), Catch::Matchers::ContainsSubstring("size of tensor"));
+    }
+    SECTION("soft update copies preceding integer buffers") {
+        source->register_buffer(kFirstTensor, torch::tensor(int64_t{42}));
+        source->register_buffer(kMissingTensor, torch::tensor(int64_t{20}));
+        const auto copied = target->register_buffer(kFirstTensor, torch::tensor(int64_t{2}));
+        const auto other = target->register_buffer(kOtherTensor, torch::tensor(int64_t{7}));
+
+        CHECK_THROWS_WITH(source->SoftCopyTo(*target, 0.001), missing_key);
+        CHECK(copied.item<int64_t>() == 42);
+        CHECK(other.item<int64_t>() == 7);
+    }
+}
 
 TEST_CASE("Network SoftCopyTo blends parameters and floating buffers", "[nn][soft-copy]")
 {
@@ -6033,4 +6074,71 @@ TEST_CASE("Tanh module applies the hyperbolic tangent in a configured network", 
     const auto input = torch::tensor({ { -2.0f, 0.0f, 0.5f }, { 3.0f, -0.1f, 10.0f } });
     const auto output = network->Forward(anet::TensorDict{ { kSingleInput, input } });
     CHECK(torch::allclose(output.At(anet::nn::kKey_DefaultOutput), input.tanh()));
+}
+
+TEST_CASE("Network traversal diagnostics and target copies match recorded values", "[rfd0211][nn]")
+{
+    // 同じ初期値から train forward、診断、target 更新をこの順で観測する。
+    EnsureNNInitialized();
+    constexpr char kSpectralMode[] = "spectral";
+    constexpr char kLinear[] = "Linear";
+    constexpr char kObservation[] = "obs";
+    constexpr char kFeature[] = "feature";
+    const std::string mode = GENERATE_COPY(std::string(kSpectralMode), std::string("spectral_cap"));
+    const auto build = [&](int seed) {
+        torch::manual_seed(seed);
+        anet::ConfigData data;
+        data.Set("net.block.[Linear].type", kLinear);
+        data.Set("net.block.[Linear].linear.out_features", 3);
+        data.Set("net.block.[Linear].weight_norm.mode", mode);
+        data.Set("net.block.[Linear].noisy.enabled", true);
+        data.Set("net.branch.[feature].bind", kObservation);
+        data.Set("net.branch.[feature].structure", kLinear);
+        data.Set("net.branch.[readout].bind", kFeature);
+        data.Set("net.branch.[readout].structure", kLinear);
+        data.Set("net.body.output.[values]", "readout");
+        const anet::TensorSpec spec{.type = anet::SpaceType::Vector, .shape = {2}, .dtype = torch::kFloat32};
+        auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+            anet::TensorSpecMap{{kObservation, spec}}, nullptr, seed, torch::Device(torch::kCPU));
+        net->register_buffer("integer_counter", torch::tensor({seed}, torch::kInt64));
+        return net;
+    };
+    torch::NoGradGuard no_grad;
+    const auto source = build(9123);
+    const auto target = build(817);
+    anet::json actual;
+    actual["dot"] = source->MakeGraphViz(anet::nn::NetworkGraphVizConfig{})->ToDotString();
+    const auto spectral = source->GetSpectralNormEntries();
+    REQUIRE(spectral.size() == 2);
+    for (const auto& entry : spectral) actual["spectral"].push_back(entry.name);
+    const auto noisy = source->GetNoisyParameterEntries();
+    REQUIRE_FALSE(noisy.empty());
+    for (const auto& entry : noisy) {
+        actual["noisy"].push_back({entry.branch, entry.is_bias, anet::test::RecordTensor(entry.mean),
+            anet::test::RecordTensor(entry.sigma)});
+    }
+    const anet::TensorDict inputs(kObservation, torch::tensor({{0.125f, -2.0f}, {-1.5f, 0.75f}}));
+    source->train();
+    actual["forward"] = anet::test::RecordTensor(source->Forward(inputs).At("values"));
+    if (mode == kSpectralMode) spectral.front().weight.zero_();
+    const auto norm = source->ComputeParameterNormSplit(kFeature);
+    for (const auto& value : {norm.feature, norm.readout, norm.feature_effective, norm.readout_effective,
+             norm.sigma_feature_max, norm.sigma_readout_max, norm.invalid_count}) {
+        actual["norms"].push_back(anet::test::RecordTensor(value));
+    }
+    actual["validity"] = anet::test::RecordTensor(source->ComputeSpectralNormValidity());
+    actual["statistics"] = anet::test::RecordTensor(source->ComputeNoisyParameterStatistics(kFeature));
+    const auto record_target = [&] (const std::string& phase) {
+        for (const auto& item : target->named_parameters()) {
+            actual[phase]["parameters"][item.key()] = anet::test::RecordTensor(item.value());
+        }
+        for (const auto& item : target->named_buffers()) {
+            actual[phase]["buffers"][item.key()] = anet::test::RecordTensor(item.value());
+        }
+    };
+    source->SoftCopyTo(*target, 0.001);
+    record_target("soft");
+    source->CopyTo(*target);
+    record_target("hard");
+    anet::test::CheckRecordedValues("network-" + mode, actual);
 }

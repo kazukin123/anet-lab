@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <initializer_list>
 #include <optional>
 #include <limits>
 #include <span>
@@ -498,10 +499,21 @@ namespace anet::rl::dqn {
             const ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_all,
             const TargetEvaluation& evaluation);
-        MunchausenForwardResult ForwardMunchausenValues(const ExperienceSamples& samples,
+        void AddCombinedActionValues(anet::TensorDict& output) const;
+        std::vector<MunchausenForwardResult> ForwardMunchausenValues(const ExperienceSamples& samples,
             const anet::TensorDict& obs, const anet::TensorDict& next_obs,
-            const torch::Tensor& current_all, const TargetEvaluation& evaluation,
-            const std::string& output_key, bool use_taus);
+            const anet::TensorDict& current, const TargetEvaluation& evaluation,
+            std::initializer_list<std::string> output_keys, bool use_taus, const char* capture_context);
+        std::shared_ptr<DQNActionInfo> SelectHardTargetAction(const anet::TensorDict& next_obs,
+            const TargetEvaluation& evaluation, std::optional<float> beta = std::nullopt);
+        void SetTargetCaptureSlice(int64_t rows, int64_t offset);
+        bool UsesIqnTaus() const;
+        virtual std::pair<const std::string&, const std::string&> GetDecomposedTargetKeys() const;
+        virtual torch::Tensor ComputeTargetActionMean(const torch::Tensor& values) const;
+        virtual torch::Tensor ComputeMunchausenTargetScores(const torch::Tensor& values,
+            const std::optional<RiskScoreSpec>& risk) const;
+        virtual std::pair<torch::Tensor, torch::Tensor> ReadExtrinsicBootstrapValues(
+            const DQNActionInfo& selection, const std::string& key) const;
         virtual ElementError ComputeElementError(const torch::Tensor& current,
             const torch::Tensor& target, const torch::Tensor& taus, const ElementErrorRequest& request,
             const torch::Tensor& current_mean = {}) const;
@@ -745,9 +757,13 @@ namespace anet::rl::dqn {
             const torch::Tensor& current_taus);
     protected:
         torch::Tensor GatherActionQuantiles(const torch::Tensor& quantiles, const torch::Tensor& actions) const;
-        torch::Tensor SelectTargetActions(const anet::TensorDict& next_obs,
-            const TargetEvaluation& evaluation);
     protected:
+        std::pair<const std::string&, const std::string&> GetDecomposedTargetKeys() const override;
+        torch::Tensor ComputeTargetActionMean(const torch::Tensor& values) const override;
+        torch::Tensor ComputeMunchausenTargetScores(const torch::Tensor& values,
+            const std::optional<RiskScoreSpec>& risk) const override;
+        std::pair<torch::Tensor, torch::Tensor> ReadExtrinsicBootstrapValues(
+            const DQNActionInfo& selection, const std::string& key) const override;
         std::pair<torch::Tensor, torch::Tensor> MakeTarget(
             const ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_all,

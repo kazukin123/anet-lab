@@ -24,14 +24,15 @@ namespace anet::rl {
 
     class SampleWindowRule;
 
-    /// 判断で区切った区間内の窓を選ぶ規則を生成する。
-    std::shared_ptr<const SampleWindowRule> CreateDecisionWindowRule(int max_length);
+    /// 窓の規則の種類。Sample の起点から、どこで窓を閉じるかを選ぶ。
+    enum class SampleWindowRuleKind {
+        DECISION,       ///< 次の判断の直前で閉じ、区間内の行動の一致を検証する。
+        ACTION_CHANGE,  ///< 起点と違う行動の slot の直前で閉じる。
+        EPISODE_END,    ///< 行動と判断を問わず、エピソードの終わりか上限で閉じる。
+    };
 
-    /// 起点と同じ行動が続く区間内の窓を選ぶ規則を生成する。
-    std::shared_ptr<const SampleWindowRule> CreateActionChangeWindowRule(int max_length);
-
-    /// 上限とエピソードの終わりだけで窓を閉じる規則を生成する。
-    std::shared_ptr<const SampleWindowRule> CreateEpisodeEndWindowRule(int max_length);
+    /// 種類と上限から窓の規則を生成する。上限は 1 以上。
+    std::shared_ptr<const SampleWindowRule> CreateSampleWindowRule(SampleWindowRuleKind kind, int max_length);
 
 
     // ======================================================

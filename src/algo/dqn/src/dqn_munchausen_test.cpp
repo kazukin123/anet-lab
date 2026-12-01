@@ -153,7 +153,7 @@ public:
 class SoftHardSelector final : public QuantileLearnerBase {
 public:
     using QuantileLearnerBase::QuantileLearnerBase;
-    using QuantileLearnerBase::SelectTargetActions;
+    using QuantileLearnerBase::SelectHardTargetAction;
     using QuantileLearnerBase::MakeTargetEvaluation;
     std::shared_ptr<anet::rl::dqn::BatchUpdateResult> UpdateFromSamples(const ExperienceSamples&) override { return {}; }
 };
@@ -268,9 +268,9 @@ TEST_CASE("Munchausen Actor uses exactly one existing score forward", "[dqn][mun
     for (const std::string mode : { "target", "online", "online_reuse" }) {
         CAPTURE(mode);
         anet::rl::dqn::Actor actor(policy, nullptr, torch::kCPU, 67021, std::make_shared<std::shared_mutex>(), network, network, anet::nn::NetworkForwardConfig::GetDefault(),
-            true, std::nullopt, false, ActorQHintConfig{
+            ActorActionValueConfig{
                 .munchausen = MunchausenConfig{ .enabled = enabled, .log_policy_mode = mode, .entropy_tau = {.value = 0.7f} },
-                .use_tbo = tbo, .tbo_epsilon = 0.001f });
+                .use_tbo = tbo, .tbo_epsilon = 0.001f }, {.enabled = true});
         records->clear();
         const auto result = actor.MakeAction(StepCounts{}, state);
         REQUIRE(records->size() == 1);
@@ -300,8 +300,9 @@ TEST_CASE("DQN Actor calculates the forced lane hint after choosing the action",
         return std::make_unique<anet::rl::dqn::Actor>(
             std::make_shared<EpsilonGreedyActionPolicy>(policy_config), nullptr, device, 67021,
             std::make_shared<std::shared_mutex>(), network, network, anet::nn::NetworkForwardConfig::GetDefault(),
-            true, std::nullopt, false, ActorQHintConfig{
-                .munchausen = MunchausenConfig{.enabled = true, .entropy_tau = {.value = 0.7f}}});
+            ActorActionValueConfig{
+                .munchausen = MunchausenConfig{.enabled = true, .entropy_tau = {.value = 0.7f}}},
+            ActorQHintConfig{.enabled = true});
     };
     auto baseline_actor = make_actor();
     auto forced_actor = make_actor();
@@ -485,7 +486,8 @@ TEST_CASE("Munchausen learners mix the full target distribution in every log pol
         if (kind == "qr" && risk_mode == 1 && scenario == 2) {
             SoftHardSelector selector(config, model, BatchEnvSpec{ 2, 2 }, spec,
                 device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 67011);
-            hard_actions = selector.SelectTargetActions(SoftSamples(device).next_state.next_obs, selector.MakeTargetEvaluation(false));
+            hard_actions = selector.SelectHardTargetAction(SoftSamples(device).next_state.next_obs,
+                selector.MakeTargetEvaluation(false))->GetAction(device);
         }
         double expected_loss = 0.0;
         std::array<double, 5> expected_diagnostics{};

@@ -506,35 +506,27 @@ namespace anet::rl {
         /// scalar metric 1 件の解決済み定義。
         /// 設定の書き方ではなく、実際に構築した Observer の内容を表す。
         /// 解析側はこれを正本として読み、設定から step 座標系を再導出しない (ADR 0029)。
-        struct ScalarMetricDef {
+        struct MetricDefBase {
             std::string tag;
-            std::string step_axis;      ///< train_step / exp_step など、config token と同じ表記
-            std::string runner;         ///< step counter を所有する Runner。train または eval 名
-            std::string event;          ///< train / learn / episode_end / session_end
-            std::string target;         ///< agent / env / exp / update_result / runner / action_info。未指定は空
-            std::string source_key;     ///< metric key として採用した token
-            bool has_ema = false;
-            float ema_alpha = 0.0f;
-            int interval = 1;
-            std::optional<float> clip;
-            RunnerScope scope = RunnerScope::TRAIN;
-            std::string eval_name;
-            std::optional<int> eval_episodes;  ///< RunManager が付与するセッション採用予定数
-            std::optional<int64_t> num_envs;   ///< 構築済み eval Env の lane 数。SHARED の group 数ではない
-            ScalarMetricSubscription subscription;
-        };
-        /// trace の解決済み定義。keys の順序は値の取得順と同じ。
-        struct TraceMetricDef {
-            std::string tag;
-            std::string step_axis;
-            std::string runner;
-            std::string event;
-            std::string target;
-            std::vector<std::string> keys;
+            StepAxis step_axis = StepAxis::EXP;
+            EventType event = EventType::TRAIN;
+            std::optional<EventField> target;
             RunnerScope scope = RunnerScope::TRAIN;
             std::string eval_name;
             std::optional<int> eval_episodes;
             std::optional<int64_t> num_envs;
+        };
+        struct ScalarMetricDef : MetricDefBase {
+            ScalarMetricSubscription ToSubscription() const;
+
+            std::string source_key;
+            bool has_ema = false;
+            float ema_alpha = 0.0f;
+            int interval = 1;
+            std::optional<float> clip;
+        };
+        struct TraceMetricDef : MetricDefBase {
+            std::vector<std::string> keys;
         };
     public:
         ObserverFactory(const ConfigData& config_data);
@@ -546,6 +538,10 @@ namespace anet::rl {
     public:
         const std::vector<ScalarMetricDef>& GetScalarMetricDefs() const { return scalar_metric_defs_; }
         const std::vector<TraceMetricDef>& GetTraceMetricDefs() const { return trace_metric_defs_; }
+    private:
+        void AddScalarMetric(const std::string& tag, const std::string& config_key, const std::string& config_value);
+        void AddTraceMetric(const std::string& tag, const std::string& config_key, const std::string& config_value);
+        void AddGraphMetric(const std::string& tag, const std::string& config_key, const std::string& config_value);
     private:
         std::vector<ParsedTrainObserver> train_observers_;
         std::vector<ParsedLearnObserver> learn_observers_;

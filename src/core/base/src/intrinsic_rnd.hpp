@@ -132,7 +132,6 @@ namespace anet::rl::intrinsic {
         template<ForwardUse use>
         ScoreResult ComputePredictionErrors(const anet::TensorDict& normalized) const;
         float TargetFeatureVariance() const;
-        std::pair<bool, float> GetMultiplierClipping() const;
         void LogWarmup(const char* key, int64_t limit, int64_t previous_count) const;
     private:
         const RndNoveltyEstimatorConfig config_;

@@ -217,11 +217,11 @@ sequenceDiagram
 
 Pushはn-stepの確定とは別に、各遷移の1-step reward、done／truncated、`BatchActionInfo.info["decision"]`を保持する。decisionはboolのlane列で、省略時は全laneを判断とみなす。打ち切り後のdummy slotは終端観測の保存専用であり、windowの途中には入れない。
 
-`ReplayBufferConfig.window_rule`は構築時に渡す窓規則で、規則が返す最大長からsampler自身のRNGで1以上の長さkを一様に選ぶ。`CreateDecisionWindowRule(J)`は次の判断の直前、done／truncatedの遷移を含む位置、上限Jのいずれかまでを最大長とし、区間内のaction一致を検証する。抽出した`ExperienceSamples.window`はk、最大長、割引報酬和、終わり方、k先のstack済み観測を持つ。tensor列挙とCPU／CUDA転送、prefetchもこの欄を運ぶ。
+`ReplayBufferConfig.window_rule`は構築時に渡す窓規則で、規則が返す最大長からsampler自身のRNGで1以上の長さkを一様に選ぶ。`CreateSampleWindowRule(SampleWindowRuleKind::DECISION, J)`は次の判断の直前、done／truncatedの遷移を含む位置、上限Jのいずれかまでを最大長とし、区間内のaction一致を検証する。抽出した`ExperienceSamples.window`はk、最大長、割引報酬和、終わり方、k先のstack済み観測を持つ。tensor列挙とCPU／CUDA転送、prefetchもこの欄を運ぶ。
 
 window指定時のsampleable範囲は未来側に`max(1, n_step, J)`の遅れを置く。Sample、一様非復元sample、抽選履歴probe、件数が同じ範囲を使う。容量下限にもこの遅れを含める。PER初期優先度の完成とeviction統計は従来のn-step ready範囲を使う。規則が無ければwindowは空で、追加の乱数を使わない。
 
-可変長windowの追加規則は `CreateActionChangeWindowRule(J)`（起点と同じ行動の連続区間）と `CreateEpisodeEndWindowRule(J)`（行動も判断も問わない区間）で構築する。前者は異なる行動のslotの直前で閉じ、後者は行動変化でも閉じない。いずれも判断の旗を無視し、done/truncatedの遷移を含めて閉じ、上限Jで止まる。区間内のdummyはエラー。samplingの候補範囲・kの一様抽選・PER・転送の契約は規則間で共通である。[RFD0104検証資材](../../src/core/base/testdata/rfd0104/README.md)に境界・短縮Runの確認手順がある。
+可変長windowの追加規則は `CreateSampleWindowRule(SampleWindowRuleKind::ACTION_CHANGE, J)`（起点と同じ行動の連続区間）と `CreateSampleWindowRule(SampleWindowRuleKind::EPISODE_END, J)`（行動も判断も問わない区間）で構築する。前者は異なる行動のslotの直前で閉じ、後者は行動変化でも閉じない。いずれも判断のフラグを無視し、done/truncatedの遷移を含めて閉じ、上限Jで止まる。区間内のdummyはエラー。samplingの候補範囲・kの一様抽選・PER・転送の契約は規則間で共通である。[RFD0104検証資材](../../src/core/base/testdata/rfd0104/README.md)に境界・短縮Runの確認手順がある。
 
 ### 6.2 1-deep prefetchとCUDA転送
 

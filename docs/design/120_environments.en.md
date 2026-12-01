@@ -1,4 +1,4 @@
-<!-- translated-from: 120_environments.jp.md blob:7b1e9086c55bd466685068d781b685a6e6a190bd date:2026-11-29 progress:done -->
+<!-- translated-from: 120_environments.jp.md blob:462384d6f89cdc95e5deb0c9f9d6a9a433832ab0 date:2026-12-01 progress:done -->
 # Environments
 
 > Primary perspective: function (Env, with internal processing stages in chronological order)
@@ -33,7 +33,7 @@ This document covers current `SingleDiscreteEnv`, `BatchEnv`, batch wrappers, na
 
 Standard Observation keys are `vector`, `grid`, and `action_mask`. `action_mask` is legal-action metadata and is treated separately from ordinary Network inputs.
 
-`BatchEnvSpec` contains `num_envs`, `num_threads`, and `episode_scope`. With `episode_scope=PER_LANE`, each lane is one episode group; with `SHARED`, the entire batch is one episode group. JSON uses `per_lane` / `shared`.
+`BatchEnvSpec` contains `num_envs`, `num_threads`, and `episode_scope`. With `episode_scope=PER_LANE`, each lane is one episode group; with `SHARED`, the entire batch is one episode group. JSON uses `per_lane` / `shared`. `GroupCount()` returns the number of groups. `LaneOfGroup()` and `EnvIndexOfGroup()` return the representative lane and the Env index used in notifications. `GroupOfLane()` returns the group containing a lane.
 
 ### 2.2 Reset, Step, and Result Ownership
 
@@ -261,6 +261,8 @@ Arcs are centered directly above the lander, with positive values drawn counterc
 `noop_penalty` is added once per Env Step only when the selected command is NOOP in its action mode. `direct` has no NOOP; column zero is also DROP. Action zero is NOOP in `direct_noop`, `move`, and `move_fast`. A NOOP converted to movement by `noop_override` still receives the penalty. A DROP rejected while the dropper is busy remains DROP. The same penalty is included in the Step reward and current episode return; raw score and physical transitions are unchanged.
 
 ## 8. Tests and Extension Checks
+
+Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check DropMerge boards, rewards, and statistics for each action mode.
 
 See the [extension point table in the framework overview](010_framework_overview.en.md#43-extension-points) for the public extension points.
 

@@ -380,6 +380,8 @@ clone・hard/soft copy・保存読込は μ/σ を含む parameter と既存 buf
 
 ## 8. テストと拡張時の確認事項
 
+Network の走査・正規化・重みのコピーは [RFD0211 の検証資材](../../src/core/base/testdata/rfd0211/README.md)で確かめる。
+
 公開の拡張点は[フレームワーク全体概要の拡張点の表](010_framework_overview.jp.md#43-拡張点)を参照。
 
 - [RFD0117検証資材](../../src/core/base/testdata/rfd0117/README.md): block/profileの参照時の閉じた検証、未参照の定義の扱い、出荷設定の検査。

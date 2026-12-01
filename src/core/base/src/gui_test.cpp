@@ -75,13 +75,13 @@ TEST_CASE("Trace display uses rolling midrank and preserves integer formatting",
     CHECK(FormatTraceValue(number, std::numeric_limits<float>::quiet_NaN(), actions).empty());
     CHECK(FormatTraceValue(number, std::numeric_limits<float>::infinity(), actions).empty());
     StepTraceColumnSpec action;
-    action.target = "$action_info";
+    action.target = anet::rl::EventField::ACTION_INFO;
     action.key = "action";
-    action.display = "value_name";
+    action.display = anet::rl::StepTraceDisplay::VALUE_NAME;
     CHECK(FormatTraceValue(action, 1.0f, actions) == "1:UP");
-    action.display = "name";
+    action.display = anet::rl::StepTraceDisplay::NAME;
     CHECK(FormatTraceValue(action, 1.0f, actions) == "UP");
-    action.display = "value";
+    action.display = anet::rl::StepTraceDisplay::VALUE;
     CHECK(FormatTraceValue(action, 1.0f, actions) == "1");
 }
 

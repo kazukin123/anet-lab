@@ -70,7 +70,7 @@ namespace anet::rl::dqn {
             const std::shared_ptr<std::shared_mutex>& mutex, std::shared_ptr<ActionPolicy> policy,
             const anet::nn::NetworkForwardConfig& forward = anet::nn::NetworkForwardConfig::GetDefault(),
             std::shared_ptr<anet::Forwarder> perception = nullptr,
-            bool emit_snapshot_metrics = false, ActorQHintConfig hint = {},
+            bool emit_snapshot_metrics = false, ActorActionValueConfig action_value = {}, ActorQHintConfig hint = {},
             std::optional<anet::ProfiledValueConfig<step_t>> sync_interval = std::nullopt,
             std::optional<SkipActorResources> skip = std::nullopt);
         static std::optional<float> GetScalar(const std::string& key, int64_t index,

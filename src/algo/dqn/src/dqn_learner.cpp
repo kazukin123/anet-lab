@@ -666,7 +666,7 @@ std::pair<float, float> Learner::EvaluateReplayFit(const ExperienceSamples& inpu
     }
     ANET_PROFILE_SCOPE_NEXT(forward);
     auto current = model_.GetOnlineNetwork()->Forward(current_input);
-    if (config_.intrinsic.decomposed) DecomposedValueCombiner::Combine(current, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+    AddCombinedActionValues(current);
     const bool distributional = config_.quantile_mode != ActionPolicyConfig::kQuantileModeNone;
     const auto all = current.At(distributional ? "q_dist" : "q");
     const auto selected = GatherSelectedActionValues(all, batch.actions);
@@ -740,12 +740,12 @@ void Learner::CaptureNoisyDiagnostics()
     anet::Autocast autocast_guard(device_, false, torch::kFloat32);
     anet::TrainingModeGuard training_guard(*network, false);
     auto mean_output = network->Forward(input);
-    if (config_.intrinsic.decomposed) DecomposedValueCombiner::Combine(mean_output, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+    AddCombinedActionValues(mean_output);
     const auto mean_q = mean_output.At(HeadFactoryBase::kQOutputKey);
     const auto metrics = MeasureNoisyQProbe(mean_q, config_.noisy_probe.num_draws, [&](int) {
         const anet::nn::NetworkForwardCallInfo info({.clock = ++noisy_.forward_clock});
         auto output = noisy_.sample_forward->Forward(input, info);
-        if (config_.intrinsic.decomposed) DecomposedValueCombiner::Combine(output, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+        AddCombinedActionValues(output);
         return output.At(HeadFactoryBase::kQOutputKey);
     });
     for (size_t metric = NoisyMetric::QAbsDiff; metric < kNoisyMetricKeys.size(); ++metric) {
@@ -865,7 +865,7 @@ torch::Tensor Learner::ForwardPolicyChurnExpectedQ(bool target) const
         input.Set(anet::rl::dqn::kKey_Taus, policy_churn_.fixed_taus);
     }
     auto output = network->Forward(input);
-    if (config_.intrinsic.decomposed) DecomposedValueCombiner::Combine(output, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+    AddCombinedActionValues(output);
     const auto q = output.At(HeadFactoryBase::kQOutputKey);
     if (q.scalar_type() != torch::kFloat32) {
         ANET_SYSTEM_ERROR("Policy churn forward must produce float32 Q values. dtype="
@@ -1087,11 +1087,11 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         // 窓の抽出・抽選・転送は共通機構へ任せ、閉じる条件だけを選ぶ。
         const auto limit = model_.GetSkipConfig().max_length;
         if (config_.skip.target_window == LearnerConfig::kTargetWindowActionChange) {
-            rep_config.window_rule = CreateActionChangeWindowRule(limit);
+            rep_config.window_rule = CreateSampleWindowRule(SampleWindowRuleKind::ACTION_CHANGE, limit);
         } else if (config_.skip.target_window == LearnerConfig::kTargetWindowEpisodeEnd) {
-            rep_config.window_rule = CreateEpisodeEndWindowRule(limit);
+            rep_config.window_rule = CreateSampleWindowRule(SampleWindowRuleKind::EPISODE_END, limit);
         } else {
-            rep_config.window_rule = CreateDecisionWindowRule(limit);
+            rep_config.window_rule = CreateSampleWindowRule(SampleWindowRuleKind::DECISION, limit);
         }
     }
 
@@ -2282,59 +2282,100 @@ torch::Tensor Learner::MakeBellmanTarget(const ExperienceSamples& samples,
     return target;
 }
 
-MunchausenForwardResult Learner::ForwardMunchausenValues(
-    const ExperienceSamples& samples, const anet::TensorDict& obs,
-    const anet::TensorDict& next_obs, const torch::Tensor& current_all,
-    const TargetEvaluation& evaluation, const std::string& output_key, bool use_taus)
+void Learner::AddCombinedActionValues(anet::TensorDict& output) const
+{
+    if (config_.intrinsic.decomposed)
+        DecomposedValueCombiner::Combine(output, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+}
+
+std::vector<MunchausenForwardResult> Learner::ForwardMunchausenValues(
+    const ExperienceSamples& samples, const anet::TensorDict& obs, const anet::TensorDict& next_obs,
+    const anet::TensorDict& current, const TargetEvaluation& evaluation,
+    std::initializer_list<std::string> output_keys, bool use_taus, const char* capture_context)
 {
     torch::NoGradGuard no_grad;
     const int64_t B = samples.actions.size(0);
     const int64_t C = obs.Size(0);
     const bool target_mode = config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget;
-    // 正規化済み入力を連結し、target規則のtauをcurrent生成の後に消費する。
+    // TempoRL は current B 行と next 2B 行を連結しても、元の遷移と時計を共有する。
     ANET_PROFILE_SCOPE(forward_target);
-    anet::TensorDict target_input = next_obs;
+    auto target_input = next_obs;
     if (target_mode) {
-        for (const auto& [key, value] : obs) target_input.Set(key, torch::cat({ value, next_obs.At(key) }, 0));
+        for (const auto& [key, value] : obs) target_input.Set(key, torch::cat({value, next_obs.At(key)}, 0));
     }
-    if (use_taus) {
-        target_input.Set(anet::rl::dqn::kKey_Taus, evaluation.target_taus(target_mode ? C + B : B));
-    }
-    // 結合した current/next の行を元の B 遷移へ対応付け、同じ箱・時計で共有する。
+    if (use_taus) target_input.Set(kKey_Taus, evaluation.target_taus(target_mode ? C + B : B));
     auto row_mapping = evaluation.info.GetRowMapping();
     if (target_mode) {
         row_mapping.emplace(
             torch::arange(C, torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU)).repeat({1 + B / C}),
             C, target_input.device());
     }
-    const auto target_info = evaluation.info.WithRowMapping(std::move(row_mapping));
-    const auto target_values = (evaluation.forwards->target->Forward(target_input, target_info, evaluation.target_capture)).At(output_key);
-    torch::Tensor current_values = target_mode ? target_values.narrow(0, 0, C) : current_all.detach();
-    const auto next_values = target_mode ? target_values.narrow(0, C, B) : target_values;
-    if (!evaluation.diagnostic && target_mode && plasticity_.target_capture.Get(config_.final_feature_branch_key).defined()) {
+    const auto target = evaluation.forwards->target->Forward(target_input,
+        evaluation.info.WithRowMapping(std::move(row_mapping)), evaluation.target_capture);
+    const auto validate_capture = [&] {
+        if (evaluation.diagnostic || !target_mode) return;
         const auto capture = plasticity_.target_capture.Get(config_.final_feature_branch_key);
-        if (capture.dim() != 2 || capture.size(0) != C + B) {
-            ANET_SYSTEM_ERROR("Munchausen target capture expected rows=" << C + B << ", actual=" << capture.sizes());
-        }
-        plasticity_.target_capture_batch_size = C;
-        plasticity_.target_capture_offset = C;
+        if (!capture.defined()) return;
+        if (capture.dim() != 2 || capture.size(0) != C + B)
+            ANET_SYSTEM_ERROR(capture_context << " target capture expected rows=" << C + B
+                << ", actual=" << capture.sizes());
+        SetTargetCaptureSlice(C, C);
+    };
+
+    // 従来の検査順を保つため、分解では出力を読む前、通常は読んだ後に capture を検査する。
+    const bool decomposed = output_keys.size() > 1;
+    if (decomposed) validate_capture();
+    std::vector<MunchausenForwardResult> values;
+    values.reserve(output_keys.size());
+    for (const auto& key : output_keys) {
+        const auto& next = target.At(key);
+        values.push_back({.current_values = target_mode ? next.narrow(0, 0, C) : current.At(key),
+            .next_values = target_mode ? next.narrow(0, C, B) : next});
     }
+    if (!decomposed) validate_capture();
     ANET_PROFILE_SCOPE_END(forward_target);
 
-    // fresh onlineだけevalで追加評価する。capture済みtrain特徴と既存tau集合は上書きしない。
+    // fresh online だけを eval で追加評価し、train の capture や既存の τ は上書きしない。
     if (config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyOnline) {
         ANET_PROFILE_SCOPE(forward_munchausen_online);
-        anet::TensorDict current_input = obs;
-        if (use_taus) {
-            current_input.Set(anet::rl::dqn::kKey_Taus, evaluation.current_taus(C));
-        }
+        auto current_input = obs;
+        if (use_taus) current_input.Set(kKey_Taus, evaluation.current_taus(C));
         anet::TrainingModeGuard eval_guard(*model_.GetOnlineNetwork(), false);
-        current_values = evaluation.forwards->online->Forward(current_input,
-            C == B ? evaluation.info : evaluation.info.WithRowMapping(std::nullopt)).At(output_key);
+        const auto online = evaluation.forwards->online->Forward(current_input,
+            C == B ? evaluation.info : evaluation.info.WithRowMapping(std::nullopt));
+        auto value = values.begin();
+        for (const auto& key : output_keys) {
+            value->current_values = online.At(key);
+            ++value;
+        }
     }
-    if (C != B) current_values = torch::cat({current_values, current_values});
+    if (C != B) {
+        for (auto& value : values) value.current_values = torch::cat({value.current_values, value.current_values});
+    }
+    return values;
+}
 
-    return MunchausenForwardResult{ .current_values = current_values, .next_values = next_values };
+std::shared_ptr<DQNActionInfo> Learner::SelectHardTargetAction(const anet::TensorDict& next_obs,
+    const TargetEvaluation& evaluation, std::optional<float> beta)
+{
+    // Double DQN では online 側で行動を選ぶ。価値の評価は呼び出し元が target 側で行う。
+    const auto& source = config_.use_double_dqn ? evaluation.forwards->online : evaluation.forwards->target;
+    const auto forward = beta ? DqnForwardExecutor{*source, beta, config_.use_tbo, config_.tbo_epsilon}
+        : DqnForwardExecutor{*source};
+    const DiagnosticActionEvaluation action_evaluation{config_.replay_fit.iqn.num_taus};
+    return target_policy_->SelectAction(next_obs, /*greedy_only=*/true, forward, GetRandomGenerator(),
+        evaluation.info, {}, evaluation.diagnostic ? &action_evaluation : nullptr);
+}
+
+void Learner::SetTargetCaptureSlice(int64_t rows, int64_t offset)
+{
+    plasticity_.target_capture_batch_size = rows;
+    plasticity_.target_capture_offset = offset;
+}
+
+bool Learner::UsesIqnTaus() const
+{
+    return config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn;
 }
 
 
@@ -2367,7 +2408,7 @@ CurrentForwardResult QuantileLearnerBase::ForwardCurrentQuantiles(const Experien
     const int A = n_actions_;
     const int64_t N = current_taus.defined() ? current_taus.size(1) : config_.num_quantiles;
     auto output = model_.ForwardOnlineWithTrain(input, *current_forward_, info, OnlineBranchCapture());
-    if (config_.intrinsic.decomposed) DecomposedValueCombiner::Combine(output, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+    AddCombinedActionValues(output);
     const auto current_dist_all = output.At(HeadFactoryBase::kQDistOutputKey);
     ANET_ASSERT_SHAPE(current_dist_all, { B, A, N });
     ANET_ASSERT_NAN(current_dist_all);
@@ -2402,15 +2443,28 @@ torch::Tensor QuantileLearnerBase::GatherActionQuantiles(const torch::Tensor& qu
     return selected;
 }
 
-torch::Tensor QuantileLearnerBase::SelectTargetActions(const anet::TensorDict& next_obs,
-    const TargetEvaluation& evaluation)
+std::pair<const std::string&, const std::string&> QuantileLearnerBase::GetDecomposedTargetKeys() const
 {
-    // Double DQN有効時はPolicyNetで行動選択し、価値評価は呼び出し側でTargetNetを使う
-    const auto& forward = config_.use_double_dqn ? evaluation.forwards->online : evaluation.forwards->target;
-    const DiagnosticActionEvaluation action_evaluation{ config_.replay_fit.iqn.num_taus };
-    auto target_action_info = target_policy_->SelectAction(next_obs, /*greedy_only=*/true, *forward, this->GetRandomGenerator(), evaluation.info,
-        {}, evaluation.diagnostic ? &action_evaluation : nullptr);
-    return target_action_info->GetAction(device_);
+    return {DecomposedHeadFactory::kExtrinsicQDistOutputKey, DecomposedHeadFactory::kIntrinsicQDistOutputKey};
+}
+
+torch::Tensor QuantileLearnerBase::ComputeTargetActionMean(const torch::Tensor& values) const
+{
+    return values.mean(2);
+}
+
+torch::Tensor QuantileLearnerBase::ComputeMunchausenTargetScores(const torch::Tensor& values,
+    const std::optional<RiskScoreSpec>& risk) const
+{
+    return risk ? MakeRiskBiasedScore(risk->tau, values, risk->use_tail_mean) : ComputeTargetActionMean(values);
+}
+
+std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::ReadExtrinsicBootstrapValues(
+    const DQNActionInfo& selection, const std::string& key) const
+{
+    auto distribution = selection.forward_output.At(key);
+    if (UsesIqnTaus() && selection.risk_num_taus > 0) distribution = distribution.narrow(2, 0, selection.risk_num_taus);
+    return {ComputeTargetActionMean(distribution), distribution};
 }
 
 std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::MakeMunchausenTarget(
@@ -2419,8 +2473,9 @@ std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::MakeMunchausenTarge
     const TargetEvaluation& evaluation)
 {
     torch::NoGradGuard no_grad;
-    const auto values = ForwardMunchausenValues(samples, obs, next_obs, current_dist_all, evaluation,
-        HeadFactoryBase::kQDistOutputKey, config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn);
+    const auto values = ForwardMunchausenValues(samples, obs, next_obs,
+        anet::TensorDict(HeadFactoryBase::kQDistOutputKey, current_dist_all.detach()), evaluation,
+        {HeadFactoryBase::kQDistOutputKey}, UsesIqnTaus(), "Munchausen").front();
 
     // 分位点を個別に実空間へ戻し、方策と全分布混合をFP32で計算する。
     ANET_PROFILE_SCOPE(munchausen_target);
@@ -2652,8 +2707,9 @@ LearningTargets Learner::MakeLearningTargets(const ExperienceSamples& samples, c
     // currentはBのまま、終端を2Bで渡す。Munchausen target方式はcurrentを1回だけ含む3Bになる。
     auto [target, diagnostics] = MakeTarget(combined, obs, endpoints, current_all, paired);
     if (evaluation.target_capture) {
-        plasticity_.target_capture_batch_size = batch;
-        plasticity_.target_capture_offset = config_.munchausen.enabled && config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget ? batch : 0;
+        const bool target_mode = config_.munchausen.enabled
+            && config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget;
+        SetTargetCaptureSlice(batch, target_mode ? batch : 0);
     }
     return {.primary = target.narrow(0, 0, batch), .window = target.narrow(0, batch, batch), .diagnostics = diagnostics};
 }
@@ -2718,10 +2774,10 @@ std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::MakeTarget(
     torch::NoGradGuard guard;
     // hard targetは行動選択後にtarget tausを生成する。IQNのRNG消費順序を保持する。
     ANET_PROFILE_SCOPE(select_target_action);
-    const auto actions = SelectTargetActions(next_obs, evaluation);
+    const auto actions = SelectHardTargetAction(next_obs, evaluation)->GetAction(device_);
     ANET_PROFILE_SCOPE_NEXT(forward_target);
     auto input = next_obs;
-    if (config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn) input.Set(anet::rl::dqn::kKey_Taus, evaluation.target_taus(samples.actions.size(0)));
+    if (UsesIqnTaus()) input.Set(kKey_Taus, evaluation.target_taus(samples.actions.size(0)));
     const auto output = evaluation.forwards->target->Forward(input, evaluation.info, evaluation.target_capture);
     const auto next_dist = GatherActionQuantiles(output.At(HeadFactoryBase::kQDistOutputKey), actions);
     const auto bootstrap = config_.use_tbo ? TransformHInv(next_dist) : next_dist;
@@ -2754,13 +2810,14 @@ std::pair<torch::Tensor, torch::Tensor> Learner::MakeTarget(
 {
     const int64_t B = samples.actions.size(0);
     const int A = n_actions_;
-    const DiagnosticActionEvaluation action_evaluation{ config_.replay_fit.iqn.num_taus };
     torch::Tensor munchausen_diagnostics;
     torch::Tensor max_next_q;
     torch::Tensor td_target;
     if (config_.munchausen.enabled) {
         torch::NoGradGuard no_grad;
-        const auto values = ForwardMunchausenValues(samples, obs, next_obs, q_all, evaluation, HeadFactoryBase::kQOutputKey, false);
+        const auto values = ForwardMunchausenValues(samples, obs, next_obs,
+            anet::TensorDict(HeadFactoryBase::kQOutputKey, q_all.detach()), evaluation,
+            {HeadFactoryBase::kQOutputKey}, false, "Munchausen").front();
 
         ANET_PROFILE_SCOPE(munchausen_target);
         const auto current_q = config_.use_tbo ? TransformHInv(values.current_values.to(torch::kFloat32)) : values.current_values.to(torch::kFloat32);
@@ -2772,14 +2829,7 @@ std::pair<torch::Tensor, torch::Tensor> Learner::MakeTarget(
     } else {
         torch::NoGradGuard no_grad;
 
-        // 行動 a' を決定
-        // DDQN有効の場合は PolicyNetで行動選択、DDQN無効の場合はTargetNetで行動選択
-        const auto& forward = config_.use_double_dqn ? evaluation.forwards->online : evaluation.forwards->target;
-
-        // target_policy_ に行動を選ばせる
-        // greedy_only=trueはepsilonだけを無効化し、UQEのrisk選択は維持する。
-        auto target_action_info = target_policy_->SelectAction(next_obs, /*greedy_only=*/true, *forward, this->GetRandomGenerator(), evaluation.info, {}, evaluation.diagnostic ? &action_evaluation : nullptr);
-        torch::Tensor next_actions = target_action_info->GetAction(device_);
+        const auto next_actions = SelectHardTargetAction(next_obs, evaluation)->GetAction(device_);
 
         // 選んだ行動の価値を TargetNet で評価する (価値評価は常に TargetNet)
         auto next_q_out = (evaluation.forwards->target->Forward(next_obs, evaluation.info, evaluation.target_capture));
@@ -2814,92 +2864,79 @@ anet::rl::BatchUpdateResultList Learner::UpdateFromBatch(const StepCounts& count
     return UpdateFromBatch(counts, experiences);
 }
 
+std::pair<const std::string&, const std::string&> Learner::GetDecomposedTargetKeys() const
+{
+    return {DecomposedHeadFactory::kExtrinsicQOutputKey, DecomposedHeadFactory::kIntrinsicQOutputKey};
+}
+
+torch::Tensor Learner::ComputeTargetActionMean(const torch::Tensor& values) const
+{
+    return values;
+}
+
+torch::Tensor Learner::ComputeMunchausenTargetScores(const torch::Tensor& values,
+    const std::optional<RiskScoreSpec>&) const
+{
+    return values;
+}
+
+std::pair<torch::Tensor, torch::Tensor> Learner::ReadExtrinsicBootstrapValues(
+    const DQNActionInfo& selection, const std::string& key) const
+{
+    return {selection.forward_output.At(key), {}};
+}
+
 LearningTargets Learner::MakeDecomposedTargets(const ExperienceSamples& samples, const anet::TensorDict& obs,
     const anet::TensorDict& next_obs, const CurrentForwardResult& current, const TargetEvaluation& evaluation)
 {
     torch::NoGradGuard guard;
     ANET_PROFILE_FUNC();
     const int64_t batch = samples.actions.size(0);
-    const bool quantiles = config_.quantile_mode != ActionPolicyConfig::kQuantileModeNone;
-    const bool iqn = config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn;
-    const auto& external_key = quantiles ? DecomposedHeadFactory::kExtrinsicQDistOutputKey : DecomposedHeadFactory::kExtrinsicQOutputKey;
-    const auto& internal_key = quantiles ? DecomposedHeadFactory::kIntrinsicQDistOutputKey : DecomposedHeadFactory::kIntrinsicQOutputKey;
+    const auto [external_key, internal_key] = GetDecomposedTargetKeys();
+    const bool iqn = UsesIqnTaus();
     const auto real = [&](const torch::Tensor& value) {
         return config_.use_tbo ? TransformHInv(value.to(torch::kFloat32)) : value.to(torch::kFloat32);
     };
-    const auto mean = [&](const torch::Tensor& value) { return quantiles ? value.mean(2) : value; };
     const auto gather = [&](const torch::Tensor& value, const torch::Tensor& action) {
         return GatherSelectedActionValues(value, action);
     };
     torch::Tensor external_bootstrap, internal_bootstrap, bonus, diagnostics;
     if (config_.munchausen.enabled) {
-        // 今と同じtarget/online/online_reuseのforward数・順序で、2成分を一緒に取得する。
-        const bool target_mode = config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget;
-        auto input = next_obs;
-        if (target_mode) for (const auto& [key, value] : obs) input.Set(key, torch::cat({value, next_obs.At(key)}, 0));
-        if (iqn) input.Set(anet::rl::dqn::kKey_Taus, evaluation.target_taus(target_mode ? 2 * batch : batch));
-        auto mapping = evaluation.info.GetRowMapping();
-        if (target_mode) mapping.emplace(torch::arange(batch, torch::kInt64).repeat({2}), batch, input.device());
-        const auto target = evaluation.forwards->target->Forward(input, evaluation.info.WithRowMapping(std::move(mapping)), evaluation.target_capture);
-        if (!evaluation.diagnostic && target_mode) {
-            const auto capture = plasticity_.target_capture.Get(config_.final_feature_branch_key);
-            if (capture.defined()) {
-                if (capture.dim() != 2 || capture.size(0) != 2 * batch)
-                    ANET_SYSTEM_ERROR("Decomposed Munchausen target capture expected rows=" << 2 * batch
-                        << ", actual=" << capture.sizes());
-                plasticity_.target_capture_batch_size = batch;
-                plasticity_.target_capture_offset = batch;
-            }
-        }
-        auto external_current = current.output.At(external_key);
-        auto internal_current = current.output.At(internal_key);
-        auto external_next = target.At(external_key);
-        auto internal_next = target.At(internal_key);
-        if (target_mode) {
-            external_current = external_next.narrow(0, 0, batch);
-            internal_current = internal_next.narrow(0, 0, batch);
-            external_next = external_next.narrow(0, batch, batch);
-            internal_next = internal_next.narrow(0, batch, batch);
-        } else if (config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyOnline) {
-            auto current_input = obs;
-            if (iqn) current_input.Set(anet::rl::dqn::kKey_Taus, evaluation.current_taus(batch));
-            anet::TrainingModeGuard evaluation_guard(*model_.GetOnlineNetwork(), false);
-            const auto online = evaluation.forwards->online->Forward(current_input, evaluation.info);
-            external_current = online.At(external_key);
-            internal_current = online.At(internal_key);
-        }
-        const auto external_current_real = real(external_current), internal_current_real = real(internal_current);
-        const auto external_next_real = real(external_next), internal_next_real = real(internal_next);
+        const auto values = ForwardMunchausenValues(samples, obs, next_obs, current.output, evaluation,
+            {external_key, internal_key}, iqn, "Decomposed Munchausen");
+        const auto external_current_real = real(values[0].current_values);
+        const auto internal_current_real = real(values[1].current_values);
+        const auto external_next_real = real(values[0].next_values);
+        const auto internal_next_real = real(values[1].next_values);
         const auto score = [&](const torch::Tensor& value) {
-            const auto risk = target_policy_->GetRiskScoreSpec();
-            return quantiles && risk ? MakeRiskBiasedScore(risk->tau, value, risk->use_tail_mean) : mean(value);
+            return ComputeMunchausenTargetScores(value, target_policy_->GetRiskScoreSpec());
         };
         const auto combined_current = external_current_real + intrinsic_beta_ * internal_current_real;
         const auto combined_next = external_next_real + intrinsic_beta_ * internal_next_real;
-        const auto combined_terms = MakeMunchausenTargetTerms(score(combined_current), score(combined_next), mean(combined_next), samples.actions, munchausen_values_, !evaluation.diagnostic, GetPrimaryRowCount(samples));
+        const auto combined_terms = MakeMunchausenTargetTerms(score(combined_current), score(combined_next),
+            ComputeTargetActionMean(combined_next), samples.actions, munchausen_values_,
+            !evaluation.diagnostic, GetPrimaryRowCount(samples));
         const auto external_terms = config_.intrinsic.extrinsic_bootstrap_mode == LearnerConfig::kBootstrapExtrinsic
-            ? MakeMunchausenTargetTerms(score(external_current_real), score(external_next_real), mean(external_next_real), samples.actions, munchausen_values_, !evaluation.diagnostic, GetPrimaryRowCount(samples))
+            ? MakeMunchausenTargetTerms(score(external_current_real), score(external_next_real),
+                ComputeTargetActionMean(external_next_real), samples.actions, munchausen_values_,
+                !evaluation.diagnostic, GetPrimaryRowCount(samples))
             : combined_terms;
-        const auto external_policy = quantiles ? external_terms.next_policy.unsqueeze(2) : external_terms.next_policy;
-        const auto internal_policy = quantiles ? combined_terms.next_policy.unsqueeze(2) : combined_terms.next_policy;
-        const auto entropy = quantiles ? external_terms.next_scaled_log_policy.unsqueeze(2) : external_terms.next_scaled_log_policy;
+        const bool has_distribution = external_next_real.dim() == 3;
+        const auto external_policy = has_distribution ? external_terms.next_policy.unsqueeze(2) : external_terms.next_policy;
+        const auto internal_policy = has_distribution ? combined_terms.next_policy.unsqueeze(2) : combined_terms.next_policy;
+        const auto entropy = has_distribution ? external_terms.next_scaled_log_policy.unsqueeze(2) : external_terms.next_scaled_log_policy;
         external_bootstrap = (external_policy * (external_next_real - entropy)).sum(1);
         internal_bootstrap = (internal_policy * internal_next_real).sum(1);
         bonus = external_terms.bonus;
         diagnostics = external_terms.diagnostics;
     } else {
-        const auto& source = config_.use_double_dqn ? evaluation.forwards->online : evaluation.forwards->target;
-        const DqnForwardExecutor selection(*source, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
-        const DiagnosticActionEvaluation diagnostic{config_.replay_fit.iqn.num_taus};
-        const auto action_info = target_policy_->SelectAction(next_obs, true, selection, GetRandomGenerator(), evaluation.info, {}, evaluation.diagnostic ? &diagnostic : nullptr);
+        const auto action_info = SelectHardTargetAction(next_obs, evaluation, intrinsic_beta_);
         const auto action = action_info->GetAction(device_);
         auto external_action = action;
         if (config_.intrinsic.extrinsic_bootstrap_mode == LearnerConfig::kBootstrapExtrinsic) {
-            auto distribution = quantiles ? action_info->forward_output.At(DecomposedHeadFactory::kExtrinsicQDistOutputKey) : torch::Tensor();
-            if (iqn && action_info->risk_num_taus > 0) distribution = distribution.narrow(2, 0, action_info->risk_num_taus);
-            const auto values = quantiles ? distribution.mean(2) : action_info->forward_output.At(DecomposedHeadFactory::kExtrinsicQOutputKey);
+            const auto [values, distribution] = ReadExtrinsicBootstrapValues(*action_info, external_key);
             // 同じτとforwardへ方策を当て、探索を除く。Thompsonも抽選済みτを使い直す。
-            external_action = target_policy_->SelectFromValues(values, distribution, GetRandomGenerator(), iqn,
+            external_action = target_policy_->SelectFromValues(values, distribution, GetRandomGenerator(),
                 /*greedy_only=*/true, action_info->selection_taus);
         }
         auto input = next_obs;
@@ -3088,7 +3125,7 @@ CurrentForwardResult Learner::ForwardCurrent(const ExperienceSamples& samples,
     const int B = config_.replay_batch_size;
     const int A = n_actions_;
     auto output = model_.ForwardOnlineWithTrain(obs, *current_forward_, info, OnlineBranchCapture());
-    if (config_.intrinsic.decomposed) DecomposedValueCombiner::Combine(output, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+    AddCombinedActionValues(output);
     const auto q_all = output.At(HeadFactoryBase::kQOutputKey);
     ANET_ASSERT_SHAPE(q_all, { B, A });
     ANET_ASSERT_DTYPE(samples.actions, torch::kInt64);

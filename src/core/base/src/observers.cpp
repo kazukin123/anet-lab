@@ -902,20 +902,18 @@ MetricsLogTraceObserver::MetricsLogTraceObserver(const std::string& tag,
 {
 }
 
+static bool IsTraceTarget(std::optional<EventField> field)
+{
+    return field == EventField::ENV || field == EventField::ENV_STEP || field == EventField::RUNNER
+        || field == EventField::AGENT || field == EventField::ACTOR;
+}
+
 void MetricsLogTraceObserver::OnEpisodeEnd(const EpisodeEndEvent& event)
 {
     ANET_PROFILE_FUNC();
     
     // target解決だけを共有し、trace固有の診断と宣言順は維持する。
-    const char* target_name = "unknown";
-    switch (field_) {
-    case EventField::ENV_STEP: target_name = "env_step"; break;
-    case EventField::ENV: target_name = "env"; break;
-    case EventField::ACTOR: target_name = "actor"; break;
-    case EventField::AGENT: target_name = "agent"; break;
-    case EventField::RUNNER: target_name = "runner"; break;
-    default: break;
-    }
+    const auto target_name = IsTraceTarget(field_) ? metric_tokens::GetCanonicalName(field_) : "unknown";
     const MetricValueContext context{ .agent = event.agent.get(), .runner = event.runner.get(),
         .env = event.env.get(), .step_result = event.step_result.get() };
     anet::json data = anet::json::object();
@@ -1140,10 +1138,10 @@ void MetricsLogObserverBase::OnGenericUpdate(
         const auto& mask = step_result->GetEpisodeEndMask();
         const auto* ended = mask.const_data_ptr<bool>();
         anet::ScalarSampleAccumulator samples;
-        const int64_t groups = spec.episode_scope == EpisodeScope::SHARED ? 1 : spec.num_envs;
+        const int64_t groups = spec.GroupCount();
         for (int64_t group = 0; group < groups; ++group) {
             if (ended_only && !ended[group]) continue;
-            const auto lane = spec.episode_scope == EpisodeScope::SHARED ? -1 : group;
+            const auto lane = spec.EnvIndexOfGroup(group);
             const auto value = MetricValueReader::Read(
                 MetricValueContext{ .step_result = step_result.get() }, EventField::ENV_STEP, key, lane);
             if (!value) {
@@ -1314,84 +1312,38 @@ static std::string ReadFlatMetricTag(const std::string& key, std::string_view pr
     return {};
 }
 
-namespace metrics_def_names {
-
-    /// config の `$xxx_step` token と同じ表記を返す。
-    /// anet::rl::toString(StepAxis) は "train" / "exp" を返すため、そちらとは別に持つ。
-    static std::string StepAxisToken(anet::rl::StepAxis axis)
-    {
-        switch (axis) {
-        case StepAxis::TRAIN:    return "train_step";
-        case StepAxis::EXP:      return "exp_step";
-        case StepAxis::UPDATE:   return "update_step";
-        case StepAxis::LEARN:    return "learn_step";
-        case StepAxis::EPISODE:  return "episode_step";
-        case StepAxis::SIM:      return "sim_step";
-        }
-        return "unknown";
-    }
-
-    static std::string EventToken(anet::rl::EventType event)
-    {
-        switch (event) {
-        case EventType::TRAIN:       return "train";
-        case EventType::LEARN:       return "learn";
-        case EventType::EPISODE_END: return "episode_end";
-        case EventType::SESSION_END: return "session_end";
-        default:                     return "unknown";
-        }
-    }
-
-    static std::string FieldToken(const std::optional<anet::rl::EventField>& field)
-    {
-        if (!field.has_value()) return "";
-        switch (*field) {
-        case EventField::ACTOR:         return "actor";
-        case EventField::AGENT:         return "agent";
-        case EventField::ENV:           return "env";
-        case EventField::ENV_STEP:      return "env_step";
-        case EventField::EXPERIENCE:    return "exp";
-        case EventField::UPDATE_RESULT: return "update_result";
-        case EventField::RUNNER:        return "runner";
-        case EventField::ACTION_INFO:   return "action_info";
-        default:                        return "unknown";
-        }
-    }
-
-    /// step counter を所有する Runner を返す。
-    /// EvalRunner::DoStep() は @train 系 event へ自分の step_counts_ を載せ、
-    /// @episode_end / @session_end へは呼び出し元 (train runner) の event_counts を載せる
-    /// (trainer.cpp の EvalRunner::RunSession を参照)。
-    /// このため同じ $eval.[name] $exp_step でも event によって座標系が変わる。
-    static std::string OwningRunner(
-        anet::rl::RunnerScope scope, anet::rl::EventType event, const std::string& eval_name)
-    {
-        if (scope == RunnerScope::EVAL && event == EventType::TRAIN) return eval_name;
-        return "train";
-    }
+static anet::json MakeMetricDefinitionJson(const ObserverFactory::MetricDefBase& def)
+{
+    // 評価の TRAIN 通知は評価 Runner、終了の集約は Train 側の座標で記録する。
+    const bool eval = def.scope == RunnerScope::EVAL;
+    return {
+        {"step_axis", metric_tokens::GetCanonicalName(def.step_axis)},
+        {"runner", eval && def.event == EventType::TRAIN ? def.eval_name : "train"},
+        {"scope", eval ? "eval" : "train"},
+        {"eval_name", eval ? anet::json(def.eval_name) : anet::json(nullptr)},
+        {"eval_episodes", eval && def.eval_episodes ? anet::json(*def.eval_episodes) : anet::json(nullptr)},
+        {"num_envs", eval && def.num_envs ? anet::json(*def.num_envs) : anet::json(nullptr)},
+        {"event", metric_tokens::GetCanonicalName(def.event)},
+        {"target", def.target ? anet::json(metric_tokens::GetCanonicalName(*def.target)) : anet::json(nullptr)},
+    };
 }
 
-anet::json anet::rl::ScalarMetricDefsToJson(
-    const std::vector<ObserverFactory::ScalarMetricDef>& defs)
+ScalarMetricSubscription ObserverFactory::ScalarMetricDef::ToSubscription() const
+{
+    return {.source_key = source_key, .event = event, .target = target, .interval = interval,
+        .scope = scope, .eval_name = eval_name};
+}
+
+anet::json anet::rl::ScalarMetricDefsToJson(const std::vector<ObserverFactory::ScalarMetricDef>& defs)
 {
     anet::json payload = anet::json::object();
     for (const auto& def : defs) {
-        payload[def.tag] = {
-            {"step_axis", def.step_axis},
-            {"runner", def.runner},
-            {"scope", def.scope == RunnerScope::EVAL ? "eval" : "train"},
-            {"eval_name", def.scope == RunnerScope::EVAL ? anet::json(def.eval_name) : anet::json(nullptr)},
-            {"eval_episodes", def.scope == RunnerScope::EVAL && def.eval_episodes
-                ? anet::json(*def.eval_episodes) : anet::json(nullptr)},
-            {"num_envs", def.scope == RunnerScope::EVAL && def.num_envs
-                ? anet::json(*def.num_envs) : anet::json(nullptr)},
-            {"event", def.event},
-            {"target", def.target.empty() ? anet::json(nullptr) : anet::json(def.target)},
-            {"source_key", def.source_key},
-            {"ema_alpha", def.has_ema ? anet::json(def.ema_alpha) : anet::json(nullptr)},
-            {"interval", def.interval},
-            {"clip", def.clip ? anet::json(*def.clip) : anet::json(nullptr)},
-        };
+        auto row = MakeMetricDefinitionJson(def);
+        row["source_key"] = def.source_key;
+        row["ema_alpha"] = def.has_ema ? anet::json(def.ema_alpha) : anet::json(nullptr);
+        row["interval"] = def.interval;
+        row["clip"] = def.clip ? anet::json(*def.clip) : anet::json(nullptr);
+        payload[def.tag] = std::move(row);
     }
     return payload;
 }
@@ -1399,26 +1351,18 @@ anet::json anet::rl::ScalarMetricDefsToJson(
 anet::json anet::rl::TraceMetricDefsToJson(const std::vector<ObserverFactory::TraceMetricDef>& defs)
 {
     anet::json payload = anet::json::object();
-    // 座標系の所有者と購読先を分け、eval 条件と順序付きキー列を tag ごとに残す。
     for (const auto& def : defs) {
-        payload[def.tag] = {{"step_axis", def.step_axis}, {"runner", def.runner},
-            {"scope", def.scope == RunnerScope::EVAL ? "eval" : "train"},
-            {"eval_name", def.scope == RunnerScope::EVAL ? anet::json(def.eval_name) : anet::json(nullptr)},
-            {"eval_episodes", def.scope == RunnerScope::EVAL && def.eval_episodes
-                ? anet::json(*def.eval_episodes) : anet::json(nullptr)},
-            {"num_envs", def.scope == RunnerScope::EVAL && def.num_envs
-                ? anet::json(*def.num_envs) : anet::json(nullptr)},
-            {"event", def.event}, {"target", def.target}, {"keys", def.keys}};
+        auto row = MakeMetricDefinitionJson(def);
+        if (!def.target) row["target"] = "";
+        row["keys"] = def.keys;
+        payload[def.tag] = std::move(row);
     }
     return payload;
 }
 
-
 ObserverFactory::ObserverFactory(const ConfigData& config_data)
 {
     ConfigData::MapType config_map = config_data.Map();
-    
-    // metrics.scalar.[tag] = <expr>  <$axis>  <@EventType>  <EventField>
 
     for (const auto& kv : config_map) {
         const std::string& local_key = kv.first;
@@ -1428,342 +1372,323 @@ ObserverFactory::ObserverFactory(const ConfigData& config_data)
         if (scalar_metrics_tag.empty() && trace_tag.empty() && graph_metrics_tag.empty()) continue;
         const auto config_value = config_data.Get(local_key);
         const auto config_key = config_data.GetFullKey(local_key);
+        if (!scalar_metrics_tag.empty()) AddScalarMetric(scalar_metrics_tag, config_key, config_value);
+        if (!trace_tag.empty()) AddTraceMetric(trace_tag, config_key, config_value);
+        if (!graph_metrics_tag.empty()) AddGraphMetric(graph_metrics_tag, config_key, config_value);
+    }
+}
 
-		if (!scalar_metrics_tag.empty())
-        {
-            ANET_LOG_DEBUG("ObserverFactory: scalar: key=" << scalar_metrics_tag  << " value=" << config_value);
-            const auto tokens = metric_tokens::ParseMetricTokens(config_value);
+void ObserverFactory::AddScalarMetric(const std::string& scalar_metrics_tag, const std::string& config_key,
+    const std::string& config_value)
+{
+    ANET_LOG_DEBUG("ObserverFactory: scalar: key=" << scalar_metrics_tag  << " value=" << config_value);
+    const auto tokens = metric_tokens::ParseMetricTokens(config_value);
 
-            // メトリクス定義情報を取得
-            std::optional<std::string> key_opt;
-            std::optional<anet::rl::EventType> event_opt;
-            std::optional<anet::rl::RunnerScope> runner_scope_opt;
-            std::string eval_name;
-            std::optional<anet::rl::StepAxis> step_axis_opt;
-			std::optional<anet::rl::EventField> field_opt;
-            int interval = 1;
-            bool is_ema = false;
-			float ema_alpha = 0.01;
-            std::optional<float> clip;
+    // メトリクス定義情報を取得
+    std::optional<std::string> key_opt;
+    std::optional<anet::rl::EventType> event_opt;
+    std::optional<anet::rl::RunnerScope> runner_scope_opt;
+    std::string eval_name;
+    std::optional<anet::rl::StepAxis> step_axis_opt;
+    std::optional<anet::rl::EventField> field_opt;
+    int interval = 1;
+    bool is_ema = false;
+    float ema_alpha = 0.01;
+    std::optional<float> clip;
 
-            // 有効な指定の後勝ちと既定値を保ち、不正な制御指定は構築時に拒否する。
-            for (const auto& token : tokens) {
-                const auto [attribute, value] = SplitMetricAttribute(token.raw);
-                if (attribute == kMetricIntervalAttribute) {
-                    interval = ParseNumericMetricAttribute<int>(config_key, config_value, attribute, value);
-                    continue;
-                }
-                if (attribute == "ema_alpha") {
-                    is_ema = true;
-                    ema_alpha = ParseNumericMetricAttribute<float>(config_key, config_value, attribute, value);
-                    continue;
-                }
-                if (attribute == "clip") {
-                    clip = ParseNumericMetricAttribute<float>(config_key, config_value, attribute, value);
-                    continue;
-                }
-                using metric_tokens::Kind;
-                switch (token.kind) {
-                case Kind::EVENT:
-                    if (token.event) event_opt = token.event;
-                    else ANET_SYSTEM_ERROR("Unknown event value. config_key=" << config_key
-                        << " config_value=" << config_value << " attr_val=" << token.value
-                        << " expected=train, learn, episode_end or session_end");
-                    break;
-                case Kind::STEP:
-                    if (token.step) step_axis_opt = token.step;
-                    else ANET_SYSTEM_ERROR("Unknown step value. config_key=" << config_key
-                        << " config_value=" << config_value << " attr_val=" << token.value
-                        << " expected=train, learn, episode, exp, update or sim step axis");
-                    break;
-                case Kind::TARGET:
-                    if (token.field) field_opt = token.field;
-                    else ANET_SYSTEM_ERROR("Unknown target value. config_key=" << config_key
-                        << " config_value=" << config_value << " attr_val=" << token.value
-                        << " expected=actor, agent, env, env_step, runner, exp, update_result or action_info");
-                    break;
-                case Kind::SCOPE:
-                    if (token.raw == "$train") runner_scope_opt = RunnerScope::TRAIN;
-                    else {
-                        if (token.value.empty()) {
-                            ANET_SYSTEM_ERROR("ObserverFactory: invalid eval runner scope. config_key=" << config_key
-                                << " config_value=" << config_value << " token=" << token.raw);
-                        }
-                        runner_scope_opt = RunnerScope::EVAL;
-                        eval_name = token.value;
-                    }
-                    break;
-                case Kind::EMA: is_ema = true; break;
-                case Kind::ATTRIBUTE:
-                    if (token.attribute == "key") key_opt = token.value;
-                    else ANET_SYSTEM_ERROR("Unknown attribute key. config_key=" << config_key
-                        << " config_value=" << config_value << " attr_key=" << token.attribute
-                        << " expected=key, interval, ema_alpha or clip");
-                    break;
-                case Kind::KEY: key_opt = token.raw; break;
-                }
-            }
-            // 記法の正本は docs/design/140_observability.jp.md §6、受け付ける語は metrics.cpp の ParseMetricTokens。
-
-            if (!key_opt.has_value()) {
-                ANET_SYSTEM_ERROR("ObserverFactory: key not found. config_key=" << config_key
-                    << " config_value=" << config_value << " expected=a metric key");
-            }
-
-            auto key = *key_opt;
-            auto event = event_opt.value_or(EventType::TRAIN);
-            // Stepの結果を持たないイベントは、宣言の時点で拒否する。
-            if (field_opt == EventField::ENV_STEP && event != EventType::TRAIN && event != EventType::EPISODE_END) {
-                ANET_SYSTEM_ERROR("$env_step requires @train or @episode_end. config_key=" << config_key
-                    << " config_value='" << config_value << "'.");
-            }
-            auto runner_scope = runner_scope_opt.value_or(RunnerScope::TRAIN);
-
-            // eval の個体完了とセッション集約を混同する束縛を拒否する。
-            if (runner_scope == RunnerScope::EVAL && event == EventType::EPISODE_END) {
-                ANET_SYSTEM_ERROR("eval scalar metrics fire once per evaluation session; replace @episode_end with @session_end. "
-                    << "config_key=" << config_key << " config_value=" << config_value);
-            }
-            if (runner_scope == RunnerScope::TRAIN && event == EventType::SESSION_END) {
-                ANET_SYSTEM_ERROR("ObserverFactory: @session_end requires $eval.[name] scope. "
-                    << "config_key=" << config_key << " config_value=" << config_value);
-            }
-            // 不整合チェック
-            const bool is_eval_action_info_train =runner_scope == RunnerScope::EVAL && event == EventType::TRAIN && field_opt == EventField::ACTION_INFO;
-            if (runner_scope == RunnerScope::EVAL && event != EventType::SESSION_END && !is_eval_action_info_train) {
-                ANET_SYSTEM_ERROR("ObserverFactory: $eval.[name] scope is only supported with @session_end or @train $action_info. "
-                    << "config_key=" << config_key << " config_value=" << config_value);
-            }
-            if (field_opt == EventField::ACTION_INFO && event != EventType::TRAIN) {
-                ANET_SYSTEM_ERROR("ObserverFactory: $action_info scalar metrics are only supported with @train. "
-                    << "config_key=" << config_key << " config_value=" << config_value);
-            }
-            if ((event == EventType::EPISODE_END || event == EventType::SESSION_END) && field_opt.has_value()
-                && (*field_opt == EventField::EXPERIENCE || *field_opt == EventField::UPDATE_RESULT)) {
-                ANET_SYSTEM_ERROR("ObserverFactory: episode/session end does not support $exp or $update_result. "
-                    << "config_key=" << config_key << " config_value=" << config_value);
-            }
-
-			// step_axisの決定
-            anet::rl::StepAxis step_axis;
-            if (step_axis_opt.has_value()) {
-                step_axis = *step_axis_opt;
-            } else {
-                // stepの指定がない場合はeventに合わせて決定。
-                //step_axis = (event == EventType::TRAIN) ? StepAxis::TRAIN : StepAxis::LEARN;
-                if (event == EventType::TRAIN) {// || event == EventType::EPISODE_END) {
-                    step_axis = StepAxis::TRAIN;
-                } else {
-                    step_axis = StepAxis::EXP; // LearnEventやEpisodeEndEventはデフォルトでEXPステップベース
-                }
-            }
-
-            // 解析側が設定から再導出しなくて済むよう、解決済み定義をそのまま控える。
-            (void)ValidateMetricsInterval(scalar_metrics_tag, interval, config_key);
-            scalar_metric_defs_.push_back(ScalarMetricDef{
-                .tag = scalar_metrics_tag,
-                .step_axis = metrics_def_names::StepAxisToken(step_axis),
-                .runner = metrics_def_names::OwningRunner(runner_scope, event, eval_name),
-                .event = metrics_def_names::EventToken(event),
-                .target = metrics_def_names::FieldToken(field_opt),
-                .source_key = key,
-                .has_ema = is_ema,
-                .ema_alpha = ema_alpha,
-                .interval = interval,
-                .clip = clip,
-                .scope = runner_scope,
-                .eval_name = eval_name,
-                .subscription = ScalarMetricSubscription{
-                    .source_key = key,
-                    .event = event,
-                    .target = field_opt,
-                    .interval = interval,
-                    .scope = runner_scope,
-                    .eval_name = eval_name,
-                },
-                });
-
-            switch (event) {
-            case EventType::TRAIN:
-                {
-                    auto train_obs = std::make_shared<MetricsLogTrainObserver>(scalar_metrics_tag, key, step_axis, field_opt
-                        ,interval, is_ema, ema_alpha, clip);
-                    train_observers_.push_back({ runner_scope, eval_name, train_obs });
-                }
-                break;
-            case EventType::LEARN:
-                {
-                    auto learn_obs = std::make_shared<MetricsLogLearnObserver>(scalar_metrics_tag, key, step_axis, field_opt
-                        , interval, is_ema, ema_alpha, clip);
-                    learn_observers_.push_back({ runner_scope, eval_name, learn_obs });
-                }
-                break;
-            case EventType::EPISODE_END:
-                {
-                    auto episode_end_obs = std::make_shared<MetricsLogEpisodeEndObserver>(scalar_metrics_tag, key, step_axis, field_opt
-                        , interval, is_ema, ema_alpha, clip);
-                    episode_end_observers_.push_back({ runner_scope, eval_name, episode_end_obs });
-                }
-                break;
-            case EventType::SESSION_END:
-                {
-                    auto session_end_obs = std::make_shared<MetricsLogSessionEndObserver>(scalar_metrics_tag, key, step_axis, field_opt
-                        , interval, is_ema, ema_alpha, clip);
-                    session_end_observers_.push_back({ runner_scope, eval_name, session_end_obs });
-                }
-                break;
-            }
-        }
- 
-        if (!trace_tag.empty()) {
-            std::vector<std::string> keys;
-            std::optional<EventField> field;
-            StepAxis axis = StepAxis::EXP;
-            RunnerScope scope = RunnerScope::TRAIN;
-            std::string eval_name;
-            bool event_seen = false, target_seen = false, scope_seen = false, step_seen = false;
-            std::unordered_set<std::string> seen_keys;
-            auto invalid = [&](const std::string& token, const std::string& expected) {
-                ANET_SYSTEM_ERROR("Invalid trace declaration. config_key=" << config_key
-                    << " token='" << token << "' expected=" << expected << ".");
-            };
-            auto unique = [&](bool& seen, const metric_tokens::Token& token) {
-                if (seen) invalid(token.raw, "one specification per event, target, scope or step axis");
-                seen = true;
-            };
-            // 出現順に検証し、同値や別表記の重複・後続上書きも拒否する。
-            for (const auto& token : metric_tokens::ParseMetricTokens(config_value)) {
-                using metric_tokens::Kind;
-                switch (token.kind) {
-                case Kind::EVENT:
-                    unique(event_seen, token);
-                    if (token.event != EventType::EPISODE_END) {
-                        invalid(token.raw, "trace supports @episode_end only in this version");
-                    }
-                    break;
-                case Kind::TARGET:
-                    unique(target_seen, token);
-                    if (token.field != EventField::ENV && token.field != EventField::ENV_STEP && token.field != EventField::RUNNER && token.field != EventField::AGENT && token.field != EventField::ACTOR) {
-                        invalid(token.raw, "$env_step, $env, $runner, $agent or $actor");
-                    }
-                    field = token.field;
-                    break;
-                case Kind::STEP:
-                    unique(step_seen, token);
-                    if (!token.step) invalid(token.raw, "a recognized step axis");
-                    axis = *token.step;
-                    break;
-                case Kind::SCOPE:
-                    unique(scope_seen, token);
-                    if (token.raw != "$train") {
-                        if (token.value.empty() || token.raw != "$eval.[" + token.value + "]") {
-                            invalid(token.raw, "$train or $eval.[name]");
-                        }
-                        scope = RunnerScope::EVAL;
-                        eval_name = token.value;
-                    }
-                    break;
-                case Kind::EMA:
-                case Kind::ATTRIBUTE:
-                    invalid(token.raw, "bare scalar keys without EMA, clip, interval or key attributes");
-                    break;
-                case Kind::KEY:
-                    if (token.raw.starts_with("@") || token.raw.starts_with("$") || token.raw.find(':') != std::string::npos) {
-                        invalid(token.raw, "a recognized control token or a bare scalar key");
-                    }
-                    if (token.raw.starts_with("mean.") || token.raw.starts_with("max.")
-                        || token.raw.starts_with("min.") || token.raw.starts_with("std.")) {
-                        invalid(token.raw, "an individual scalar key without aggregation prefix");
-                    }
-                    if (!seen_keys.insert(token.raw).second) invalid(token.raw, "unique scalar keys");
-                    keys.push_back(token.raw);
-                    break;
-                }
-            }
-            if (!event_seen) invalid("<missing>", "an explicit @episode_end event");
-            if (!target_seen) invalid("<missing>", "an explicit $env_step, $env, $runner, $agent or $actor target");
-            if (keys.empty()) invalid("<missing>", "at least one bare scalar key");
-            trace_metric_defs_.push_back(TraceMetricDef{
-                .tag = trace_tag, .step_axis = metrics_def_names::StepAxisToken(axis),
-                .runner = metrics_def_names::OwningRunner(scope, EventType::EPISODE_END, eval_name),
-                .event = "episode_end", .target = metrics_def_names::FieldToken(field),
-                .keys = keys, .scope = scope, .eval_name = eval_name });
-            episode_end_observers_.push_back({ scope, eval_name,
-                std::make_shared<MetricsLogTraceObserver>(trace_tag, std::move(keys), axis, *field) });
-        }
-
-        // ===================================================================
-        // GraphVizObserver のパースと生成
-        // ===================================================================
-        if (!graph_metrics_tag.empty())
-        {
-            ANET_LOG_DEBUG("ObserverFactory: graph: key=" << graph_metrics_tag << " value=" << config_value);
-            auto values = anet::Split(config_value, { " " }, true);
-
-            std::optional<std::string> key_opt;
-            std::optional<anet::rl::EventField> field_opt;
-            int step_interval = -1;    // デフォルト無効
-            int episode_interval = -1; // デフォルト無効
-
-            for (const auto& v : values) {
-                const auto [attribute, value] = SplitMetricAttribute(v);
-                if (attribute == kMetricIntervalAttribute || attribute == "step_interval") {
-                    step_interval = ParseNumericMetricAttribute<int>(config_key, config_value, attribute, value);
-                    continue;
-                }
-                if (attribute == "episode_interval" || attribute == "eps_interval") {
-                    episode_interval = ParseNumericMetricAttribute<int>(config_key, config_value, attribute, value);
-                    continue;
-                }
-                if (v == "$action" || v == "$action_info") {
-                    field_opt = EventField::ACTION_INFO;
-                } else {
-                    auto attr_kv = anet::Split(v, { ":" }, true);
-                    if (attr_kv.size() == 2) {
-                        auto attr_key = attr_kv[0];
-                        auto attr_val = attr_kv[1];
-
-                        if (attr_key == "key") {
-                            key_opt = attr_val;
-                        } else if (attr_key == "target") {
-                            if (attr_val == "action" || attr_val == "action_info") field_opt = EventField::ACTION_INFO;
-                            else {
-                                ANET_SYSTEM_ERROR("Unknown target value for graph. config_key=" << config_key
-                                    << " config_value=" << config_value << " attr_val=" << attr_val
-                                    << " expected=action or action_info");
-                            }
-                        } else {
-                            ANET_SYSTEM_ERROR("Unknown attribute key for graph. config_key=" << config_key
-                                << " config_value=" << config_value << " attr_key=" << attr_key
-                                << " expected=key, target, interval, step_interval, episode_interval or eps_interval");
-                        }
-                    } else {
-                        if (v.rfind("@", 0) != 0 && v.rfind("$", 0) != 0) {
-                            key_opt = v;
-                        }
-                    }
-                }
-            }
-
-            if (!key_opt.has_value()) {
-                ANET_SYSTEM_ERROR("ObserverFactory: graph key not found. config_key=" << config_key
-                    << " config_value=" << config_value << " expected=a graph key");
-            }
-
-            // 万が一どちらも指定されていなければ、安全のためstep_interval=1000にしておくなど適宜調整
-            if (step_interval <= 0 && episode_interval <= 0) {
-                step_interval = 1000;
-            }
-
-            // GraphVizObserverのインスタンス化と登録
-            auto graph_obs = std::make_shared<GraphVizObserver>(
-                graph_metrics_tag, step_interval, episode_interval, *key_opt, field_opt, config_key);
-            train_observers_.push_back({ RunnerScope::TRAIN, "", graph_obs });
-
-            // 次のループへ（スカラー処理等との重複を避ける）
+    // 有効な指定の後勝ちと既定値を保ち、不正な制御指定は構築時に拒否する。
+    for (const auto& token : tokens) {
+        const auto [attribute, value] = SplitMetricAttribute(token.raw);
+        if (attribute == kMetricIntervalAttribute) {
+            interval = ParseNumericMetricAttribute<int>(config_key, config_value, attribute, value);
             continue;
         }
-	}
+        if (attribute == "ema_alpha") {
+            is_ema = true;
+            ema_alpha = ParseNumericMetricAttribute<float>(config_key, config_value, attribute, value);
+            continue;
+        }
+        if (attribute == "clip") {
+            clip = ParseNumericMetricAttribute<float>(config_key, config_value, attribute, value);
+            continue;
+        }
+        using metric_tokens::Kind;
+        switch (token.kind) {
+        case Kind::EVENT:
+            if (token.event) event_opt = token.event;
+            else ANET_SYSTEM_ERROR("Unknown event value. config_key=" << config_key
+                << " config_value=" << config_value << " attr_val=" << token.value
+                << " expected=train, learn, episode_end or session_end");
+            break;
+        case Kind::STEP:
+            if (token.step) step_axis_opt = token.step;
+            else ANET_SYSTEM_ERROR("Unknown step value. config_key=" << config_key
+                << " config_value=" << config_value << " attr_val=" << token.value
+                << " expected=train, learn, episode, exp, update or sim step axis");
+            break;
+        case Kind::TARGET:
+            if (token.field) field_opt = token.field;
+            else ANET_SYSTEM_ERROR("Unknown target value. config_key=" << config_key
+                << " config_value=" << config_value << " attr_val=" << token.value
+                << " expected=actor, agent, env, env_step, runner, exp, update_result or action_info");
+            break;
+        case Kind::SCOPE:
+            if (token.raw == "$train") runner_scope_opt = RunnerScope::TRAIN;
+            else {
+                if (token.value.empty()) {
+                    ANET_SYSTEM_ERROR("ObserverFactory: invalid eval runner scope. config_key=" << config_key
+                        << " config_value=" << config_value << " token=" << token.raw);
+                }
+                runner_scope_opt = RunnerScope::EVAL;
+                eval_name = token.value;
+            }
+            break;
+        case Kind::EMA: is_ema = true; break;
+        case Kind::ATTRIBUTE:
+            if (token.attribute == "key") key_opt = token.value;
+            else ANET_SYSTEM_ERROR("Unknown attribute key. config_key=" << config_key
+                << " config_value=" << config_value << " attr_key=" << token.attribute
+                << " expected=key, interval, ema_alpha or clip");
+            break;
+        case Kind::KEY: key_opt = token.raw; break;
+        }
+    }
+    // 記法の正本は docs/design/140_observability.jp.md §6、受け付ける語は metrics.cpp の ParseMetricTokens。
+
+    if (!key_opt.has_value()) {
+        ANET_SYSTEM_ERROR("ObserverFactory: key not found. config_key=" << config_key
+            << " config_value=" << config_value << " expected=a metric key");
+    }
+
+    auto key = *key_opt;
+    auto event = event_opt.value_or(EventType::TRAIN);
+    // Stepの結果を持たないイベントは、宣言の時点で拒否する。
+    if (field_opt == EventField::ENV_STEP && event != EventType::TRAIN && event != EventType::EPISODE_END) {
+        ANET_SYSTEM_ERROR("$env_step requires @train or @episode_end. config_key=" << config_key
+            << " config_value='" << config_value << "'.");
+    }
+    auto runner_scope = runner_scope_opt.value_or(RunnerScope::TRAIN);
+
+    // eval の個体完了とセッション集約を混同する束縛を拒否する。
+    if (runner_scope == RunnerScope::EVAL && event == EventType::EPISODE_END) {
+        ANET_SYSTEM_ERROR("eval scalar metrics fire once per evaluation session; replace @episode_end with @session_end. "
+            << "config_key=" << config_key << " config_value=" << config_value);
+    }
+    if (runner_scope == RunnerScope::TRAIN && event == EventType::SESSION_END) {
+        ANET_SYSTEM_ERROR("ObserverFactory: @session_end requires $eval.[name] scope. "
+            << "config_key=" << config_key << " config_value=" << config_value);
+    }
+    // 不整合チェック
+    const bool is_eval_action_info_train =runner_scope == RunnerScope::EVAL && event == EventType::TRAIN && field_opt == EventField::ACTION_INFO;
+    if (runner_scope == RunnerScope::EVAL && event != EventType::SESSION_END && !is_eval_action_info_train) {
+        ANET_SYSTEM_ERROR("ObserverFactory: $eval.[name] scope is only supported with @session_end or @train $action_info. "
+            << "config_key=" << config_key << " config_value=" << config_value);
+    }
+    if (field_opt == EventField::ACTION_INFO && event != EventType::TRAIN) {
+        ANET_SYSTEM_ERROR("ObserverFactory: $action_info scalar metrics are only supported with @train. "
+            << "config_key=" << config_key << " config_value=" << config_value);
+    }
+    if ((event == EventType::EPISODE_END || event == EventType::SESSION_END) && field_opt.has_value()
+        && (*field_opt == EventField::EXPERIENCE || *field_opt == EventField::UPDATE_RESULT)) {
+        ANET_SYSTEM_ERROR("ObserverFactory: episode/session end does not support $exp or $update_result. "
+            << "config_key=" << config_key << " config_value=" << config_value);
+    }
+
+    // step_axisの決定
+    anet::rl::StepAxis step_axis;
+    if (step_axis_opt.has_value()) {
+        step_axis = *step_axis_opt;
+    } else {
+        // stepの指定がない場合はeventに合わせて決定。
+        //step_axis = (event == EventType::TRAIN) ? StepAxis::TRAIN : StepAxis::LEARN;
+        if (event == EventType::TRAIN) {// || event == EventType::EPISODE_END) {
+            step_axis = StepAxis::TRAIN;
+        } else {
+            step_axis = StepAxis::EXP; // LearnEventやEpisodeEndEventはデフォルトでEXPステップベース
+        }
+    }
+
+    // 解析側が設定から再導出しなくて済むよう、解決済み定義をそのまま控える。
+    (void)ValidateMetricsInterval(scalar_metrics_tag, interval, config_key);
+    scalar_metric_defs_.push_back(ScalarMetricDef{
+        {.tag = scalar_metrics_tag, .step_axis = step_axis, .event = event, .target = field_opt,
+            .scope = runner_scope, .eval_name = eval_name},
+        key, is_ema, ema_alpha, interval, clip});
+
+    switch (event) {
+    case EventType::TRAIN:
+        {
+            auto train_obs = std::make_shared<MetricsLogTrainObserver>(scalar_metrics_tag, key, step_axis, field_opt
+                ,interval, is_ema, ema_alpha, clip);
+            train_observers_.push_back({ runner_scope, eval_name, train_obs });
+        }
+        break;
+    case EventType::LEARN:
+        {
+            auto learn_obs = std::make_shared<MetricsLogLearnObserver>(scalar_metrics_tag, key, step_axis, field_opt
+                , interval, is_ema, ema_alpha, clip);
+            learn_observers_.push_back({ runner_scope, eval_name, learn_obs });
+        }
+        break;
+    case EventType::EPISODE_END:
+        {
+            auto episode_end_obs = std::make_shared<MetricsLogEpisodeEndObserver>(scalar_metrics_tag, key, step_axis, field_opt
+                , interval, is_ema, ema_alpha, clip);
+            episode_end_observers_.push_back({ runner_scope, eval_name, episode_end_obs });
+        }
+        break;
+    case EventType::SESSION_END:
+        {
+            auto session_end_obs = std::make_shared<MetricsLogSessionEndObserver>(scalar_metrics_tag, key, step_axis, field_opt
+                , interval, is_ema, ema_alpha, clip);
+            session_end_observers_.push_back({ runner_scope, eval_name, session_end_obs });
+        }
+        break;
+    }
+}
+
+void ObserverFactory::AddTraceMetric(const std::string& trace_tag, const std::string& config_key,
+    const std::string& config_value)
+{
+    std::vector<std::string> keys;
+    std::optional<EventField> field;
+    StepAxis axis = StepAxis::EXP;
+    RunnerScope scope = RunnerScope::TRAIN;
+    std::string eval_name;
+    bool event_seen = false, target_seen = false, scope_seen = false, step_seen = false;
+    std::unordered_set<std::string> seen_keys;
+    auto invalid = [&](const std::string& token, const std::string& expected) {
+        ANET_SYSTEM_ERROR("Invalid trace declaration. config_key=" << config_key
+            << " token='" << token << "' expected=" << expected << ".");
+    };
+    auto unique = [&](bool& seen, const metric_tokens::Token& token) {
+        if (seen) invalid(token.raw, "one specification per event, target, scope or step axis");
+        seen = true;
+    };
+    // 出現順に検証し、同値や別表記の重複・後続上書きも拒否する。
+    for (const auto& token : metric_tokens::ParseMetricTokens(config_value)) {
+        using metric_tokens::Kind;
+        switch (token.kind) {
+        case Kind::EVENT:
+            unique(event_seen, token);
+            if (token.event != EventType::EPISODE_END) {
+                invalid(token.raw, "trace supports @episode_end only in this version");
+            }
+            break;
+        case Kind::TARGET:
+            unique(target_seen, token);
+            if (!IsTraceTarget(token.field)) {
+                invalid(token.raw, "$env_step, $env, $runner, $agent or $actor");
+            }
+            field = token.field;
+            break;
+        case Kind::STEP:
+            unique(step_seen, token);
+            if (!token.step) invalid(token.raw, "a recognized step axis");
+            axis = *token.step;
+            break;
+        case Kind::SCOPE:
+            unique(scope_seen, token);
+            if (token.raw != "$train") {
+                if (token.value.empty() || token.raw != "$eval.[" + token.value + "]") {
+                    invalid(token.raw, "$train or $eval.[name]");
+                }
+                scope = RunnerScope::EVAL;
+                eval_name = token.value;
+            }
+            break;
+        case Kind::EMA:
+        case Kind::ATTRIBUTE:
+            invalid(token.raw, "bare scalar keys without EMA, clip, interval or key attributes");
+            break;
+        case Kind::KEY:
+            if (token.raw.starts_with("@") || token.raw.starts_with("$") || token.raw.find(':') != std::string::npos) {
+                invalid(token.raw, "a recognized control token or a bare scalar key");
+            }
+            if (token.raw.starts_with("mean.") || token.raw.starts_with("max.")
+                || token.raw.starts_with("min.") || token.raw.starts_with("std.")) {
+                invalid(token.raw, "an individual scalar key without aggregation prefix");
+            }
+            if (!seen_keys.insert(token.raw).second) invalid(token.raw, "unique scalar keys");
+            keys.push_back(token.raw);
+            break;
+        }
+    }
+    if (!event_seen) invalid("<missing>", "an explicit @episode_end event");
+    if (!target_seen) invalid("<missing>", "an explicit $env_step, $env, $runner, $agent or $actor target");
+    if (keys.empty()) invalid("<missing>", "at least one bare scalar key");
+    trace_metric_defs_.push_back(TraceMetricDef{
+        {.tag = trace_tag, .step_axis = axis, .event = EventType::EPISODE_END, .target = field,
+            .scope = scope, .eval_name = eval_name}, keys});
+    episode_end_observers_.push_back({ scope, eval_name,
+        std::make_shared<MetricsLogTraceObserver>(trace_tag, std::move(keys), axis, *field) });
+}
+
+void ObserverFactory::AddGraphMetric(const std::string& graph_metrics_tag, const std::string& config_key,
+    const std::string& config_value)
+{
+    ANET_LOG_DEBUG("ObserverFactory: graph: key=" << graph_metrics_tag << " value=" << config_value);
+
+    std::optional<std::string> key_opt;
+    std::optional<anet::rl::EventField> field_opt;
+    int step_interval = -1;    // デフォルト無効
+    int episode_interval = -1; // デフォルト無効
+
+    for (const auto& token : metric_tokens::ParseMetricTokens(config_value)) {
+        const auto& v = token.raw;
+        const auto [attribute, value] = SplitMetricAttribute(v);
+        if (attribute == kMetricIntervalAttribute || attribute == "step_interval") {
+            step_interval = ParseNumericMetricAttribute<int>(config_key, config_value, attribute, value);
+            continue;
+        }
+        if (attribute == "episode_interval" || attribute == "eps_interval") {
+            episode_interval = ParseNumericMetricAttribute<int>(config_key, config_value, attribute, value);
+            continue;
+        }
+        if (v == "$action" || v == "$action_info") {
+            field_opt = EventField::ACTION_INFO;
+        } else {
+            auto attr_kv = anet::Split(v, { ":" }, true);
+            if (attr_kv.size() == 2) {
+                auto attr_key = attr_kv[0];
+                auto attr_val = attr_kv[1];
+
+                if (attr_key == "key") {
+                    key_opt = attr_val;
+                } else if (attr_key == "target") {
+                    if (attr_val == "action" || attr_val == "action_info") field_opt = EventField::ACTION_INFO;
+                    else {
+                        ANET_SYSTEM_ERROR("Unknown target value for graph. config_key=" << config_key
+                            << " config_value=" << config_value << " attr_val=" << attr_val
+                            << " expected=action or action_info");
+                    }
+                } else {
+                    ANET_SYSTEM_ERROR("Unknown attribute key for graph. config_key=" << config_key
+                        << " config_value=" << config_value << " attr_key=" << attr_key
+                        << " expected=key, target, interval, step_interval, episode_interval or eps_interval");
+                }
+            } else {
+                if (v.rfind("@", 0) != 0 && v.rfind("$", 0) != 0) {
+                    key_opt = v;
+                }
+            }
+        }
+    }
+
+    if (!key_opt.has_value()) {
+        ANET_SYSTEM_ERROR("ObserverFactory: graph key not found. config_key=" << config_key
+            << " config_value=" << config_value << " expected=a graph key");
+    }
+
+    // 万が一どちらも指定されていなければ、安全のためstep_interval=1000にしておくなど適宜調整
+    if (step_interval <= 0 && episode_interval <= 0) {
+        step_interval = 1000;
+    }
+
+    // GraphVizObserverのインスタンス化と登録
+    auto graph_obs = std::make_shared<GraphVizObserver>(
+        graph_metrics_tag, step_interval, episode_interval, *key_opt, field_opt, config_key);
+    train_observers_.push_back({ RunnerScope::TRAIN, "", graph_obs });
 }
 
 void MetricsLogEpisodeEndObserver::OnEpisodeEnd(const EpisodeEndEvent& event)

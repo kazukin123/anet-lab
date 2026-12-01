@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "anet/test/catch.hpp"
+#include "anet/test/rfd0211_characterization.hpp"
 #include "anet/env.hpp"
 #include "anet/env/DropMerge.hpp"
 #include "anet/gui.hpp"
@@ -1384,4 +1385,62 @@ TEST_CASE("DropMerge results retain every auxiliary value before first materiali
         }
         CHECK_FALSE(retained[i]->GetScalar("unknown_aux_key").has_value());
     }
+}
+
+TEST_CASE("DropMerge preserves every result across a fixed action sequence", "[rfd0211][dropmerge]")
+{
+    using namespace anet::rl::env::drop_merge;
+    const std::string mode = GENERATE(std::string(kMoveMode), std::string(kMoveFastMode),
+        std::string(kDirectMode), std::string(kDirectNoopMode));
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
+    ScopedNoopMetricsLogger logger;
+    DropMergeEnvConfig config;
+    config.seed_mode = "fixed";
+    config.action_mode = mode;
+    config.drop_divisions = 3;
+    config.max_step = 37;
+    auto env = std::make_shared<DropMergeEnv>(config, torch::Device(torch::kCPU), "env.[record].[0]", 817);
+    const auto reset = env->Reset();
+    const auto reset_grid = reset->GetAuxData().at(kGridKey);
+    GridObs(reset->state).fill_(99);
+    REQUIRE(torch::equal(reset_grid, reset->GetAuxData().at(kGridKey)));
+    constexpr char kObservationField[] = "obs";
+    constexpr char kAuxField[] = "aux";
+    constexpr char kRewardField[] = "reward";
+    constexpr char kDoneField[] = "done";
+    constexpr char kTruncatedField[] = "truncated";
+    constexpr char kScalarField[] = "scalar";
+    const int actions[]{0, 1, 3, 2, -1, 0, 6, 2, 1, 0, 3};
+    const char* keys[]{
+        "last_step", "last_term_reason", "score", "last_score", "grid", "ep_step",
+        "ep_max_rank", "ep_double_suika_created", "ep_double_suika_achieved",
+        "ep_end_fruit_count", "ep_same_drop_col_ratio", "ep_mean_settle_steps",
+        "ep_max_settle_steps", "term_reason_spawn_blocked", "term_reason_overflow",
+        "term_reason_maxstep", "term_reason_no_drop_timeout", "term_reason_no_legal_drop",
+        "blocked_drop_on_candidate", "no_drop_timeout_on_candidate", "ep_mean_blocked_frames",
+        "ep_max_blocked_frames", "ep_terminal_blocked_frames", "ep_blocked_run_count"};
+    anet::json history = anet::json::array();
+    for (int i = 0; i < 200; ++i) {
+        CAPTURE(mode, i);
+        const auto result = env->Step(actions[i % std::size(actions)]);
+        anet::json row;
+        for (const auto& [name, tensor] : result->next_state.obs) row[kObservationField][name] = anet::test::RecordTensor(tensor);
+        for (const auto& [name, tensor] : result->GetAuxData()) row[kAuxField][name] = anet::test::RecordTensor(tensor);
+        row[kRewardField] = result->reward;
+        row[kDoneField] = result->next_state.done;
+        row[kTruncatedField] = result->next_state.truncated;
+        for (const auto key : keys) {
+            const auto scalar = result->GetScalar(key);
+            if (scalar) row[kScalarField][key] = std::isnan(*scalar) ? anet::json("NaN") : anet::json(*scalar);
+            else row[kScalarField][key] = nullptr;
+        }
+        // 1 step の全項目を同じ鍵順でまとめて、失敗した step を特定できるようにする。
+        const auto snapshot = row.dump();
+        history.push_back(anet::test::HashBytes({reinterpret_cast<const std::uint8_t*>(snapshot.data()), snapshot.size()}));
+        const auto before_mutation = result->GetAuxData().at(kGridKey);
+        GridObs(result->next_state).fill_(99);
+        REQUIRE(torch::equal(before_mutation, result->GetAuxData().at(kGridKey)));
+        if (result->next_state.done || result->next_state.truncated) env->Reset();
+    }
+    anet::test::CheckRecordedValues("dropmerge-" + mode, history);
 }

@@ -381,6 +381,8 @@ Cloning, hard/soft copying, and serialization include μ/σ parameters and exist
 
 ## 8. Tests and Extension Checks
 
+Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check Network traversal, normalization, and weight copying.
+
 See the [extension point table in the framework overview](010_framework_overview.en.md#43-extension-points) for the public extension points.
 
 - [RFD0117 validation resources](../../src/core/base/testdata/rfd0117/README.md): closed validation of referenced blocks/profiles, handling of unreferenced definitions, and checks of the shipped configuration.

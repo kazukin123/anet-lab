@@ -950,13 +950,12 @@ std::shared_ptr<anet::rl::Actor> DefaultDQNAgent::CreateActor(const ActorRequest
             .shared_policy = shared_policy, .max_length_mode = cfg.skip.max_length_mode,
             .max_length = cfg.skip.max_length, .actor_keys = cfg.full_keys});
     }
-    const ActorQHintConfig hint_config{
+    const ActorActionValueConfig action_value{
         .munchausen = config_.learner.munchausen, .use_tbo = config_.learner.use_tbo,
         .tbo_epsilon = config_.learner.tbo_epsilon, .gamma = config_.learner.gamma,
         .decomposed = config_.learner.intrinsic.decomposed,
         .beta = config_.learner.intrinsic.decomposed && cfg.intrinsic.action_beta_mode == DQNActorConfig::kActionBetaFixed
             ? anet::ProfiledValueConfig<float>{.value = cfg.intrinsic.action_beta.value(), .min_value = 0.0f} : config_.intrinsic.beta,
-        .extrinsic_bootstrap_mode = config_.learner.intrinsic.extrinsic_bootstrap_mode,
         .intrinsic_gamma = config_.learner.GetIntrinsicGammaConfig()};
     const anet::SeedMaker seed_maker(request.seed);
     auto perception = BuildActorPerception(*perception_, env_spec_.state_spec.obs_spec, replay_frame_stack_,
@@ -964,7 +963,8 @@ std::shared_ptr<anet::rl::Actor> DefaultDQNAgent::CreateActor(const ActorRequest
         seed_maker.MakeNamedSeed(kPerceptionSeed));
     return DqnComponentAssembler::CreateActor(cfg, config_.learner, request, *model_, mutex_, policy,
         *forward_configs_.at(cfg.nn_forward_key), std::move(perception),
-        true, hint_config, cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip));
+        true, action_value, ActorQHintConfig{.extrinsic_bootstrap_mode = config_.learner.intrinsic.extrinsic_bootstrap_mode},
+        cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip));
 }
 
 namespace {

@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:dbd27a2644a349a71e945024e1b8fcefd8b4daaa date:2026-11-30 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:30bb0de3a47c78172cb12144bb7dce38505ee790 date:2026-12-01 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -218,11 +218,11 @@ If two or more components are combined with a window rule, construction rejects 
 
 Independently of n-step finalization, Push retains each transition's one-step reward, done/truncated flags, and `BatchActionInfo.info["decision"]`. decision is a bool vector over lanes; if omitted, every lane is treated as making a decision. Dummy slots after truncation store only terminal observations and cannot occur inside a window.
 
-`ReplayBufferConfig.window_rule` is the window rule supplied at construction. The sampler's own RNG uniformly selects a length k of at least 1 up to the maximum returned by the rule. `CreateDecisionWindowRule(J)` ends that maximum immediately before the next decision, at a done/truncated transition inclusive, or at J, and validates identical actions inside the interval. Extracted `ExperienceSamples.window` contains k, maximum length, discounted reward sum, ending condition, and the stacked observation k steps ahead. Tensor enumeration, CPU/CUDA transfers, and prefetch carry this field too.
+`ReplayBufferConfig.window_rule` is the window rule supplied at construction. The sampler's own RNG uniformly selects a length k of at least 1 up to the maximum returned by the rule. `CreateSampleWindowRule(SampleWindowRuleKind::DECISION, J)` ends that maximum immediately before the next decision, at a done/truncated transition inclusive, or at J, and validates identical actions inside the interval. Extracted `ExperienceSamples.window` contains k, maximum length, discounted reward sum, ending condition, and the stacked observation k steps ahead. Tensor enumeration, CPU/CUDA transfers, and prefetch carry this field too.
 
 With a window configured, the sampleable range has a future-side delay of `max(1, n_step, J)`. Sample, uniform sampling without replacement, sampling-history probes, and counts use the same range. The minimum capacity includes this delay. PER initial-priority completion and eviction statistics retain the existing n-step ready range. Without a rule, the window is empty and no additional randomness is consumed.
 
-Additional variable-window rules are constructed with `CreateActionChangeWindowRule(J)` (the continuous interval with the starting action) and `CreateEpisodeEndWindowRule(J)` (an interval ignoring both actions and decisions). The former stops immediately before a different-action slot; the latter does not stop at action changes. Both ignore decision flags, include a done/truncated transition before closing, and stop at J. A dummy inside the window is an error. Sampling candidate ranges, uniform selection of k, PER, and transfer contracts are shared across rules. See [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md) for boundary and shortened-Run checks.
+Additional variable-window rules are constructed with `CreateSampleWindowRule(SampleWindowRuleKind::ACTION_CHANGE, J)` (the continuous interval with the starting action) and `CreateSampleWindowRule(SampleWindowRuleKind::EPISODE_END, J)` (an interval ignoring both actions and decisions). The former stops immediately before a different-action slot; the latter does not stop at action changes. Both ignore decision flags, include a done/truncated transition before closing, and stop at J. A dummy inside the window is an error. Sampling candidate ranges, uniform selection of k, PER, and transfer contracts are shared across rules. See [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md) for boundary and shortened-Run checks.
 
 ### 6.2 One-Deep Prefetch and CUDA Transfer
 

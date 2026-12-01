@@ -1,6 +1,7 @@
 ﻿// image.cpp
 
 #include "anet/image.hpp"
+#include "rl_impl.hpp"
 #include "anet/profile.hpp"
 #include "anet/log.hpp"
 #include "anet/observers.hpp"
@@ -80,81 +81,36 @@ static uint32_t GetFlags(const ImageProviderConfig& config)
 
 static std::shared_ptr<VectorProbe> MakeExperienceProbe(const ProbeConfig& probe_config, const EnvSpec& env_spec)
 {
-	//static constexpr const char* STATE_OBS = "experience.state.obs";
-	//static constexpr const char* STATE_DONE = "experience.state.done";
-	//static constexpr const char* STATE_TRUNCATED = "experience.state.truncated";
-	//static constexpr const char* STATE_EPISODE_START = "experience.state.episode_start";
-	//static constexpr const char* ACTION_ACTION = "experience.action.action";
-	//static constexpr const char* REWARD = "experience.reward";
-	//static constexpr const char* NEXT_STATE_OBS = "experience.next_state.obs";
-	//static constexpr const char* NEXT_STATE_DONE = "experience.next_state.done";
-	//static constexpr const char* NEXT_STATE_TRUNCATED = "experience.next_state.truncated";
-	//static constexpr const char* NEXT_STATE_EPISODE_START = "experience.next_state.episode_start";
-
 	auto key = probe_config.key;
 
 	// spec準備
 	const anet::rl::StateSpec* state_spec = nullptr;
 	const anet::rl::ActionSpec* action_spec = nullptr;
-	if (key == BatchExperience::STATE_OBS || key == BatchExperience::NEXT_STATE_OBS ||
-		anet::StartsWith(key, std::string(BatchExperience::STATE_OBS) + ".") ||
-		anet::StartsWith(key, std::string(BatchExperience::NEXT_STATE_OBS) + "."))
+	if (anet::rl::detail::SplitObservationKey(key, BatchExperience::STATE_OBS) ||
+		anet::rl::detail::SplitObservationKey(key, BatchExperience::NEXT_STATE_OBS))
 		state_spec = &env_spec.state_spec;
 	if (key == BatchExperience::ACTION_ACTION)
 		action_spec = &env_spec.action_spec;
 
-	// BatchExperienceVectorProbe生成
-	auto probe = std::make_shared<BatchExperienceVectorProbe>(
-		key, probe_config.index, state_spec, action_spec);
-
-	return probe;
+	return std::make_shared<TensorVectorProbe>(
+		TensorVectorProbe::Source::EXPERIENCE, key, probe_config.index, state_spec, action_spec);
 }
 
 static std::shared_ptr<VectorProbe> MakeAgentProbe(const ProbeConfig& probe_config, const EnvSpec& env_spec)
 {
-	//const std::string& key,
-	//	int index,
-	//	const anet::rl::StateSpec* state_spec = nullptr,
-	//	const anet::rl::ActionSpec* action_spec = nullptr,
-	//	AutoScaleMode auto_scale_mode = AutoScaleMode::DISABLE,
-	//	std::optional<float> min_override = std::nullopt,
-	//	std::optional<float> max_override = std::nullopt,
-
-	//static constexpr const char* STATE_OBS = "experience.state.obs";
-	//static constexpr const char* STATE_DONE = "experience.state.done";
-	//static constexpr const char* STATE_TRUNCATED = "experience.state.truncated";
-	//static constexpr const char* STATE_EPISODE_START = "experience.state.episode_start";
-	//static constexpr const char* ACTION_ACTION = "experience.action.action";
-	//static constexpr const char* REWARD = "experience.reward";
-	//static constexpr const char* NEXT_STATE_OBS = "experience.next_state.obs";
-	//static constexpr const char* NEXT_STATE_DONE = "experience.next_state.done";
-	//static constexpr const char* NEXT_STATE_TRUNCATED = "experience.next_state.truncated";
-	//static constexpr const char* NEXT_STATE_EPISODE_START = "experience.next_state.episode_start";
-
 	auto key = probe_config.key;
 
 	// spec準備
 	const anet::rl::StateSpec* state_spec = nullptr;
 	const anet::rl::ActionSpec* action_spec = nullptr;
-	if (key == ReplayBuffer::STATE_OBS || key == ReplayBuffer::NEXT_STATE_OBS ||
-		anet::StartsWith(key, std::string(ReplayBuffer::STATE_OBS) + ".") ||
-		anet::StartsWith(key, std::string(ReplayBuffer::NEXT_STATE_OBS) + "."))
+	if (anet::rl::detail::SplitObservationKey(key, ReplayBuffer::STATE_OBS) ||
+		anet::rl::detail::SplitObservationKey(key, ReplayBuffer::NEXT_STATE_OBS))
 		state_spec = &env_spec.state_spec;
 	if (key == ReplayBuffer::ACTION)
 		action_spec = &env_spec.action_spec;
 
-	//// AutoScaleMode
-	//AgentTensorVectorProbe::AutoScaleMode auto_scale_mode = AgentTensorVectorProbe::AutoScaleMode::DISABLE;
-	//if (probe_config.auto_scale_mode == kAutoScaleMode_PerStep)
-	//	auto_scale_mode = AgentTensorVectorProbe::AutoScaleMode::PER_STEP;
-	//else if (probe_config.auto_scale_mode == kAutoScaleMode_Global)
-	//	auto_scale_mode = AgentTensorVectorProbe::AutoScaleMode::GLOBAL;
-
-	// AgentTensorVectorProbe生成
-	auto probe = std::make_shared<AgentTensorVectorProbe>(
-		key, probe_config.index, state_spec, action_spec);
-
-	return probe;
+	return std::make_shared<TensorVectorProbe>(
+		TensorVectorProbe::Source::AGENT, key, probe_config.index, state_spec, action_spec);
 }
 
 static std::shared_ptr<VectorProbe> MakeProbe(const ProbeConfig& config, const EnvSpec& env_spec)
@@ -212,44 +168,11 @@ static std::shared_ptr<SweepedHeatMapObserver> MakeSweepedHeatMapObserver(
 	};
 
 	// extractor
-	anet::rl::ValueExtractFunction extractor;
-	const auto& sweep_obs = config.sweep_obs;
-	if (sweep_obs.extractor_name == "max") {
-		extractor = [sweep_obs](
-			const torch::Tensor& t, const std::unordered_set<std::string>& req)
-			{
-				auto ret = anet::rl::extractor::MaxIdxExtractor(t, req, sweep_obs.extractor_index);
-				return ret;
-			};
-	} else if (sweep_obs.extractor_name == "std") {
-		extractor = [sweep_obs](
-			const torch::Tensor& t, const std::unordered_set<std::string>& req)
-			{
-				auto ret = anet::rl::extractor::StdIdxExtractor(t, req, sweep_obs.extractor_index);
-				return ret;
-			};
-	} else if (sweep_obs.extractor_name == "min") {
-		extractor = [sweep_obs](
-			const torch::Tensor& t, const std::unordered_set<std::string>& req)
-			{
-				auto ret = anet::rl::extractor::MinIdxExtractor(t, req, sweep_obs.extractor_index);
-				return ret;
-			};
-	} else if (sweep_obs.extractor_name == "argmax") {
-		extractor = [sweep_obs](
-			const torch::Tensor& t, const std::unordered_set<std::string>& req)
-			{
-				auto ret = anet::rl::extractor::ArgmaxIdxExtractor(t, req, sweep_obs.extractor_index);
-				return ret;
-			};
-	} else {
-		extractor = [sweep_obs](
-			const torch::Tensor& t, const std::unordered_set<std::string>& req)
-			{
-				auto ret = anet::rl::extractor::MeanIdxExtractor(t, req, sweep_obs.extractor_index);
-				return ret;
-			};
-	}
+	const auto reduce = anet::rl::extractor::SelectIdxExtractor(config.sweep_obs.extractor_name);
+	anet::rl::ValueExtractFunction extractor = [reduce, index = config.sweep_obs.extractor_index](
+	    const torch::Tensor& tensor, const std::unordered_set<std::string>& labels) {
+	    return reduce(tensor, labels, index);
+	};
 
 	// StateSweepProcessor
 	auto processor = std::make_shared<anet::rl::StateSweepProcessor>(

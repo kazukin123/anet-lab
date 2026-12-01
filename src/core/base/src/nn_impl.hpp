@@ -248,6 +248,18 @@ namespace anet::nn {
         std::vector<std::string> GetBranchNames() const;
         const std::vector<std::shared_ptr<NetworkBranch>>& GetBranches() const { return branches_; }
         const std::map<std::string, std::string>& GetOutputKeys() const { return output_keys_; }
+        /// branch 内の block を構築順に訪ね、診断・描画・実行準備が同じ module を見るようにする。
+        template<class Visitor>
+        void VisitBranchModules(const std::shared_ptr<NetworkBranch>& branch, Visitor&& visit) const
+        {
+            if (!branch) return;
+            const auto structure = branch->GetNetworkStruct();
+            if (!structure) return;
+            for (const auto& block : structure->GetBlocks()) {
+                const auto module = block->GetModule();
+                if (module) visit(block, module);
+            }
+        }
     private:
         std::vector<std::shared_ptr<NetworkBranch>> branches_;
         NetworkBoundaryPreprocessor preprocessor_;

@@ -121,16 +121,17 @@ torch::Tensor anet::rl::dqn::PackActorQHint(
 }
 
 ActorQHintValues anet::rl::dqn::ResolveActorQHintValues(
-    const AuxData& aux, const ActorQHintConfig& config, float munchausen_alpha, float munchausen_entropy_tau)
+    const AuxData& aux, const ActorActionValueConfig& action_value, const ActorQHintConfig& hint,
+    float munchausen_alpha, float munchausen_entropy_tau)
 {
-    ActorQHintValues values{.munchausen = config.munchausen.Resolve(munchausen_alpha, munchausen_entropy_tau),
-        .use_tbo = config.use_tbo, .tbo_epsilon = config.tbo_epsilon};
-    if (config.decomposed) {
+    ActorQHintValues values{.munchausen = action_value.munchausen.Resolve(munchausen_alpha, munchausen_entropy_tau),
+        .use_tbo = action_value.use_tbo, .tbo_epsilon = action_value.tbo_epsilon};
+    if (action_value.decomposed) {
         values.extrinsic_q = aux.at(kExtrinsicQValues);
         values.intrinsic_q = aux.at(kIntrinsicQValues);
         values.extrinsic_scores = aux.at(kExtrinsicActionScores);
         values.combined_scores = aux.at(kCombinedActionScores);
-        values.extrinsic_bootstrap = config.extrinsic_bootstrap_mode == LearnerConfig::kBootstrapExtrinsic;
+        values.extrinsic_bootstrap = hint.extrinsic_bootstrap_mode == LearnerConfig::kBootstrapExtrinsic;
     }
     return values;
 }
@@ -243,6 +244,50 @@ void DQNActionInfo::ApplyForcedActions(const anet::rl::ForcedActions& forced_act
 // 行動選択の診断値
 // ======================================================
 
+constexpr char kIqnPolicyDiagnostics[] = "iqn_policy_diagnostics";
+constexpr char kQuantileTailUpperStdAuxKey[] = "quantile_tail_upper_std";
+constexpr char kQuantileTailLowerStdAuxKey[] = "quantile_tail_lower_std";
+constexpr char kQuantileTailFullQuantilesAuxKey[] = "quantile_tail_full_quantiles";
+constexpr char kQuantileTailGlobalAuxKey[] = "quantile_tail_global_diagnostics";
+constexpr char kTrainActorSnapshotIntervalMetricKey[] = "train_actor_snapshot_interval";
+constexpr char kTrainActorSnapshotAgeMetricKey[] = "train_actor_snapshot_age";
+constexpr char kIqnPolicyMarginRatioMetricKey[] = "iqn_policy_margin_mc_ratio";
+constexpr char kIqnFullQDisagreementMetricKey[] = "iqn_uqe_full_q_argmax_disagreement";
+constexpr char kPolicyUpperTruncatedStdMetricKey[] = "policy_upper_truncated_std";
+constexpr char kPolicyLowerTruncatedStdMetricKey[] = "policy_lower_truncated_std";
+constexpr char kLowerRiskFullQDisagreementMetricKey[] = "lower_risk_full_q_argmax_disagreement";
+constexpr char kQuantileCrossingRatioMetricKey[] = "quantile_crossing_ratio";
+constexpr char kSelectedCrossingDepthMetricKey[] = "policy_selected_crossing_depth_p90_ratio";
+
+static torch::Tensor ComputeSelectedCrossingDepthP90(const torch::Tensor& quantiles,
+    const torch::Tensor& action, const torch::TensorOptions& options)
+{
+    const int64_t num_quantiles = quantiles.size(2);
+    if (num_quantiles < 2)
+        return torch::full({}, std::numeric_limits<float>::quiet_NaN(), options);
+
+    // positive crossingだけを母集団にし、lane別nearest-rank p90をdevice上で選ぶ。
+    const auto quantile_action = action.unsqueeze(2).expand({ -1, 1, num_quantiles });
+    const auto selected_quantiles = quantiles.gather(1, quantile_action)
+        .squeeze(1).to(torch::kFloat32);
+    const auto depths = (selected_quantiles.slice(1, 0, num_quantiles - 1)
+        - selected_quantiles.slice(1, 1, num_quantiles)).clamp_min(0.0f);
+    const auto ranges = std::get<0>(selected_quantiles.max(1))
+        - std::get<0>(selected_quantiles.min(1));
+    const auto normalized_depths = depths / ranges.clamp_min(
+     std::numeric_limits<float>::epsilon()).unsqueeze(1);
+    const auto positive_count = depths.gt(0.0f).sum(1);
+    const auto nearest_rank = (positive_count.to(torch::kFloat32) * 0.9f)
+        .ceil().to(torch::kInt64);
+    const int64_t pair_count = num_quantiles - 1;
+    const auto sorted_depths = std::get<0>(normalized_depths.sort(1));
+    const auto sorted_index = (pair_count - positive_count + nearest_rank - 1)
+        .clamp(0, pair_count - 1).unsqueeze(1);
+    const auto lane_p90 = sorted_depths.gather(1, sorted_index).squeeze(1);
+    return torch::where(
+        positive_count.gt(0), lane_p90, torch::zeros_like(lane_p90)).mean();
+}
+
 static void AttachQuantileTailPolicyDiagnostics(
     const std::shared_ptr<DQNActionInfo>& action_info,
     const torch::Tensor& tau_ordered_quantiles)
@@ -262,10 +307,10 @@ static void AttachQuantileTailPolicyDiagnostics(
     }
 
     auto& aux = action_info->GetAuxData();
-    aux["quantile_tail_upper_std"] = stats.upper_truncated_std;
-    aux["quantile_tail_lower_std"] = stats.lower_truncated_std;
-    aux["quantile_tail_full_quantiles"] = tau_ordered_quantiles.detach();
-    aux["quantile_tail_global_diagnostics"] = torch::stack({
+    aux[kQuantileTailUpperStdAuxKey] = stats.upper_truncated_std;
+    aux[kQuantileTailLowerStdAuxKey] = stats.lower_truncated_std;
+    aux[kQuantileTailFullQuantilesAuxKey] = tau_ordered_quantiles.detach();
+    aux[kQuantileTailGlobalAuxKey] = torch::stack({
         disagreement, stats.crossing_ratio,
     }).detach();
 }
@@ -409,11 +454,28 @@ static torch::Tensor MakeValueSelectionDiagnostics(const anet::TensorDict& outpu
         disagreement, regret, external_gap, internal_gap);
 }
 
-std::optional<float> DQNActionInfo::GetScalar(const std::string& key, int64_t index) const
+static torch::Tensor ComputeBestOtherAction(const torch::Tensor& values, int64_t action_index)
+{
+    const int64_t num_actions = values.size(1);
+    torch::Tensor other_values;
+    if (action_index == 0) {
+        other_values = values.slice(1, 1, num_actions);
+    } else if (action_index == num_actions - 1) {
+        other_values = values.slice(1, 0, num_actions - 1);
+    } else {
+        other_values = torch::cat({
+            values.slice(1, 0, action_index),
+            values.slice(1, action_index + 1, num_actions)
+        }, 1);
+    }
+    return std::get<0>(other_values.max(1));
+}
+
+std::optional<float> DQNActionInfo::ReadValueSelectionScalar(const std::string& key, int64_t index) const
 {
     const auto lane_metric = ParseDiagnosticMetric(key, kValueSelectionLaneKeys);
     const auto selection_metric = lane_metric ? lane_metric : ParseDiagnosticMetric(key, kValueSelectionMeanKeys);
-    if (const auto value = ReadDiagnosticScalar(selection_metric, [&](size_t metric) -> std::optional<float> {
+    return ReadDiagnosticScalar(selection_metric, [&](size_t metric) -> std::optional<float> {
         const auto& aux = GetAuxData();
         const auto found = aux.find(kValueSelectionDiagnostics);
         if (found == aux.end()) return std::nullopt;
@@ -427,166 +489,137 @@ std::optional<float> DQNActionInfo::GetScalar(const std::string& key, int64_t in
         if (!value_selection_diagnostics_cpu_.defined()) value_selection_diagnostics_cpu_ = values.to(torch::kCPU);
         const auto column = value_selection_diagnostics_cpu_.select(1, static_cast<int64_t>(metric));
         return lane_metric ? column[index].item<float>() : column.mean().item<float>();
-    })) return value;
-    if (key == kLearnerScheduleMetricKeys[LearnerScheduleMetric::Gamma]) return effective_gamma;
-    if (key == kIntrinsicGamma) return effective_intrinsic_gamma;
-    if (key == kLearnerScheduleMetricKeys[LearnerScheduleMetric::MunchausenAlpha]) return munchausen_alpha;
-    if (key == kLearnerScheduleMetricKeys[LearnerScheduleMetric::MunchausenEntropyTau]) return munchausen_entropy_tau;
+    });
+}
 
-    const bool skip_rate = key.starts_with(DQNActionInfo::kSkipLengthRatePrefix);
-    const bool skip_value = key.starts_with(DQNActionInfo::kSkipQPrefix);
-    if (skip_rate || skip_value || key == DQNActionInfo::kSkipDecisionRate || key == DQNActionInfo::kSkipLengthMean
-        || key == DQNActionInfo::kSkipQGap || key == DQNActionInfo::kSkipDecision || key == DQNActionInfo::kSkipLength) {
-        const auto duration = skip_rate ? ParseActionScalarIndex(key, DQNActionInfo::kSkipLengthRateIndexPrefix)
-            : skip_value ? ParseActionScalarIndex(key, DQNActionInfo::kSkipQIndexPrefix) : 1;
-        if (duration < 1) ANET_SYSTEM_ERROR("DQNActionInfo: " << key << " requires duration >= 1.");
-        const auto decision_it = aux_.find(DQNActionInfo::kSkipDecision);
-        if (decision_it == aux_.end()) return std::numeric_limits<float>::quiet_NaN();
-        const auto& decision = decision_it->second;
-        const auto& lengths = aux_.at(DQNActionInfo::kSkipLength);
-        const auto& values = aux_.at(DQNActionInfo::kSkipQValues);
-        const auto batch = GetAction().size(0);
-        if (decision.scalar_type() != torch::kBool || decision.dim() != 1 || decision.size(0) != batch
-            || lengths.scalar_type() != torch::kInt64 || lengths.sizes() != decision.sizes()
-            || values.dim() != 2 || values.size(0) != batch || values.size(1) < 1) {
-            ANET_SYSTEM_ERROR("DQNActionInfo: invalid skip diagnostic payload. decision=" << decision.sizes()
-                << " lengths=" << lengths.sizes() << " values=" << values.sizes() << " batch=" << batch);
-        }
-        const auto limit = values.size(1);
-        if ((skip_rate || skip_value) && duration > limit) ANET_SYSTEM_ERROR("DQNActionInfo: " << key << " requires duration in [1," << limit << "].");
-        const bool trace = skip_value || key == DQNActionInfo::kSkipDecision || key == DQNActionInfo::kSkipLength;
-        if (trace && (index < 0 || index >= batch)) ANET_SYSTEM_ERROR("DQNActionInfo: " << key << " lane=" << index << " expected=[0," << batch - 1 << "].");
-        if (!skip_diagnostics_cpu_.defined()) {
-            ANET_PROFILE_SCOPE(skip_diagnostics);
-            // 判断laneだけをdevice上で集約し、scalarとTraceの値を一度だけ転送する。
-            const auto mask = decision.to(torch::kFloat32);
-            const auto count = mask.sum();
-            const auto selected = values.gather(1, (lengths - 1).unsqueeze(1)).squeeze(1);
-            const auto rates = lengths.unsqueeze(1).eq(torch::arange(1, limit + 1, lengths.options()))
-                .to(torch::kFloat32).mul(mask.unsqueeze(1)).sum(0) / count;
-            skip_diagnostics_cpu_ = torch::cat({mask.mean().reshape({1}),
-                ((lengths * mask).sum() / count).reshape({1}),
-                (((selected - values.select(1, 0)) * mask).sum() / count).reshape({1}), rates,
-                mask, lengths.to(torch::kFloat32), values.reshape({-1})}).detach().to(torch::kCPU);
-        }
-        const int64_t offset = skip_value ? 3 + limit + 2 * batch + index * limit + duration - 1
-            : skip_rate ? 3 + duration - 1
-            : key == DQNActionInfo::kSkipDecisionRate ? 0 : key == DQNActionInfo::kSkipLengthMean ? 1
-            : key == DQNActionInfo::kSkipQGap ? 2 : 3 + limit + index + (key == DQNActionInfo::kSkipLength ? batch : 0);
-        return skip_diagnostics_cpu_[offset].item<float>();
+std::optional<float> DQNActionInfo::ReadSkipScalar(SkipScalar kind, const std::string& key, int64_t index) const
+{
+    const bool skip_rate = kind == SkipScalar::DurationRate;
+    const bool skip_value = kind == SkipScalar::ActionValue;
+    const auto duration = skip_rate ? ParseActionScalarIndex(key, DQNActionInfo::kSkipLengthRateIndexPrefix)
+        : skip_value ? ParseActionScalarIndex(key, DQNActionInfo::kSkipQIndexPrefix) : 1;
+    if (duration < 1) ANET_SYSTEM_ERROR("DQNActionInfo: " << key << " requires duration >= 1.");
+    const auto decision_it = aux_.find(DQNActionInfo::kSkipDecision);
+    if (decision_it == aux_.end()) return std::numeric_limits<float>::quiet_NaN();
+    const auto& decision = decision_it->second;
+    const auto& lengths = aux_.at(DQNActionInfo::kSkipLength);
+    const auto& values = aux_.at(DQNActionInfo::kSkipQValues);
+    const auto batch = GetAction().size(0);
+    if (decision.scalar_type() != torch::kBool || decision.dim() != 1 || decision.size(0) != batch
+        || lengths.scalar_type() != torch::kInt64 || lengths.sizes() != decision.sizes()
+        || values.dim() != 2 || values.size(0) != batch || values.size(1) < 1) {
+        ANET_SYSTEM_ERROR("DQNActionInfo: invalid skip diagnostic payload. decision=" << decision.sizes()
+            << " lengths=" << lengths.sizes() << " values=" << values.sizes() << " batch=" << batch);
     }
-    if (key == "train_actor_snapshot_interval" || key == "train_actor_snapshot_age") {
-        if (!train_actor_snapshot_metrics_.has_value()) {
-            return std::nullopt;
-        }
-        return key == "train_actor_snapshot_interval"
-            ? train_actor_snapshot_metrics_->interval
-            : train_actor_snapshot_metrics_->age;
+    const auto limit = values.size(1);
+    if ((skip_rate || skip_value) && duration > limit) ANET_SYSTEM_ERROR("DQNActionInfo: " << key << " requires duration in [1," << limit << "].");
+    const bool trace = skip_value || kind == SkipScalar::Decision || kind == SkipScalar::Length;
+    if (trace && (index < 0 || index >= batch)) ANET_SYSTEM_ERROR("DQNActionInfo: " << key << " lane=" << index << " expected=[0," << batch - 1 << "].");
+    if (!skip_diagnostics_cpu_.defined()) {
+        ANET_PROFILE_SCOPE(skip_diagnostics);
+        // 判断laneだけをdevice上で集約し、scalarとTraceの値を一度だけ転送する。
+        const auto mask = decision.to(torch::kFloat32);
+        const auto count = mask.sum();
+        const auto selected = values.gather(1, (lengths - 1).unsqueeze(1)).squeeze(1);
+        const auto rates = lengths.unsqueeze(1).eq(torch::arange(1, limit + 1, lengths.options()))
+            .to(torch::kFloat32).mul(mask.unsqueeze(1)).sum(0) / count;
+        skip_diagnostics_cpu_ = torch::cat({mask.mean().reshape({1}),
+            ((lengths * mask).sum() / count).reshape({1}),
+            (((selected - values.select(1, 0)) * mask).sum() / count).reshape({1}), rates,
+            mask, lengths.to(torch::kFloat32), values.reshape({-1})}).detach().to(torch::kCPU);
     }
+    int64_t offset = 0;
+    switch (kind) {
+    case SkipScalar::DecisionRate: break;
+    case SkipScalar::LengthMean: offset = 1; break;
+    case SkipScalar::Gap: offset = 2; break;
+    case SkipScalar::DurationRate: offset = 3 + duration - 1; break;
+    case SkipScalar::Decision: offset = 3 + limit + index; break;
+    case SkipScalar::Length: offset = 3 + limit + batch + index; break;
+    case SkipScalar::ActionValue: offset = 3 + limit + 2 * batch + index * limit + duration - 1; break;
+    }
+    return skip_diagnostics_cpu_[offset].item<float>();
+}
 
-    const bool is_iqn_policy_metric = key == "iqn_policy_margin_mc_ratio"
-        || key == "iqn_uqe_full_q_argmax_disagreement";
-    const auto full_q_margin_index = ParseActionFullQMarginKey(key);
-    if (is_iqn_policy_metric || full_q_margin_index.has_value()) {
-        const auto diagnostics_it = aux_.find("iqn_policy_diagnostics");
-        if (diagnostics_it == aux_.end() || !diagnostics_it->second.defined()) {
-            return std::numeric_limits<float>::quiet_NaN();
-        }
+std::optional<float> DQNActionInfo::ReadSnapshotScalar(float TrainActorSnapshotMetrics::* member) const
+{
+    if (!train_actor_snapshot_metrics_) return std::nullopt;
+    return (*train_actor_snapshot_metrics_).*member;
+}
 
-        // packed Tensorのshapeからaction契約を検証し、初回参照時だけCPUへ転送する。
-        const auto& diagnostics = diagnostics_it->second;
-        if (diagnostics.dim() != 1 || diagnostics.size(0) < 4) {
-            ANET_SYSTEM_ERROR("DQNActionInfo: iqn_policy_diagnostics must have shape [2+A] with A >= 2. actual="
-                << diagnostics.sizes());
-        }
-        const int64_t num_actions = diagnostics.size(0) - 2;
-        int64_t diagnostics_index = key == "iqn_policy_margin_mc_ratio" ? 0 : 1;
-        if (full_q_margin_index.has_value()) {
-            if (*full_q_margin_index >= num_actions) {
-                ANET_SYSTEM_ERROR("DQNActionInfo: action index out of range. key=" << key
-                    << " index=" << *full_q_margin_index
-                    << " valid_range=[0," << (num_actions - 1) << "]");
-            }
-            diagnostics_index = 2 + *full_q_margin_index;
-        }
-        if (!iqn_policy_diagnostics_cpu_.defined()) {
-            iqn_policy_diagnostics_cpu_ = diagnostics.to(torch::kCPU);
-        }
-        return iqn_policy_diagnostics_cpu_[diagnostics_index].item<float>();
+std::optional<float> DQNActionInfo::ReadIqnPolicyScalar(const std::string& key, int64_t diagnostics_index,
+    std::optional<int64_t> full_q_margin_index) const
+{
+    const auto diagnostics_it = aux_.find(kIqnPolicyDiagnostics);
+    if (diagnostics_it == aux_.end() || !diagnostics_it->second.defined()) {
+        return std::numeric_limits<float>::quiet_NaN();
     }
 
-    int64_t quantile_tail_index = -1;
-    if (key == "policy_upper_truncated_std") quantile_tail_index = 0;
-    else if (key == "policy_lower_truncated_std") quantile_tail_index = 1;
-    else if (key == "lower_risk_full_q_argmax_disagreement") quantile_tail_index = 2;
-    else if (key == "quantile_crossing_ratio") quantile_tail_index = 3;
-    else if (key == "policy_selected_crossing_depth_p90_ratio") quantile_tail_index = 4;
-    if (quantile_tail_index >= 0) {
-        const auto upper_it = aux_.find("quantile_tail_upper_std");
-        const auto lower_it = aux_.find("quantile_tail_lower_std");
-        const auto quantiles_it = aux_.find("quantile_tail_full_quantiles");
-        const auto global_it = aux_.find("quantile_tail_global_diagnostics");
-        if (upper_it == aux_.end() || lower_it == aux_.end()
-            || quantiles_it == aux_.end() || global_it == aux_.end()) {
-            return std::numeric_limits<float>::quiet_NaN();
+    // packed Tensorのshapeからaction契約を検証し、初回参照時だけCPUへ転送する。
+    const auto& diagnostics = diagnostics_it->second;
+    if (diagnostics.dim() != 1 || diagnostics.size(0) < 4) {
+        ANET_SYSTEM_ERROR("DQNActionInfo: " << kIqnPolicyDiagnostics << " must have shape [2+A] with A >= 2. actual="
+            << diagnostics.sizes());
+    }
+    const int64_t num_actions = diagnostics.size(0) - 2;
+    if (full_q_margin_index.has_value()) {
+        if (*full_q_margin_index >= num_actions) {
+            ANET_SYSTEM_ERROR("DQNActionInfo: action index out of range. key=" << key
+                << " index=" << *full_q_margin_index
+                << " valid_range=[0," << (num_actions - 1) << "]");
         }
+        diagnostics_index = 2 + *full_q_margin_index;
+    }
+    if (!iqn_policy_diagnostics_cpu_.defined()) {
+        iqn_policy_diagnostics_cpu_ = diagnostics.to(torch::kCPU);
+    }
+    return iqn_policy_diagnostics_cpu_[diagnostics_index].item<float>();
+}
 
-        // 最終実行actionへ追従した幅とcrossing深度、global診断を初回参照時だけ1本にpackする。
-        if (!quantile_tail_diagnostics_cpu_.defined()) {
-            const auto& upper = upper_it->second;
-            const auto& lower = lower_it->second;
-            const auto& quantiles = quantiles_it->second;
-            const auto& global = global_it->second;
-            const int64_t batch_size = GetAction().size(0);
-            if (upper.dim() != 2 || lower.sizes() != upper.sizes()
-                || upper.size(0) != batch_size || quantiles.dim() != 3
-                || quantiles.size(0) != batch_size
-                || quantiles.size(1) != upper.size(1)
-                || global.dim() != 1 || global.size(0) != 2) {
-                ANET_SYSTEM_ERROR("DQNActionInfo: invalid quantile tail diagnostic payload. upper="
-                    << upper.sizes() << " lower=" << lower.sizes()
-                    << " quantiles=" << quantiles.sizes() << " global=" << global.sizes());
-            }
-            const auto action = GetAction(upper.device()).to(torch::kInt64).unsqueeze(1);
-            const auto selected_upper = upper.gather(1, action).squeeze(1).mean();
-            const auto selected_lower = lower.gather(1, action).squeeze(1).mean();
-            torch::Tensor selected_crossing_depth_p90;
-            const int64_t num_quantiles = quantiles.size(2);
-            if (num_quantiles < 2) {
-                selected_crossing_depth_p90 = torch::full(
-                    {}, std::numeric_limits<float>::quiet_NaN(), upper.options());
-            } else {
-                // positive crossingだけを母集団にし、lane別nearest-rank p90をdevice上で選ぶ。
-                const auto quantile_action = action.unsqueeze(2).expand({ -1, 1, num_quantiles });
-                const auto selected_quantiles = quantiles.gather(1, quantile_action)
-                    .squeeze(1).to(torch::kFloat32);
-                const auto depths = (selected_quantiles.slice(1, 0, num_quantiles - 1)
-                    - selected_quantiles.slice(1, 1, num_quantiles)).clamp_min(0.0f);
-                const auto ranges = std::get<0>(selected_quantiles.max(1))
-                    - std::get<0>(selected_quantiles.min(1));
-                const auto normalized_depths = depths / ranges.clamp_min(
-                	std::numeric_limits<float>::epsilon()).unsqueeze(1);
-                const auto positive_count = depths.gt(0.0f).sum(1);
-                const auto nearest_rank = (positive_count.to(torch::kFloat32) * 0.9f)
-                    .ceil().to(torch::kInt64);
-                const int64_t pair_count = num_quantiles - 1;
-                const auto sorted_depths = std::get<0>(normalized_depths.sort(1));
-                const auto sorted_index = (pair_count - positive_count + nearest_rank - 1)
-                    .clamp(0, pair_count - 1).unsqueeze(1);
-                const auto lane_p90 = sorted_depths.gather(1, sorted_index).squeeze(1);
-                selected_crossing_depth_p90 = torch::where(
-                    positive_count.gt(0), lane_p90, torch::zeros_like(lane_p90)).mean();
-            }
-            quantile_tail_diagnostics_cpu_ = torch::cat({
-                selected_upper.reshape({ 1 }),
-                selected_lower.reshape({ 1 }),
-                global,
-                selected_crossing_depth_p90.reshape({ 1 }),
-            }).detach().to(torch::kCPU);
-        }
-        return quantile_tail_diagnostics_cpu_[quantile_tail_index].item<float>();
+std::optional<float> DQNActionInfo::ReadQuantileTailScalar(int64_t quantile_tail_index) const
+{
+    const auto upper_it = aux_.find(kQuantileTailUpperStdAuxKey);
+    const auto lower_it = aux_.find(kQuantileTailLowerStdAuxKey);
+    const auto quantiles_it = aux_.find(kQuantileTailFullQuantilesAuxKey);
+    const auto global_it = aux_.find(kQuantileTailGlobalAuxKey);
+    if (upper_it == aux_.end() || lower_it == aux_.end()
+        || quantiles_it == aux_.end() || global_it == aux_.end()) {
+        return std::numeric_limits<float>::quiet_NaN();
     }
 
+    // 最終実行actionへ追従した幅とcrossing深度、global診断を初回参照時だけ1本にpackする。
+    if (!quantile_tail_diagnostics_cpu_.defined()) {
+        const auto& upper = upper_it->second;
+        const auto& lower = lower_it->second;
+        const auto& quantiles = quantiles_it->second;
+        const auto& global = global_it->second;
+        const int64_t batch_size = GetAction().size(0);
+        if (upper.dim() != 2 || lower.sizes() != upper.sizes()
+            || upper.size(0) != batch_size || quantiles.dim() != 3
+            || quantiles.size(0) != batch_size
+            || quantiles.size(1) != upper.size(1)
+            || global.dim() != 1 || global.size(0) != 2) {
+            ANET_SYSTEM_ERROR("DQNActionInfo: invalid quantile tail diagnostic payload. upper="
+                << upper.sizes() << " lower=" << lower.sizes()
+                << " quantiles=" << quantiles.sizes() << " global=" << global.sizes());
+        }
+        const auto action = GetAction(upper.device()).to(torch::kInt64).unsqueeze(1);
+        const auto selected_upper = upper.gather(1, action).squeeze(1).mean();
+        const auto selected_lower = lower.gather(1, action).squeeze(1).mean();
+        const auto selected_crossing_depth_p90 =
+            ComputeSelectedCrossingDepthP90(quantiles, action, upper.options());
+        quantile_tail_diagnostics_cpu_ = torch::cat({
+            selected_upper.reshape({ 1 }),
+            selected_lower.reshape({ 1 }),
+            global,
+            selected_crossing_depth_p90.reshape({ 1 }),
+        }).detach().to(torch::kCPU);
+    }
+    return quantile_tail_diagnostics_cpu_[quantile_tail_index].item<float>();
+}
+
+std::optional<float> DQNActionInfo::ReadEpisodeStartMargin(const std::string& key) const
+{
     const auto episode_start_key = ParseEpisodeStartActionMarginKey(key);
     if (episode_start_key.has_value()) {
         // 指定された価値表現を取得し、非UQE Policyだけは未対応値としてNaNを返す。
@@ -643,24 +676,17 @@ std::optional<float> DQNActionInfo::GetScalar(const std::string& key, int64_t in
             : episode_start.to(values.device());
         const auto reset_values = values.index({ episode_start_on_device });
         const auto selected = reset_values.select(1, action_index);
-        torch::Tensor other_values;
-        if (action_index == 0) {
-            other_values = reset_values.slice(1, 1, num_actions);
-        } else if (action_index == num_actions - 1) {
-            other_values = reset_values.slice(1, 0, num_actions - 1);
-        } else {
-            other_values = torch::cat({
-                reset_values.slice(1, 0, action_index),
-                reset_values.slice(1, action_index + 1, num_actions)
-            }, 1);
-        }
-        const auto max_other = std::get<0>(other_values.max(1));
+        const auto max_other = ComputeBestOtherAction(reset_values, action_index);
         return (selected - max_other).mean().item<float>();
     }
+    return std::nullopt;
+}
 
+std::optional<float> DQNActionInfo::ReadUqeActionScalar(const std::string& key) const
+{
     const auto parsed_key = ParseActionUqeScalarKey(key);
     if (!parsed_key.has_value()) {
-        return BatchActionInfo::GetScalar(key, index);
+        return std::nullopt;
     }
     const int64_t action_index = parsed_key->action_index;
 
@@ -683,19 +709,7 @@ std::optional<float> DQNActionInfo::GetScalar(const std::string& key, int64_t in
     }
 
     const auto selected = uqe_values.select(1, action_index);
-    torch::Tensor other_values;
-    if (action_index == 0) {
-        other_values = uqe_values.slice(1, 1, num_actions);
-    } else if (action_index == num_actions - 1) {
-        other_values = uqe_values.slice(1, 0, num_actions - 1);
-    } else {
-        other_values = torch::cat({
-            uqe_values.slice(1, 0, action_index),
-            uqe_values.slice(1, action_index + 1, num_actions)
-        }, 1);
-    }
-
-    const auto max_other = std::get<0>(other_values.max(1));
+    const auto max_other = ComputeBestOtherAction(uqe_values, action_index);
     if (parsed_key->kind == ActionUqeScalarKind::kWinRate) {
         const auto win_rate = selected.ge(max_other).to(torch::kFloat32).mean();
         return win_rate.item<float>();
@@ -704,6 +718,89 @@ std::optional<float> DQNActionInfo::GetScalar(const std::string& key, int64_t in
     return margin.item<float>();
 }
 
+std::optional<float> DQNActionInfo::GetScalar(const std::string& key, int64_t index) const
+{
+    // 添字を含む鍵は、各グループが従来と同じ順で解析・検査する。
+    if (auto value = ReadValueSelectionScalar(key, index)) return value;
+    if (key.starts_with(kSkipLengthRatePrefix)) return ReadSkipScalar(SkipScalar::DurationRate, key, index);
+    if (key.starts_with(kSkipQPrefix)) return ReadSkipScalar(SkipScalar::ActionValue, key, index);
+    if (auto action_index = ParseActionFullQMarginKey(key)) return ReadIqnPolicyScalar(key, 0, action_index);
+    if (auto value = ReadEpisodeStartMargin(key)) return value;
+    if (auto value = ReadUqeActionScalar(key)) return value;
+
+    struct ScalarRoute {
+        const char* key;
+        std::optional<float> (*read)(const DQNActionInfo&, const std::string&, int64_t);
+    };
+    static constexpr ScalarRoute routes[]{
+        {.key = kLearnerScheduleMetricKeys[LearnerScheduleMetric::Gamma], .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.effective_gamma;
+        }},
+        {.key = kIntrinsicGamma, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.effective_intrinsic_gamma;
+        }},
+        {.key = kLearnerScheduleMetricKeys[LearnerScheduleMetric::MunchausenAlpha], .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.munchausen_alpha;
+        }},
+        {.key = kLearnerScheduleMetricKeys[LearnerScheduleMetric::MunchausenEntropyTau], .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.munchausen_entropy_tau;
+        }},
+        {.key = kSkipDecisionRate, .read = [](const auto& info, const auto& key, int64_t index) -> std::optional<float> {
+            return info.ReadSkipScalar(SkipScalar::DecisionRate, key, index);
+        }},
+        {.key = kSkipLengthMean, .read = [](const auto& info, const auto& key, int64_t index) -> std::optional<float> {
+            return info.ReadSkipScalar(SkipScalar::LengthMean, key, index);
+        }},
+        {.key = kSkipQGap, .read = [](const auto& info, const auto& key, int64_t index) -> std::optional<float> {
+            return info.ReadSkipScalar(SkipScalar::Gap, key, index);
+        }},
+        {.key = kSkipDecision, .read = [](const auto& info, const auto& key, int64_t index) -> std::optional<float> {
+            return info.ReadSkipScalar(SkipScalar::Decision, key, index);
+        }},
+        {.key = kSkipLength, .read = [](const auto& info, const auto& key, int64_t index) -> std::optional<float> {
+            return info.ReadSkipScalar(SkipScalar::Length, key, index);
+        }},
+        {.key = kTrainActorSnapshotIntervalMetricKey, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.ReadSnapshotScalar(&TrainActorSnapshotMetrics::interval);
+        }},
+        {.key = kTrainActorSnapshotAgeMetricKey, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.ReadSnapshotScalar(&TrainActorSnapshotMetrics::age);
+        }},
+        {.key = kIqnPolicyMarginRatioMetricKey, .read = [](const auto& info, const auto& key, int64_t) -> std::optional<float> {
+            return info.ReadIqnPolicyScalar(key, 0, std::nullopt);
+        }},
+        {.key = kIqnFullQDisagreementMetricKey, .read = [](const auto& info, const auto& key, int64_t) -> std::optional<float> {
+            return info.ReadIqnPolicyScalar(key, 1, std::nullopt);
+        }},
+        {.key = kPolicyUpperTruncatedStdMetricKey, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.ReadQuantileTailScalar(0);
+        }},
+        {.key = kPolicyLowerTruncatedStdMetricKey, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.ReadQuantileTailScalar(1);
+        }},
+        {.key = kLowerRiskFullQDisagreementMetricKey, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.ReadQuantileTailScalar(2);
+        }},
+        {.key = kQuantileCrossingRatioMetricKey, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.ReadQuantileTailScalar(3);
+        }},
+        {.key = kSelectedCrossingDepthMetricKey, .read = [](const auto& info, const auto&, int64_t) -> std::optional<float> {
+            return info.ReadQuantileTailScalar(4);
+        }},
+    };
+    static_assert([] {
+        for (size_t i = 0; i < std::size(routes); ++i) {
+            for (size_t j = i + 1; j < std::size(routes); ++j) {
+                if (std::string_view(routes[i].key) == routes[j].key) return false;
+            }
+        }
+        return true;
+    }(), "Duplicate DQN action scalar key");
+    for (const auto& route : routes) {
+        if (key == route.key) return route.read(*this, key, index);
+    }
+    return BatchActionInfo::GetScalar(key, index);
+}
 
 // ======================================================
 // ActionPolicy
@@ -1016,21 +1113,7 @@ std::shared_ptr<DQNActionInfo> EpsilonGreedyActionPolicy::SelectAction(const ane
         result->forward_output = std::move(out);
         return result;
     }
-    if (greedy_only) {
-        auto result = MakeActionInfo(greedy_action, q_values, q_quantiles);
-        result->forward_output = std::move(out);
-        return result;
-    }
-
-    // EpsilonGreedy
-    const int64_t N = q_values.sizes()[0];      // shape 読み取りは TensorOptions 経由で同期を回避
-    const int64_t A = q_values.sizes()[1];
-    torch::Tensor actions;
-    if (IsSpatialExplorationEnabled()) {
-        actions = MakeEpsilonGreedyAction(greedy_action, GetSpatialEpsilonTensor(N, q_values.device(), false), N, A, rnd);
-    } else {
-        actions = MakeEpsilonGreedyAction(greedy_action, current_epsilon_, N, A, rnd);
-    }
+    const auto actions = ApplyEpsilonExploration(greedy_action, q_values, greedy_only, rnd);
     auto action_info = MakeActionInfo(actions, q_values, q_quantiles);
     action_info->forward_output = std::move(out);
     return action_info;
@@ -1149,6 +1232,84 @@ torch::Tensor UQEActionPolicy::MakeVectorizedUQEValues(const torch::Tensor& tau_
     return uqe_values;
 }
 
+torch::Tensor UQEActionPolicy::MakeRiskQueryTaus(int64_t batch, const torch::Device& device,
+    anet::RandomGenerator* random, float lower_bound, const torch::Tensor& lane_lower_bounds,
+    int64_t count, bool full_range, bool fixed_midpoint) const
+{
+    const auto options = torch::TensorOptions().dtype(torch::kFloat32).device(device);
+    if (fixed_midpoint) {
+        const auto unit = MakeTauMidpointPositions(count, options);
+        const auto lower = lane_lower_bounds.defined() ? lane_lower_bounds.reshape({batch, 1})
+            : torch::full({batch, 1}, lower_bound, unit.options());
+        return config_.uqe.use_tail_mean ? lower + (1.0f - lower) * unit.unsqueeze(0) : lower;
+    }
+    if (full_range)
+        return GenerateTaus(batch, count, config_.tau_rule.sample_mode, 0.0f, 1.0f, device, *random);
+    if (lane_lower_bounds.defined()) {
+        const auto lower = lane_lower_bounds.reshape({batch});
+        return config_.uqe.use_tail_mean
+            ? GenerateTaus(lower, 1.0f, count, config_.tau_rule.sample_mode, *random)
+            : lower.unsqueeze(1).expand({batch, count});
+    }
+    if (config_.uqe.use_tail_mean)
+        return GenerateTaus(batch, count, config_.tau_rule.sample_mode, lower_bound, 1.0f, device, *random);
+    return torch::full({batch, count}, lower_bound, options);
+}
+
+torch::Tensor UQEActionPolicy::EvaluateRiskScores(const torch::Tensor& q, const torch::Tensor& distribution,
+    float lower_bound, const torch::Tensor& lane_lower_bounds) const
+{
+    // IQN の risk query の出力は、その範囲を平均した Q がそのまま score になる。
+    if (config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn) return q;
+    if (lane_lower_bounds.defined()) return MakeVectorizedUQEValues(lane_lower_bounds, distribution);
+    return MakeUQEValues(lower_bound, distribution);
+}
+
+static void AttachIqnPolicyDiagnostics(const std::shared_ptr<DQNActionInfo>& action_info,
+    const torch::Tensor& q_values, const torch::Tensor& q_quantiles, const torch::Tensor& uqe_values,
+    const torch::Tensor& full_q_values, int64_t risk_num_taus, bool estimate_margin_ratio)
+{
+    const auto float_options = q_values.options().dtype(torch::kFloat32);
+    const auto A = q_values.size(1);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    torch::Tensor margin_ratio = torch::full({}, nan, float_options);
+    if (risk_num_taus >= 2 && estimate_margin_ratio) {
+        const auto risk_quantiles_float = q_quantiles.detach().to(torch::kFloat32);
+        const auto uqe_values_float = uqe_values.detach().to(torch::kFloat32);
+        const auto top2 = uqe_values_float.topk(/*k=*/2, /*dim=*/1);
+        const auto top2_values = std::get<0>(top2);
+        const auto top2_indices = std::get<1>(top2);
+        const auto mc_scale = risk_quantiles_float.std(/*dim=*/2, /*unbiased=*/true)
+            / std::sqrt(static_cast<float>(risk_num_taus));
+        const auto top2_scale = mc_scale.gather(1, top2_indices);
+        const auto denominator = (top2_scale.square().sum(1)).sqrt() + 1.0e-6f;
+        margin_ratio = ((top2_values.select(1, 0) - top2_values.select(1, 1)) / denominator).mean();
+    }
+
+    torch::Tensor disagreement = torch::full({}, nan, float_options);
+    torch::Tensor full_q_margins = torch::full({ A }, nan, float_options);
+    if (full_q_values.defined()) {
+        const auto uqe_values_float = uqe_values.detach().to(torch::kFloat32);
+        const auto full_q_values_float = full_q_values.detach().to(torch::kFloat32);
+        disagreement = uqe_values_float.argmax(1).ne(full_q_values_float.argmax(1))
+            .to(torch::kFloat32).mean();
+
+        const auto full_top2 = full_q_values_float.topk(/*k=*/2, /*dim=*/1);
+        const auto top2_values = std::get<0>(full_top2);
+        const auto top1_indices = std::get<1>(full_top2).select(1, 0).unsqueeze(1);
+        const auto action_indices = torch::arange(A,
+            torch::TensorOptions().dtype(torch::kInt64).device(full_q_values.device())).unsqueeze(0);
+        const auto max_other = torch::where(
+            action_indices.eq(top1_indices),
+            top2_values.select(1, 1).unsqueeze(1),
+            top2_values.select(1, 0).unsqueeze(1));
+        full_q_margins = (full_q_values_float - max_other).mean(0);
+    }
+    action_info->GetAuxData()[kIqnPolicyDiagnostics] = torch::cat({
+        margin_ratio.reshape({ 1 }), disagreement.reshape({ 1 }), full_q_margins
+    }).detach();
+}
+
 std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, const torch::Tensor& tau_tensor, const anet::TensorDict& obs,
     bool greedy_only, const DqnForwardExecutor& forward, std::shared_ptr<anet::RandomGenerator> rnd, const anet::nn::NetworkForwardCallInfo& info, anet::ForwardCapture* capture,
     bool iqn_use_full_range, const DiagnosticActionEvaluation* evaluation, const torch::Tensor& additional_taus) const
@@ -1160,17 +1321,6 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
     anet::Autocast cast_guard(obs.device(), config_.use_amp && evaluation == nullptr, amp_dtype);
 
     const bool full_query = config_.full_distribution_query.enabled && evaluation == nullptr;
-    // policy更新で変化する探索率と、呼び出し側が決めたrisk基準tauを今回のaction queryへ反映する。
-    float effective_epsilon = current_epsilon_;
-    float effective_tau = tau;
-    bool use_vectorized_tau = tau_tensor.defined();
-
-    //greedy_onlyが指定された場合は、ランダムノイズ(ε)を強制的にゼロにする
-    // (Tauによる楽観的選択の基準は維持しつつ、デタラメな行動を防ぐ)
-    if (greedy_only) {
-        effective_epsilon = 0.0f;
-    }
-
     // IQNでは行動scoreを作るrisk queryを先頭へ置き、任意のfull queryを後ろへ連結して1回のforwardで処理する。
     // QRではネットワークが固定quantileを返すため、tausを観測へ追加せず従来のforwardを使う。
     ANET_PROFILE_SCOPE(generate_taus);
@@ -1178,42 +1328,10 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
     int64_t risk_num_taus = 0;
     if (config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn) {
         const int64_t N = obs.Size(0);
-        torch::Tensor risk_taus;
-        if (evaluation) {
-            // 診断は固定midpoint。point UQEでは同一の基準分位を1点だけ評価する。
-            const int64_t count = config_.uqe.use_tail_mean ? evaluation->num_taus : 1;
-            const auto unit = MakeTauMidpointPositions(count, torch::TensorOptions().dtype(torch::kFloat32).device(obs.device()));
-            const auto lower = use_vectorized_tau ? tau_tensor.reshape({ N, 1 })
-                : torch::full({ N, 1 }, effective_tau, unit.options());
-            risk_taus = config_.uqe.use_tail_mean ? lower + (1.0f - lower) * unit.unsqueeze(0) : lower;
-        } else if (iqn_use_full_range) {
-            // ThompsonSamplingの非spatial IQNは、各環境でfull rangeをサンプルして分布から直接scoreを作る。
-            risk_taus = GenerateTaus(
-                N, config_.tau_rule.num_taus, config_.tau_rule.sample_mode,
-                0.0f, 1.0f, obs.device(), *rnd);
-        } else if (use_vectorized_tau) {
-            // spatial UQEでは環境ごとの下限tauを使い、tail meanなら下限から1までをサンプルする。
-            auto lower = tau_tensor.reshape({ N });
-            if (config_.uqe.use_tail_mean) {
-                risk_taus = GenerateTaus(
-                    lower, 1.0f, config_.tau_rule.num_taus, config_.tau_rule.sample_mode, *rnd);
-            } else {
-                // point UQEは基準分位そのものを使う。full query併用時は重複計算を避けて1点だけ渡す。
-                const int64_t point_count = full_query ? 1 : config_.tau_rule.num_taus;
-                risk_taus = lower.unsqueeze(1).expand({ N, point_count });
-            }
-        } else if (config_.uqe.use_tail_mean) {
-            // scalar tail meanは[effective_tau, 1]を問い合わせる。
-            risk_taus = GenerateTaus(
-                N, config_.tau_rule.num_taus, config_.tau_rule.sample_mode,
-                effective_tau, 1.0f, obs.device(), *rnd);
-        } else {
-            // scalar point UQEはeffective_tauだけを問い合わせる。
-            const int64_t point_count = full_query ? 1 : config_.tau_rule.num_taus;
-            risk_taus = torch::full(
-                { N, point_count }, effective_tau,
-                torch::TensorOptions().dtype(torch::kFloat32).device(obs.device()));
-        }
+        const auto risk_count = evaluation ? (config_.uqe.use_tail_mean ? evaluation->num_taus : 1)
+            : (!iqn_use_full_range && !config_.uqe.use_tail_mean && full_query ? 1 : config_.tau_rule.num_taus);
+        auto risk_taus = MakeRiskQueryTaus(N, obs.device(), rnd.get(), tau, tau_tensor,
+            risk_count, iqn_use_full_range, evaluation != nullptr);
         risk_num_taus = risk_taus.size(1);
 
         // 可視化・統計用のfull rangeはrisk queryと混ぜず、後段で切り分けられる順序で連結する。
@@ -1250,18 +1368,7 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
         full_q_values = full_q_quantiles.mean(2);
     }
 
-    // IQNのrisk部分は問い合わせたい分位だけで構成済みなので、その平均をそのまま行動scoreにする。
-    // QRは固定quantile列から基準分位またはupper-tailを抽出する既存処理を維持する。
-    torch::Tensor uqe_values;
-    if (config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn) {
-        uqe_values = q_values;
-    } else if (use_vectorized_tau) {
-        // 学習時: バッチごとに異なるTauが渡されている場合（hompsonSampling向け）
-        uqe_values = MakeVectorizedUQEValues(tau_tensor, q_quantiles);
-    } else {
-        // Eval時 または 学習時(固定Tau): スカラーTauを使う
-        uqe_values = MakeUQEValues(effective_tau, q_quantiles);
-    }
+    const auto uqe_values = EvaluateRiskScores(q_values, q_quantiles, tau, tau_tensor);
     auto uqe_action_values = uqe_values.argmax(1);
     if (evaluation) {
         auto result = std::make_shared<DQNActionInfo>(uqe_action_values);
@@ -1271,15 +1378,7 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
         return result;
     }
 
-    // risk-biased scoreでgreedy actionを決めた後、通常またはspatialなepsilon探索を適用する。
-    const int64_t N = q_values.sizes()[0];      // shape 読み取りは TensorOptions 経由で同期を回避
-    const int64_t A = q_values.sizes()[1];
-    torch::Tensor actions;
-    if (IsSpatialExplorationEnabled() && !greedy_only) {
-        actions = MakeEpsilonGreedyAction(uqe_action_values, GetSpatialEpsilonTensor(N, q_values.device(), true), N, A, rnd);
-    } else {
-        actions = MakeEpsilonGreedyAction(uqe_action_values, effective_epsilon, N, A, rnd);
-    }
+    const auto actions = ApplyEpsilonExploration(uqe_action_values, q_values, greedy_only, rnd);
 
     // q_quantilesは行動選択に使ったrisk分布、full_q_quantilesは独立した観測用分布として公開する。
     // どちらも同一forward由来なので、QValuePanelやmetricのための追加forwardは発生しない。
@@ -1296,47 +1395,10 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
         }
     }
 
-    // 行動決定済みのTensorだけを使い、Policy診断を1本のreadback単位へまとめる。
     if (config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn) {
         ANET_PROFILE_SCOPE_NEXT(policy_diagnostics);
-        const auto float_options = q_values.options().dtype(torch::kFloat32);
-        const float nan = std::numeric_limits<float>::quiet_NaN();
-        torch::Tensor margin_ratio = torch::full({}, nan, float_options);
-        if (risk_num_taus >= 2 && (config_.uqe.use_tail_mean || iqn_use_full_range)) {
-            const auto risk_quantiles_float = q_quantiles.detach().to(torch::kFloat32);
-            const auto uqe_values_float = uqe_values.detach().to(torch::kFloat32);
-            const auto top2 = uqe_values_float.topk(/*k=*/2, /*dim=*/1);
-            const auto top2_values = std::get<0>(top2);
-            const auto top2_indices = std::get<1>(top2);
-            const auto mc_scale = risk_quantiles_float.std(/*dim=*/2, /*unbiased=*/true)
-                / std::sqrt(static_cast<float>(risk_num_taus));
-            const auto top2_scale = mc_scale.gather(1, top2_indices);
-            const auto denominator = (top2_scale.square().sum(1)).sqrt() + 1.0e-6f;
-            margin_ratio = ((top2_values.select(1, 0) - top2_values.select(1, 1)) / denominator).mean();
-        }
-
-        torch::Tensor disagreement = torch::full({}, nan, float_options);
-        torch::Tensor full_q_margins = torch::full({ A }, nan, float_options);
-        if (full_q_values.defined()) {
-            const auto uqe_values_float = uqe_values.detach().to(torch::kFloat32);
-            const auto full_q_values_float = full_q_values.detach().to(torch::kFloat32);
-            disagreement = uqe_values_float.argmax(1).ne(full_q_values_float.argmax(1))
-                .to(torch::kFloat32).mean();
-
-            const auto full_top2 = full_q_values_float.topk(/*k=*/2, /*dim=*/1);
-            const auto top2_values = std::get<0>(full_top2);
-            const auto top1_indices = std::get<1>(full_top2).select(1, 0).unsqueeze(1);
-            const auto action_indices = torch::arange(A,
-                torch::TensorOptions().dtype(torch::kInt64).device(full_q_values.device())).unsqueeze(0);
-            const auto max_other = torch::where(
-                action_indices.eq(top1_indices),
-                top2_values.select(1, 1).unsqueeze(1),
-                top2_values.select(1, 0).unsqueeze(1));
-            full_q_margins = (full_q_values_float - max_other).mean(0);
-        }
-        action_info->GetAuxData()["iqn_policy_diagnostics"] = torch::cat({
-            margin_ratio.reshape({ 1 }), disagreement.reshape({ 1 }), full_q_margins
-        }).detach();
+        AttachIqnPolicyDiagnostics(action_info, q_values, q_quantiles, uqe_values, full_q_values,
+            risk_num_taus, config_.uqe.use_tail_mean || iqn_use_full_range);
     }
     return action_info;
 }
@@ -1408,61 +1470,60 @@ torch::Tensor UQEActionPolicy::MakeValueQueryTaus(int64_t batch, const torch::De
 {
     if (config_.quantile_mode != ActionPolicyConfig::kQuantileModeIqn) return {};
     if (config_.IsThompsonSampling() && !IsSpatialExplorationEnabled()) {
-        return ActionPolicy::MakeValueQueryTaus(batch, device, random);
+        return MakeRiskQueryTaus(batch, device, &random, 0.0f, {}, config_.tau_rule.num_taus, true, false);
     }
-    // 専用方策の現在tauとlane配置からqueryを作る。point UQEは補間せず指定分位を評価する。
+    // 専用方策の query は、共通下限でも lane ごとの Tensor で範囲を指定する。
     const auto lower = IsSpatialExplorationEnabled() ? GetSpatialTauTensor(batch, device)
         : torch::full({batch}, current_uqe_tau_, torch::TensorOptions().dtype(torch::kFloat32).device(device));
-    return config_.uqe.use_tail_mean
-        ? GenerateTaus(lower, 1.0f, config_.tau_rule.num_taus, config_.tau_rule.sample_mode, random)
-        : lower.reshape({batch, 1}).expand({batch, config_.tau_rule.num_taus});
+    return MakeRiskQueryTaus(batch, device, &random, current_uqe_tau_, lower, config_.tau_rule.num_taus, false, false);
 }
 
-torch::Tensor ActionPolicy::MakeActionScores(const torch::Tensor& q, const torch::Tensor& distribution,
-    bool iqn_risk_query, const torch::Tensor& selection_taus) const
+torch::Tensor ActionPolicy::MakeActionScores(const torch::Tensor& q, const torch::Tensor&,
+    const torch::Tensor&) const
 {
     return q;
 }
 
-torch::Tensor ActionPolicy::SelectFromValues(const torch::Tensor& q, const torch::Tensor& distribution,
-    std::shared_ptr<anet::RandomGenerator> random, bool iqn_risk_query, bool greedy_only, const torch::Tensor& selection_taus) const
+torch::Tensor ActionPolicy::ApplyEpsilonExploration(const torch::Tensor& greedy, const torch::Tensor& q,
+    bool greedy_only, const std::shared_ptr<anet::RandomGenerator>& random) const
 {
-    const auto greedy = q.argmax(1);
     if (greedy_only) return greedy;
-    return IsSpatialExplorationEnabled()
-        ? MakeEpsilonGreedyAction(greedy, GetSpatialEpsilonTensor(q.size(0), q.device(), false), q.size(0), q.size(1), random)
-        : MakeEpsilonGreedyAction(greedy, current_epsilon_, q.size(0), q.size(1), random);
+    const auto lanes = q.size(0);
+    const auto actions = q.size(1);
+    if (IsSpatialExplorationEnabled())
+        return MakeEpsilonGreedyAction(greedy, GetSpatialEpsilonTensor(lanes, q.device(), uses_uqe_), lanes, actions, random);
+    return MakeEpsilonGreedyAction(greedy, current_epsilon_, lanes, actions, random);
+}
+
+torch::Tensor ActionPolicy::SelectFromValues(const torch::Tensor& q, const torch::Tensor&,
+    std::shared_ptr<anet::RandomGenerator> random, bool greedy_only, const torch::Tensor&) const
+{
+    return ApplyEpsilonExploration(q.argmax(1), q, greedy_only, random);
 }
 
 torch::Tensor UQEActionPolicy::MakeActionScores(const torch::Tensor& q, const torch::Tensor& distribution,
-    bool iqn_risk_query, const torch::Tensor& selection_taus) const
+    const torch::Tensor& selection_taus) const
 {
-    torch::Tensor score;
-    if (config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn && iqn_risk_query) {
-        score = q;
-    } else if (IsSpatialExplorationEnabled()) {
-        score = MakeVectorizedUQEValues(GetSpatialTauTensor(q.size(0), q.device()).unsqueeze(1), distribution);
+    if (config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn) return q;
+    torch::Tensor lower;
+    if (IsSpatialExplorationEnabled()) {
+        lower = selection_taus.defined() ? selection_taus : GetSpatialTauTensor(q.size(0), q.device()).unsqueeze(1);
     } else if (config_.IsThompsonSampling()) {
         ANET_CHECK_MSG(selection_taus.defined(), "Thompson action scores require previously sampled selection_taus.");
-        score = MakeVectorizedUQEValues(selection_taus, distribution);
-    } else {
-        score = MakeUQEValues(current_uqe_tau_, distribution);
+        lower = selection_taus;
     }
-    return score;
+    return EvaluateRiskScores(q, distribution, current_uqe_tau_, lower);
 }
 
 torch::Tensor UQEActionPolicy::SelectFromValues(const torch::Tensor& q, const torch::Tensor& distribution,
-    std::shared_ptr<anet::RandomGenerator> random, bool iqn_risk_query, bool greedy_only, const torch::Tensor& selection_taus) const
+    std::shared_ptr<anet::RandomGenerator> random, bool greedy_only, const torch::Tensor& selection_taus) const
 {
     auto taus = selection_taus;
     if (!taus.defined() && config_.IsThompsonSampling() && !IsSpatialExplorationEnabled()
-        && !(config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn && iqn_risk_query))
+        && config_.quantile_mode != ActionPolicyConfig::kQuantileModeIqn)
         taus = torch::rand({q.size(0), 1}, random->GetTorchGenerator(q.device()), q.options());
-    const auto greedy = MakeActionScores(q, distribution, iqn_risk_query, taus).argmax(1);
-    if (greedy_only) return greedy;
-    return IsSpatialExplorationEnabled()
-        ? MakeEpsilonGreedyAction(greedy, GetSpatialEpsilonTensor(q.size(0), q.device(), true), q.size(0), q.size(1), random)
-        : MakeEpsilonGreedyAction(greedy, current_epsilon_, q.size(0), q.size(1), random);
+    const auto greedy = MakeActionScores(q, distribution, taus).argmax(1);
+    return ApplyEpsilonExploration(greedy, q, greedy_only, random);
 }
 
 
@@ -1478,20 +1539,19 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     std::shared_ptr<anet::nn::Network> network,
     std::shared_ptr<anet::nn::Network> src_network,
     const anet::nn::NetworkForwardConfig& forward_config,
-    bool emit_actor_q_hint,
+    ActorActionValueConfig action_value, ActorQHintConfig hint,
     std::optional<anet::ProfiledValueConfig<step_t>> snapshot_sync_interval,
-    bool emit_snapshot_metrics,
-    ActorQHintConfig actor_q_hint_config, std::optional<SkipActorResources> skip)
+    bool emit_snapshot_metrics, std::optional<SkipActorResources> skip)
     : RandomHolder(seed), policy_(std::move(policy)), perception_(std::move(perception))
     , device_(device), mutex_(std::move(mutex))
     , network_(std::move(network)), src_network_(std::move(src_network))
-    , emit_actor_q_hint_(emit_actor_q_hint)
-    , actor_q_hint_config_(actor_q_hint_config)
-    , gamma_(actor_q_hint_config.gamma)
-    , intrinsic_gamma_(actor_q_hint_config.intrinsic_gamma)
-    , intrinsic_beta_(actor_q_hint_config.beta)
-    , munchausen_alpha_(actor_q_hint_config.munchausen.alpha)
-    , munchausen_entropy_tau_(actor_q_hint_config.munchausen.entropy_tau)
+    , action_value_config_(std::move(action_value))
+    , hint_config_(std::move(hint))
+    , gamma_(action_value_config_.gamma)
+    , intrinsic_gamma_(action_value_config_.intrinsic_gamma)
+    , intrinsic_beta_(action_value_config_.beta)
+    , munchausen_alpha_(action_value_config_.munchausen.alpha)
+    , munchausen_entropy_tau_(action_value_config_.munchausen.entropy_tau)
     , emit_snapshot_metrics_(emit_snapshot_metrics)
     , skip_(std::move(skip))
 {
@@ -1606,10 +1666,10 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     const auto dedicated_tau_count = additional_taus.defined() ? additional_taus.size(1) : 0;
     // skip 中も両網を全 lane で forward する（高速化は非ゴール）。Runner へ返す行動だけを継続値にする。
     std::shared_ptr<DQNActionInfo> act_info;
-    const float action_beta = actor_q_hint_config_.decomposed ? intrinsic_beta_.Evaluate(step.exp_step) : 0.0f;
-    const DqnForwardExecutor action_forward(*actor_forward_, actor_q_hint_config_.decomposed
+    const float action_beta = action_value_config_.decomposed ? intrinsic_beta_.Evaluate(step.exp_step) : 0.0f;
+    const DqnForwardExecutor action_forward(*actor_forward_, action_value_config_.decomposed
         ? std::optional<float>(action_beta) : std::nullopt,
-        actor_q_hint_config_.use_tbo, actor_q_hint_config_.tbo_epsilon);
+        action_value_config_.use_tbo, action_value_config_.tbo_epsilon);
     if (network_ != src_network_) {
         // Clone済み: 自分専用のネットワークなので排他不要
         act_info = policy_->SelectAction(perception, false, action_forward, rnd_, forward_info, capture ? &*capture : nullptr, nullptr, additional_taus);
@@ -1633,7 +1693,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
             options.forced_actions);
     }
     if (!skip_ && options.forced_actions) act_info->ApplyForcedActions(*options.forced_actions);
-    if (actor_q_hint_config_.decomposed) {
+    if (action_value_config_.decomposed) {
         // IQNの追加full queryを、行動のrisk領域と初期優先度の近似へ混ぜない。
         const auto component = [&](const std::string& q_key, const std::string& dist_key) {
             auto distribution = act_info->forward_output.Contains(dist_key) ? act_info->forward_output.At(dist_key) : torch::Tensor();
@@ -1646,11 +1706,11 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
         const auto [internal_q, internal_dist] = component(DecomposedHeadFactory::kIntrinsicQOutputKey, DecomposedHeadFactory::kIntrinsicQDistOutputKey);
         act_info->GetAuxData()[kExtrinsicQValues] = external_q;
         act_info->GetAuxData()[kIntrinsicQValues] = internal_q;
-        act_info->GetAuxData()[kExtrinsicActionScores] = policy_->MakeActionScores(external_q, external_dist, true, act_info->selection_taus);
+        act_info->GetAuxData()[kExtrinsicActionScores] = policy_->MakeActionScores(external_q, external_dist, act_info->selection_taus);
         act_info->GetAuxData()[kCombinedActionScores] = policy_->MakeActionScores(act_info->GetAuxData().at(DQNActionInfo::kActionQValuesAuxKey),
-            act_info->GetAuxData().at(kActionQQuantilesAuxKey), true, act_info->selection_taus);
+            act_info->GetAuxData().at(kActionQQuantilesAuxKey), act_info->selection_taus);
         auto diagnostics = MakeValueSelectionDiagnostics(act_info->forward_output,
-            action_beta, actor_q_hint_config_.use_tbo, actor_q_hint_config_.tbo_epsilon);
+            action_beta, action_value_config_.use_tbo, action_value_config_.tbo_epsilon);
         act_info->GetAuxData()[kValueSelectionDiagnostics] = diagnostics;
         // Actorと同じdeviceでlane×stepを足し、session末の読出しまでCPUへ戻さない。
         const auto sums = diagnostics.sum(0);
@@ -1661,12 +1721,12 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     }
     act_info->forward_output = {};
     act_info->effective_gamma = gamma_.Evaluate(step.exp_step);
-    if (actor_q_hint_config_.decomposed) act_info->effective_intrinsic_gamma = intrinsic_gamma_.Evaluate(step.exp_step);
+    if (action_value_config_.decomposed) act_info->effective_intrinsic_gamma = intrinsic_gamma_.Evaluate(step.exp_step);
     act_info->munchausen_alpha = munchausen_alpha_.Evaluate(step.exp_step);
     act_info->munchausen_entropy_tau = munchausen_entropy_tau_.Evaluate(step.exp_step);
 
     // 上書き後の行動で既存 forward の平均 Q を gather し、学習 Actor の初期優先度ヒントを作る。
-    if (emit_actor_q_hint_) {
+    if (hint_config_.enabled) {
         ANET_PROFILE_SCOPE(actor_q_hint);
         
         const auto q_it = act_info->GetAuxData().find(DQNActionInfo::kActionQValuesAuxKey);
@@ -1674,7 +1734,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
             ANET_SYSTEM_ERROR("actor_approx requires ActionPolicy aux[q_values].");
         }
         const auto& q_values = q_it->second;
-        const auto hint_values = ResolveActorQHintValues(act_info->GetAuxData(), actor_q_hint_config_,
+        const auto hint_values = ResolveActorQHintValues(act_info->GetAuxData(), action_value_config_, hint_config_,
             act_info->munchausen_alpha, act_info->munchausen_entropy_tau);
         auto hint = MakeActorQHint(q_values, act_info->GetAction(), hint_values);
         act_info->SetReplayInitialPriorityHint(ReplayInitialPriorityHint(std::move(hint)));

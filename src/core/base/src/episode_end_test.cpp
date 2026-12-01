@@ -549,6 +549,51 @@ TEST_CASE("EvalRunner forced action keeps derived action-info scalars", "[metric
     anet::MetricsLogger::Reset();
 }
 
+TEST_CASE("EvalRunner emits the completed step with the caller's counts", "[episode_end][runner][rfd0210]")
+{
+    enum class Notification { END, TRAIN };
+    constexpr char kEval[] = "eval";
+    class StepRecorder final : public rl::TrainObserver, public rl::EpisodeEndObserver {
+    public:
+        void OnTrain(const rl::TrainEvent&) override { order.push_back(Notification::TRAIN); }
+        void OnEpisodeEnd(const rl::EpisodeEndEvent& event) override
+        {
+            order.push_back(Notification::END);
+            counts.push_back(event.counts);
+        }
+        std::string ToString() const override { return "StepRecorder"; }
+    public:
+        std::vector<Notification> order;
+        std::vector<rl::StepCounts> counts;
+    };
+    auto notifier = std::make_shared<rl::Notifier>();
+    auto recorder = std::make_shared<StepRecorder>();
+    notifier->Attach(std::static_pointer_cast<rl::EpisodeEndObserver>(recorder));
+    notifier->Attach(std::static_pointer_cast<rl::TrainObserver>(recorder));
+    auto agent = std::make_shared<TestAgent>();
+    auto env = std::make_shared<SessionRunnerEnv>();
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, notifier,
+        rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+            .device = agent->GetDevice(), .seed = 123, .actor_key = kEval}, kEval);
+    const bool external = GENERATE(false, true);
+    const rl::StepCounts supplied{.train_step = 42, .exp_step = 84, .update_step = 51, .learn_step = 62,
+        .episode_count = 73, .sim_step = 94};
+    const auto actual = external ? runner->DoStep(supplied) : runner->DoStep(rl::MakeActionOptions{});
+    const std::vector<Notification> expected_order{Notification::END, Notification::END, Notification::TRAIN};
+    const bool ordered = recorder->order == expected_order;
+    REQUIRE(ordered);
+    REQUIRE(recorder->counts.size() == 2);
+    for (const auto& counts : recorder->counts) {
+        const auto& expected = external ? supplied : actual;
+        CHECK(counts.train_step == expected.train_step);
+        CHECK(counts.exp_step == expected.exp_step);
+        CHECK(counts.update_step == expected.update_step);
+        CHECK(counts.learn_step == expected.learn_step);
+        CHECK(counts.episode_count == expected.episode_count);
+        CHECK(counts.sim_step == expected.sim_step);
+    }
+}
+
 constexpr const char* kScheduleActorKey = "eval";
 constexpr const char* kScheduleRunnerName = "eval1";
 constexpr anet::seed_t kScheduleSeed = 123;
@@ -655,7 +700,7 @@ TEST_CASE("EpisodeEvalObserver shifts the sequence and counts observed firings w
     CHECK(recorder->steps == expected);
 }
 
-TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event", "[episode_end][eval_session][runner]")
+TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event", "[episode_end][eval_session][runner][rfd0210]")
 {
     static constexpr char kEvalTag[] = "session_end_order";
     const auto log_prefix = std::string("run.eval.[") + kEvalTag + "]: ";
@@ -669,10 +714,12 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
     auto observer = std::make_shared<CountingEpisodeEndObserver>();
     notifier->Attach(observer);
 
-    class SessionRecorder final : public rl::SessionEndObserver {
+    class SessionRecorder final : public rl::TrainObserver, public rl::SessionEndObserver {
     public:
         const CountingEpisodeEndObserver* episodes = nullptr;
         size_t episode_count_at_session = 0;
+        std::vector<size_t> adopted_before_train;
+        void OnTrain(const rl::TrainEvent&) override { adopted_before_train.push_back(episodes->events.size()); }
         std::vector<rl::SessionEndEvent> events;
     public:
         void OnSessionEnd(const rl::SessionEndEvent& event) override
@@ -686,7 +733,8 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
     };
     auto sessions = std::make_shared<SessionRecorder>();
     sessions->episodes = observer.get();
-    notifier->Attach(sessions);
+    notifier->Attach(std::static_pointer_cast<rl::TrainObserver>(sessions));
+    notifier->Attach(std::static_pointer_cast<rl::SessionEndObserver>(sessions));
 
     rl::StepCounts event_counts;
     event_counts.train_step = 123;
@@ -710,6 +758,7 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
     CHECK(observer->events[2].env_index == 0);
     REQUIRE(sessions->events.size() == 2);
     CHECK(sessions->episode_count_at_session == 6);
+    CHECK(sessions->adopted_before_train == std::vector<size_t>{0, 2, 3, 5});
     CHECK(sessions->events[0].env == env);
     CHECK(sessions->events[0].counts.exp_step == 456);
     CHECK(sessions->events[0].counts.learn_step == 1);
@@ -1211,6 +1260,8 @@ TEST_CASE("Background trace observer failure reaches the next learn callback", "
     counts.learn_step = 2;
     CHECK_THROWS_WITH(scheduler.OnLearn(rl::LearnEvent{ experience, nullptr, counts, agent, {} }),
         Catch::Matchers::ContainsSubstring("tag='broken' key='unknown_score' lane=0 target=env"));
+    // worker が出した例外ログをこのテストの出力先に届け、後続テストへの持ち越しを防ぐ。
+    wxLog::FlushActive();
 }
 
 TEST_CASE("Batch step end masks retain values across repeated reads", "[rfd0097_mask][episode_end]")

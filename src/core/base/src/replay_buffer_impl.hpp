@@ -460,6 +460,9 @@ namespace anet::rl {
         std::optional<std::vector<torch::Tensor>> TryGetCachedTensorVector(const std::string& key, int64_t index) const;
         void StoreTensorVectorCache(const std::string& key, int64_t index, std::vector<torch::Tensor> value) const;
     private:
+        std::optional<float> ReadSamplerScalar(const std::string& key, std::optional<float> no_store) const;
+        float ReadCompletionScalar(int64_t InitialPriorityCompleter::Stats::* member, bool ratio) const;
+    private:
         void MarkSampledOnce(const torch::Tensor& indices) const;
         void RecordEvictionIfSampleable(
             int64_t env_idx,

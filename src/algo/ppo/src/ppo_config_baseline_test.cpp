@@ -17,7 +17,7 @@ using namespace anet::rl::ppo::test;
 
 constexpr char kOutputDirectory[] = "out/test-tmp/rfd0209-shipped-config";
 constexpr char kShippedConfigDirectory[] = "apps/runner/config";
-constexpr char kUpdateResultTarget[] = "update_result";
+constexpr auto kUpdateResultTarget = anet::rl::EventField::UPDATE_RESULT;
 constexpr size_t kMaxTagLength = 40;
 constexpr char kEvalSampleActorKey[] = "eval_sample";
 constexpr char kEvalPanelActorKey[] = "eval_panel";
@@ -126,8 +126,8 @@ TEST_CASE("Shipped metrics.scalar.@ppo reads only keys the PPO update result kno
         if (def.target != kUpdateResultTarget) continue;
         // 更新結果を読む行は、どれも更新結果が知っている鍵を、Train の LEARN で、exp step の横軸に書く。
         CHECK(IsUpdateResultKey(def.source_key));
-        CHECK(def.event == "learn");
-        CHECK(def.step_axis == "exp_step");
+        CHECK(def.event == anet::rl::EventType::LEARN);
+        CHECK(def.step_axis == anet::rl::StepAxis::EXP);
         CHECK(def.scope == anet::rl::RunnerScope::TRAIN);
         update_result_keys.insert(def.source_key);
     }
@@ -173,7 +173,7 @@ TEST_CASE("Shipped CartPole_ppo.txt builds a PPOAgent that fills its metrics aft
 
     // 出荷の metrics の行の購読を、そのまま Agent に渡す。
     std::vector<anet::rl::ScalarMetricSubscription> subscriptions;
-    for (const auto& def : factory.GetScalarMetricDefs()) subscriptions.push_back(def.subscription);
+    for (const auto& def : factory.GetScalarMetricDefs()) subscriptions.push_back(def.ToSubscription());
     rig.agent->ConfigureScalarMetricSubscriptions(subscriptions);
 
     // rollout を 1 つ埋めて更新する。更新結果を読む行は、どれも有限の値を返す。

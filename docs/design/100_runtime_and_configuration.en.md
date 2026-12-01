@@ -1,4 +1,4 @@
-<!-- translated-from: 100_runtime_and_configuration.jp.md blob:6c1dc9f466692e79ca9709adf19884f7effbf537 date:2026-11-28 progress:done -->
+<!-- translated-from: 100_runtime_and_configuration.jp.md blob:217af283d1ea56b32fb6cccb632b3c4beb29d626 date:2026-11-30 progress:done -->
 # Runtime Infrastructure and Configuration
 
 > Primary perspective: function (runtime infrastructure and configuration, with internal processing stages in chronological order)
@@ -147,7 +147,6 @@ class ConfigManager
 class ConfigResolver
 class ConfigData
 class RunManager
-class RunManagerMetricsWiring["RunManager::MetricsWiring"]
 class ObserverFactory
 class BatchEnvBuilder
 class Agent
@@ -164,9 +163,8 @@ ConfigManager --> ConfigData
 ConfigData ..> RunManager : 構築入力
 RunManager *-- BatchEnvBuilder
 RunManager *-- Agent
-RunManager *-- RunManagerMetricsWiring : private
-RunManagerMetricsWiring --> ObserverFactory : 宣言を解析
-RunManagerMetricsWiring --> Notifier : scopeとeventへ購読を接続
+RunManager --> ObserverFactory : 宣言を解析
+RunManager --> Notifier : scopeとeventへ購読を接続
 RunManager *-- Notifier
 RunManager *-- TrainRunner
 RunManager o-- EvalRunner
@@ -179,7 +177,7 @@ TrainRunner uses the main Train Env; each EvalRunner gets its own Env and Actor.
 
 ### 5.1 Ownership of Metrics Wiring
 
-`RunManager` owns the private nested `MetricsWiring` and delegates scope resolution, INFO notifications once per Run for dormant tags, Observer registration by event, output of attached scalar/trace definitions, and notification of scalar subscription hints during Run construction. Its declaration is inside RunManager in trainer.hpp, and its definition is in trainer.cpp. Parsing by `ObserverFactory` and value retrieval/aggregation by Observers remain separate responsibilities. Trace wiring to mirror instances created after construction is outside this mechanism.
+During construction, `RunManager` calls `WireMetrics` in trainer.cpp to resolve scopes, log dormant tags once per Run, register Observers by event, write the attached scalar and trace definitions, and notify the Agent of scalar subscriptions. Parsing by `ObserverFactory` and value retrieval/aggregation by Observers remain separate responsibilities. Trace wiring to mirror instances created after construction is outside this mechanism.
 
 See the [RFD0094 validation resources](../../src/core/base/testdata/rfd0094/README.md) for validation procedures in this area.
 

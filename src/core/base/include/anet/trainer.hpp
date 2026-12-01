@@ -15,6 +15,8 @@
 
 namespace anet::rl {
 
+    class ObserverFactory;
+
 
     // ======================================================
     // RunnerBase
@@ -146,8 +148,9 @@ namespace anet::rl {
         StepCounts DoStep(const MakeActionOptions& options = {}) override;
         void RunSession(const StepCounts& event_counts, std::stop_token stop = {});
     private:
-        std::shared_ptr<const BatchStepResult> DoStepInternal(
-            const StepCounts& event_counts, bool notify_episode_end, const MakeActionOptions& options);
+        struct Transition;
+        Transition Advance(const MakeActionOptions& options);
+        void NotifyTransition(const Transition& step);
     private:
         const ActionSpec action_spec_;
         std::vector<bool> last_forced_;
@@ -278,12 +281,19 @@ namespace anet::rl {
     public:
         anet::rl::RunnerStatus GetStatus() { return status_; }
     private:
+        struct EvalScheduleConfig;
+    private:
+        bool TryCreateTrainRunner(const ConfigData& config_data);
+        std::optional<int> ConfigureEval(const std::string& tag, const ConfigData& data,
+            const ConfigData* schedule_data, const EvalScheduleConfig* schedule, const ObserverFactory& factory);
+        std::shared_ptr<EvalRunner> BuildEvalRunner(const std::string& name, const std::string& tag,
+            const std::string& owner, const std::string& seed_group, int lanes, std::optional<int> eval_episodes,
+            std::vector<std::string> subscribed_env_keys);
         void EnsureEnvNameAvailable(const std::string& name, const std::string& requested_owner) const;
         void RegisterEnvName(const std::string& name, const std::string& owner);
         void LogEnvConfig(const BatchEnv& env);
     private:
         // パラメータ
-        class MetricsWiring;
         struct Config;
     private:
         std::unique_ptr<Config> config_;
@@ -296,8 +306,6 @@ namespace anet::rl {
         std::shared_ptr<TrainRunner> train_runner_;
         std::unordered_map<std::string, std::shared_ptr<EvalRunner>> eval_runners;
         std::unordered_map<std::string, std::string> env_name_owners_;
-        std::unordered_set<std::string> dormant_eval_tags_;
-        std::unique_ptr<MetricsWiring> metrics_wiring_;
         std::unordered_map<std::string, RunMode> configured_eval_run_modes_;
         std::unordered_map<std::string, std::string> configured_actor_keys_;
         std::unordered_map<std::string, std::string> env_config_file_owners_;

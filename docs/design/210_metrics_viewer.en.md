@@ -1,4 +1,4 @@
-<!-- translated-from: 210_metrics_viewer.jp.md blob:f468bce7519636a35fb4b858171f50e94916e1d9 date:2026-11-23 progress:done -->
+<!-- translated-from: 210_metrics_viewer.jp.md blob:9f7177090a45114a35c3fbc6b104a73457a89874 date:2026-11-30 progress:done -->
 # Metrics Viewer
 
 > Primary perspective: concrete application (ingestion, cache DB, range queries, and browser rendering in processing order)
@@ -1120,6 +1120,7 @@ Tag sets are covered by `TagSetStoreTest`, `TagSetApiIntegrationTest`, and `TagS
 |---|---|
 | Cache DB format and discard/rebuild | `MetricsCacheDatabaseIntegrationTest`, `MetricsCacheIntegrationTest` |
 | Ingestion (blocks, gzip, errors, quarantine) | `MetricsIngestorIntegrationTest` |
+| Encoding numerical arrays into Base64 chunks | `MetricTraceEncoderTest` |
 | LOD construction and projection | `MetricsLodIntegrationTest`, `LodPageCacheTest` |
 | Scheduling / workspace lifetime | `IngestSchedulerTest`, `LoadingThreadTest`, `WorkspaceManagerTest`, `WorkspaceSnapshotIntegrationTest` |
 | Query planning and snapshots | `MetricsQueryPlannerTest`, `MetricsRepositorySnapshotIntegrationTest`, `MetricsRepositoryStepRangeIntegrationTest`, `MetricsQueryConcurrencyTest` |

@@ -40,14 +40,17 @@ namespace anet::rl {
     // StepTrace
     // ======================================================
 
+    enum class StepTraceDisplay { VALUE, NAME, VALUE_NAME, PCT };
+
     struct StepTraceColumnSpec {
+        bool IsDiscreteActionColumn() const;
         static std::vector<StepTraceColumnSpec> Parse(const ConfigData& config, const EnvSpec& spec);
 
         int number = 0;
-        std::string target;
+        EventField target = EventField::ENV_STEP;
         std::string key;
         std::string label;
-        std::string display = "value";
+        StepTraceDisplay display = StepTraceDisplay::VALUE;
     };
 
     struct StepTrace {

@@ -111,15 +111,6 @@ namespace anet::rl {
     // ImageProviderConfig
     // ============================================================
 
-    //auto visit_x_probe = std::make_shared<anet::rl::BatchExperienceStateProbe>(0, &env_spec.state_spec, true);
-    //auto visit_rewardp = std::make_shared<anet::rl::BatchExperienceRewardProbe>(nullptr);
-    //auto visit_q_probe = std::make_shared<anet::rl::BatchActionInfoToVectorProbe>("max_q");
-    //auto rep_x_probe = std::make_shared<anet::rl::AgentTensorVectorProbe>(anet::rl::ReplayBuffer::NEXT_STATE_OBS, 0, &env_spec.state_spec);
-
-
-    // ======================================================
-    // auto visit_q_probe = std::make_shared<anet::rl::BatchActionInfoToVectorProbe>("max_q");
-    // ======================================================
 
     static constexpr const char* kProbeType_Experience = "experience";
     static constexpr const char* kProbeType_Agent = "agent";
@@ -129,21 +120,10 @@ namespace anet::rl {
     //static constexpr const char* kProbeKey_Action = "action";
     //static constexpr const char* kProbeKey_Reward = "reward";
 
-    //enum AutoScaleMode {
-    //    DISABLE,
-    //    PER_STEP,
-    //    GLOBAL,
-    //}
-
-    static constexpr const int kAutoScaleMode_Disable = 0;
-    static constexpr const int kAutoScaleMode_PerStep = 1;
-    static constexpr const int kAutoScaleMode_Global = 2;
-
     struct ProbeConfig {
         std::string source = "experience";     // ex. "experience" "agent"
         std::string key = "state";        // ex. "state" "action" "replaybuffer.storage.next_state"
         int index = 0;              // ex. 0=x(state) 2=y(state) 1=left(action) 
-        //int auto_scale_mode = 0;
     };
 
     struct HeatMapConfig {

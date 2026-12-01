@@ -17,6 +17,8 @@
 #include "anet/config.hpp"
 #include "anet/log.hpp"
 
+constexpr char kDarkThemeEnvironment[] = "RFD0094_UI_DARK";
+
 namespace {
     // 実際の wx の子ウィンドウを、利用者と同じツール操作で動かす。
     struct LogUiFixture {
@@ -190,7 +192,7 @@ TEST_CASE("Logs tint warning error and verbose lines for the theme", "[log_panel
     Log(wxLOG_Info, "detail");
     // 起動時に選んだテーマ（RFD0094_UI_DARK）の配色を確かめていることを先に確認する。
     const bool dark = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW).GetLuminance() < 0.5;
-    CHECK(dark == (std::getenv("RFD0094_UI_DARK") != nullptr));
+    CHECK(dark == (std::getenv(kDarkThemeEnvironment) != nullptr));
 
     // 時刻の後ろに ": " を付けず、半角スペース 1 つで種類へ続ける。
     const wxString first_line = ui.text->GetValue().BeforeFirst('\n');

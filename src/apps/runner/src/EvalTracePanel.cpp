@@ -73,7 +73,7 @@ public:
     {
         const auto& data = owner_.rows_.at(static_cast<size_t>(row));
         const auto& column = owner_.columns_.at(static_cast<size_t>(col));
-        const float value = column.display == "pct" ? data.percentiles[col] : data.trace->values[col];
+        const float value = column.display == anet::rl::StepTraceDisplay::PCT ? data.percentiles[col] : data.trace->values[col];
         return wxString::FromUTF8(gui::FormatTraceValue(column, value, owner_.env_spec_.action_spec));
     }
     wxGridCellAttr* GetAttr(int row, int, wxGridCellAttr::wxAttrKind) override
@@ -332,7 +332,7 @@ void EvalTracePanel::ApplyPercentiles(Row& row)
 {
     // 各列が確定した時点で、NaNも含め一度だけ処理する。
     for (size_t col = 0; col < columns_.size(); ++col) {
-        if (columns_[col].display != "pct" || row.percentile_ready[col]) continue;
+        if (columns_[col].display != anet::rl::StepTraceDisplay::PCT || row.percentile_ready[col]) continue;
         if (!row.trace->value_ready[col]) continue;
         row.percentiles[col] = gui::AppendTracePercentile(percentile_windows_[col], row.trace->values[col], pct_window_);
         row.percentile_ready[col] = true;
@@ -344,7 +344,7 @@ std::vector<float> EvalTracePanel::GetDisplayedValues(const Row& row) const
     std::vector<float> values(columns_.size(), std::numeric_limits<float>::quiet_NaN());
     for (size_t col = 0; col < columns_.size(); ++col) {
         if (row.trace->value_ready[col]) {
-            values[col] = columns_[col].display == "pct" ? row.percentiles[col] : row.trace->values[col];
+            values[col] = columns_[col].display == anet::rl::StepTraceDisplay::PCT ? row.percentiles[col] : row.trace->values[col];
         }
     }
     return values;
@@ -353,11 +353,10 @@ std::vector<float> EvalTracePanel::GetDisplayedValues(const Row& row) const
 void EvalTracePanel::ResetSorting()
 {
     // 見出しの表示名によらず、生のstep値を表示する列に既定の印を付ける。
-    constexpr const char* kRunnerTarget = "$runner";
     std::optional<size_t> step_column;
     for (size_t i = 0; i < columns_.size(); ++i) {
-        if (columns_[i].target == kRunnerTarget && columns_[i].key == Runner::EXP_STEP
-            && columns_[i].display == "value") {
+        if (columns_[i].target == EventField::RUNNER && columns_[i].key == Runner::EXP_STEP
+            && columns_[i].display == anet::rl::StepTraceDisplay::VALUE) {
             step_column = i;
             break;
         }
@@ -480,7 +479,7 @@ void EvalTracePanel::CompleteRow(const std::shared_ptr<StepTrace>& trace, std::s
     else {
         // 表の上限から消えていても、遅延値は百分位の長い窓へ含める。
         for (const auto col : resolved_columns) {
-            if (columns_[col].display == "pct") {
+            if (columns_[col].display == anet::rl::StepTraceDisplay::PCT) {
                 gui::AppendTracePercentile(percentile_windows_[col], trace->values[col], pct_window_);
             }
         }
@@ -676,7 +675,7 @@ void EvalTracePanel::UpdateMinimumSize()
             const int col = grid_->GetColAt(pos);
             prefix_width += grid_->GetColSize(col);
             const auto& column = columns_[static_cast<size_t>(col)];
-            if (column.target == "$action_info" && (column.key == "action" || column.key.starts_with("action.["))) {
+            if (column.target == anet::rl::EventField::ACTION_INFO && (column.key == "action" || column.key.starts_with("action.["))) {
                 has_action = true;
                 break;
             }

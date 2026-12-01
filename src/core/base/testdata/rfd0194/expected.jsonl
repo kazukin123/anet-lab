@@ -3,7 +3,6 @@
 ["src/algo/dqn/src/default_dqn_agent.cpp","error",["key"]]
 ["src/algo/dqn/src/default_dqn_agent.hpp","call",["intrinsic.reward_scaler"]]
 ["src/algo/dqn/src/default_dqn_agent.hpp","call",["intrinsic.enabled"]]
-["src/algo/dqn/src/default_dqn_agent.hpp","call",["learner.intrinsic.gamma"]]
 ["src/algo/dqn/src/default_dqn_agent.hpp","call",["learner.intrinsic.discount_mode"]]
 ["src/algo/dqn/src/default_dqn_agent.hpp","call",["learner.intrinsic.terminal_mode"]]
 ["src/algo/dqn/src/default_dqn_agent.hpp","call",["learner.intrinsic.loss_weight"]]

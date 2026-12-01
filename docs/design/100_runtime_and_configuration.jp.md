@@ -147,7 +147,6 @@ class ConfigManager
 class ConfigResolver
 class ConfigData
 class RunManager
-class RunManagerMetricsWiring["RunManager::MetricsWiring"]
 class ObserverFactory
 class BatchEnvBuilder
 class Agent
@@ -164,9 +163,8 @@ ConfigManager --> ConfigData
 ConfigData ..> RunManager : 構築入力
 RunManager *-- BatchEnvBuilder
 RunManager *-- Agent
-RunManager *-- RunManagerMetricsWiring : private
-RunManagerMetricsWiring --> ObserverFactory : 宣言を解析
-RunManagerMetricsWiring --> Notifier : scopeとeventへ購読を接続
+RunManager --> ObserverFactory : 宣言を解析
+RunManager --> Notifier : scopeとeventへ購読を接続
 RunManager *-- Notifier
 RunManager *-- TrainRunner
 RunManager o-- EvalRunner
@@ -179,7 +177,7 @@ RunnerThread --> TrainRunner : stepを反復
 
 ### 5.1 メトリクス配線の所有
 
-`RunManager`はprivateな入れ子`MetricsWiring`を所有し、Run構築時にscope解決、dormant tagのRunごとに一度だけのINFO、event別のObserver登録、attach済みのscalar/trace定義の出力、scalar購読ヒントの通知を委譲する。宣言はtrainer.hppのRunManager内部、定義はtrainer.cppに置く。`ObserverFactory`の解析と、Observerによる値の取得・集約は別の責務である。構築後の鏡写しinstanceへのtrace配線は本機構には含めない。
+`RunManager` は構築時に trainer.cpp の `WireMetrics` を呼ぶ。この関数は scope を解決し、dormant tag の INFO を Run ごとに一度出し、event ごとに Observer を登録する。接続済みの scalar・trace 定義を書き出し、scalar の購読情報を Agent に渡す。`ObserverFactory`の解析と、Observerによる値の取得・集約は別の責務である。構築後の鏡写しinstanceへのtrace配線は本機構には含めない。
 
 領域の検証手順は[RFD0094検証資材](../../src/core/base/testdata/rfd0094/README.md)を参照する。
 

@@ -20,6 +20,7 @@
 #include "anet/random.hpp"
 #include "anet/thread.hpp"
 #include "anet/transfer.hpp"
+#include "rl_impl.hpp"
 
 using namespace anet::rl;
 namespace LOG = anet::log;
@@ -44,91 +45,53 @@ auto MakeReplayActionMatcher(const torch::Tensor& actions, int64_t env, int64_t 
     };
 }
 
-// サンプル起点から次の判断点の直前までを上限窓とし、終端・打切り・設定上限でも閉じる。
-class DecisionWindowRule final : public SampleWindowRule {
+class BoundedSampleWindowRule final : public SampleWindowRule {
 public:
-    explicit DecisionWindowRule(int limit) : limit_(limit)
-    {
-        if (limit < 1) ANET_SYSTEM_ERROR("Invalid window limit: value=" << limit << " expected >= 1");
-    }
+    BoundedSampleWindowRule(SampleWindowRuleKind kind, int limit) : kind_(kind), limit_(limit) {}
+public:
     int GetLimit() const override { return limit_; }
     int GetMaxLength(const ReplayExperienceStorage& storage, int64_t env, int64_t time) const override
     {
         const auto& actions = storage.GetActions();
-        const auto cap = actions.size(1);
-        const auto matches = MakeReplayActionMatcher(actions, env, time);
-        // 次の判断の行動は参照せず、区間内の行動だけを検証する。
-        for (int offset = 0; offset < limit_; ++offset) {
-            const auto slot = (time + offset) % cap;
-            const auto flags = storage.GetStepFlags(env, slot);
-            if (offset > 0 && (flags & ReplayExperienceStorage::kDecision)) return offset;
-            if (flags & ReplayExperienceStorage::kDummy) {
-                ANET_SYSTEM_ERROR("Invalid window: dummy slot inside window. lane=" << env << " slot=" << slot);
-            }
-            if (!matches(slot)) {
-                ANET_SYSTEM_ERROR("Invalid window action: lane=" << env << " slot=" << slot
-                    << " expected the action selected at slot=" << time);
-            }
-            if (flags & (ReplayExperienceStorage::kDone | ReplayExperienceStorage::kTruncated)) return offset + 1;
-        }
-        return limit_;
-    }
-private:
-    int limit_;
-};
+        const auto capacity = actions.size(1);
+        // エピソードで閉じる規則は、起点の行動を読む処理も作らない。
+        if (kind_ == SampleWindowRuleKind::EPISODE_END)
+            return ScanWindow<SampleWindowRuleKind::EPISODE_END>(storage, env, time, capacity, [](int64_t) { return true; });
 
-// 判断の旗には依存せず、同じ行動の連続区間を補助学習の教材にする。
-class ActionChangeWindowRule final : public SampleWindowRule {
-public:
-    explicit ActionChangeWindowRule(int limit) : limit_(limit)
-    {
-        if (limit < 1) ANET_SYSTEM_ERROR("Invalid window limit: value=" << limit << " expected >= 1");
-    }
-    int GetLimit() const override { return limit_; }
-    int GetMaxLength(const ReplayExperienceStorage& storage, int64_t env, int64_t time) const override
-    {
-        const auto& actions = storage.GetActions();
-        const auto cap = actions.size(1);
         const auto matches = MakeReplayActionMatcher(actions, env, time);
-        for (int offset = 0; offset < limit_; ++offset) {
-            const auto slot = (time + offset) % cap;
-            const auto flags = storage.GetStepFlags(env, slot);
-            if (flags & ReplayExperienceStorage::kDummy) {
-                ANET_SYSTEM_ERROR("Invalid window: dummy slot inside window. lane=" << env << " slot=" << slot);
-            }
-            if (!matches(slot)) return offset;
-            if (flags & (ReplayExperienceStorage::kDone | ReplayExperienceStorage::kTruncated)) return offset + 1;
-        }
-        return limit_;
+        if (kind_ == SampleWindowRuleKind::DECISION)
+            return ScanWindow<SampleWindowRuleKind::DECISION>(storage, env, time, capacity, matches);
+        return ScanWindow<SampleWindowRuleKind::ACTION_CHANGE>(storage, env, time, capacity, matches);
     }
 private:
-    int limit_;
-};
+    template<SampleWindowRuleKind Kind, class Matcher>
+    int ScanWindow(const ReplayExperienceStorage& storage, int64_t env, int64_t time,
+        int64_t capacity, const Matcher& matches) const
+    {
+        for (int offset = 0; offset < limit_; ++offset) {
+            const auto slot = (time + offset) % capacity;
+            const auto flags = storage.GetStepFlags(env, slot);
+            if constexpr (Kind == SampleWindowRuleKind::DECISION) {
+                // 次の判断点は窓の外なので、dummy や行動の一致を検査しない。
+                if (offset > 0 && (flags & ReplayExperienceStorage::kDecision)) return offset;
+            }
+            if (flags & ReplayExperienceStorage::kDummy)
+                ANET_SYSTEM_ERROR("Invalid window: dummy slot inside window. lane=" << env << " slot=" << slot);
 
-// 行動と判断の旗を問わず、補正しないk-stepの収益を教材にする。
-class EpisodeEndWindowRule final : public SampleWindowRule {
-public:
-    explicit EpisodeEndWindowRule(int limit) : limit_(limit)
-    {
-        if (limit < 1) ANET_SYSTEM_ERROR("Invalid window limit: value=" << limit << " expected >= 1");
-    }
-    int GetLimit() const override { return limit_; }
-    int GetMaxLength(const ReplayExperienceStorage& storage, int64_t env, int64_t time) const override
-    {
-        const auto cap = storage.GetActions().size(1);
-        // 終了遷移を含めて止めるため、次のepisodeのdummyへは進まない。
-        for (int offset = 0; offset < limit_; ++offset) {
-            const auto slot = (time + offset) % cap;
-            const auto flags = storage.GetStepFlags(env, slot);
-            if (flags & ReplayExperienceStorage::kDummy) {
-                ANET_SYSTEM_ERROR("Invalid window: dummy slot inside window. lane=" << env << " slot=" << slot);
+            if constexpr (Kind == SampleWindowRuleKind::DECISION) {
+                if (!matches(slot))
+                    ANET_SYSTEM_ERROR("Invalid window action: lane=" << env << " slot=" << slot
+                        << " expected the action selected at slot=" << time);
+            } else if constexpr (Kind == SampleWindowRuleKind::ACTION_CHANGE) {
+                if (!matches(slot)) return offset;
             }
             if (flags & (ReplayExperienceStorage::kDone | ReplayExperienceStorage::kTruncated)) return offset + 1;
         }
         return limit_;
     }
 private:
-    int limit_;
+    const SampleWindowRuleKind kind_;
+    const int limit_;
 };
 
 torch::Tensor DrawWindowLengths(const torch::Tensor& max_lengths, const torch::Generator& generator)
@@ -150,19 +113,16 @@ torch::Tensor DrawWindowLengths(const torch::Tensor& max_lengths, const torch::G
 
 } // namespace
 
-std::shared_ptr<const SampleWindowRule> anet::rl::CreateDecisionWindowRule(int max_length)
+std::shared_ptr<const SampleWindowRule> anet::rl::CreateSampleWindowRule(SampleWindowRuleKind kind, int max_length)
 {
-    return std::make_shared<DecisionWindowRule>(max_length);
-}
-
-std::shared_ptr<const SampleWindowRule> anet::rl::CreateActionChangeWindowRule(int max_length)
-{
-    return std::make_shared<ActionChangeWindowRule>(max_length);
-}
-
-std::shared_ptr<const SampleWindowRule> anet::rl::CreateEpisodeEndWindowRule(int max_length)
-{
-    return std::make_shared<EpisodeEndWindowRule>(max_length);
+    if (max_length < 1) ANET_SYSTEM_ERROR("Invalid window limit: value=" << max_length << " expected >= 1");
+    switch (kind) {
+    case SampleWindowRuleKind::DECISION:
+    case SampleWindowRuleKind::ACTION_CHANGE:
+    case SampleWindowRuleKind::EPISODE_END:
+        return std::make_shared<BoundedSampleWindowRule>(kind, max_length);
+    }
+    ANET_SYSTEM_ERROR("Unknown sample window rule kind: value=" << static_cast<int>(kind));
 }
 
 int64_t anet::rl::EncodeReplayItemKeyChecked(
@@ -797,28 +757,16 @@ namespace {
         std::string obs_subkey;
     };
 
-    std::optional<std::string> ParseObservationSubKey(const std::string& key, const char* base_key)
-    {
-        const std::string base(base_key);
-        if (key == base) return std::string();
-
-        const std::string prefix = base + ".";
-        if (key.rfind(prefix, 0) != 0) return std::nullopt;
-
-        auto subkey = key.substr(prefix.size());
-        if (subkey.empty()) {
-            ANET_SYSTEM_ERROR("ReplayBuffer observation key requires a subkey after '" << prefix << "'.");
-        }
-        return subkey;
-    }
-
     std::optional<StorageTensorVectorKey> ParseStorageTensorVectorKey(const std::string& key)
     {
-        if (auto subkey = ParseObservationSubKey(key, ReplayBuffer::STATE_OBS)) {
-            return StorageTensorVectorKey{ StorageTensorVectorKey::Kind::kStateObs, *subkey };
-        }
-        if (auto subkey = ParseObservationSubKey(key, ReplayBuffer::NEXT_STATE_OBS)) {
-            return StorageTensorVectorKey{ StorageTensorVectorKey::Kind::kNextStateObs, *subkey };
+        for (const auto& [base, kind] : {std::pair{ReplayBuffer::STATE_OBS, StorageTensorVectorKey::Kind::kStateObs},
+            std::pair{ReplayBuffer::NEXT_STATE_OBS, StorageTensorVectorKey::Kind::kNextStateObs}}) {
+            if (const auto parts = anet::rl::detail::SplitObservationKey(key, base)) {
+                if (parts->kind == anet::rl::detail::ObservationKeyParts::Kind::EMPTY_SUBKEY) {
+                    ANET_SYSTEM_ERROR("ReplayBuffer observation key requires a subkey after '" << key << "'.");
+                }
+                return StorageTensorVectorKey{kind, parts->subkey};
+            }
         }
         if (key == ReplayBuffer::ACTION) {
             return StorageTensorVectorKey{ StorageTensorVectorKey::Kind::kAction, std::string() };
@@ -2177,82 +2125,69 @@ void DefaultReplayBuffer::StoreTensorVectorCache(const std::string& key, int64_t
     });
 }
 
-namespace per_scalar_detail {
-
-// PERスカラーmetricsのキー一覧。
-// GetScalar の契約は「未知キーのときだけ nullopt」。PERを切っただけでmetrics定義を
-// 書き換えずに済むよう、既知キーはPER無効でも「データなし」= NaN を返す。
-bool IsPerScalarKey(std::string_view key)
+std::optional<float> DefaultReplayBuffer::GetScalar(const std::string& key, int64_t) const
 {
-    constexpr const char* kKeys[] = {
-        ReplayBuffer::PER_TOTAL,
-        ReplayBuffer::PER_INITIAL_MASS_RATIO,
-        ReplayBuffer::PER_FIXED_INITIAL_MASS_RATIO,
-        ReplayBuffer::PER_MAX_INITIAL_MASS_RATIO,
-        ReplayBuffer::PER_ACTOR_INITIAL_MASS_RATIO,
-        ReplayBuffer::PER_ACTOR_COMPLETION_ATTEMPT_COUNT,
-        ReplayBuffer::PER_ACTOR_COMPLETION_SUCCESS_COUNT,
-        ReplayBuffer::PER_ACTOR_COMPLETION_SUCCESS_RATIO,
-        ReplayBuffer::PER_ACTOR_TRUNCATION_FALLBACK_COUNT,
-        ReplayBuffer::PER_ACTOR_TRUNCATION_FALLBACK_RATIO,
-        ReplayBuffer::PER_ACTOR_NONFINITE_FALLBACK_COUNT,
-        ReplayBuffer::PER_ACTOR_NONFINITE_FALLBACK_RATIO,
-        ReplayBuffer::PER_PRIORITY_UPDATE_STALE_DROP_COUNT,
-        ReplayBuffer::PER_LAST_EVICTED_NEVER_SAMPLED_RATIO,
+    using Stats = InitialPriorityCompleter::Stats;
+    using Reader = std::optional<float> (*)(const DefaultReplayBuffer&, const std::string&);
+    constexpr auto read_sampler = [](const DefaultReplayBuffer& buffer, const std::string& key) {
+        return buffer.ReadSamplerScalar(key, std::numeric_limits<float>::quiet_NaN());
     };
-    for (const auto* known : kKeys) {
-        if (key == known) return true;
+    struct ScalarRoute {
+        const char* key;
+        Reader read = nullptr;
+        int64_t Stats::* member = nullptr;
+        bool ratio = false;
+    };
+    // PER 無効でも、表にある鍵は欠測の NaN として購読側へ返す。
+    static constexpr ScalarRoute routes[]{
+        {.key = PER_TOTAL, .read = read_sampler},
+        {.key = PER_INITIAL_MASS_RATIO, .read = read_sampler},
+        {.key = PER_FIXED_INITIAL_MASS_RATIO, .read = read_sampler},
+        {.key = PER_MAX_INITIAL_MASS_RATIO, .read = read_sampler},
+        {.key = PER_ACTOR_INITIAL_MASS_RATIO, .read = read_sampler},
+        {.key = PER_ACTOR_COMPLETION_ATTEMPT_COUNT, .member = &Stats::attempt_count},
+        {.key = PER_ACTOR_COMPLETION_SUCCESS_COUNT, .member = &Stats::success_count},
+        {.key = PER_ACTOR_COMPLETION_SUCCESS_RATIO, .member = &Stats::success_count, .ratio = true},
+        {.key = PER_ACTOR_TRUNCATION_FALLBACK_COUNT, .member = &Stats::truncation_fallback_count},
+        {.key = PER_ACTOR_TRUNCATION_FALLBACK_RATIO, .member = &Stats::truncation_fallback_count, .ratio = true},
+        {.key = PER_ACTOR_NONFINITE_FALLBACK_COUNT, .member = &Stats::nonfinite_fallback_count},
+        {.key = PER_ACTOR_NONFINITE_FALLBACK_RATIO, .member = &Stats::nonfinite_fallback_count, .ratio = true},
+        {.key = PER_PRIORITY_UPDATE_STALE_DROP_COUNT, .read = [](const DefaultReplayBuffer& buffer, const std::string&) -> std::optional<float> {
+            std::lock_guard<std::mutex> metadata_lock(buffer.metadata_mutex_);
+            if (!buffer.priority_store_) return std::numeric_limits<float>::quiet_NaN();
+            return static_cast<float>(buffer.priority_update_stale_drop_count_);
+        }},
+        {.key = PER_LAST_EVICTED_NEVER_SAMPLED_RATIO, .read = [](const DefaultReplayBuffer& buffer, const std::string&) -> std::optional<float> {
+            std::lock_guard<std::mutex> metadata_lock(buffer.metadata_mutex_);
+            return buffer.priority_store_ ? buffer.last_evicted_never_sampled_ratio_
+                : std::numeric_limits<float>::quiet_NaN();
+        }},
+    };
+    for (const auto& route : routes) {
+        if (key != route.key) continue;
+        if (route.read) return route.read(*this, key);
+        return ReadCompletionScalar(route.member, route.ratio);
     }
-    return false;
+    // PER 有効で合計が 0 のとき、sampler は未知の鍵にも NaN を返す。
+    return ReadSamplerScalar(key, std::nullopt);
 }
 
-}  // namespace per_scalar_detail
-
-std::optional<float> DefaultReplayBuffer::GetScalar(const std::string& key, int64_t index) const
+std::optional<float> DefaultReplayBuffer::ReadSamplerScalar(const std::string& key, std::optional<float> no_store) const
 {
-    // PER無効・completer未生成でも既知キーには NaN を返す(§per_scalar_detail)。
-    const auto no_data = std::optional<float>(std::numeric_limits<float>::quiet_NaN());
-    const auto ratio = [](int64_t numerator, int64_t denominator) {
-        return denominator > 0
-            ? static_cast<float>(numerator) / static_cast<float>(denominator)
-            : std::numeric_limits<float>::quiet_NaN();
-    };
-    if (key == PER_ACTOR_COMPLETION_ATTEMPT_COUNT || key == PER_ACTOR_COMPLETION_SUCCESS_COUNT
-        || key == PER_ACTOR_COMPLETION_SUCCESS_RATIO || key == PER_ACTOR_TRUNCATION_FALLBACK_COUNT
-        || key == PER_ACTOR_TRUNCATION_FALLBACK_RATIO || key == PER_ACTOR_NONFINITE_FALLBACK_COUNT
-        || key == PER_ACTOR_NONFINITE_FALLBACK_RATIO) {
-        std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
-        if (!initial_priority_completer_) return no_data;
-        const auto stats = initial_priority_completer_->GetStats();
-        if (key == PER_ACTOR_COMPLETION_ATTEMPT_COUNT) return static_cast<float>(stats.attempt_count);
-        if (key == PER_ACTOR_COMPLETION_SUCCESS_COUNT) return static_cast<float>(stats.success_count);
-        if (key == PER_ACTOR_COMPLETION_SUCCESS_RATIO) {
-            return ratio(stats.success_count, stats.attempt_count);
-        }
-        if (key == PER_ACTOR_TRUNCATION_FALLBACK_COUNT) return static_cast<float>(stats.truncation_fallback_count);
-        if (key == PER_ACTOR_TRUNCATION_FALLBACK_RATIO) {
-            return ratio(stats.truncation_fallback_count, stats.attempt_count);
-        }
-        if (key == PER_ACTOR_NONFINITE_FALLBACK_COUNT) return static_cast<float>(stats.nonfinite_fallback_count);
-        if (key == PER_ACTOR_NONFINITE_FALLBACK_RATIO) {
-            return ratio(stats.nonfinite_fallback_count, stats.attempt_count);
-        }
-    }
-    if (key == PER_PRIORITY_UPDATE_STALE_DROP_COUNT) {
-        std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
-        if (!priority_store_) return no_data;
-        return static_cast<float>(priority_update_stale_drop_count_);
-    }
-    if (key == PER_LAST_EVICTED_NEVER_SAMPLED_RATIO) {
-        std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
-        return priority_store_ ? std::optional<float>(last_evicted_never_sampled_ratio_) : no_data;
-    }
-    if (priority_store_) {
-        std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
-        return priority_store_->GetScalar(key);
-    }
-    if (per_scalar_detail::IsPerScalarKey(key)) return no_data;
-    return std::nullopt;
+    if (!priority_store_) return no_store;
+    std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
+    return priority_store_->GetScalar(key);
+}
+
+float DefaultReplayBuffer::ReadCompletionScalar(int64_t InitialPriorityCompleter::Stats::* member, bool ratio) const
+{
+    std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
+    const auto no_data = std::numeric_limits<float>::quiet_NaN();
+    if (!initial_priority_completer_) return no_data;
+    const auto stats = initial_priority_completer_->GetStats();
+    const auto count = static_cast<float>(stats.*member);
+    if (!ratio) return count;
+    return stats.attempt_count > 0 ? count / static_cast<float>(stats.attempt_count) : no_data;
 }
 
 std::optional<torch::Tensor> DefaultReplayBuffer::GetTensor(const std::string& key, int64_t index) const

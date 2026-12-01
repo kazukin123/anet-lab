@@ -1544,3 +1544,54 @@ TEST_CASE("Read-only multiplier preserves overflow exactly as training does", "[
     REQUIRE(torch::isinf(result.diagnostics.at(kLaneNormalizedError)).all().item<bool>());
     CHECK(torch::equal(result.multipliers, training->Estimate(observation)));
 }
+
+TEST_CASE("RND warmup logs preserve predictor and error phase order", "[rfd0212][intrinsic][rnd_warmup_count]")
+{
+    anet::nn::InitNN();
+    const int mode = GENERATE(0, 1, 2);
+    const bool raw = mode != 0;
+    const std::string prefix = "rnd_rfd0212_" + std::to_string(mode);
+    const std::string predictor_key = prefix + ".predictor.warmup_steps";
+    const std::string error_key = prefix + (raw ? ".error_norm.none.warmup_steps" : ".error_norm.standardize.warmup_steps");
+    auto base = RndTestConfig();
+    anet::ConfigData data;
+    for (const auto& [key, value] : base.Map()) {
+        data.Set(prefix + key.substr(std::string_view(kRndPrefix).size()), value);
+    }
+    data.Set(prefix + ".statistics.mode", mode == 2 ? "variance_feedback" : "whiten");
+    data.Set(prefix + ".error_norm.mode", raw ? "none" : "standardize");
+    data.Set(predictor_key, 4);
+    data.Set(error_key, 6);
+    anet::test::LogCaptureGuard logs;
+    auto estimator = anet::rl::intrinsic::LifelongNoveltyEstimatorFactory::Create(
+        data, prefix, RndTestSpec(), torch::kCPU, anet::SeedMaker(123));
+    constexpr std::string_view started = "RND warmup started: ";
+    constexpr std::string_view finished = "RND warmup finished: ";
+    std::array<std::vector<std::string>, 3> expected{
+        std::vector<std::string>{std::string(started) + predictor_key + "=4"},
+        std::vector<std::string>{std::string(finished) + predictor_key + "=4"},
+        std::vector<std::string>{},
+    };
+    if (mode != 2) {
+        expected[0].push_back(std::string(started) + error_key + "=6");
+        expected[2].push_back(std::string(finished) + error_key + "=6");
+    }
+    size_t read = 0;
+    for (size_t batch = 0; batch < expected.size(); ++batch) {
+        CAPTURE(mode, batch);
+        estimator->Estimate(RndTestObservation());
+        logs.Flush();
+        std::vector<std::string> messages;
+        const auto& records = logs.Records();
+        for (; read < records.size(); ++read) {
+            const auto& entry = records[read];
+            for (const auto phase : {started, finished}) {
+                const auto index = entry.message.find(phase);
+                if (index == std::string::npos) continue;
+                CHECK(entry.level == wxLOG_Message);
+                messages.push_back(entry.message.substr(index));
+            }
+        }
+        CHECK(messages == expected[batch]);
+    }
+}

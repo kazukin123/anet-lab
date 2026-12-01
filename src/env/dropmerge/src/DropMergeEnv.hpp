@@ -200,7 +200,7 @@ namespace anet::rl::env::drop_merge {
     };
 
     /// DropMerge (Suika-like) 環境クラス
-    class DropMergeEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder, public std::enable_shared_from_this<DropMergeEnv> {
+    class DropMergeEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder {
     public:
         DropMergeEnv(
             const DropMergeEnvConfig& config,
@@ -222,6 +222,48 @@ namespace anet::rl::env::drop_merge {
         class Result;
         class ResetResult;
         class StepResult;
+
+        struct EpisodeStatistics {
+            TerminationReason term_reason_ = TerminationReason::None;   ///< エピーソード終了要因
+            int ep_max_rank_ = 0;             ///< エピソード中の最大ランク
+            int ep_end_fruit_count_ = 0;      ///< エピソード終了時のフルーツ数
+            int ep_suika_created_ = 0;        ///< エピソード中に作成されたスイカの総数
+            int ep_double_suika_created_ = 0; ///< エピソード中に作成されたダブルスイカの総数
+            int ep_drop_command_count_ = 0;   ///< エピソード中に選択された direct 系 DROP 命令数
+            int ep_same_drop_col_count_ = 0;  ///< 直前 DROP と同じ命令列を連続選択した回数
+            int ep_previous_drop_col_ = -1;   ///< 比較対象となる直前 DROP 命令列
+
+            // Settleステップ計測用
+            int ep_settle_steps_sum_ = 0;
+            int ep_settle_count_ = 0;
+            int ep_settle_steps_max_ = 0;
+
+            // NoLegal candidate 診断用
+            int ep_blocked_run_sum_ = 0;
+            int ep_blocked_run_count_ = 0;
+            int ep_blocked_run_max_ = 0;
+            bool ep_blocked_drop_on_candidate_ = false;
+            bool ep_no_drop_timeout_on_candidate_ = false;
+        };
+
+        struct ActionCommand {
+            bool drop;
+            bool noop;
+            int column = -1;
+            int execution_column = -1;
+        };
+
+        struct PhysicsAdvance {
+            int sim_steps;
+            float merge_reward;
+        };
+
+        struct EpisodeEnd {
+            bool done;
+            bool truncated;
+            bool settled_no_legal_drop;
+            TerminationReason reason;
+        };
 
         struct MergeRequest {
             b2Body* bodyA;
@@ -252,6 +294,12 @@ namespace anet::rl::env::drop_merge {
         void buildWorld();
         void destroyWorld();
     private:
+        float GetFruitRadius(int rank) const;
+        float GetSpawnHeight() const;
+        float ComputeDropLimit(float radius) const;
+        float ComputeColumnCenter(int column) const;
+        template<class Visitor> bool DoAllDynamicBodiesPass(Visitor&& visit) const;
+        template<class Visitor> bool DoAllFruitsPass(Visitor&& visit) const;
         bool isSpawnAreaClear(float x, float y, float r) const;
         bool isNoLegalCandidateState() const;
         bool isNoLegalDropState() const;
@@ -262,9 +310,13 @@ namespace anet::rl::env::drop_merge {
         void bell();
         // ゲームロジック
         void notifyContact(b2Body* body);
-        int decodeDirectDropColumn(int64_t action) const;
     private:
-        void processAction(int64_t action);
+        ActionCommand decodeAction(int64_t action) const;
+        void applyAction(int64_t action, const ActionCommand& command);
+        void processAction(int64_t action, int drop_col);
+        PhysicsAdvance advancePhysics(bool drop);
+        EpisodeEnd checkEpisodeEnd(bool noop, float& reward);
+        void recordEpisodeEnd(const EpisodeEnd& end);
     private:
         b2Body* spawnFruit(float x, float y, int rank);
         void processMerges();
@@ -275,8 +327,7 @@ namespace anet::rl::env::drop_merge {
         bool isWorldSettled() const;
     private:
         // 観測・報酬
-        anet::rl::SingleState makeState() const;
-        std::pair<float, float> calcReward();
+        anet::rl::SingleState makeState(int drop_col = -1) const;
     private:
         // 設定情報
         DropMergeEnvConfig config_;
@@ -313,38 +364,15 @@ namespace anet::rl::env::drop_merge {
         float current_step_merge_score_ = 0.0f; ///< ステップ内で発生した合体スコア
         float episode_score_ = 0.0f;            ///< エピソード累積スコア
 
-        // aux用 (Resetで初期化しない)
+        // aux 用。現在の累積報酬は Reset で戻し、前回の値は保持する。
         float last_episode_score_ = -1.0f;
         int last_episode_step_ = -1;
         TerminationReason last_episode_term_reason_ = TerminationReason::None;
         float episode_reward_ = 0.0f;           ///< エピソード累積報酬 (Penalty込み)
         float last_episode_reward_ = 0.0f;      ///< 前回のエピソード累積報酬
 
-        // メトリクス用
-        TerminationReason term_reason_ = TerminationReason::None;   ///< エピーソード終了要因
-        int ep_max_rank_ = 0;             ///< エピソード中の最大ランク
-        int ep_end_fruit_count_ = 0;      ///< エピソード終了時のフルーツ数
-        int ep_suika_created_ = 0;        ///< エピソード中に作成されたスイカの総数
-        int ep_double_suika_created_ = 0; ///< エピソード中に作成されたダブルスイカの総数
-        int ep_drop_command_count_ = 0;   ///< エピソード中に選択された direct 系 DROP 命令数
-        int ep_same_drop_col_count_ = 0;  ///< 直前 DROP と同じ命令列を連続選択した回数
-        int ep_previous_drop_col_ = -1;   ///< 比較対象となる直前 DROP 命令列
-
-        // Settleステップ計測用
-        int ep_settle_steps_sum_ = 0;
-        int ep_settle_count_ = 0;
-        int ep_settle_steps_max_ = 0;
+        EpisodeStatistics statistics_;
         int last_step_sim_steps_ = 0;     ///< 直近のStepで回った物理ステップ数(UI用)
-
-        // NoLegal candidate 診断用
-        int ep_blocked_run_sum_ = 0;
-        int ep_blocked_run_count_ = 0;
-        int ep_blocked_run_max_ = 0;
-        bool ep_blocked_drop_on_candidate_ = false;
-        bool ep_no_drop_timeout_on_candidate_ = false;
-
-        // デバッグ・観測用キャッシュ
-        mutable std::vector<float> grid_cache_;
     };
 
     class DropMergeEnvFactory : public anet::rl::SingleDiscreteEnvFactory {

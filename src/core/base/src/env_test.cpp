@@ -450,6 +450,23 @@ TEST_CASE("StateSpec rejects integral or discrete unscaled observations", "[forw
     }
 }
 
+TEST_CASE("BatchEnvSpec maps lanes and episode groups", "[env][rfd0210]")
+{
+    const int lanes = GENERATE(1, 4);
+    const auto scope = GENERATE(rl::EpisodeScope::PER_LANE, rl::EpisodeScope::SHARED);
+    const rl::BatchEnvSpec spec{ .num_envs = lanes, .num_threads = 1, .episode_scope = scope };
+    const bool shared = scope == rl::EpisodeScope::SHARED;
+    const int groups = shared ? 1 : lanes;
+    REQUIRE(spec.GroupCount() == groups);
+    for (int lane = 0; lane < lanes; ++lane) {
+        CHECK(spec.GroupOfLane(lane) == (shared ? 0 : lane));
+    }
+    for (int group = 0; group < groups; ++group) {
+        CHECK(spec.LaneOfGroup(group) == group);
+        CHECK(spec.EnvIndexOfGroup(group) == (shared ? -1 : group));
+    }
+}
+
 TEST_CASE("BatchEnvSpec serializes episode scope", "[env][episode_scope]")
 {
     CHECK(rl::BatchEnvSpec{ .num_envs = 2, .num_threads = 1 }.ToJson()["episode_scope"] == "per_lane");
