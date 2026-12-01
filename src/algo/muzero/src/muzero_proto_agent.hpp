@@ -113,6 +113,9 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
 
             // --- MCTS ---
             ANET_READ_CONFIG(config_data, mcts.num_simulations);
+            if (mcts.num_simulations < 1) {
+                ANET_SYSTEM_ERROR("Invalid " << GetFullKey("mcts.num_simulations") << "=" << mcts.num_simulations << "; expected >= 1.");
+            }
             ANET_READ_CONFIG(config_data, mcts.discount);
             ANET_READ_CONFIG(config_data, mcts.pb_c_init);
             ANET_READ_CONFIG(config_data, mcts.pb_c_base);
@@ -147,6 +150,9 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
             ANET_READ_CONFIG(config_data, buffer.n_step);
             ANET_READ_CONFIG(config_data, buffer.gamma);
             ANET_READ_CONFIG(config_data, buffer.unroll_steps);
+            if (buffer.unroll_steps < 1) {
+                ANET_SYSTEM_ERROR("Invalid " << GetFullKey("buffer.unroll_steps") << "=" << buffer.unroll_steps << "; expected >= 1.");
+            }
 
             // --- Learner ---
             ANET_READ_CONFIG(config_data, learner.learning_rate);

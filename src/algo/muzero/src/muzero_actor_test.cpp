@@ -5,6 +5,7 @@
 #include "anet/agent.hpp"
 #include "anet/algo/muzero.hpp"
 #include "muzero_proto_agent.hpp"
+#include "muzero_actor_test.hpp"
 
 constexpr char kTargetPolicyKey[] = "target_policy";
 
@@ -42,24 +43,19 @@ namespace {
         void Flush() override {}
     };
 
-    class ScopedNoopMetricsLogger final {
-    public:
-        ScopedNoopMetricsLogger()
-        {
-            anet::MetricsLogger::Reset();
-            anet::MetricsLoggerConfig config;
-            config.run_name_tmpl = "muzero_actor_test";
-            anet::MetricsLogger::Init(std::make_unique<NoopMetricsBackend>(), config, "out/test-tmp");
-        }
-        ~ScopedNoopMetricsLogger() { anet::MetricsLogger::Reset(); }
-    };
-}
+} // namespace
 
-TEST_CASE("MuZero Actor catalog owns temperature and exploration noise", "[rfd0061][muzero][actor_catalog][rfd0170][forced_action]")
+anet::test::MuZeroTestContext::MuZeroTestContext()
+    : env_spec(MakeTestEnvSpec())
 {
-    ScopedNoopMetricsLogger metrics_logger;
+    // 共通 Logger をテスト専用の出力先に切り替え、終了時に解放する。
+    anet::MetricsLogger::Reset();
+    anet::MetricsLoggerConfig logger_config;
+    logger_config.run_name_tmpl = "muzero_actor_test";
+    anet::MetricsLogger::Init(std::make_unique<NoopMetricsBackend>(), logger_config, "out/test-tmp");
+
+    // Network の型を登録してから、3つの Network が使う共通の小さな Body を設定する。
     anet::test::RegisterStandardNetworkModules();
-    anet::ConfigData data;
     data.Set("net.block.[Tiny].type", "Linear");
     data.Set("net.block.[Tiny].linear.out_features", 4);
     data.Set("net.block.[ReLU].type", "ReLU");
@@ -76,6 +72,22 @@ TEST_CASE("MuZero Actor catalog owns temperature and exploration noise", "[rfd00
     data.Set("net.pred.body.output.[policy_feature]", "main");
     data.Set("MuZeroAgent.model.hidden_state_dim", 4);
     data.Set("MuZeroAgent.buffer.capacity", 32);
+}
+
+rl::BatchState anet::test::MuZeroTestContext::MakeState(int lanes, bool terminal)
+{
+    const auto flags = torch::zeros({lanes}, torch::kBool);
+    const auto vector = torch::arange(1, lanes * 4 + 1, torch::kFloat32).reshape({lanes, 4});
+    return {anet::TensorDict{{rl::ObsKeys::kVector, vector}}, torch::full_like(flags, terminal), flags, flags};
+}
+
+anet::test::MuZeroTestContext::~MuZeroTestContext()
+{
+    anet::MetricsLogger::Reset();
+}
+
+TEST_CASE_METHOD(anet::test::MuZeroTestContext, "MuZero Actor catalog owns temperature and exploration noise", "[rfd0061][muzero][actor_catalog][rfd0170][forced_action]")
+{
     data.Set("MuZeroAgent.mcts.num_simulations", 32);
     data.Set("MuZeroAgent.mcts.root_exploration_fraction", 1.0f);
     for (const auto& key : {"quiet", "noisy", "eval"}) {
@@ -86,9 +98,9 @@ TEST_CASE("MuZero Actor catalog owns temperature and exploration noise", "[rfd00
         data.Set(prefix + ".add_exploration_noise", std::string(key) == "noisy");
     }
     rl::muzero_proto::MuZeroAgentFactory factory;
-    auto agent = factory.CreateAgent(MakeTestEnvSpec(), {2, 1}, torch::kCPU, data, nullptr, 123);
+    auto agent = factory.CreateAgent(env_spec, {2, 1}, torch::kCPU, data, nullptr, 123);
     const auto create = [&](const std::string& key) {
-        return agent->CreateActor(rl::ActorRequest{.batch_env_spec = {2, 1}, .env_spec = MakeTestEnvSpec(),
+        return agent->CreateActor(rl::ActorRequest{.batch_env_spec = {2, 1}, .env_spec = env_spec,
             .device = torch::kCPU, .seed = 456, .actor_key = key});
     };
     auto quiet = create("quiet"), noisy = create("noisy"), eval = create("eval");

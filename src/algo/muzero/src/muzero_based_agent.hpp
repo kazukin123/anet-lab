@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <limits>
+#include <vector>
 #include <torch/torch.h>
 #include "anet/nn.hpp"
 #include "anet/tensor_util.hpp"
@@ -161,6 +162,15 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
     // ======================================================
     // MuZeroActor
     // ======================================================
+
+    /// 根の各行動に割り当てた確率と、この分布から選んだ行動。
+    struct VisitPolicy {
+        std::vector<float> probabilities;
+        int64_t action;
+    };
+
+    /// 探索木の根の訪問回数から学習用の方策と行動を選ぶ。uniform_sample は探索時の1標本。
+    VisitPolicy SelectVisitPolicy(const std::vector<std::shared_ptr<Edge>>& edges, float temperature, float uniform_sample);
 
     /// 環境とインタラクトし、MCTSを駆動して行動を決定するエージェント
     class MuZeroActor : public anet::rl::Actor, public anet::RandomHolder {

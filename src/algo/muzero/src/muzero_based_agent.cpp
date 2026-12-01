@@ -2,6 +2,7 @@
 
 #include "muzero_based_agent.hpp"
 #include <algorithm>
+#include <cmath>
 #include "anet/log.hpp"
 #include "anet/profile.hpp"
 #include "anet/metrics_logger.hpp"
@@ -770,6 +771,60 @@ private:
 // MuZeroActor
 // ======================================================
 
+constexpr float kGreedyTemperature = 1e-3f;
+
+VisitPolicy anet::rl::muzero_proto::SelectVisitPolicy(
+    const std::vector<std::shared_ptr<Edge>>& edges, float temperature, float uniform_sample)
+{
+    VisitPolicy result{.probabilities = std::vector<float>(edges.size(), 0.0f), .action = -1};
+    const auto most_visited = [&edges] {
+        return *std::max_element(edges.begin(), edges.end(), [](const auto& a, const auto& b) {
+            return a->visit_count < b->visit_count;
+        });
+    };
+    if (temperature < kGreedyTemperature) {
+        // 同率なら先頭の辺を選ぶ。搾取時は乱数を消費しない。
+        result.action = most_visited()->action;
+        result.probabilities[result.action] = 1.0f;
+        return result;
+    }
+
+    // 通常の設定では元の float の累乗・加算順を保つ。
+    const float inv_temp = 1.0f / temperature;
+    float sum = 0.0f;
+    for (size_t i = 0; i < edges.size(); ++i) {
+        if (edges[i]->visit_count > 0) {
+            result.probabilities[i] = std::pow(static_cast<float>(edges[i]->visit_count), inv_temp);
+            sum += result.probabilities[i];
+        }
+    }
+    // 個別の累乗またはその総和が溢れた場合だけ、最大の辺の重みを1にして計算し直す。
+    const bool rescaled = !std::isfinite(sum);
+    if (rescaled) {
+        const float max_visits = static_cast<float>(most_visited()->visit_count);
+        sum = 0.0f;
+        for (size_t i = 0; i < edges.size(); ++i) {
+            const float ratio = static_cast<float>(edges[i]->visit_count) / max_visits;
+            result.probabilities[i] = std::pow(ratio, inv_temp);
+            sum += result.probabilities[i];
+        }
+    }
+    if (sum < 1e-8f) sum = 1e-8f;
+
+    // 累積重みと比較してから、同じ重みを学習用の確率に変換する。
+    const float draw = uniform_sample * sum;
+    float cumulative = 0.0f;
+    const int64_t last = static_cast<int64_t>(edges.size()) - 1;
+    result.action = last;
+    for (int64_t i = 0; i <= last; ++i) {
+        const float weight = result.probabilities[i];
+        result.probabilities[i] = weight / sum;
+        cumulative += weight;
+        if (draw <= cumulative && result.action == last && (!rescaled || weight > 0.0f)) result.action = i;
+    }
+    return result;
+}
+
 MuZeroActor::MuZeroActor(
     const ActorConfig& actor_config, const MCTSConfig& mcts_config,
     std::shared_ptr<std::shared_mutex> mutex,
@@ -845,47 +900,9 @@ std::shared_ptr<anet::rl::BatchActionInfo> MuZeroActor::MakeAction(const anet::r
         // 可視化用にTreeを保存
         out_trees[b] = tree;
 
-        // 訪問回数 (visit_count) から Target Policy と 行動 を決定する
-        std::vector<float> target_policy(num_actions_, 0.0f);
-        int64_t selected_action = -1;
-
-        if (temperature < 1e-3f) {
-            // ArgMax (搾取)
-            int max_visit = -1;
-            for (const auto& edge : root->edges) {
-                if (edge->visit_count > max_visit) {
-                    max_visit = edge->visit_count;
-                    selected_action = edge->action;
-                }
-            }
-            target_policy[selected_action] = 1.0f;
-        } else {
-            // Softmax Sampling (探索)
-            float inv_temp = 1.0f / temperature;
-            float sum_probs = 0.0f;
-            std::vector<float> adjusted_counts(num_actions_, 0.0f);
-
-            for (int i = 0; i < num_actions_; ++i) {
-                int visits = root->edges[i]->visit_count;
-                if (visits > 0) {
-                    adjusted_counts[i] = std::pow(static_cast<float>(visits), inv_temp);
-                    sum_probs += adjusted_counts[i];
-                }
-            }
-            if (sum_probs < 1e-8f) sum_probs = 1e-8f;
-
-            float rand_val = rnd_->Uniform01() * sum_probs;
-            float current_sum = 0.0f;
-            selected_action = num_actions_ - 1; // フォールバック
-
-            for (int i = 0; i < num_actions_; ++i) {
-                target_policy[i] = adjusted_counts[i] / sum_probs;
-                current_sum += adjusted_counts[i];
-                if (rand_val <= current_sum && selected_action == num_actions_ - 1) {
-                    selected_action = i;
-                }
-            }
-        }
+        // 探索時だけ lane ごとに1回引き、重みを計算し直す場合も同じ標本を使う。
+        const float uniform_sample = temperature < kGreedyTemperature ? 0.0f : rnd_->Uniform01();
+        const auto [target_policy, selected_action] = SelectVisitPolicy(root->edges, temperature, uniform_sample);
 
         ANET_ASSERT(selected_action >= 0 && selected_action < num_actions_);
 
@@ -1135,10 +1152,15 @@ anet::rl::BatchUpdateResultList MuZeroLearner::UpdateFromBatch(
     result->value_loss = (total_v_loss * gradient_scale).detach();
     result->policy_loss = (total_p_loss * gradient_scale).detach();
     result->reward_loss = (total_r_loss * gradient_scale).detach();
-    result->value_mae = total_v_mae * gradient_scale;
-    result->reward_mae = total_r_mae * gradient_scale;
-    result->policy_entropy = total_entropy * gradient_scale;
-    result->target_value_mean = total_target_v * gradient_scale;
+    // 各時点の平均を等しく扱う。価値と方策は起点からKまで、報酬は遷移前の起点からK−1まで。
+    // Replay の起点には必ず有効な標本があり、どちらの分母も1以上になる。
+    const auto valid_times = sample.masks.any(0);
+    const auto value_count = valid_times.sum();
+    const auto reward_count = valid_times.narrow(0, 0, K).sum();
+    result->value_mae = total_v_mae / value_count;
+    result->reward_mae = total_r_mae / reward_count;
+    result->policy_entropy = total_entropy / value_count;
+    result->target_value_mean = total_target_v / value_count;
 
     return { result };
 }
