@@ -1,4 +1,4 @@
-<!-- translated-from: 140_observability.jp.md blob:9180c2070a6e704c83c064ea29d6ad3248003cc5 date:2026-11-30 progress:done -->
+<!-- translated-from: 140_observability.jp.md blob:0f9564e7ac8792652d41a5a0bfa0384f8468f9ca date:2026-12-02 progress:done -->
 # Observability
 
 > Primary perspective: function (Events, Observers, metrics, logs, profiling, and artifacts)
@@ -423,12 +423,12 @@ Evaluation Trace reads a specified lane through `$action_info skip_decision` and
 | Output | Producer | Update/flush boundary |
 |---|---|---|
 | `metrics.jsonl` | `JsonlBackend` | Appended per scalar/metadata record; finalized by explicit flush |
-| `config/*.txt` | `MetricsLogger` | Written per tag when Config is logged; Env uses `env.<Env name>.txt` |
-| `json/*.json` | `MetricsLogger` | Overwritten or created per step when JSON metadata is logged |
+| `config/*.txt` | `MetricsLogger` | Written per tag when Config is logged; Env uses `env.<Env name>.txt`. On write failure, logs one WARN per kind and tag per Run and continues the Run |
+| `json/*.json` | `MetricsLogger` | Overwritten or created per step when JSON metadata is logged. If the individual file write fails, logs one WARN per kind and tag per Run, continues writing to `metrics.jsonl`, and continues the Run |
 | `json/eval.[<tag>].session_cancelled.json` | `MetricsLogger` | Records the coordinates, elapsed time, and number of completed episodes when an evaluation session is cooperatively cancelled. Also appended to the Metrics master with `type=json` |
 | `videos/<tag>.mkv` | `VideoLogger` | The first frame sets the logger’s width and height. The logger closes at Run end. It omits subsequent frames with different dimensions and invalid images (0×0), and emits one WARN per tag per Run. The receiver of ffmpeg termination notification deletes wxProcess; if its owner releases it first, it deletes itself upon notification |
 | `images/<tag>/*.png` | `MetricsLogger` | Created per frame when `use_png_dump=true` |
-| `dot/**/*.dot` | `MetricsLogger` | Created per GraphViz event |
+| `dot/**/*.dot` | `MetricsLogger` | Created per GraphViz event. On write failure, logs one WARN per kind and tag per Run and continues the Run |
 | `dot/perception.structure.dot`, `dot/perception.detail.dot` | `DefaultDQNAgent`, `MetricsLogger` | Records the diagrams of the visualization Forwarder at construction. The detailed diagram includes each module's output specs, seed, and configuration values used |
 | `<run_name>.log` | `FileLogger` | Periodic timer, warnings and above, explicit flush |
 | `stdout.log` / `stderr.log` | `StandardStreamLogger` | Captured process standard streams; explicit flush/stop |

@@ -173,26 +173,36 @@ namespace anet::nn {
         std::vector<NetworkModuleExecutor*> default_calls_;
     };
 
+    /// 構築時に決まる bind の参照元。入力と branch が同名でも区別する。
+    struct NetworkBindFactor {
+        std::string key;
+        bool from_input;
+    };
+
+    using NetworkBindTerms = std::vector<std::vector<NetworkBindFactor>>;
+
+    NetworkBindTerms ResolveNetworkBindTerms(const std::vector<std::vector<std::string>>& terms, const TensorSpecMap& input_specs);
+
     /// DAGを構成する一本のノード.
     /// 入力を結合し、内部の直列パイプラインに流す。
     class NetworkBranch : public torch::nn::Module {
     public:
         NetworkBranch(
             std::string name,
-            std::vector<std::vector<std::string>> bind_terms,
+            NetworkBindTerms bind_terms,
             int64_t bind_concat_dim,
             std::shared_ptr<NetworkStruct> network_struct);
 
         /// 現在のTensorDictから必要な入力(bind)を拾って結合し、処理を実行して結果をDictに書き戻す
-        void Execute(anet::TensorDict& current_state, const NetworkForwardContext& context,
+        void Execute(const anet::TensorDict& inputs, anet::TensorDict& outputs, const NetworkForwardContext& context,
             const std::vector<NetworkModuleExecutor*>* calls = nullptr);
 
         const std::string& GetName() const { return name_; }
-        const std::vector<std::vector<std::string>>& GetBindTerms() const { return bind_terms_; }
+        const NetworkBindTerms& GetBindTerms() const { return bind_terms_; }
         std::shared_ptr<NetworkStruct> GetNetworkStruct() const { return network_struct_; }
     private:
         std::string name_;
-        std::vector<std::vector<std::string>> bind_terms_;
+        NetworkBindTerms bind_terms_;
         int64_t bind_concat_dim_ = 1;
         std::shared_ptr<NetworkStruct> network_struct_;
     };
@@ -224,7 +234,6 @@ namespace anet::nn {
             const anet::TensorSpecMap& specs, const std::vector<std::string>& raw_keys);
         /// フォーマット済みのTensorDictを生成して返す
         anet::TensorDict Format(const anet::TensorDict& raw_input) const;
-        bool HasInputKey(const std::string& key) const { return specs_.contains(key); }
     private:
         anet::TensorSpecMap specs_;
         std::set<std::string> raw_keys_; // 検索速度のため set に保持

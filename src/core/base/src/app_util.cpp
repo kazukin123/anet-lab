@@ -599,13 +599,13 @@ struct StandardStreamLogger::Impl {
         if (stdout_redirected_) {
             LOG::info() << "stdout redirected to " << stdout_log_path_.string();
         } else {
-            LOG::warn_once(stdout_log_path_.string()) << "Failed to redirect stdout to " << stdout_log_path_.string();
+            LOG::warn_once(PathToUtf8(stdout_log_path_)) << "Failed to redirect stdout to " << PathToUtf8(stdout_log_path_);
         }
 
         if (stderr_redirected_) {
             LOG::info() << "stderr redirected to " << stderr_log_path_.string();
         } else {
-            LOG::warn_once(stderr_log_path_.string()) << "Failed to redirect stderr to " << stderr_log_path_.string();
+            LOG::warn_once(PathToUtf8(stderr_log_path_)) << "Failed to redirect stderr to " << PathToUtf8(stderr_log_path_);
         }
     }
 

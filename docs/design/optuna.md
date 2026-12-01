@@ -145,7 +145,7 @@ DropMerge domain 固有:
 - `--budget`: `small` / `medium` の `cost_budget` preset。
 - `--cost-budget`: preset を使わず `cost_budget` を直接指定する。
 - `--cost-k`: `cost_tf` の `N*M^2` 項に掛ける係数。
-- `--nhead`: Transformer の attention head 数。
+- `--nhead`: Transformer の attention head 数。1 以上の整数を指定する。
 
 `dry-run` と `run-trial` は trial 1 件を固定 params で扱うため、固定 NN params を持つ。
 `dry-run` は `--trial-name`、`--trial-number`、`--seed` を持つ。
@@ -200,6 +200,7 @@ CLI で固定指定した NN params を 1 Optuna trial として multi-seed 実�
 - `--window-start`, `--window-end`: primary score を集計する `exp_step` window。絶対 step、負数相対 step、`80%` のような `exp_exit_step` 比率を指定できる。既定は `80%` から `100%`。
 
 `cost_tf > cost_budget` の場合、runner は起動せず Optuna trial は `PRUNED`、CLI は exit code `2` で終了する。
+固定した NN params と `--nhead` の組み合わせは trial を作る前に検査する。埋め込み次元が head 数で割り切れない場合は、trial を登録せず終了する。trial を作ったあとに想定外の例外が起きた場合も `FAIL` として登録し、CLI は exit code `2` で終了する。
 runner failure、metrics missing、primary score unavailable は `FAIL` として登録し、CLI は exit code `2` で終了する。
 
 ### `run-study`
@@ -239,7 +240,7 @@ grid mode は同一 params の duplicate PRUNED を作らないが、`cost_tf > 
 - `--duplicate-seed-stride`: `reseed` 時に `duplicate_index` ごとに seed へ足す値。既定は `100000`。
 - `--runner-exe`: `AnetRLRunner.exe` の path。既定は `apps/runner/bin/Release/AnetRLRunner.exe`。
 - `--budget`, `--cost-budget`, `--cost-k`: cost 制約。
-- `--exp-exit-step`, `--nhead`: trial config に入る共通設定。
+- `--exp-exit-step`, `--nhead`: trial config に入る共通設定。`--nhead` は 1 以上の整数を指定する。
 - `--cnn-channels`, `--res-blocks`, `--token-mode`, `--d-model`, `--transformer-layers`, `--ff-mult`, `--trunk-width`, `--head-width`: 指定した param だけ探索候補を 1 値に制限する。未指定 param は既定探索候補を使う。
 - backend deterministic や DropMergeEnv の `seed_mode` / `global_seed` は、生成 config ではなく `--extra-config` 側で管理する。
 - `--window-start`, `--window-end`: primary score 集計 window。絶対 step、負数相対 step、`80%` のような `exp_exit_step` 比率を指定できる。既定は `80%` から `100%`。

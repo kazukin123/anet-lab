@@ -215,7 +215,7 @@ Ape-XのAtari実験はεを学習中固定する。[Ape-X (2018/03), Section 4.1
 
 ### 2.2 実装レイヤー
 
-`DefaultDQNAgent`と`RainbowAgent`は、どちらも`AgentBase`と共通`rl::Learner`を実装する具象Agentである。`CreateLearner()`は外側のAgent自身を返し、外側が共有mutexや前後処理を管理したうえで、内側の`dqn::Learner`へ更新を委譲する。 両 Agent は `DqnComponentAssembler` を呼び、Head の初期化と射影は呼び出しごとに渡す。RND が有効な場合は primary と同じ時機に target と predictor の構造図を記録する。DefaultDQN の構築は `SelectHeadFactory`・`MakeNetworkInputSpec`・`RecordNetworkStructure`・`InitializeLearner` に分かれる。
+`DefaultDQNAgent`と`RainbowAgent`は、どちらも`AgentBase`と共通`rl::Learner`を実装する具象Agentである。`CreateLearner()`は外側のAgent自身を返し、外側が共有mutexや前後処理を管理したうえで、内側の`dqn::Learner`へ更新を委譲する。 両 Agent は `DqnComponentAssembler` を呼び、Head の初期化と射影は呼び出しごとに渡す。RND が有効な場合は primary と同じ時機に target と predictor の構造図を記録する。DefaultDQN は取り込み・可視化・Actor 用の Perception を作って出力 spec を照合し、`SelectHeadFactory` で Head を選ぶ。可視化用 Perception の出力 spec を Network の入力に使い、IQN の場合は `taus` を足す。`InitializeLearner` で Learner を作り、`RecordNetworkStructure` で構造図を記録する。[Network に渡す入力 spec](#24-actionpolicyとdqnactioninfo)、[Perception の構築と照合](135_forwarder_and_perception.jp.md#61-構築)を参照。
 
 DQNの共用部品は、学習、行動、Network、組み立て、共通の計算の5つに分かれる。両具象Agentはこれらを合成しており、`DefaultDQNAgent`または`RainbowAgent`が内側の`dqn::Learner`を継承する構造ではない。
 

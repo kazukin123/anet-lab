@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:25e92e8819a2611107a3e7fcd1f03ba64b7e1cc2 date:2026-12-01 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:97ea10f29f53356a908d19d7c6f3980d3b4a5fa6 date:2026-12-02 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -216,7 +216,7 @@ Ape-X's Atari experiments keep ε fixed during training. [Ape-X (2018/03), Secti
 
 ### 2.2 Implementation Layers
 
-`DefaultDQNAgent` and `RainbowAgent` both implement `AgentBase` and the shared `rl::Learner`. `CreateLearner()` returns the outer Agent itself, which manages shared mutexes and pre/post-processing before delegating updates to an inner `dqn::Learner`. Both Agents call `DqnComponentAssembler`, supplying Head initialization and projection on each call. When RND is enabled, the target and predictor structure diagrams are recorded at the same time as the primary one. DefaultDQN construction is split into `SelectHeadFactory`, `MakeNetworkInputSpec`, `RecordNetworkStructure`, and `InitializeLearner`.
+`DefaultDQNAgent` and `RainbowAgent` both implement `AgentBase` and the shared `rl::Learner`. `CreateLearner()` returns the outer Agent itself, which manages shared mutexes and pre/post-processing before delegating updates to an inner `dqn::Learner`. Both Agents call `DqnComponentAssembler`, supplying Head initialization and projection on each call. When RND is enabled, the target and predictor structure diagrams are recorded at the same time as the primary one. DefaultDQN creates the intake, visualization, and Actor Perception paths and checks their output specs, then selects the Head with `SelectHeadFactory`. It uses the visualization Perception output specs as Network inputs, adding `taus` for IQN. It creates the Learner with `InitializeLearner` and records the structure diagram with `RecordNetworkStructure`. See [Network input specs](#24-actionpolicy-and-dqnactioninfo) and [Perception construction and spec checks](135_forwarder_and_perception.en.md#3-defaultdqn-observation-processing).
 
 The shared DQN parts are divided into five roles: learning, action, Network, assembly, and shared computation. Both concrete Agents compose these components; neither inherits the inner `dqn::Learner`.
 

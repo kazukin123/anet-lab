@@ -1,4 +1,4 @@
-<!-- translated-from: 130_neural_networks.jp.md blob:67330909040c8603eb2215dc6864ca9fcdcf0d23 date:2026-11-28 progress:done -->
+<!-- translated-from: 130_neural_networks.jp.md blob:13b5645857915efe6018655d81373fdd515c20ec date:2026-12-02 progress:done -->
 # Neural Networks
 
 > Primary perspective: function (Networks and modules, with internal processing stages in chronological order)
@@ -60,7 +60,8 @@ If an input with a stack axis reaches a branch whose first module does not decla
 ### 2.3 Body and Head
 
 - Network Body executes the configured branch DAG and produces a feature TensorDict.
-- Network Head converts features into Agent-specific outputs, such as DQN Q values, quantiles, or ImageCls class logits.
+- Network Head converts features into Agent-specific outputs, such as DQN Q values, quantiles, ImageCls class logits, or PPO policy logits and values.
+- To obtain several outputs from one Network, use `CompositeHeadFactory` to combine Heads. Each child Head selects its Body output keys. See [Head composition](115_on_policy_learning.jp.md#4-headの合成).
 - `Network` combines Body and Head and exposes one `Forward(TensorDict)`.
 
 `Network::Forward` and prepared executors return the Head output together with the public features from `net.body.output`. Head output keys take precedence; Body Tensors are shallowly added only for keys not already present. Added features retain the Body dtype and gradient connection, independently of the FP32 conversion used when passing features to the Head. Precision of existing `q`, `q_dist`, and logits is unchanged. Callers detach features when passing them to a separate learning path.
@@ -120,6 +121,7 @@ net.branch.[merged].bind_concat_dim = -1
 | `NetworkModule` | Polymorphic NN module taking and returning a Tensor |
 | `NetworkModuleRepository` | Process registry resolving type names to NetworkModuleFactories |
 | `NetworkHeadFactory` | Constructs an Agent-specific Head from dummy features |
+| `CompositeHeadFactory` | Combines several Heads into one from their names, input keys, and factories |
 | `NetworkHead` | Converts Body features into Agent-specific outputs |
 | `Network` | Owns Body and Head and exposes forward, clone, hard/soft copy, and GraphViz |
 | `NetworkForwardExecutor` | Public executor retaining the Network lifetime and purpose-specific prepared calls |
@@ -146,7 +148,7 @@ net.branch.[merged].bind_concat_dim = -1
 | Category | Example types |
 |---|---|
 | Shape/routing | `Flatten`, `Permute`, `Reshape`, `StackMerge`, `Dropout` |
-| Activation | `ReLU`, `GELU`, `SiLU`, `Mish`, `LeakyReLU` |
+| Activation | `ReLU`, `GELU`, `SiLU`, `Mish`, `LeakyReLU`, `Tanh` |
 | Normalization/pooling | `GroupNorm`, `LayerNorm`, `LayerNorm2d`, `BatchNorm2d`, `GAP1D`, `GAP2D`, `MaxPool2d` |
 | Embedding | `CosineEmbedding`, `HybridSpatialEmbedder`, `SpatialEmbedder`, `SpatialPositionalEmbedding2D` |
 | Layer | `Linear`, `Conv1d`, `Conv2d`, `ResBlock`, `CNBlock`, `TransformerEncoder` |
@@ -353,7 +355,7 @@ There are three writers. After each branch executes, Body detaches and writes th
 
 The public forward entry places capture in Context. Body resets results at entry while retaining requests. At exit, any unwritten exact request or prefix request without a match fails fast with the request, reached branch, written keys, and available branch names. Head receives a Context without capture. A forward without capture creates no location strings and preserves the Actor numerical path.
 
-`Network::ForwardUpTo(input, branch_key, capture)` uses the default Context and formatted input to execute only the target branch's ancestor closure in the existing topological order, then returns that state. `ComputeDependencyClosure` centralizes closure computation. If a bind factor matches both an input-spec key and a branch name, dependency traversal stops at the input key, matching builder precedence. Unknown branches fail fast with the supplied name and the list from `GetBranchNames()`.
+`Network::ForwardUpTo(input, branch_key, capture)` uses the default Context and formatted input to execute only the target branch's ancestor closure in the existing topological order, then returns that state. `ComputeDependencyClosure` centralizes closure computation. If a bind factor matches both an input-spec key and a branch name, the builder records the input as the source. Full forward, partial forward (including dependency traversal), and the structure diagram use that source. Unknown branches fail fast with the supplied name and the list from `GetBranchNames()`.
 
 TransformerEncoder uses the public constant `kTransformerEncoderAttentionEntropyCaptureKey` (`TransformerEncoder/attention_entropy`). Only when requested, it passes each layer's attention inputs and effective Q/K weights to the pure `nn_util` function `ComputeAttentionEntropy`. The function performs projection, softmax, entropy, head/query/sample averaging, and normalization by `ln n` with autocast disabled, NoGrad, and FP32. Sequence lengths below 2 yield NaN. The Encoder writes one FP32 Tensor with one entry per layer and does not transport probability matrices. The SDPA training forward remains unchanged.
 
@@ -408,9 +410,11 @@ Main unit tests are in [nn_test.cpp](../../src/core/base/src/nn_test.cpp); DQN/I
 
 - [Framework Overview](010_framework_overview.en.md)
 - [Agents and Learning](110_agents_and_learning.en.md)
+- [Common components for policy-based learning](115_on_policy_learning.jp.md)
 - [Observability](140_observability.en.md)
 - [ReplayBuffer](150_replay_buffer.en.md)
 - [DQN Agents](200_dqn_agents.en.md)
+- [PPO Agents](230_ppo_agents.jp.md)
 - [Configuration Example: nn.txt](../../apps/runner/config/nn.txt)
 - [TensorDict Unification ADR](../adr/0002-tensordict-function-unify.md)
 - [SDPA ADR](../adr/0004-sdpa-attention-via-aten.md)

@@ -354,7 +354,7 @@ u/vはnamed bufferで、専用RNGによる初期化後に15回power iterationす
 
 capture は公開の forward の入口で Context に入り、Body の入口で結果だけを Reset し、要求を保持する。出口では完全一致要求が書かれていない場合、または接頭辞要求に1件も一致しない場合に、要求・到達branch・記入済み鍵・利用可能branch一覧を添えてfail-fastする。Head へ渡す Context には capture を入れない。capture を渡さない forward は位置文字列を生成せず、Actor の数値経路も維持する。
 
-`Network::ForwardUpTo(input, branch_key, capture)`は既定ContextでFormat済み入力と対象branchのancestor closureだけを既存のトポロジカル順で実行し、そのstateを返す。閉包は`ComputeDependencyClosure`で一元化する。bind factorがinput specにも同名branchにも存在する場合は、builderと同じくinput keyを優先して依存探索を終了する。未知branchは指定名と`GetBranchNames()`の一覧を含めてfail-fastする。
+`Network::ForwardUpTo(input, branch_key, capture)`は既定ContextでFormat済み入力と対象branchのancestor closureだけを既存のトポロジカル順で実行し、そのstateを返す。閉包は`ComputeDependencyClosure`で一元化する。bind factorがinput specにも同名branchにも存在する場合は、構築時に入力を参照元として記録する。通常のForward、部分Forwardの依存探索と実行、構造図はこの参照元を使う。未知branchは指定名と`GetBranchNames()`の一覧を含めてfail-fastする。
 
 TransformerEncoderは公開定数`kTransformerEncoderAttentionEntropyCaptureKey`（`TransformerEncoder/attention_entropy`）を使い、要求時だけ各層のattention入力と実効Q/K重みを`nn_util`の純関数`ComputeAttentionEntropy`へ渡す。関数内はautocast無効・NoGrad・FP32で射影、softmax、エントロピー、head・query・sample平均、`ln n`による正規化まで完結する。系列長2未満はNaN。Encoderは層数長のFP32 Tensorを1回書き、確率行列は搬送しない。SDPAの学習forwardは変更しない。
 

@@ -671,7 +671,7 @@ std::shared_ptr<anet::nn::Network> MakeParameterNormTestNetwork(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
         return std::make_shared<anet::nn::NetworkBranch>(
             name,
-            std::vector<std::vector<std::string>>{ { bind } },
+            anet::nn::NetworkBindTerms{ { { .key = bind, .from_input = bind == kObservationKey } } },
             1,
             structure);
     };
@@ -712,7 +712,7 @@ std::shared_ptr<anet::nn::Network> MakeDotTestNetwork(
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -757,7 +757,7 @@ std::shared_ptr<anet::nn::Network> MakeSoftCopyTestNetwork(float base, int64_t c
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -795,7 +795,7 @@ std::shared_ptr<anet::nn::Network> MakeBodyOnlyDotTestNetwork()
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -1045,14 +1045,14 @@ TEST_CASE("Network bind concat honors non-batch dimensions", "[nn][bind]")
     auto network_struct = std::make_shared<anet::nn::NetworkStruct>();
     anet::nn::NetworkBranch branch(
         "concat",
-        std::vector<std::vector<std::string>>{ { "a" }, { "b" } },
+        anet::nn::NetworkBindTerms{ { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } },
         -1,
         network_struct);
 
     anet::TensorDict state;
     state.Set("a", torch::tensor({ { 1.0f, 2.0f }, { 3.0f, 4.0f } }));
     state.Set("b", torch::tensor({ { 5.0f }, { 6.0f } }));
-    branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault());
+    branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault());
 
     CHECK(torch::equal(
         state.At("concat"),
@@ -1066,12 +1066,12 @@ TEST_CASE("Network bind enforces product and concat batch contracts", "[nn][bind
     SECTION("product factors must have matching batches")
     {
         anet::nn::NetworkBranch branch(
-            "fusion", { { "a", "b" } }, 1, network_struct);
+            "fusion", { { { .key = "a", .from_input = true }, { .key = "b", .from_input = true } } }, 1, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3 }));
         state.Set("b", torch::ones({ 3, 1, 3 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'fusion'")
             && Catch::Matchers::ContainsSubstring("factor 'a'")
             && Catch::Matchers::ContainsSubstring("factor 'b'")
@@ -1081,12 +1081,12 @@ TEST_CASE("Network bind enforces product and concat batch contracts", "[nn][bind
     SECTION("concat terms must have matching batches")
     {
         anet::nn::NetworkBranch branch(
-            "concat", { { "a" }, { "b" } }, 1, network_struct);
+            "concat", { { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } }, 1, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3 }));
         state.Set("b", torch::ones({ 3, 4 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'concat'")
             && Catch::Matchers::ContainsSubstring("batch size mismatch")
             && Catch::Matchers::ContainsSubstring("term_shapes="));
@@ -1099,12 +1099,12 @@ TEST_CASE("Network bind rejects batch and out-of-range concat dimensions", "[nn]
     for (const int64_t concat_dim : { int64_t{ 0 }, int64_t{ -2 }, int64_t{ 2 } }) {
         INFO("bind_concat_dim=" << concat_dim);
         anet::nn::NetworkBranch branch(
-            "concat", { { "a" }, { "b" } }, concat_dim, network_struct);
+            "concat", { { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } }, concat_dim, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3 }));
         state.Set("b", torch::ones({ 2, 4 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'concat'")
             && Catch::Matchers::ContainsSubstring("value=" + std::to_string(concat_dim))
             && Catch::Matchers::ContainsSubstring("rank=2")
@@ -1114,12 +1114,12 @@ TEST_CASE("Network bind rejects batch and out-of-range concat dimensions", "[nn]
     SECTION("feature concat requires a feature axis in every term")
     {
         anet::nn::NetworkBranch branch(
-            "concat", { { "a" }, { "b" } }, 2, network_struct);
+            "concat", { { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } }, 2, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3, 4 }));
         state.Set("b", torch::ones({ 2 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'concat'")
             && Catch::Matchers::ContainsSubstring("value=2")
             && Catch::Matchers::ContainsSubstring("term_rank=1")
@@ -1474,7 +1474,7 @@ std::shared_ptr<anet::nn::Network> MakeTraceTestNetwork()
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -3429,7 +3429,7 @@ TEST_CASE("Network parameter norm includes weight bias and normalization affine 
         std::make_shared<ParameterNormAffineTestModule>());
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "main_feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         std::make_shared<anet::nn::NetworkStruct>(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block }));
@@ -3462,7 +3462,7 @@ TEST_CASE("Network parameter norm returns CPU zeros when the network has no tens
     };
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "main_feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         std::make_shared<anet::nn::NetworkStruct>(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{}));
@@ -3535,7 +3535,7 @@ TEST_CASE("Network keeps IQN tau fusion and readout branches outside the feature
     };
     const auto make_parameter_branch = [](
         const std::string& name,
-        std::vector<std::vector<std::string>> bind_terms,
+        anet::nn::NetworkBindTerms bind_terms,
         const torch::Tensor& parameter) {
         auto block = std::make_shared<anet::nn::NetworkBlock>(
             name + "_block",
@@ -3546,17 +3546,17 @@ TEST_CASE("Network keeps IQN tau fusion and readout branches outside the feature
             name, std::move(bind_terms), 1, structure);
     };
     auto main_feature = make_parameter_branch(
-        "main_feature", { { "obs" } }, torch::tensor({ 3.0f, 4.0f }));
+        "main_feature", { { { .key = kObservationKey, .from_input = true } } }, torch::tensor({ 3.0f, 4.0f }));
     auto tau_embedding = make_parameter_branch(
-        "tau_embedding", { { "taus" } }, torch::tensor({ 6.0f, 8.0f }));
+        "tau_embedding", { { { .key = "taus", .from_input = true } } }, torch::tensor({ 6.0f, 8.0f }));
     auto fusion = std::make_shared<anet::nn::NetworkBranch>(
         "fusion",
-        std::vector<std::vector<std::string>>{ { "main_feature", "tau_embedding" } },
+        anet::nn::NetworkBindTerms{ { { .key = "main_feature", .from_input = false }, { .key = "tau_embedding", .from_input = false } } },
         1,
         std::make_shared<anet::nn::NetworkStruct>(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{}));
     auto value_stream = make_parameter_branch(
-        "value_stream", { { "fusion" } }, torch::tensor({ 12.0f }));
+        "value_stream", { { { .key = "fusion", .from_input = false } } }, torch::tensor({ 12.0f }));
     anet::nn::NetworkConfig config;
     config.output_keys["features"] = "value_stream";
     auto body = std::make_shared<anet::nn::NetworkBody>(
@@ -3642,16 +3642,40 @@ TEST_CASE("Network partial forward stops before IQN tau fusion without taus inpu
     CHECK_FALSE(state.Contains("fusion"));
 }
 
-TEST_CASE("Network partial forward gives input keys precedence over same-named branches", "[nn][partial_forward][plasticity]")
+TEST_CASE("Network branch without a bind keeps the device of the first state key", "[rfd0214][nn]")
+{
+    constexpr char kMetaInput[] = "z";
+    constexpr char kUnboundBranch[] = "unbound";
+    constexpr char kResultOutput[] = "result";
+    // 辞書順で先頭のキーが移る前後を、転送を伴わない Meta Tensor と CPU で区別する。
+    const auto source = std::make_shared<anet::nn::NetworkStruct>(
+        std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{});
+    const auto empty = std::make_shared<anet::nn::NetworkStruct>(
+        std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{});
+    const auto earlier = std::make_shared<anet::nn::NetworkBranch>(
+        "a", anet::nn::NetworkBindTerms{{{ .key = kMetaInput, .from_input = true }}}, 1, source);
+    const auto unbound = std::make_shared<anet::nn::NetworkBranch>(
+        kUnboundBranch, anet::nn::NetworkBindTerms{}, 1, empty);
+    anet::nn::NetworkBody body({earlier, unbound}, {}, {}, {{kResultOutput, kUnboundBranch}});
+    anet::TensorDict inputs;
+    inputs.Set("m", torch::zeros({1, 1}));
+    inputs.Set(kMetaInput, torch::empty({1, 1}, torch::TensorOptions().device(torch::kMeta)));
+    const auto result = body.Forward(inputs, anet::nn::NetworkForwardContext::GetDefault());
+    CHECK(result.At(kResultOutput).device().type() == torch::kMeta);
+}
+
+TEST_CASE("Network partial forward gives input keys precedence over same-named branches", "[rfd0214][nn][partial_forward][plasticity]")
 {
     EnsureNNInitialized();
+    constexpr char kAuxInput[] = "aux";
+    constexpr char kTargetBranch[] = "target";
 
     anet::ConfigData config_data;
-    config_data.Set("net.branch.[obs].bind", "aux");
+    config_data.Set("net.branch.[obs].bind", kAuxInput);
     config_data.Set("net.branch.[obs].structure", "");
-    config_data.Set("net.branch.[target].bind", "obs");
+    config_data.Set("net.branch.[target].bind", kObservationKey);
     config_data.Set("net.branch.[target].structure", "");
-    config_data.Set("net.body.output.[features]", "target");
+    config_data.Set("net.body.output.[features]", kTargetBranch);
     const anet::TensorSpec spec{
         .type = anet::SpaceType::Vector,
         .shape = { 2 },
@@ -3659,17 +3683,25 @@ TEST_CASE("Network partial forward gives input keys precedence over same-named b
     };
     auto network = anet::nn::NetworkBuilder::BuildNetwork(
         anet::nn::NetworkConfig(config_data),
-        anet::TensorSpecMap{ { "obs", spec }, { "aux", spec } },
+        anet::TensorSpecMap{ { kObservationKey, spec }, { kAuxInput, spec } },
         nullptr,
         0,
         torch::Device(torch::kCPU));
 
     anet::TensorDict input;
-    input.Set("obs", torch::tensor({ { 1.0f, 2.0f } }));
-    input.Set("aux", torch::tensor({ { 9.0f, 9.0f } }));
-    const auto state = network->ForwardUpTo(input, "target");
+    input.Set(kObservationKey, torch::tensor({ { 1.0f, 2.0f } }));
+    input.Set(kAuxInput, torch::tensor({ { 9.0f, 9.0f } }));
+    const auto state = network->ForwardUpTo(input, kTargetBranch);
 
-    CHECK(torch::equal(state.At("target"), input.At("obs")));
+    CHECK(torch::equal(state.At(kTargetBranch), input.At(kObservationKey)));
+    anet::ForwardCapture capture({std::string(anet::nn::kNnTracePrefix)});
+    const auto output = network->Forward(input, &capture);
+    CHECK(torch::equal(output.At(kFeaturesOutput), input.At(kObservationKey)));
+    CHECK(torch::equal(capture.Get("nn_trace/target/00_Input"), input.At(kObservationKey)));
+    const auto dot = network->MakeGraphViz(anet::nn::NetworkGraphVizConfig{})->ToDotString();
+    CHECK(dot.find(R"("input_obs" -> "branch_target")") != std::string::npos);
+    CHECK(dot.find(R"("input_aux" -> "branch_obs")") != std::string::npos);
+    CHECK(dot.find(R"("branch_obs" -> "branch_target")") == std::string::npos);
     CHECK_THROWS_WITH(network->ForwardUpTo(input, "missing"),
         Catch::Matchers::ContainsSubstring("available_branches"));
 }
@@ -4356,7 +4388,7 @@ TEST_CASE("Concrete modules consume independent forward settings through existin
     auto structure = std::make_shared<anet::nn::NetworkStruct>(
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ ordinary, configured });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
-        "feature", std::vector<std::vector<std::string>>{ { "obs" } }, 1, structure);
+        "feature", anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } }, 1, structure);
     const anet::TensorSpec spec{ .type = anet::SpaceType::Vector, .shape = { 2 }, .dtype = torch::kFloat32 };
     const anet::TensorSpecMap specs{ { "obs", spec } };
     anet::nn::NetworkConfig network_config;
@@ -5216,7 +5248,7 @@ TEST_CASE("Prepared forward interprets concrete settings once and owns network l
     auto structure = std::make_shared<anet::nn::NetworkStruct>(
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{block});
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
-        "feature", std::vector<std::vector<std::string>>{{"obs"}}, 1, structure);
+        "feature", anet::nn::NetworkBindTerms{{{ .key = kObservationKey, .from_input = true }}}, 1, structure);
     const anet::TensorSpecMap specs{{"obs", {.type=anet::SpaceType::Vector, .shape={2}, .dtype=torch::kFloat32}}};
     anet::nn::NetworkConfig structure_config;
     structure_config.output_keys["features"] = "feature";
@@ -5390,7 +5422,7 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
     auto head = std::make_shared<CountingHead>();
     auto block = std::make_shared<anet::nn::NetworkBlock>("count", module);
     auto structure = std::make_shared<anet::nn::NetworkStruct>(std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{block});
-    auto branch = std::make_shared<anet::nn::NetworkBranch>("feature", std::vector<std::vector<std::string>>{{"obs"}}, 1, structure);
+    auto branch = std::make_shared<anet::nn::NetworkBranch>("feature", anet::nn::NetworkBindTerms{{{ .key = kObservationKey, .from_input = true }}}, 1, structure);
     const anet::TensorSpecMap specs{{"obs", {.type=anet::SpaceType::Vector, .shape={2}, .dtype=torch::kFloat32}}};
     anet::nn::NetworkConfig config;
     config.output_keys["features"] = "feature";
@@ -5698,12 +5730,12 @@ TEST_CASE("Network feature-last concat broadcasts missing intermediate axes", "[
     const auto high = torch::arange(2 * count * 4, torch::kFloat32).reshape({2, count, 4});
     auto low = torch::arange(10, torch::kFloat32).reshape({2, 5}).clone();
     low.set_requires_grad(true);
-    std::vector<std::vector<std::string>> terms{{"high"}, {"low"}};
+    anet::nn::NetworkBindTerms terms{{{ .key = "high", .from_input = true }}, {{ .key = "low", .from_input = true }}};
     if (reverse) std::reverse(terms.begin(), terms.end());
     anet::nn::NetworkBranch branch("joined", terms, -1, std::make_shared<anet::nn::NetworkStruct>());
     anet::TensorDict state{{"high", high}, {"low", low}};
     // どちらの項順でもfeature以外の軸とbatchを保つ。
-    branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault());
+    branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault());
     const auto repeated = low.unsqueeze(1).expand({2, count, 5});
     const auto expected = reverse ? torch::cat({repeated, high}, -1) : torch::cat({high, repeated}, -1);
     CHECK(torch::equal(state.At("joined"), expected));
@@ -5711,7 +5743,7 @@ TEST_CASE("Network feature-last concat broadcasts missing intermediate axes", "[
     CHECK(torch::equal(low.grad(), torch::full_like(low, static_cast<double>(count))));
     // rank補完でbatchの食い違いを隠さない。
     state.Set("low", torch::ones({3, 5}));
-    CHECK_THROWS_WITH(branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+    CHECK_THROWS_WITH(branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
         Catch::Matchers::ContainsSubstring("batch size mismatch"));
 }
 

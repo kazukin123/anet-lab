@@ -11,8 +11,9 @@ namespace anet {
 
     // ----- trim -----
     inline std::string TrimCopy(const std::string & s) {
-        auto begin = std::find_if_not(s.begin(), s.end(), ::isspace);
-        auto end = std::find_if_not(s.rbegin(), s.rend(), ::isspace).base();
+        const auto is_space = [](unsigned char byte) { return std::isspace(byte) != 0; };
+        auto begin = std::find_if_not(s.begin(), s.end(), is_space);
+        auto end = std::find_if_not(s.rbegin(), s.rend(), is_space).base();
         if (begin >= end) return "";
         return std::string(begin, end);
     }

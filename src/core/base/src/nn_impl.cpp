@@ -1253,9 +1253,22 @@ anet::TensorDict NetworkBoundaryPreprocessor::Format(const anet::TensorDict& raw
 // NetworkBranch
 // ======================================================
 
+NetworkBindTerms anet::nn::ResolveNetworkBindTerms(
+    const std::vector<std::vector<std::string>>& terms, const TensorSpecMap& input_specs)
+{
+    NetworkBindTerms bindings;
+    for (const auto& term : terms) {
+        auto& resolved = bindings.emplace_back();
+        for (const auto& key : term) {
+            resolved.push_back({ .key = key, .from_input = input_specs.contains(key) });
+        }
+    }
+    return bindings;
+}
+
 NetworkBranch::NetworkBranch(
     std::string name,
-    std::vector<std::vector<std::string>> bind_terms,
+    NetworkBindTerms bind_terms,
     int64_t bind_concat_dim,
     std::shared_ptr<NetworkStruct> network_struct)
     : name_(std::move(name))
@@ -1269,13 +1282,17 @@ NetworkBranch::NetworkBranch(
     register_module("network_struct", network_struct_);
 }
 
-void NetworkBranch::Execute(anet::TensorDict& current_state, const NetworkForwardContext& context,
+void NetworkBranch::Execute(const anet::TensorDict& inputs, anet::TensorDict& outputs, const NetworkForwardContext& context,
     const std::vector<NetworkModuleExecutor*>* calls)
 {
     torch::Tensor block_input;
 
     if (bind_terms_.empty()) {
-        block_input = torch::empty({ 0 }, current_state.device());
+        // 従来の統合状態と同じく、辞書順で先頭のキーにある Tensor の device を使う。
+        // 同じキーにはすでに実行した branch の出力が入っていた。
+        const bool first_is_input = outputs.empty()
+            || (!inputs.empty() && inputs.begin()->first < outputs.begin()->first);
+        block_input = torch::empty({ 0 }, first_is_input ? inputs.device() : outputs.device());
     } else {
         std::vector<torch::Tensor> term_values;
         term_values.reserve(bind_terms_.size());
@@ -1285,8 +1302,8 @@ void NetworkBranch::Execute(anet::TensorDict& current_state, const NetworkForwar
         for (const auto& term : bind_terms_) {
             torch::Tensor term_value;
             std::string accumulated_factor;
-            for (const auto& factor : term) {
-                auto factor_value = current_state.Get(factor);
+            for (const auto& [factor, from_input] : term) {
+                auto factor_value = (from_input ? inputs : outputs).Get(factor);
                 if (!factor_value.has_value()) {
                     ANET_SYSTEM_ERROR(
                         "NetworkBranch '" << name_ << "' failed to execute: Input key '"
@@ -1385,7 +1402,7 @@ void NetworkBranch::Execute(anet::TensorDict& current_state, const NetworkForwar
 
     const auto branch_context = context.HasCapture() ? context.WithCaptureBranch(name_) : context;
     torch::Tensor output = network_struct_->Forward(block_input, branch_context, calls);
-    current_state.Set(name_, output);
+    outputs.Set(name_, output);
 }
 
 
@@ -1417,12 +1434,13 @@ anet::TensorDict NetworkBody::Forward(
     // 前回値を破棄してから、要求を同じContext経路で各moduleへ届ける。
     auto* capture = context.GetCapture();
     if (capture) capture->Reset();
-    auto state = preprocessor_.Format(input);
+    auto inputs = preprocessor_.Format(input);
+    anet::TensorDict outputs;
     for (size_t index = 0; index < branches_.size(); ++index) {
         const auto& branch = branches_[index];
-        branch->Execute(state, context, calls ? &(*calls)[index] : nullptr);
+        branch->Execute(inputs, outputs, context, calls ? &(*calls)[index] : nullptr);
         if (capture && capture->Wants(branch->GetName())) {
-            capture->Add(branch->GetName(), state.At(branch->GetName()).detach());
+            capture->Add(branch->GetName(), outputs.At(branch->GetName()).detach());
         }
     }
     if (capture) {
@@ -1433,7 +1451,9 @@ anet::TensorDict NetworkBody::Forward(
     // 指定されたマッピングに従って Head用の TensorDict を構築
     anet::TensorDict out;
     for (const auto& [head_key, branch_key] : output_keys_) {
-        if (auto t = state.Get(branch_key)) {
+        auto t = outputs.Get(branch_key);
+        if (!t) t = inputs.Get(branch_key);
+        if (t) {
             out.Set(head_key, *t);
         } else {
             ANET_SYSTEM_ERROR("NetworkBody output mapping failed: branch '" << branch_key << "' not found in DAG state.");
@@ -1451,16 +1471,18 @@ anet::TensorDict NetworkBody::ForwardUpTo(const anet::TensorDict& input, const N
     auto* capture = context.GetCapture();
     if (capture) capture->Reset();
     const auto required_branches = ComputeDependencyClosure(branch_key);
-    auto state = preprocessor_.Format(input);
+    auto inputs = preprocessor_.Format(input);
+    anet::TensorDict outputs;
     for (const auto& branch : branches_) {
         if (!required_branches.contains(branch->GetName())) continue;
-        branch->Execute(state, context);
+        branch->Execute(inputs, outputs, context);
         if (capture && capture->Wants(branch->GetName())) {
-            capture->Add(branch->GetName(), state.At(branch->GetName()).detach());
+            capture->Add(branch->GetName(), outputs.At(branch->GetName()).detach());
         }
     }
     if (capture) ValidateForwardCapture(*capture, GetBranchNames(), branch_key);
-    return state;
+    for (const auto& [key, value] : outputs) inputs.Set(key, value);
+    return inputs;
 }
 
 std::set<std::string> NetworkBody::ComputeDependencyClosure(const std::string& branch_key) const
@@ -1490,8 +1512,7 @@ std::set<std::string> NetworkBody::ComputeDependencyClosure(const std::string& b
         const auto& branch = branches_by_name.at(name);
         for (const auto& term : branch->GetBindTerms()) {
             for (const auto& factor : term) {
-                if (preprocessor_.HasInputKey(factor)) continue;
-                if (branches_by_name.contains(factor)) add_dependencies(factor);
+                if (!factor.from_input) add_dependencies(factor.key);
             }
         }
     };
@@ -1715,8 +1736,9 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
         const auto effective_profiles = MergeConfigProfileConfig(config.config_profiles, b_cfg.config_profiles);
         auto engine = NetworkStructBuilder::Build(
             config, b_cfg.structure_str, effective_profiles, random_source, b_name);
+        auto bindings = ResolveNetworkBindTerms(b_cfg.bind_terms, input_specs);
         all_branches[b_name] = std::make_shared<NetworkBranch>(
-            b_name, b_cfg.bind_terms, b_cfg.bind_concat_dim, engine);
+            b_name, std::move(bindings), b_cfg.bind_concat_dim, engine);
         in_degree[b_name] = 0;
 
         for (const auto& rk : b_cfg.raw_keys) {
@@ -1727,12 +1749,12 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
     // 依存関係（エッジ）の構築
     for (const auto& [b_name, b_cfg] : config.branches) {
         const auto& blocks = all_branches.at(b_name)->GetNetworkStruct()->GetBlocks();
-        for (const auto& term : b_cfg.bind_terms) {
-            for (const auto& bind_key : term) {
-                if (const auto input = input_specs.find(bind_key); input != input_specs.end()) {
+        for (const auto& term : all_branches.at(b_name)->GetBindTerms()) {
+            for (const auto& [bind_key, from_input] : term) {
+                if (from_input) {
                     // Envからの入力（依存なし）
                     bound_input_keys.insert(bind_key);
-                    const auto& spec = input->second;
+                    const auto& spec = input_specs.at(bind_key);
                     const bool folds_stack_axis = spec.type == SpaceType::Grid && spec.IsDiscrete()
                         && std::ranges::find(all_raw_keys, bind_key) == all_raw_keys.end();
                     if (spec.has_stack_axis && !folds_stack_axis && !blocks.empty()
@@ -2237,15 +2259,9 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
 
         for (const auto& bind_term : branch->GetBindTerms()) {
             for (const auto& bind_factor : bind_term) {
-                auto input_it = input_nodes.find(bind_factor);
-                auto branch_it = branch_output_nodes.find(bind_factor);
-                if (input_it != input_nodes.end()) {
-                    auto& edge = tree->AddEdge(input_it->second, branch_id);
-                    edge.label.SetText(bind_factor);
-                } else if (branch_it != branch_output_nodes.end()) {
-                    auto& edge = tree->AddEdge(branch_it->second, branch_id);
-                    edge.label.SetText(bind_factor);
-                }
+                const auto& nodes = bind_factor.from_input ? input_nodes : branch_output_nodes;
+                auto& edge = tree->AddEdge(nodes.at(bind_factor.key), branch_id);
+                edge.label.SetText(bind_factor.key);
             }
         }
 

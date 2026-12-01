@@ -422,12 +422,12 @@ Evaluation Trace は `$action_info skip_decision` と `$action_info skip_length`
 | 出力 | 生成主体 | 更新・flush境界 |
 |---|---|---|
 | `metrics.jsonl` | `JsonlBackend` | scalar/metadataごとに追記し、明示flushで確定 |
-| `config/*.txt` | `MetricsLogger` | ConfigをLogした時点でtag別に書出し。Envは`env.<Env name>.txt` |
-| `json/*.json` | `MetricsLogger` | JSON metadataをLogした時点で上書きまたはstep別生成 |
+| `config/*.txt` | `MetricsLogger` | ConfigをLogした時点でtag別に書出し。Envは`env.<Env name>.txt`。書き込みに失敗した場合は種類とtagごとにRunで1回WARNを出し、Runを続ける |
+| `json/*.json` | `MetricsLogger` | JSON metadataをLogした時点で上書きまたはstep別生成。個別ファイルへの書き込みに失敗した場合は種類とtagごとにRunで1回WARNを出し、`metrics.jsonl`への出力とRunを続ける |
 | `json/eval.[<tag>].session_cancelled.json` | `MetricsLogger` | 評価セッションの協調キャンセル時に座標、経過時間、完了episode数を記録。Metrics masterにも`type=json`で追記 |
 | `videos/<tag>.mkv` | `VideoLogger` | 最初のframeの幅と高さでloggerを作り、Run終了時にclose。以降、幅か高さが違う画像と無効な画像（0x0）は動画から除き、tagごとにRunで1回WARNする。ffmpegの終了通知を受けた側がwxProcessをdeleteする（所有者が先に手放せば通知時に自己削除） |
 | `images/<tag>/*.png` | `MetricsLogger` | `use_png_dump=true`時にframeごとに生成 |
-| `dot/**/*.dot` | `MetricsLogger` | GraphViz eventごとに生成 |
+| `dot/**/*.dot` | `MetricsLogger` | GraphViz eventごとに生成。書き込みに失敗した場合は種類とtagごとにRunで1回WARNを出し、Runを続ける |
 | `dot/perception.structure.dot`、`dot/perception.detail.dot` | `DefaultDQNAgent`、`MetricsLogger` | 構築時に可視化用 Forwarder の図を記録。詳細図には各部品の出力 spec、seed、使用した設定値を含む |
 | `<run_name>.log` | `FileLogger` | periodic timer、warning以上、明示flush |
 | `stdout.log` / `stderr.log` | `StandardStreamLogger` | process標準streamをcaptureし、明示flush/停止 |

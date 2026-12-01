@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "anet/tensor_util.hpp"
+#include "anet/str_util.hpp"
 #include "anet/init.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/agent.hpp"
@@ -206,6 +207,16 @@ TEST_CASE("BackendConfig rejects invalid cuda_launch_blocking values", "[backend
         CHECK(ContainsText(message, "debug"));
         CHECK(ContainsText(message, "expected on, off, inherit"));
     }
+}
+
+TEST_CASE("TrimCopy preserves UTF-8 device names", "[rfd0214][device]")
+{
+    CHECK(anet::TrimCopy("  日本語  ") == "日本語");
+    CHECK(anet::TrimCopy("日本語") == "日本語");
+    CHECK(anet::TrimCopy("").empty());
+    CHECK(anet::TrimCopy(" \t\r\n").empty());
+    CHECK_THROWS_WITH(anet::ParseDevice(" 日本語 ", "agent.device"),
+        Catch::Matchers::ContainsSubstring("Invalid agent.device='"));
 }
 
 TEST_CASE("RFD0070 parses device specifications and preserves current CUDA index", "[device][rfd0070]")

@@ -270,6 +270,8 @@ HTTP応答とbrowser DataCacheはこの世代を突き合わせ、古い世代�
 | `MetricsService` | LoadingThreadのlifecycle、metrics body/header検証、coordinator実行、snapshot lease取得、HTTP error変換を担う |
 | `MetricsViewerController` | Run、metrics、priority、設定、範囲統計のREST APIを公開する |
 | `RunConfigService` / `ConfigTextReader` | 作業セットを固定してRunの設定TXTを開き、フレームワークの行規則で読み取ってRunごとの結果を返す |
+| `ScalarStatsAccumulator` | 取り込みと範囲集計で、件数・平均・偏差の平方和・最小値・最大値・最後の値を同じ順序で更新する |
+| `LodExtremeOrder` | LOD の保存と表示範囲の集約で、同じ極値が複数あるときは序数が最も小さい点を選ぶ |
 | `RangeStatsQuery` | 同じread snapshot内のL0の序数区間を走査し、範囲統計を計算する |
 | `WorkspaceController` | workspace一覧・切替APIを公開し、同Controllerの不正JSONだけを400 `invalid_request`へ変換する |
 | `TagSetStore` | タグセットの起動時検証・初期値の複製・メモリ上の一覧・直列化したファイル更新を所有する |

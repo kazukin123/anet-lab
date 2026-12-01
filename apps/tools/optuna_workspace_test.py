@@ -34,7 +34,75 @@ def run_partial_seed_study(root):
                       "--cost-budget", "1e20", "--heartbeat-interval-sec", "0"])
 
 
+def exercise_fixed_trial(root, failure):
+    workspace = Path(root) / "data/workspaces/fixed"
+    args = ["run-trial", "--repo-root", root, "--workspace", "fixed",
+            "--study-name", "fixedStudy", "--seeds", "17", "--cost-budget", "1e20"]
+    config = workspace / "config/_main.txt"
+    config.parent.mkdir(parents=True)
+    config.write_text("$include <DropMerge.txt>\n", encoding="utf-8")
+
+    def run_seed(args, ctx):
+        step = optuna_common.resolve_score_window(args).end
+        rows = [{"type": "scalar", "tag": tag, "step": step, "value": 3.5} for tag in subject.PRIMARY_TAGS]
+        (Path(ctx.run_dir) / "metrics.jsonl").write_text(
+            "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        return 0
+
+    errors = io.StringIO()
+    with mock.patch.object(optuna_common, "run_runner", side_effect=run_seed), contextlib.redirect_stderr(errors):
+        # 試行を作る前に不正な引数を拒否し、既存の診断を保つ。
+        if failure in ("0", "-1", "7", "abc"):
+            try:
+                result = subject.main(args + ["--nhead", failure])
+            except SystemExit as exc:
+                result = exc.code
+            assert result == 2, result
+            if failure == "7":
+                assert "d_model must be divisible by nhead" in errors.getvalue(), errors.getvalue()
+            if failure == "abc":
+                assert "invalid int value: 'abc'" in errors.getvalue(), errors.getvalue()
+            db = workspace / "optuna/optuna.db"
+            if db.exists():
+                studies = optuna.get_all_study_summaries(storage=f"sqlite:///{db.as_posix()}")
+                assert all(study.n_trials == 0 for study in studies), studies
+            return
+
+        # 試行作成後の異なる位置で例外を起こし、DB と診断の両方を調べる。
+        if failure == "stdout":
+            class FailingOutput(io.StringIO):
+                def write(self, value):
+                    if '"multiseed_summary_path"' in value and '"optuna_trial_number"' in value:
+                        raise OSError("injected stdout")
+                    return super().write(value)
+
+            with contextlib.redirect_stdout(FailingOutput()):
+                assert subject.main(args) == 2
+        else:
+            owner = subject.DropMergeDomain if failure in ("suggest_params", "render_config") else subject.RUNTIME
+            with mock.patch.object(owner, failure, side_effect=RuntimeError("injected " + failure)):
+                assert subject.main(args) == 2
+        storage = f"sqlite:///{(workspace / 'optuna/optuna.db').as_posix()}"
+        study = optuna.load_study(study_name="fixedStudy", storage=storage)
+        failed, = study.trials
+        assert failed.state == optuna.trial.TrialState.FAIL
+        assert failed.user_attrs["failure_message"] == "injected " + failure
+        assert "injected " + failure in errors.getvalue()
+        assert "trial-unexpected-error" in (workspace / "optuna/harness.log").read_text(encoding="utf-8")
+        # 失敗した試行を残したまま、同じ設定で再実行できる。
+        assert subject.main(args) == 0
+        assert [t.state for t in study.trials] == [optuna.trial.TrialState.FAIL, optuna.trial.TrialState.COMPLETE]
+
+
 class OptunaWorkspaceTest(unittest.TestCase):
+    def test_fixed_trial_validation_and_unexpected_failures(self):
+        for failure in ("0", "-1", "7", "abc", "suggest_params", "render_config", "write_multiseed_summary_files", "stdout"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as root:
+                result = subprocess.run([sys.executable, "-c",
+                    "import optuna_workspace_test as t, sys; t.exercise_fixed_trial(*sys.argv[1:])",
+                    root, failure], cwd=Path(__file__).parent, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_dry_run_writes_workspace_config_under_workspace_runs(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             repo_root = Path(temp_dir)
