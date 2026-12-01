@@ -37,8 +37,8 @@ description: Audit one lens and one scope of anet-lab, record findings as one is
 ## 範囲(scope)の決め方
 
 1. 引数があればそれを使う。
-2. 無ければ `reports/registry/rotation.json` を読む。`next_lens` を観点にし、`scopes` のうちその観点の `last_seen` が最も古いもの(未実施が最優先、同点なら churn90 合計が大きい方)を選ぶ。コード観点(refactor、defect、architecture、test-gap)は `kind: code` の scope、drift は `kind: doc`、backlog と process は scope を持たず全体を見る。
-3. 実行後、該当 scope の `last_seen[<lens>]` を今日にし、`next_lens` を次に進める。順は refactor → defect → architecture → drift → test-gap → backlog → process → refactor。
+2. 無ければ `reports/registry/rotation.json` を読む。`next_lens` を観点にし、その観点の候補のうち `last_seen` が最も古いもの(未実施が最優先、同点なら churn90 合計が大きい方)を選ぶ。コード観点(refactor、defect、architecture、test-gap)の候補は、`kind: code` の scope と、`reports/tools/categories.json` の `categories` の key である。drift の候補は、`kind: doc` の scope と、`docs/design/` の 1xx・2xx の `.jp.md` と、`CONTEXT.md` である。`scopes` に無い候補は未実施として扱う。カテゴリや設計文書を足したときに、`rotation.json` へ登録しなくても巡回に入るようにするためである。backlog と process は scope を持たず全体を見る。
+3. 実行後、該当 scope の `last_seen[<lens>]` を今日にし、`next_lens` を次に進める。順は refactor → defect → architecture → drift → test-gap → backlog → process → refactor。選んだ範囲が `scopes` に無く、2 の候補（`categories.json` の key、1xx・2xx の設計文書の `.jp.md`、`CONTEXT.md`）に当たるときは、日付を書く前に scope を足す。`kind` は、`categories.json` の key なら `code`、設計文書と `CONTEXT.md` なら `doc` にする。引数で受けた範囲が `scopes` にも 2 の候補にも無いとき（1xx・2xx の外の文書、ファイルのパスなど）は、scope を足さず、日付も書かない（`next_lens` は進める）。
 
 ## 手順
 
@@ -48,7 +48,7 @@ description: Audit one lens and one scope of anet-lab, record findings as one is
 4. 新しい指摘は `anet-create-issue` の「分け方」で既存との重複を判定し、同じなら追記し、違えば起票する。phase は監査。type は defect→不具合、drift→不整合、refactor・architecture・test-gap→リファクタリング、process→機能改善、backlog→調査。kind は、process はハーネス、直すのが文書だけと見立てた指摘は文書、ほかはコード。area は範囲に当たる `categories.json` の key の並びとする。domain は `anet-create-issue` の「各項目の書き方」のとおりに選ぶ（process はハーネスなので開発）。
 5. 新規は max 以内（既定 8 件）で、WSJF の大きいものから記録する。WSJF の 4 つの値と priority の置き方、本文の構成は `anet-create-issue` に従う。
 6. repo の `.venv` から `reports/tools/wiki_support.py maps` を実行して INDEX とトピック別まとめの課題区画を再生成する。入力の不備で失敗したら成功扱いしない。
-7. `rotation.json` の該当 scope の日付と次の観点を更新する。
+7. `rotation.json` の該当 scope の日付と次の観点を更新する。scope を足すか、足すときの `kind` は、「範囲(scope)の決め方」の 3 による。
 8. 観点・範囲、読んだトピック別まとめ、AI の判定別の再検証件数、新規 issue の ID と WSJF、上位 3 件の要旨、次の観点と範囲を報告する。refactor・architecture は、不採用の形を根拠なく候補にした件数と、変えるときの条件を引いた件数も示す。
 
 ## issue の品質基準
