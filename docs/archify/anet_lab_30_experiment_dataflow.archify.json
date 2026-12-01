@@ -250,7 +250,7 @@
       "title": "device・process・観測の加工",
       "items": [
         "Env の State・Experience と ReplayBuffer は CPU。Actor と Learner が device へ移し、Viewer・bridge・inspect_run は別 process でファイルを読む",
-        "取り込みは統計を更新して Frame をそのまま渡し、Actor は lane の履歴、Learner は Sample の束から Perception を作る"
+        "DefaultDQN は設定に応じて通常の Replay と上位エピソードの Replay を混合し、Learner に同じ形式の束を渡す。"
       ]
     },
     {

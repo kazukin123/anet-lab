@@ -110,7 +110,7 @@
       "lane": "app",
       "col": 5,
       "type": "backend",
-      "label": "終了と排水",
+      "label": "終了処理",
       "sublabel": "OnClose・OnExit"
     },
     {
@@ -204,7 +204,7 @@
       "dot": "emerald",
       "title": "反復と評価",
       "items": [
-        "DoUpdateFrame(1) を COMPLETED まで繰り返す。Pause は step の境目で効く",
+        "RunnerThread が DoUpdateFrame(1) を呼び、Serial と Pipeline は別々の DoStep で反復する。",
         "interval>0 の評価タグだけが LearnEvent で発火し、offset と warmup_count で発火を遅らせる"
       ]
     },
@@ -212,7 +212,7 @@
       "dot": "rose",
       "title": "終了と分析",
       "items": [
-        "Close は agent_close.anet を保存して排水し、ログを閉じる。worker の例外は exit code 1",
+        "Close は agent_close.anet を保存して処理の完了を待ち、ログを閉じる。worker の例外は exit code 1",
         "Viewer は Graphs と Config のタブで、scalar・範囲の統計・設定の差を Run ごとに並べる"
       ]
     }

@@ -5528,8 +5528,7 @@
           <h3>代表経路</h3>
         </div>
         <ul>
-          <li>&bull; SerialTrainRunner と DefaultDQNAgent の経路。Pipeline は学習を LearnThread へ 1 step 遅らせる</li>
-          <li>&bull; Forwarder は用途ごとに別の実体。報酬は scale と内的報酬を加えて渡す</li>
+          <li>&bull; DQN の直列更新を示す。Pipeline は学習を別スレッドに渡す。</li>
         </ul>
       </div>
 
@@ -5539,9 +5538,7 @@
           <h3>条件つきの呼び出し</h3>
         </div>
         <ul>
-          <li>&bull; EpisodeEndEvent は終端時、LearnEvent は結果が 1 件以上の時だけ</li>
-          <li>&bull; Sample は CanUpdate が真で update credit が残る間だけ</li>
-          <li>&bull; 強制行動は MakeAction の入力で渡す</li>
+          <li>&bull; Sample は更新可能で credit がある時だけ。PPO は rollout から GAE を計算する。</li>
         </ul>
       </div>
 
@@ -5551,8 +5548,7 @@
           <h3>通知の先</h3>
         </div>
         <ul>
-          <li>&bull; OnLearn で EpisodeEvalObserver が評価の発火を判定する</li>
-          <li>&bull; MetricsLog*Observer が値を読み、MetricsLogger が metrics.jsonl に追記する</li>
+          <li>&bull; EpisodeEvalObserver は評価時期を判定し、ログ用 Observer はメトリクスを記録する。</li>
         </ul>
       </div>
     </div>

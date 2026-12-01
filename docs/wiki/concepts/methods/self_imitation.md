@@ -22,6 +22,8 @@ padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上�
 
 ### anet の知見
 
+- 上位エピソードの行に対し、SAIL項は通常の目標を変え、margin 損失は記憶に残った行動と他の行動の Q の差に働く。両方を指定できるよう、設定を関心ごとに分けることが決まった（出典: [ADR 0102](../../../adr/0102-top-episode-row-losses-are-configured-per-concern.md)、決定とその影響）。
+
 - 見積もり（Run では未確認）: RFD0201 の既定（更新のバッチ 256 行のうち 32 行を、上位エピソード記憶から一様に引く）を Montezuma の n-step 10 の構成（replay ratio 4、バッチ 256、Replay 2,097,152 遷移・128 lane）に当てると、Replay の遷移は Replay にいる間に平均 3.5 回（上位エピソード記憶なしなら 4 回）引かれる。上位エピソード記憶を 1 ゲームの平均の長さ（44・45 の 1,077・2,229 step）のエピソード 16 本（約 1.7 万〜3.6 万遷移）とすると、その遷移は Replay の遷移の 8〜17 倍の頻度で引かれ、18M exp step 残れば 1 遷移あたり約 250〜520 回になる。引く件数は、下限の損失が働いているか（G が Q を上回るか）に依らない（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.3・§6.1 の D3・D14；[44 の設定](../../../experiments/default-dqn/atari/config/run_20261121-211321_mz_g99ne_n10_rr4_s1.txt)、`DefaultDQNAgent.learner.replay_ratio`・`replay_batch_size`・`replay_capacity`）。
 
 - 上位エピソード記憶の採用を調べる設計では、Atari・DropMerge の終端行と Learner の採用行（ともに VERBOSE）を学習 lane・`episode_count` で照合する。採用行の全体と末尾の報酬和から分かるのはコピーで失った正味の報酬までであり、報酬が出た時刻や部屋は分からない。Breakout と DropMerge の検証では、採用行と終端行をこの組で照合した（出典: [216 上位エピソード記憶と SIL](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」・§5「実装と検証の記録」）。
@@ -54,6 +56,13 @@ padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上�
 - 補完: 2 つの器の実装は、置き場と共有の範囲が違う。今の RND は facade（`DefaultDQNAgent::UpdateFromBatch`）で、Learner の `UpdateFromBatch` が Replay へ Push するより前に採点する。RFD0173 は、エピソード内の新しさの算出時点と Replay へ保存する中身の変更先の候補に同じ facade を挙げる。RFD0201 は、Replay 本体を包む部品が、Push を Replay 本体へ渡したあとに終わったエピソードを取り出し、2 つ目の Replay として作る上位エピソード記憶の lane へ入れる。Learner はエピソードの終わりを知らせない。2 つの RFD が共有するのはエピソードの終わりの通知の口で、どちらが先に入っても後から入る側が合わせる。RFD0173 は、SIL との将来の共有を理由に新しさの記憶を k 近傍の入れ物へ固定せず、学習用の Replay とエピソード内の記憶を同じ入れ物へ統合することを前提にしない。条件の違い: NGU の記憶は Push の前に毎 step 読み書きし、上位エピソード記憶は Push の後にエピソードの終わりで書き、更新ごとに読む（出典: [default_dqn_agent.cpp](../../../../src/algo/dqn/src/default_dqn_agent.cpp)、`DefaultDQNAgent::UpdateFromBatch`；[内的報酬の RFD](../../../memo/0173_intrinsic_reward_novelty_10rfd.md)、§6・§7.4；[上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D5・D8・§6.2・§13）。
 
 ## 見立て
+
+- Montezuma の上位エピソードで同じ画面から異なる行動が選ばれていると、margin 損失を掛けても、記憶の行動を Greedy が選ぶ割合は、一つの行動にそろった画面ほど上がらないのではないか。 状態: 未検証
+  - 支える事実: DQfD の損失は、手本の行動の Q が他のどの行動よりも指定幅だけ高くなるように更新する。人の手本からこの項を除くと Montezuma と Q-Bert の学習中の報酬が下がった（出典: [自己模倣の作業ノート](../../../../reports/notes/self_imitation_memory.md)、§13）。
+  - 合わない事実: DQfD の比較は人の手本を保存した条件である。自分の上位エピソードで、同じ入力に対する行動の不一致がどの程度あるかは測っていない。
+  - 条件の違い: 同じ部屋や同じ一枚の画像でも、直前の観測が違えば Actor の入力は異なる。同じ観測履歴として照合できた行だけを比べる。
+  - 確かめ方: 同一の観測履歴が複数回出た記憶の行を、行動が一致する群と分かれる群に分ける。同じ記憶・初期重みで margin 損失の有無を比べ、各群で記憶の行動と Greedy の一致率がどれだけ変化したかを測る。
+  - 出どころ: AI、2026-12-02。
 
 - Montezuma では、上位エピソード記憶を満たしてからも、収益が低く長いゲームから学ぶ行の割合が一時的に高くなるのではないか。 状態: 未検証
   - 支える事実: 記憶全体から遷移を一様に引く。Montezuma の 10.7M 時点では、報酬 3 の 6 本が 16 枠の保存行の約 58% を占めた。一方、LunarLander の 1.5〜2M では保存された 1 本の平均は 83〜94 行で、枠内の収益の最小と最大も 3.585〜3.716 に収まった。保存行の内訳と実際に引いた行の内訳は別に数える必要がある。（出典: [上位エピソード記憶の設計](../../../design/216_top_episode_memory.jp.md)、抽選方式。[Montezuma の実験記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック28。[LunarLander の実験記録](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ6。）

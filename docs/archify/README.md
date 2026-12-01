@@ -19,22 +19,11 @@ Metricsマスタ、Metrics Viewer）を使います。
 
 ## 生成根拠の Git revision
 
-`9310b087270668127f996cbb04eb959fc756f1de` を根拠としています。図と本文で引いたファイルは、この revision の内容です。
-前回（`0f4fd0f9`）からの変更のうち、図に効くものを反映しました。観測の加工を設定の並び 1 つで定める `ForwarderBuilder` と、そこから用途ごとに作る Forwarder（経験の取り込み、行動選択、Sample、可視化）、Network も実装する共通の口 `Forwarder` と `ForwardCapture`、構築時の Perception の spec の照合、Run フォルダに残る Perception の図、強制行動を `MakeAction` の入力にしたことです。
+1016c6b424cfa7a48ad700a2402bd8f6b324a9b2 のソースと構築定義を確認した。PPO の登録、DQN の上位エピソード用 Replay、Run の背景構築と例外通知を図に反映した。
 
 ## Evidence gap
 
-- 学習シーケンスは `SerialTrainRunner` と `DefaultDQNAgent` の代表経路です。`PipelineTrainRunner` は差分だけをカードで示し、Rainbow、MuZero、ImageCls の内部は同じ深さで追っていません。
-- 観測の加工は、`DefaultDQNAgent` の 4 つの依頼（`FrameWithStatsUpdate`・`PerceptionFromSequence`・`PerceptionFromStack`・`PerceptionFromFrame`）と、部品 `FrameStack`・`Normalize` の経路を確かめました。出荷設定は `perception.block.[norm].mode = none` なので、図の「統計の更新」は `running` を選んだときの動きです。`DropKeys`・`SetSpec`、`constant` の正規化、TempoRL の窓、`RegisterForwarderModuleFactory` で足す部品は図に入れていません。
-- Rainbow、MuZero、ImageCls は Forwarder の並びを使わず、`ForwardCapture` の参照と強制行動の反映だけを確かめました。RND の whiten は Forwarder を通らず、`ObservationNormalizer` を直接使います。
-- 強制行動は `MakeActionOptions::forced_actions` を Actor が反映する所を確かめました。`EvalPanel`・`QValuePanel` からの指定と、`EvalRunner` の事前の検査は図に入れていません。
-- RND の内的報酬は、`DefaultDQNAgent::UpdateFromBatch` の報酬の渡し方だけをカードで示しています。外的・内的の 2 Head による価値の分解（`decomposed`）、RND の predictor の学習、rollout の補助学習、Head ごとの勾配の扱いは図に入れていません。
-- Metrics Viewer の Run 比較は、REST の入口（`config.json`・`range-stats.json`）と読み手（`RunConfigService`・`RangeStatsQuery`）を確かめました。ブラウザ側の描画（`metrics-viewer.js`）と、タグセットの保存（`metricsviewer.tag-sets-file`）は図に入れていません。
-- Atari の既定ゲームの変更、学習側エピソード報酬の Exp 軸のメトリクス、設定のコロン記法への統一、CartPole のテスト target の追加は、図の粒度に現れないため描いていません。
-- libtorch、wxWidgets、Box2D、Tracy、Catch2、ALE、Spring Boot、sqlite-jdbc は CMake と `pom.xml` の宣言から確かめました。C++ の build と test、実 Run、Metrics Viewer の起動は行っていません。
-- Optuna harness、metrics の圧縮、GUI パネル個々の描画、EvalPanel（鏡写しインスタンス）の駆動は図の範囲外です。
-- TensorBoard・MLflow bridge と `inspect_run.py` は、読むファイル（`metrics.jsonl`、`metrics.jsonl.gz`、`metrics_cache.db`）だけを確かめました。外部サービスへの送信は確かめていません。
-- 例外で main loop を抜けたあとの終了順は、`OnExceptionInMainLoop` が false を返したときの wxWidgets の既定動作に依存します。wxWidgets 本体は読んでいません。
+学習ステップ図は SerialTrainRunner と DefaultDQN の代表経路を追う。PPO は rollout をためてから更新するため、DQN の Sample の矢印を通らない。Pipeline の別スレッドでの更新はカードに示した。実機の実行時間と外部サービスへの送信は今回の静的調査の範囲外である。
 
 ## 主なコード根拠
 
@@ -46,20 +35,12 @@ Metricsマスタ、Metrics Viewer）を使います。
 - 評価と通知: [rl.hpp](../../src/core/base/include/anet/rl.hpp) の `Notifier`（登録・解除・通知を同時に呼べる契約）、[observers.cpp](../../src/core/base/src/observers.cpp) の `EpisodeEvalObserver::OnLearn`・`Shutdown`、[rl.cpp](../../src/core/base/src/rl.cpp) の `Notifier::Shutdown`。
 - Metrics の書き手: [metrics_logger.hpp](../../src/core/base/include/anet/metrics_logger.hpp) の `LogScalar`・`LogTrace`、[metrics_logger.cpp](../../src/core/base/src/metrics_logger.cpp) の `Log(tag, ConfigData)`（`config/<tag>.txt`）。読み手: [MetricsIngestor.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/MetricsIngestor.java)、[RunConfigService.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RunConfigService.java)、[RangeStatsQuery.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RangeStatsQuery.java)、[metrics_source.py](../../apps/tools/metrics_source.py)。cache の置き場所: [MetricsCacheDatabase.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/infra/MetricsCacheDatabase.java)、扱い: [ADR0015](../adr/0015-metrics-cache-disposable-derivative.md)。
 
+- PPO の登録と学習は [ppo.cpp](../../src/algo/ppo/src/ppo.cpp) と [ppo_learner.cpp](../../src/algo/ppo/src/ppo_learner.cpp) の ComputeGae 呼び出しを参照。上位エピソードの抽選元は [dqn_learner.cpp](../../src/algo/dqn/src/dqn_learner.cpp) の SetupReplayBuffer と [混合 Replay の決定](../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md) を参照。
+
 ## doc/code drift
 
-図は実装に合わせ、原文は変更していません。
-
-- [全体概要](../design/010_framework_overview.jp.md) §4.1 の本文と §6.11 は基盤を `anet-core` と呼びます。CMake の target は `anet-core-base`（テスト用の口は `anet-core-testing`）で、Agent の系統と Env は `anet-algo-*`・`anet-env-*` に分かれています。
-- 同 §4.2 のコードマップは、`apps/runner/` に画面パネル、`apps/metrics-viewer/` に Java/Spring 製 Metrics Viewer があると書きます。ソースは `src/apps/runner/src` と `src/apps/metrics-viewer` にあり、`apps/` には実行体・設定・jar・launcher が残ります（[ソース配置](../design/011_source_layout.jp.md)と[アプリケーションとツール](../design/160_applications_and_tools.jp.md) §1.3 はこの配置です）。
-- 同 §4.2 と §5.2 の Env の一覧に Atari がありません。`src/env/atari` は実在し、`ANET_ENABLE_ATARI` と `ALE_ROOT` で build に入ります（[環境](../design/120_environments.jp.md)には記載があります）。
-- 同 §5.3 は Metrics Viewer を「scalar メトリクスの比較」とだけ書きます。現行の Viewer は Config タブで Run 間の設定の差を表にし、tag の範囲の統計も出します（[Metrics Viewer](../design/210_metrics_viewer.jp.md)には記載があります）。
-- 同 §6.6 は、DefaultDQN の IQN で「Stacker調整後のinput spec」に `taus` を足すと書きます。実装に `stucker` の設定は無く、可視化用 Forwarder の出力 spec に `taus` を足して Network を作ります（[ニューラルネットワーク](../design/130_neural_networks.jp.md) §2.2 と [Forwarder と Perception](../design/135_forwarder_and_perception.jp.md) §3 はこの形です）。
-- 同 §6.7.1 は起動時の登録を「具象 Env を repository へ登録」とだけ書きます。実装は `InitDqn`・`InitMuZero`・`InitImageCls` で Agent の系統も登録し、`RunManager` を背景の構築 thread で作ります。
-- [DQN系Agent](../design/200_dqn_agents.jp.md) §3 の `dqn::Actor` と `ObservationNormalizer` の行、§6.2 の Experience 受入れ、§7.1 の前処理の行は、frame stacker と `ObservationNormalizer` を DefaultDQN が直接使う部品として書きます。実装の Actor が持つのは行動選択用の Forwarder で、`ObservationNormalizer` は `ForwarderBuilder` の部品 `Normalize` の中にあります（同 §6.1 の行動選択の図はこの形です）。
+[全体概要](../design/010_framework_overview.jp.md) §4.2 の表は画面パネルを apps/runner に挙げる。現在のソースは src/apps/runner/src にあり、配布用の実行体と設定は apps/runner にある。ビルド時の共通基盤のターゲット名は anet-core-base で、PPO は anet-algo-ppo からこれにリンクする。
 
 ## 言語について
 
-説明文は日本語で、型名、関数名、設定キー、ファイル名は原表記です。
-日本語は Viewer UI の対応 locale ではないため `meta.locale` を省略しています。
-固定 Viewer UI と `<html lang>` は英語です。
+説明は日本語、固定の Viewer UI と HTML の言語指定は英語。

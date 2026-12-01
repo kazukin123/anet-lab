@@ -34,6 +34,7 @@ updated: 2026-12-02
 ### 未決表に置いた既定
 
 設定は `learner.top_episode.mode` に値 `sail` を足し、`learner.top_episode.sail.alpha`（既定 0.9）と `learner.top_episode.sail.bonus_clip`（既定 1）を置く（関心ごとに `mode` を組み替えるかはグリルで決める）。`sail` は TBO・外的の γ の予定・報酬のスケールの動的な設定・内的報酬を足して 1 本の Q で学ぶ構成で構築時に止め、Munchausen では止めない。Replay 本体から来た行は変えない。メトリクスは `metrics.scalar.@top_episode` に 05〜08（足した値と、G が Q⁻ を上回った割合、それぞれの EMA）を足す。
+現用の設定と番号付きの bat は新キーへ移す。古いキーを残すと警告が出て上位記憶を使わずに学習するため、移行は検索でも検査する。過去の実験記録と設定の写しは当時のまま保存する。
 
 ### 受入と成功の測り方
 

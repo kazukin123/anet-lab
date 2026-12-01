@@ -5,7 +5,7 @@ material: "[[reports/notes/self_imitation_memory.md|self_imitation_memory]]"
 material_kind: 作業ノート
 concepts:
   - "[[docs/wiki/concepts/methods/self_imitation.md|自己模倣による価値学習]]"
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 # 作業ノート: 自己模倣の記憶の持ち方の事例
 

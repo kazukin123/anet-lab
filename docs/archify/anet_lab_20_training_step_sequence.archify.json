@@ -228,25 +228,21 @@
       "dot": "cyan",
       "title": "代表経路",
       "items": [
-        "SerialTrainRunner と DefaultDQNAgent の経路。Pipeline は学習を LearnThread へ 1 step 遅らせる",
-        "Forwarder は用途ごとに別の実体。報酬は scale と内的報酬を加えて渡す"
+        "DQN の直列更新を示す。Pipeline は学習を別スレッドに渡す。"
       ]
     },
     {
       "dot": "amber",
       "title": "条件つきの呼び出し",
       "items": [
-        "EpisodeEndEvent は終端時、LearnEvent は結果が 1 件以上の時だけ",
-        "Sample は CanUpdate が真で update credit が残る間だけ",
-        "強制行動は MakeAction の入力で渡す"
+        "Sample は更新可能で credit がある時だけ。PPO は rollout から GAE を計算する。"
       ]
     },
     {
       "dot": "emerald",
       "title": "通知の先",
       "items": [
-        "OnLearn で EpisodeEvalObserver が評価の発火を判定する",
-        "MetricsLog*Observer が値を読み、MetricsLogger が metrics.jsonl に追記する"
+        "EpisodeEvalObserver は評価時期を判定し、ログ用 Observer はメトリクスを記録する。"
       ]
     }
   ]
