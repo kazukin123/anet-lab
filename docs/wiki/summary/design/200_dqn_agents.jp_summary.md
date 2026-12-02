@@ -17,7 +17,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:97ea10f29f53356a908d19d7c6f3980d3b4a5fa6
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:1b647d6ec97277a0c7f51164727f4295ac6e48b9
 
 ## 要点
 
@@ -26,7 +26,7 @@ updated: 2026-12-02
 - ReplayBuffer から N-step の Sample を引き、設定した更新方法に応じた目標値と損失を計算する。
 - DefaultDQN には Noisy、スキップ方策、Munchausen、外的・内的価値の分解などがあり、適用範囲と組み合わせが異なる。
 - Actor が使用するモデルの同期、checkpoint に保存する状態、診断を計算するタイミングを区別する。
-- DefaultDQN は可視化用 Perception の出力 spec から Network を構築し、行動選択・Sample と照合する。両 DQN の `learner.top_episode.mode` で通常の TD と実収益による下限の使い方を選ぶ。
+- DefaultDQN は可視化用 Perception の出力 spec から Network を構築し、行動選択・Sample と照合する。両 DQN の `learner.top_episode.enabled` で上位エピソード記憶を有効にし、記憶の行の `td.mode`（none・plain・sail）、下限の損失、margin 損失を組み合わせる。
 
 ## 内容
 

@@ -2148,3 +2148,8 @@
 2026-12-02 lint rev:1016c6b424cfa7a48ad700a2402bd8f6b324a9b2 承認された3資料の更新を照合。上位記憶の目標と損失を独立に選ぶ決定を反映 → docs/wiki/concepts/methods/self_imitation.md
 2026-12-02 fix 同じ観測履歴で記憶の行動が分かれる場合の margin 損失について未検証の見立てを追加 → docs/wiki/concepts/methods/self_imitation.md
 2026-12-02 writeback docs/memo/0216_top_episode_sail_form_10rfd.md blob:37980c1f1ec2fcee33b89ec9f0d26c80fb07c9b0 → docs/wiki/summary/rfd/0216_top_episode_sail_form_10rfd_summary.md, docs/wiki/concepts/framework/324_dqn.md（グリルを終えた最終本文と照合した。レビューの直しは受入の確かめ方と移行対象の割り振りで、サマリの中身は変わらない。324_dqn の案 B の再開条件を本文に合わせた）
+2026-12-02 ingest docs/design/200_dqn_agents.jp.md blob:1b647d6ec97277a0c7f51164727f4295ac6e48b9 → docs/wiki/summary/design/200_dqn_agents.jp_summary.md
+2026-12-02 ingest docs/design/README.jp.md blob:bc55d4f8e6b4e8a5fa1ad2b4b19c9fd8cab7bd44 → docs/wiki/summary/design/README.jp_summary.md
+2026-12-02 ingest docs/memo/0215_muzero_audit_fixes_10rfd.md blob:cf6e74c5a2d8e6ad7add85cd8d7c709f7f74f364 implemented:2026-12-02 → docs/wiki/summary/rfd/0215_muzero_audit_fixes_10rfd_summary.md, docs/wiki/concepts/framework/325_muzero.md
+2026-12-02 ingest docs/memo/0216_top_episode_sail_form_10rfd.md blob:37980c1f1ec2fcee33b89ec9f0d26c80fb07c9b0 implemented:2026-12-02 → docs/wiki/summary/rfd/0216_top_episode_sail_form_10rfd_summary.md, docs/wiki/concepts/framework/321_agent_core.md, docs/wiki/concepts/framework/324_dqn.md（サマリは前の writeback と同じ blob で、中身は変わらない）
+2026-12-02 lint rev:e91ff0fc2021d47f51826673064fb3dc97afc436 全数。材料5本を反映（更新あり3本、実装済み2本）。移動43本は同じ本文。注記済みリンク切れ1件（action_query_attention の AQT 性能調査）、移動先候補0。消えた名前 learner.top_episode.mode に当時の名前の注記。SAIL項の既定と素直な移植版の見立て1件を追加 → docs/wiki/concepts/framework/324_dqn.md, docs/wiki/concepts/methods/self_imitation.md

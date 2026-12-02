@@ -210,7 +210,9 @@
     {
       "key": "docs/design/135_forwarder_and_perception.jp.md",
       "kind": "doc",
-      "last_seen": {}
+      "last_seen": {
+        "drift": "2026-12-02"
+      }
     },
     {
       "key": "docs/design/140_observability.jp.md",
@@ -250,12 +252,16 @@
     {
       "key": "docs/design/212_rnd_lifelong_novelty.jp.md",
       "kind": "doc",
-      "last_seen": {}
+      "last_seen": {
+        "drift": "2026-12-02"
+      }
     },
     {
       "key": "docs/design/214_value_decomposition.jp.md",
       "kind": "doc",
-      "last_seen": {}
+      "last_seen": {
+        "drift": "2026-12-02"
+      }
     },
     {
       "key": "docs/design/216_top_episode_memory.jp.md",

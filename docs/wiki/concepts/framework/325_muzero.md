@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 325_muzero
 description: MuZeroAgentは登録済みAgentの試作実装である。
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 # 325 Agent個別実装 MuZero系列
 
@@ -31,6 +31,7 @@ updated: 2026-11-28
 - 2026-11-21: MuZeroの試作Agentの設定の誤りの文面（隠れ状態の次元、温度の予定のstart・end）が、設定キーを完全キーで示すようにした（出典: [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md)、§8.3）。
 - 2026-11-23: 文書の呼び名をRFDへ改めるのに合わせて、MuZeroのテストのファイル名の番号の形も改めた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§5.2・§9.6）。
 - 2026-11-23: MuZeroのActorも、強制行動を`MakeActionOptions`の欄で受け、行動の差し替えだけを行い、探索木と行動の情報は探索の結果のままにした（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.2 D12・D14）。
+- 2026-12-02: MuZero試作の監査の課題5件を直した。展開数と探索回数を構築時に1以上か検査し、低温で訪問回数の重みが溢れる場面だけ最大訪問回数で割って作り直し、学習の診断値4つを有効な標本を持つ時点の数で割り、探索の逆伝播を手計算と突き合わせるテストを足した（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、題・§1.1・§1.4）。
 
 ## 選ばなかった形
 
@@ -40,6 +41,13 @@ updated: 2026-11-28
 - MuZeroをTrainで強制する形 — 範囲外: 人の操作をTrainへ届ける別のRFD（RFD0160）で決める（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.2 D14・§15）。
 - MuZeroの観測の加工をForwarderの並びに載せる形 — 範囲外: deviceへ移すだけで、載せても消える重複が無い（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§2 のNG7）。
 - Actor の生成要求に RunMode を残して行動方策を分岐させる — 不採用: 利用側の用途名から Actor の中身を推定する契約が残り、用途ごとにカタログの定義を選ぶ利点を失う（出典: [ADR 0038](../../../adr/0038-actor-config-catalog-without-runmode.md)、Considered Options）。
+- 低温の訪問回数の重みを、いつも最大訪問回数で割ってから累乗する1本の式にする形 — 不採用（既定にしない）: 値は数学的に同じだがfloatの丸めが変わり、出荷設定の温度でも方策ターゲットの末尾の桁と、まれに抽選の境目の行動が変わる（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3・§4 U3）。
+- 学習の診断値の分母を、時点の数K+1に固定する形 — 不採用（退けた形）: 全部maskで落ちた時点が0として平均を下げる（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§4 U4）。
+- 学習の診断値を、全時点の有効な標本をまとめた1つの平均にする形 — 不採用（退けた形）: 標本の多い時点ほど重くなり、時点ごとの平均の形から離れる（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§4 U4）。
+- 損失の4つのmetrics（`loss.*`）も診断値と同じ分母に変える形 — 不採用: 勾配のスケール1/Kを掛けた学習の目的の値で、課題の対応方針は診断の分母を勾配のスケールと分けるとしている（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3・§4 U4）。
+- 展開数と探索回数のほかの整数の設定キー（`n_step`・`batch_size`・`capacity`など）の範囲検証 — 範囲外: 題材の課題が挙げておらず、0以下で何が起きるかを確かめていない。新しい課題の候補にした（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3・§4 U8）。
+- MuZeroのReplayのtruncatedの補い値をRFD0215で直す形 — 範囲外: 直し方の判断が残る別の課題で、今のテストが今の値を断定している（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3）。
+- NN構造図の8設定の読み取りの写し（`muzero_proto_agent.hpp`の8行を含む）をRFD0215で直す形 — 範囲外: DQN・ImageCls・PPOにもまたがる別の関心である（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3）。
 
 ## 変えるときの条件
 
@@ -48,6 +56,11 @@ updated: 2026-11-28
 - MuZeroのReplayの価値ターゲットの打ち切りとunroll窓のmaskは、5場面のテストが今の値のまま断定している。truncatedで終わるときに補う値が、打ち切った次の状態ではなく最後のstep自身の`root_value`であることも、誤りの疑いをテストのコメントに書いたうえで断定している（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D4・D15）。
 - MuZeroのライブラリは基盤の公開ヘッダだけを読み、テストは兄弟のライブラリに依存しない。ターゲットの依存とincludeは、検索と道具の検査で確かめる（出典: [RFD0182](../../../memo/0182_source_layout_10rfd.md)、§5.4・§6 のS3-1〜S3-5）。
 - MuZero のように名前付き NN 実行設定を持たない Agent では、既定の forward を使い、Noisy の計算を μ-only とする（出典: [RFD0084](../../../memo/done/0084_noisynet_10rfd.md)、§4.2）
+- 訪問回数から方策ターゲットと行動を作る計算は、今の式（訪問回数を1/温度乗）の重みの総和が有限な場面で、方策ターゲットの値・行動・乱数を引く回数と順を変えない。温度が0.001未満の分岐の結果も変えない（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§5.2・§4 U3）。
+- 学習の目的（`loss.total`）と勾配、更新後のパラメータ、損失の4つのmetrics、4つの診断の鍵の名前は、診断値の分母を直したときにも変えていない（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§5.2）。
+- 前後比較は、GridMazeのMuZeroの短いRunをRunと盤面のseedを1にして流し、性能の系列・4つの診断・基準間で揺れた背景評価の系列だけを除いて、scalarの全点、設定の記録、WARN・ERRORの一致を見る。先に基準の実行体どうしを比べて背景評価の揺れを切り分ける。固定入力のActor・Learnerのテストで、laneごとの行動、勾配と更新後の全パラメータの同一性も確かめる（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.5・§4 U9・§7 A7）。
+- 実時間は、Releaseで基準と変更後を交互に3巡以上流し、変更後の中央値が基準の最大値以下かで見る（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§7 A8）。
+- 探索の逆伝播（根と辺・子の訪問回数と辺のQ）は、出力が定数の小さなNetworkで回した探索の値を手計算と突き合わせるテスト（`[rfd0215][muzero][mcts_backprop]`）が断定している（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§4 U5・U6）。
 
 ## 外の事例
 

@@ -11,7 +11,7 @@ aliases:
   - log π
   - ma0.7
 description: Munchausen は RND を使わない Breakout と DropMerge では系列で最大の単独の上乗せだったが、RND を足した Montezuma では、有効にした Run が Greedy の 2500 点にほとんど届かなかった。Montezuma の比較は組ごとに 1 本で、無効の群は Double DQN も有効にした 2 変数の比較である。
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 # Munchausen RL
 
@@ -81,5 +81,5 @@ padへの接触で着陸とするLunarLanderでは、Munchausenありで上位�
 - [行動の時間尺度](temporal_abstraction.md)（action gap を広げる作用素と、TempoRL の有無による log π の clip 率）。
 - [n-step の収益](nstep_return.md)。
 - [LunarLander](../subjects/lunarlander.md)。
-- [自己模倣による価値学習](self_imitation.md)（上位エピソード記憶の下限と Munchausen を組めない制約と、`td` との組み合わせ）。
+- [自己模倣による価値学習](self_imitation.md)（上位エピソード記憶の下限・SAIL項・margin 損失と Munchausen の組み合わせ。下限と組めない制約は RFD0216 で外れた）。
 - 仕組み: [DQN系Agent](../../../design/200_dqn_agents.jp.md) §2.1.7 Munchausen RL。

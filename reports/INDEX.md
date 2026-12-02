@@ -60,6 +60,7 @@
 | 不明 | [survey/_survey_tau_implementations.md](survey/_survey_tau_implementations.md) | IQN / FQF / QR-DQN の τ 生成実装 | PRD 044 |
 | 不明 | [survey/_survey_tau_mc_theory.md](survey/_survey_tau_mc_theory.md) | モンテカルロ積分の分散低減と τ | PRD 044 |
 | 不明 | [survey/_survey_tau_risk_adaptive.md](survey/_survey_tau_risk_adaptive.md) | τ の非一様分布・distortion・risk | PRD 044 |
+| 2026-12-02 | [survey/rnn_family_rl_survey_2026-12-02.md](survey/rnn_family_rl_survey_2026-12-02.md) | RNN 系（LSTM をはじめとする再帰型のネットワーク）の歴代と最新の動向、深層 RL での使い方。Elman・LSTM・GRU が解いてきたこと、線形の再帰と SSM（S4・S5・LRU・Mamba・xLSTM・minGRU）の RL での評価、DRQN・R2D2 の stored state と burn-in、recurrent PPO、frame stack・Transformer の記憶・POPGym との比べ方、公開実装の隠れ状態と系列の扱い | 設計 135（Perception の FrameStack）、設計 150（ReplayBuffer）、設計 200（DQN）、設計 230（PPO） |
 
 ## キュー
 

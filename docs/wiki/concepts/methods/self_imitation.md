@@ -80,6 +80,13 @@ padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上�
   - 確かめ方: DropMerge で SIL を有効にした Run を流し、上位エピソード記憶に入ったエピソードの外的報酬の和と、同じ時点の Greedy の評価の平均点を並べる。上位エピソード記憶から引いた遷移の Q̄_ext と G の差が、学習が進んでも縮まらずに残るかを見る（新しい Run が要る）。
   - 出どころ: AI（開発者の質問を起点、2026-11-29）
 
+- Montezuma では、上位エピソード記憶の行だけに負を出さない SAIL項を足す既定（`td.mode = sail`）は、下限の損失を掛けた sillb に比べて、部屋 22 で打ち切りまで続く Greedy の割合を大きくは下げないのではないか。 状態: 未検証
+  - 支える事実: SAIL項は `α × clip(max(G, Q⁻(s,a)) − max_j Q⁻(s,j), clip_min, clip_max)` で、`clip_min` の既定は 0、Replay 本体の行の SAIL項は 0 である（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§2・§3）。この既定の式は、SAIL の論文が劣ったと書く素直な移植版と同じになる（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§5）。論文は、素直な移植版（r + α(G − max_b Q⁻)₊）が劣った理由に、古い軌跡の収益が悲観側へずれることを挙げる（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、2.5 SAIL）。下限の損失を burda に足した sillb は、26〜30M の Greedy 64 本のうち 39 本が部屋 22・3,500 点で 27,000 step の打ち切りまで続いた（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 48）。
+  - 合わない事実: 難探索ゲームでの SAIL の素直な移植版に対する相対改善は、IQN 系で平均 +16.0%・中央値 +22.3% と、DQN 系（+72.2%・+45.2%）より小さい（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、2.8）。Montezuma の Run は IQN である。
+  - 条件の違い: 論文は Replay の全行に掛け、記憶を別に持たない。anet は上位エピソード記憶の行（既定で 1 回の更新の 32 行）だけに掛け、記憶には収益の高いエピソードだけが残る。論文の Montezuma の値は SAIL-IQN 単独と、RND と n-step 3 を足した組の値である。
+  - 確かめ方: 同じ構成と seed で、`td.mode = sail` だけの群と下限だけの群の Greedy を、打ち切りの割合と止まった部屋で比べる（[RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md) §7 の物差し）。あわせて記憶の行の `07_sail_active`（G が target の最大外的 Q を上回る割合）を数え、SAIL項が正になった行の割合と打ち切りの割合の変化を並べる。
+  - 出どころ: AI、2026-12-02。
+
 ## 分かっていないこと
 
 - 上位エピソード記憶から引く割合が固定だと、記憶の中身が変わらず引き上げが済んだあとも学習の枠を使い続け、学習の効率が落ちないか。その経験が強調されすぎて局所解に陥らないか。記憶が固定の容量を占め続ける影響は大きくないか（出典: 開発者の発言（2026-11-29））？
@@ -98,5 +105,5 @@ padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上�
 
 - [LunarLander](../subjects/lunarlander.md)。
 - [Munchausen RL](munchausen.md)。
-- 仕組み: [216 上位エピソード記憶と SIL](../../../design/216_top_episode_memory.jp.md) §2「どの損失で学ぶか」。
+- 仕組み: [216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md) §2「どの損失で学ぶか」。
 - [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)。
