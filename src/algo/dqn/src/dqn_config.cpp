@@ -2,6 +2,8 @@
 
 using namespace anet::rl::dqn;
 
+constexpr char kConstantProfile[] = "constant";
+
 // ======================================================
 // Learner の設定
 // ======================================================
@@ -29,6 +31,26 @@ void LearnerConfig::ValidateTrainingValues() const
         });
     };
     weight_range(top.td.sail.alpha, "top_episode.td.sail.alpha");
+    check(sail.unknown_return_mode == kSailAdvantageOnly || sail.unknown_return_mode == kSailZero,
+        "sail.unknown_return_mode", sail.unknown_return_mode, std::string(kSailAdvantageOnly) + " or " + kSailZero);
+    check(sail.truncation_mode == kTopEpisodeExclude || sail.truncation_mode == kTopEpisodeTerminal,
+        "sail.truncation_mode", sail.truncation_mode, std::string(kTopEpisodeExclude) + " or " + kTopEpisodeTerminal);
+    weight_range(sail.alpha, "sail.alpha");
+    check(std::isfinite(sail.clip_min) && sail.clip_min <= 0, "sail.clip_min", sail.clip_min, "finite value <= 0");
+    check(std::isfinite(sail.clip_max) && sail.clip_max > 0, "sail.clip_max", sail.clip_max, kPositiveFloat);
+    if (sail.enabled) {
+        if (top.enabled && top.td.mode == kTopEpisodeSail)
+            ANET_SYSTEM_ERROR("Invalid " << full_keys.GetFullKey("sail.enabled") << "=true with "
+                << full_keys.GetFullKey("top_episode.td.mode") << "=" << kTopEpisodeSail << "; expected only one SAIL term.");
+        if (top.enabled && top.td.mode == kTopEpisodePlain && top.truncation_mode == kTopEpisodeTerminal
+            && sail.truncation_mode == kTopEpisodeExclude)
+            ANET_SYSTEM_ERROR("Invalid " << full_keys.GetFullKey("top_episode.truncation_mode") << "=" << kTopEpisodeTerminal << " with "
+                << full_keys.GetFullKey("sail.truncation_mode") << "=" << kTopEpisodeExclude << "; expected "
+                << kTopEpisodeTerminal << " for " << kTopEpisodePlain << " memory TD.");
+        if (gamma.type != kConstantProfile)
+            ANET_SYSTEM_ERROR("Invalid " << full_keys.GetFullKey("gamma") << ".type=" << gamma.type
+                << "; expected " << kConstantProfile << " for replay SAIL.");
+    }
     weight_range(top.lower_bound.loss_weight, "top_episode.lower_bound.loss_weight");
     weight_range(top.margin.loss_weight, "top_episode.margin.loss_weight");
     check(std::isfinite(top.td.sail.clip_min) && top.td.sail.clip_min <= 0, "top_episode.td.sail.clip_min", top.td.sail.clip_min, "finite value <= 0");
@@ -54,8 +76,9 @@ void LearnerConfig::ValidateTopEpisodeLearning(int stack_count, int skip_limit) 
     if (top.td.mode == kTopEpisodeNone && !top.lower_bound.enabled && !top.margin.enabled)
         ANET_SYSTEM_ERROR("Invalid " << full_keys.GetFullKey("top_episode.td.mode") << "=" << kTopEpisodeNone << "; enable "
             << full_keys.GetFullKey("top_episode.lower_bound.enabled") << " or " << full_keys.GetFullKey("top_episode.margin.enabled") << ".");
-    if ((top.lower_bound.enabled || top.td.mode == kTopEpisodeSail) && gamma.type != "constant")
-        ANET_SYSTEM_ERROR("Invalid " << full_keys.GetFullKey("gamma") << ".type=" << gamma.type << "; expected constant for discounted episode returns.");
+    if ((top.lower_bound.enabled || top.td.mode == kTopEpisodeSail) && gamma.type != kConstantProfile)
+        ANET_SYSTEM_ERROR("Invalid " << full_keys.GetFullKey("gamma") << ".type=" << gamma.type
+            << "; expected " << kConstantProfile << " for discounted episode returns.");
     const int64_t minimum = static_cast<int64_t>(std::max(use_n_step ? n_step : 1, skip_limit)) + stack_count;
     if (top.max_episode_length < minimum)
         ANET_SYSTEM_ERROR("Invalid " << full_keys.GetFullKey("top_episode.max_episode_length") << "=" << top.max_episode_length << "; expected >= " << minimum);

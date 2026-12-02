@@ -68,6 +68,16 @@ namespace anet::rl {
         virtual ~InitialPriorityEstimator() = default;
     };
 
+    inline constexpr const char* kEpisodeDiscountedReturnKey = "episode_discounted_return";
+    inline constexpr const char* kEpisodeDiscountedReturnKnownKey = "episode_discounted_return_known";
+
+    /// 終端までの割引収益をサンプルの info に載せる指定。
+    struct ReplayEpisodeDiscountedReturnConfig {
+        bool enabled = false;
+        int component = 0;              ///< Push の報酬と γ の成分番号。
+        bool include_truncated = false; ///< 打ち切りも終端として書き戻す。
+    };
+
     struct ReplayBufferConfig {
 
         std::shared_ptr<const SampleWindowRule> window_rule; ///< 未指定なら追加の窓を抽出しない。
@@ -78,6 +88,7 @@ namespace anet::rl {
         // N-step 用
         int n_step = 1;
         int reward_component_count = 1;
+        ReplayEpisodeDiscountedReturnConfig episode_discounted_return;
         /// 成分数のstd::vector<bool>。真の成分はsampled_rewardsから収益を作り直す必要があり、FinalizeReturnsが消費時のγで計算する。
         std::vector<bool> needs_return_recompute{false};
 
@@ -221,8 +232,6 @@ namespace anet::rl {
             double max_return = std::numeric_limits<double>::quiet_NaN();
         };
         using Notification = std::function<void(const Admission&)>;
-    public:
-        static constexpr const char* kReturnKey = "episode_discounted_return";
     public:
         TopEpisodeMemory(std::shared_ptr<EpisodeLaneController> destination, int64_t slots,
             int component, Notification notify);

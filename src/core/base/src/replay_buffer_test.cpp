@@ -957,6 +957,137 @@ TEST_CASE("Decision window margin does not delay PER initial-priority completion
     CHECK(buffer.rb->Size() == 8);
 }
 
+TEST_CASE("Replay samples the discounted return through the end of its episode", "[replay_buffer][episode_discounted_return]")
+{
+    // 終端の前後の遷移を同じ束に引き、未終了行の 0 と既知の収益を区別する。
+    auto config = MakeConfig(16, 1, 0.9f);
+    config.episode_discounted_return.enabled = true;
+    const auto replay = MakeEpisodeReplay(config, 1);
+    const std::array gammas{config.gamma};
+    for (int step = 0; step < 6; ++step) {
+        replay->Push(MakeBatch({float(step)}, {float(step + 1)}, {float(step + 1)},
+            {step == 2}, {false}, {step == 0 || step == 3}), gammas);
+    }
+    anet::RandomGenerator random(217);
+    rl::ExperienceSamples samples;
+    REQUIRE(replay->SampleUniqueUniform(samples, replay->Size(), random, gammas));
+    REQUIRE(samples.actions.size(0) >= 4);
+    const std::array expected{5.23f, 4.7f, 3.f};
+    for (int64_t row = 0; row < samples.actions.size(0); ++row) {
+        const auto step = samples.obs.At(kVectorKey)[row].item<int>();
+        CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKnownKey)[row].item<bool>() == (step < 3));
+        CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKey)[row].item<float>() == Catch::Approx(step < 3 ? expected[step] : 0.f));
+    }
+}
+
+TEST_CASE("Episode returns follow lane boundaries, components and surviving ring slots", "[replay_buffer][episode_discounted_return]")
+{
+    const int ending = GENERATE(0, 1, 2); // 真の終端、打ち切り、両方。
+    const bool include_cut = GENERATE(false, true);
+    const int n_step = GENERATE(1, 3);
+    const auto [components, component] = GENERATE(std::pair{1, 0}, std::pair{2, 0}, std::pair{2, 1});
+    auto config = MakeConfig(12, n_step);
+    config.reward_component_count = components;
+    config.needs_return_recompute.assign(components, false);
+    config.episode_discounted_return = {.enabled = true, .component = component, .include_truncated = include_cut};
+    const auto replay = MakeEpisodeReplay(config, 1);
+    const std::array rates{0.9f, 0.5f};
+    const auto gammas = std::span<const float>(rates).first(components);
+    // 先に短いエピソードを完了し、その既知の slot を次の長いエピソードで一周上書きする。
+    for (int t = 0; t < 26; ++t) {
+        const bool end = t == 19;
+        auto batch = MakeBatch({float(t)}, {float(t + 1)}, {float(t + 1)},
+            {t == 1 || (end && ending != 1)}, {end && ending != 0}, {t == 0 || t == 2 || t == 20});
+        if (components == 2) batch.reward = torch::tensor({{float(t + 1), float(2 * t + 3)}});
+        replay->Push(batch, gammas);
+    }
+    anet::RandomGenerator random(217);
+    rl::ExperienceSamples samples;
+    REQUIRE(replay->SampleUniqueUniform(samples, replay->Size(), random, gammas));
+    bool saw_finished = false, saw_unfinished = false;
+    for (int64_t row = 0; row < samples.actions.size(0); ++row) {
+        const int t = samples.obs.At(kVectorKey)[row].item<int>();
+        saw_finished |= t <= 19;
+        saw_unfinished |= t > 19;
+        const bool known = t <= 19 && (ending != 1 || include_cut);
+        double expected = 0;
+        if (known) for (int i = 19; i >= t; --i)
+            expected = (component == 0 ? i + 1 : 2 * i + 3) + gammas[component] * expected;
+        CAPTURE(t, ending, include_cut, n_step, components, component);
+        CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKnownKey)[row].item<bool>() == known);
+        CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKey)[row].item<float>() == Catch::Approx(expected));
+    }
+    CHECK(saw_finished);
+    CHECK(saw_unfinished);
+}
+
+TEST_CASE("Episode return storage preserves sampled rows and priorities", "[replay_buffer][episode_discounted_return]")
+{
+    const auto sampler = GENERATE(rl::ReplaySamplerType::UNIFORM, rl::ReplaySamplerType::PRIORITIZED);
+    auto config = MakeConfig(24, 3, 0.9f, 1, sampler);
+    const auto control = MakeEpisodeReplay(config, 1);
+    config.episode_discounted_return.enabled = true;
+    const auto replay = MakeEpisodeReplay(config, 1);
+    const std::array gammas{config.gamma};
+    for (int t = 0; t < 18; ++t) {
+        auto batch = MakeBatch({float(t)}, {float(t + 1)}, {float(t)}, {t % 5 == 4}, {false}, {t % 5 == 0});
+        control->Push(batch, gammas);
+        replay->Push(batch, gammas);
+    }
+    for (int i = 0; i < 4; ++i) {
+        rl::ExperienceSamples a, b;
+        control->Sample(a, 8, 0.4f, gammas);
+        replay->Sample(b, 8, 0.4f, gammas);
+        REQUIRE(a.info.empty());
+        REQUIRE(b.info.size() == 2);
+        b.info = {};
+        std::vector<torch::Tensor> left, right;
+        a.ForEachTensor([&](const torch::Tensor& value) { left.push_back(value); });
+        b.ForEachTensor([&](const torch::Tensor& value) { right.push_back(value); });
+        REQUIRE(left.size() == right.size());
+        for (size_t field = 0; field < left.size(); ++field) CHECK(left[field].equal(right[field]));
+    }
+    config.episode_discounted_return.component = GENERATE(-1, 1);
+    CHECK_THROWS_WITH(MakeEpisodeReplay(config, 1), Catch::Matchers::ContainsSubstring("component"));
+    config.episode_discounted_return.enabled = false;
+    CHECK_NOTHROW(MakeEpisodeReplay(config, 1));
+}
+
+TEST_CASE("Mixed replay keeps independent episode returns on both sources", "[replay_buffer][episode_discounted_return]")
+{
+    const bool cut = GENERATE(false, true);
+    auto config = MakeConfig(32, 1, 0.9f, 1, rl::ReplaySamplerType::UNIFORM);
+    const auto stored = MakeEpisodeReplay(config, 1);
+    config.episode_discounted_return = {.enabled = true, .component = 0, .include_truncated = true};
+    const auto primary = MakeEpisodeReplay(config, 1);
+    const auto control = MakeEpisodeReplay(config, 1);
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(stored, 1, 0, nullptr);
+    auto capture = rl::CreateEpisodeCapturingReplayBuffer(primary, memory, 1, 32, 12, 0, true);
+    auto mixed = rl::CreateMixedReplayBuffer({{.replay = capture, .count = 4, .receives_push = true},
+        {.replay = stored, .count = 4, .receives_push = false}});
+    const std::array gammas{config.gamma};
+    for (int t = 0; t < 12; ++t) {
+        const auto batch = MakeBatch({float(t)}, {float(t + 1)}, {float(t + 1)},
+            {t == 5 && !cut}, {t == 5 && cut}, {t == 0 || t == 6});
+        mixed->Push(batch, gammas);
+        control->Push(batch, gammas);
+    }
+    rl::ExperienceSamples samples, reference;
+    mixed->Sample(samples, 8, 0.4f, gammas);
+    anet::RandomGenerator random(217);
+    REQUIRE(control->SampleUniqueUniform(reference, control->Size(), random, gammas));
+    REQUIRE(samples.info.size() == 2);
+    for (int64_t row = 0; row < 8; ++row) {
+        CHECK(samples.replay_index[row].item<int>() == (row < 4 ? 0 : 1));
+        const int t = samples.obs.At(kVectorKey)[row].item<int>();
+        const auto index = reference.obs.At(kVectorKey).flatten().eq(t).nonzero().item<int64_t>();
+        CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKnownKey)[row].item<bool>() == (t <= 5));
+        if (row >= 4) REQUIRE(t <= 5);
+        CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKey)[row].equal(reference.info.At(rl::kEpisodeDiscountedReturnKey)[index]));
+    }
+    CHECK_THROWS_WITH(primary->ReplaceLane(0, {}, {}), Catch::Matchers::ContainsSubstring("episode_discounted_return"));
+}
+
 TEST_CASE("Replay requires one return recompute flag per component", "[rfd0121][replay_buffer][rb_flag_count]")
 {
     // 未指定の空配列も含め、成分数と違う長さを構築時に拒否する。
@@ -1384,7 +1515,7 @@ TEST_CASE("Copied episode rows match replay through true terminals and truncatio
             }
             double discounted = 0;
             for (int i = t; i < 5; ++i) discounted += std::pow(double(gammas[0]), i - t) * episode * (i + 1);
-            CHECK(copied.info.At(rl::TopEpisodeMemory::kReturnKey)[row].item<float>() == Catch::Approx(discounted));
+            CHECK(copied.info.At(rl::kEpisodeDiscountedReturnKey)[row].item<float>() == Catch::Approx(discounted));
         }
         CHECK(seen.count(4) == 1);
     }

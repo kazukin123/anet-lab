@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:1b647d6ec97277a0c7f51164727f4295ac6e48b9 date:2026-12-02 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:74cbce9b3b2ee716f7eb5fba6e45a614fe45a8f0 date:2026-12-02 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -485,6 +485,8 @@ DefaultDQN scales Rewards and updates ObservationNormalizer statistics in the ou
 
 ### 6.3 Munchausen RL
 
+With all-row SAIL and a negative lower clip, the two action penalties add up and the Learner logs a warning once per Run. [Section 6.6](#66-all-row-sail)
+
 DefaultDQN TD/QR/IQN defaults to `learner.munchausen.enabled=false`, with `log_policy_mode=target`, `alpha=0.9`, `entropy_tau=0.03`, and `clip_value_min=-1`. Modes and ranges are validated even when OFF. Enabling it with Double DQN or a resolved Thompson target is a construction error, checked after Policy copying through `use_optimistic_target`.
 
 | Mode | Current output for bonus | Output for next value/policy |
@@ -570,6 +572,39 @@ Learner creates Q's n-step target and the window's skip target from the same Rep
 Actor accumulates decision-length counts on device and clears them on `Sync()`, including periodic snapshot synchronization. `GetScalar()` exposes `skip_session_decision_rate` as decisions/lane steps, `skip_session_length_mean` as mean selected length, and `skip_session_length_rate.[j]` as the proportion of decisions selecting j. Only first access transfers to CPU, adding no per-step synchronization. Disabled/unavailable values are NaN; invalid indices fail fast. A session without decisions has rate 0 and NaN length means/proportions. `$eval.[greedy] $actor @session_end` subscriptions use training-side coordinates.
 
 See [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md) for independent profiles comparing sharing through convolution against fully separate networks, numerical examples, checkpoints, configuration migration, and Run equivalence. These profiles do not change the default Network topology and are incompatible with its checkpoints.
+
+### 6.6 All-row SAIL
+
+For each ordinary extrinsic TD row, use current-state target-network values in real space. Invert TBO separately for each quantile before averaging. Let V be the extrinsic value of the reference action and q = min(Q(s,a), V).
+
+| Configuration | Reference action |
+|---|---|
+| Single head | Maximum extrinsic Q |
+| Two heads, extrinsic bootstrap | Maximum extrinsic Q |
+| Two heads, combined bootstrap | Maximum extrinsic Q + β × intrinsic Q using the same target output |
+
+| Row | Shift before multiplication by α |
+|---|---|
+| Known G > V | min(G − V, clip_max) |
+| Known G ≤ V, max(G,q) = V | 0 |
+| Known G ≤ V, max(G,q) < V | max(max(G,q) − V, clip_min) |
+| Unknown, advantage_only | max(q − V, clip_min) |
+| Unknown, zero | 0 |
+
+Add the shift multiplied by α once to the n-step return, including any Munchausen bonus, before transforming the target. All quantiles and the skip window from the same transition receive the same shift. Primary rows and plain TD memory rows use the shift. Memory rows with TD disabled retain their lower-bound and margin losses. Intrinsic targets, diagnostic targets and actor priority estimates keep their usual definitions.
+
+The six `learner.sail` defaults are `enabled=false`, `alpha=0.9` (scheduled), `clip_min=-1`, `clip_max=1`, `unknown_return_mode=advantage_only` (also `zero`) and `truncation_mode=exclude` (also `terminal`). Numeric values must be finite, with α ≥ 0, clip_min ≤ 0 and clip_max > 0. Modes and domains are checked even when disabled. Active SAIL requires a fixed extrinsic discount and fixed reward scaling, and intrinsic rewards require decomposed heads. Memory-only SAIL conflicts with this mode. Plain TD memory that admits truncations requires primary Replay to write their returns. Combining negative clip_min with Munchausen logs one warning per Run.
+
+The optional `metrics.scalar.@sail` profile reports four means over primary rows under `37_agent_qtd/`. Each pair contains the raw value and its EMA.
+
+| Tags | Meaning |
+|---|---|
+| 51_sail_bonus / 52_sail_bonus_ema | Signed target shift |
+| 53_sail_active / 54_sail_active_ema | Fraction with known G > V, including when α = 0 |
+| 55_sail_return_known / 56_sail_return_known_ema | Fraction with known G |
+| 57_sail_imitation / 58_sail_imitation_ema | Shift minus the clipped advantage penalty for known G, zero otherwise |
+
+Disabled SAIL supplies NaN and the profile emits no rows.
 
 ## 7. DefaultDQN and Rainbow Composition and Configuration
 

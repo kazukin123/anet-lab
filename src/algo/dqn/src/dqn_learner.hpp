@@ -71,6 +71,16 @@ namespace anet::rl::dqn {
         { .index = TopEpisodeUpdateMetric::MarginActive, .key = "top_episode_mg_active" },
     }});
 
+    struct SailUpdateMetric {
+        enum : size_t { Bonus, Active, ReturnKnown, Imitation, Count };
+    };
+    inline constexpr auto kSailUpdateMetricKeys = MakeDiagnosticMetricKeys<SailUpdateMetric::Count>({{
+        {.index = SailUpdateMetric::Bonus, .key = "sail_bonus"},
+        {.index = SailUpdateMetric::Active, .key = "sail_active"},
+        {.index = SailUpdateMetric::ReturnKnown, .key = "sail_return_known"},
+        {.index = SailUpdateMetric::Imitation, .key = "sail_imitation"},
+    }});
+
     struct SkipUpdateMetric {
         enum : size_t { Loss, TdAbsMean, SampleKMean, KmaxMean, GradNorm, PrimaryGradNorm, PrimaryClipRatio, Count };
     };
@@ -211,6 +221,8 @@ namespace anet::rl::dqn {
         std::optional<GradientNoiseMetrics> grad_noise;
         torch::Tensor grad_norm_tensor;
         torch::Tensor top_episode_metrics;
+        torch::Tensor replay_sail_metrics;
+        mutable torch::Tensor replay_sail_metrics_cpu;
         mutable torch::Tensor top_episode_metrics_cpu;
         torch::Tensor skip_metrics;
         mutable torch::Tensor skip_metrics_cpu;
@@ -331,6 +343,7 @@ namespace anet::rl::dqn {
         torch::Tensor diagnostics;
         torch::Tensor intrinsic;
         torch::Tensor sail_bonus, sail_active;
+        torch::Tensor replay_sail_metrics;
     };
 
     struct SkipLearningResult {
@@ -518,7 +531,7 @@ namespace anet::rl::dqn {
         LearningTargets MakeExtrinsicTarget(const ExperienceSamples& samples, const anet::TensorDict& obs,
             const TargetEvaluation& evaluation, const std::string& output_key, const torch::Tensor& bootstrap,
             const torch::Tensor& munchausen_bonus = {}, const torch::Tensor& diagnostics = {},
-            const torch::Tensor& policy_current = {});
+            const torch::Tensor& policy_current = {}, const torch::Tensor& intrinsic_current = {});
         void AddCombinedActionValues(anet::TensorDict& output) const;
         std::vector<MunchausenForwardResult> ForwardMunchausenValues(const ExperienceSamples& samples,
             const anet::TensorDict& obs, const anet::TensorDict& next_obs,

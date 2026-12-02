@@ -223,6 +223,12 @@ window指定時のsampleable範囲は未来側に`max(1, n_step, J)`の遅れを
 
 可変長windowの追加規則は `CreateSampleWindowRule(SampleWindowRuleKind::ACTION_CHANGE, J)`（起点と同じ行動の連続区間）と `CreateSampleWindowRule(SampleWindowRuleKind::EPISODE_END, J)`（行動も判断も問わない区間）で構築する。前者は異なる行動のslotの直前で閉じ、後者は行動変化でも閉じない。いずれも判断のフラグを無視し、done/truncatedの遷移を含めて閉じ、上限Jで止まる。区間内のdummyはエラー。samplingの候補範囲・kの一様抽選・PER・転送の契約は規則間で共通である。[RFD0104検証資材](../../src/core/base/testdata/rfd0104/README.md)に境界・短縮Runの確認手順がある。
 
+### 6.1.2 エピソード終端までの割引収益
+
+`ReplayBufferConfig::episode_discounted_return.enabled` を有効にすると、各件に割引収益と既知フラグを持つ。既定は無効、報酬の `component = 0`、`include_truncated = false`。終端の Push が渡した成分の γ と各遷移の同じ成分の 1 step 報酬を使い、書き込みの排他内で、その lane に残る同じエピソードの末尾から G を計算する。終端と打ち切りが重なれば終端を優先する。打ち切りのみなら指定時だけ書く。上書きした件の値とフラグは 0 と偽に戻る。
+
+サンプルの info には実数 `episode_discounted_return`（未知なら 0）と真偽 `episode_discounted_return_known` が載る。先読みした束は抽選時点の値を保つ。抽選の分布、キー、優先度の準備、番号順、排他の範囲は変わらない。無効なら両キーを省く。上位エピソード記憶は採用時に独自に計算し、全行のフラグが真になる。ReplaceLane は γ を受け取らないため、欄を持つ Replay では停止する。
+
 ### 6.2 1-deep prefetchとCUDA転送
 
 ```mermaid

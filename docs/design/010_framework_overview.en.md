@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:a4a32d9002fa43c5fce284ac644110e39a0b4f52 date:2026-11-29 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:7be3a2488da0ce2ccdecaf9dbc94ab2d84ddc960 date:2026-12-02 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -166,7 +166,7 @@ flowchart TB
 | NN module | `NetworkModule` | Base type visible in `anet/nn_head.hpp` | Internal module registration point | No, because the registration point is not public | Linear module |
 | Forwarder module | `ForwarderModule`, `ForwarderModuleFactory` | `SpecForwarder` and `MakePassThroughForwarder` in `anet/forwarder.hpp` | `RegisterForwarderModuleFactory` | Yes | FrameStack, SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`, `anet/observers.hpp` | `Notifier::Attach` | Yes, when attached in code | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
+| ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_return` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
 
 ## 5. Feature List
 

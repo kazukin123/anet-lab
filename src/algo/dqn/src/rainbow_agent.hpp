@@ -58,6 +58,12 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.td_clip_value);
             ANET_READ_CONFIG(config_data, learner.replay_capacity);
             ANET_READ_CONFIG(config_data, learner.replay_batch_size);
+            ANET_READ_CONFIG(config_data, learner.sail.enabled);
+            ANET_READ_CONFIG(config_data, learner.sail.alpha);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_min);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_max);
+            ANET_READ_CONFIG(config_data, learner.sail.unknown_return_mode);
+            ANET_READ_CONFIG(config_data, learner.sail.truncation_mode);
             ANET_READ_CONFIG(config_data, learner.top_episode.enabled);
             ANET_READ_CONFIG(config_data, learner.top_episode.td.mode);
             ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.alpha);

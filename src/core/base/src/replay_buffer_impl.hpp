@@ -179,6 +179,8 @@ namespace anet::rl {
         const torch::Tensor& GetActualNSteps() const { return actual_n_steps_; }
         /// extractorへring layoutを露出せず、実slotの履歴開始だけを返す。
         bool IsHistoryStart(int64_t env_idx, int64_t physical_idx) const;
+        void WriteEpisodeDiscountedReturns(int64_t lane, int64_t last, int component, float gamma);
+        void SampleEpisodeDiscountedReturns(TensorDict& info, const torch::Tensor& indices, int unroll_steps) const;
     public:
         // ステップ記録
         /// 1 step の事実を、n-step確定とは独立して保存する。
@@ -213,6 +215,9 @@ namespace anet::rl {
         std::vector<uint8_t> history_starts_;
         std::vector<float> step_rewards_;
         std::vector<uint8_t> step_flags_;
+        // 書き戻しは lane 内を CPU で連続してたどり、抽選した値だけをサンプルの device へ送る。
+        torch::Tensor episode_discounted_returns_;
+        torch::Tensor episode_discounted_return_known_;
     };
 
     /// slot の記録から、利用側が要求する窓の上限を求める規則。

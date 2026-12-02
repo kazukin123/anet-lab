@@ -483,6 +483,8 @@ DefaultDQNは外側AgentでRewardをscaleし、ObservationNormalizerの統計を
 
 ### 6.3 Munchausen RL
 
+全行の SAIL項で下側のクリップが負のときは減点が重なり、Learner が Run ごとに 1 回警告する。[6.6 全行の SAIL項](#66-全行の-sail項)
+
 DefaultDQNのTD / QR / IQNは`learner.munchausen.enabled=false`を既定とする。`log_policy_mode=target`、`alpha=0.9`、`entropy_tau=0.03`、`clip_value_min=-1`が既定値である。OFFでもmodeと値域を検証し、ONとDouble DQNまたは解決後のThompson targetとの併用は構築エラーにする。`use_optimistic_target`によるPolicyコピー後に判定する。
 
 | mode | bonus用current出力 | next価値・方策用出力 |
@@ -566,6 +568,39 @@ skip currentの入力特徴量は`learner.skip.feature_gradient=stop`でdetach�
 Actorは判断時の長さ別回数をdevice上で累積し、`Sync()`（定期snapshotの同期も含む）で消す。`GetScalar()`の`skip_session_decision_rate`は判断回数／lane step数、`skip_session_length_mean`は選択長の平均、`skip_session_length_rate.[j]`は判断回数中の長さjの割合である。初回読出し時だけCPUへ転送し、stepごとの同期を増やさない。skip無効・未成立はNaN、添字範囲外はfail-fast。判断がないsessionでは判断率0、長さの平均・割合はNaNになる。`$eval.[greedy] $actor @session_end`の購読は学習側の座標に記録される。
 
 畳み込みまでの共有と完全非共有を比べる独立profile、数値例、checkpoint・設定移行・Run等価性の確認は[RFD0103検証資材](../../src/core/base/testdata/rfd0103/README.md)を参照する。これらのprofileは既定のNetwork構造を変えず、既定構造のcheckpointとは互換にしない。
+
+### 6.6 全行の SAIL項
+
+通常の外的 TD 損失を掛ける行ごとに、現在の状態を target 網で評価する。TBO は分位点ごとに実空間へ戻してから平均する。基準行動の外的 Q を V、取った行動の値を q = min(Q(s,a), V) とする。
+
+| 構成 | 基準行動 |
+|---|---|
+| 1 Head | 外的 Q が最大の行動 |
+| 2 Head、外的の bootstrap | 外的 Q が最大の行動 |
+| 2 Head、合成の bootstrap | 同じ target 出力の外的 Q ＋ β × 内的 Q が最大の行動 |
+
+| 行の条件 | α を掛ける前の項 |
+|---|---|
+| 既知の G > V | min(G − V, clip_max) |
+| 既知の G ≤ V、max(G,q) = V | 0 |
+| 既知の G ≤ V、max(G,q) < V | max(max(G,q) − V, clip_min) |
+| 未知、advantage_only | max(q − V, clip_min) |
+| 未知、zero | 0 |
+
+この項に α を掛け、Munchausen の項も含む n-step の収益に 1 回足してから目標を変換する。全分位点と同じ起点の skip 窓に同じ値を足す。本体の行と通常の TD を使う記憶の行（plain）に適用する。TD 無効の記憶の行は下限・margin 損失で学ぶ。内的の目標、診断評価、Actor の初期優先度は従来の定義を使う。
+
+`learner.sail` の 6 キーの既定は `enabled=false`、`alpha=0.9`（予定を指定可）、`clip_min=-1`、`clip_max=1`、`unknown_return_mode=advantage_only`（ほかに `zero`）、`truncation_mode=exclude`（ほかに `terminal`）。数値は有限、α ≥ 0、clip_min ≤ 0、clip_max > 0 とし、無効時も値域とモードを検査する。有効時は外的 γ と報酬のスケールを固定し、内的報酬があれば価値を分解する。記憶の行だけの SAIL との併用、および plain の記憶だけが打ち切りを採る組は構築時に止める。Munchausen 有効で clip_min が負なら 1 Run に 1 回警告する。
+
+任意の `metrics.scalar.@sail` が、Replay 本体から来た行で求めた 4 つの平均を `37_agent_qtd/` に出す。各組は生値と EMA である。
+
+| タグ | 集計する値 |
+|---|---|
+| 51_sail_bonus / 52_sail_bonus_ema | 符号つきの項 |
+| 53_sail_active / 54_sail_active_ema | G が既知で V より大きい行の割合。α が 0 でも数える |
+| 55_sail_return_known / 56_sail_return_known_ema | G が既知の行の割合 |
+| 57_sail_imitation / 58_sail_imitation_ema | 既知なら項からクリップ後の減点を引いた量、未知なら 0 |
+
+無効時は値が NaN となり、行は出力されない。
 
 ## 7. DefaultDQNとRainbowの構成・設定
 

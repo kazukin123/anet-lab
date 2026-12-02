@@ -64,7 +64,7 @@ ANET は、libtorch を基盤とする C++20 の強化学習実験フレーム�
 | 130 | [ニューラルネットワーク](130_neural_networks.jp.md) | NetworkModel、モジュール、forward、optimizer | NN・Agent 開発者 |
 | 135 | [Forwarder と Perception](135_forwarder_and_perception.jp.md) | 観測の spec、依頼ごとの変換、Actor と ReplayBuffer の履歴 | Agent・フレームワーク開発者 |
 | 140 | [可観測性](140_observability.jp.md) | Event、Observer、メトリクス、可視化、profiling | フレームワーク・分析機能開発者 |
-| 150 | [ReplayBuffer](150_replay_buffer.jp.md) | Experience、N-step、PER、転送、prefetch | Agent・性能改善担当者 |
+| 150 | [ReplayBuffer](150_replay_buffer.jp.md) | Experience、N-step、PER、転送、prefetch、エピソード終端までの割引収益 | Agent・性能改善担当者 |
 | 160 | [アプリケーションとツール](160_applications_and_tools.jp.md) | Runner GUI、Metrics Viewer、補助ツール | アプリケーション開発者 |
 
 ### 3.5 具象実装仕様
@@ -73,7 +73,7 @@ ANET は、libtorch を基盤とする C++20 の強化学習実験フレーム�
 
 | 番号 | 文書 | 主な観点 | 対象読者 |
 |---:|---|---|---|
-| 200 | [DQN 系 Agent](200_dqn_agents.jp.md) | DefaultDQN、Rainbow、DQN 共通部品、学習・同期・PER | DQN 系 Agent 開発者 |
+| 200 | [DQN 系 Agent](200_dqn_agents.jp.md) | DefaultDQN、Rainbow、DQN 共通部品、学習・同期・PER、全行の SAIL項 | DQN 系 Agent 開発者 |
 | 210 | [Metrics Viewer](210_metrics_viewer.jp.md) | 取り込み、キャッシュ DB、range query、描画、設定、依存 | Metrics Viewer 開発者 |
 | 212 | [RND による新しさの評価と内的報酬](212_rnd_lifelong_novelty.jp.md) | 基本概念、アルゴリズムの背景、採点と報酬合成、実装・設定・指標の対応 | 探索手法を学ぶ利用者・Agent 開発者 |
 | 214 | [外的と内的の価値の分解](214_value_decomposition.jp.md) | 報酬成分、Head、結合とTBO、学習、診断、保存 | DQN 系 Agent・探索手法の開発者 |

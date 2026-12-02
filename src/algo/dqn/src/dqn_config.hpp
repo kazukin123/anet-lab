@@ -297,6 +297,8 @@ namespace anet::rl::dqn {
             static constexpr char kTopEpisodeSail[] = "sail";
             static constexpr char kTopEpisodeExclude[] = "exclude";
             static constexpr char kTopEpisodeTerminal[] = "terminal";
+            static constexpr char kSailAdvantageOnly[] = "advantage_only";
+            static constexpr char kSailZero[] = "zero";
 
             void ValidateTrainingValues() const;
             void ValidateTopEpisodeLearning(int stack_count, int skip_limit) const;
@@ -373,6 +375,14 @@ namespace anet::rl::dqn {
                     ProfiledValueConfig<float> loss_weight{.value = 1.0f, .min_value = 0.0f};
                 } margin;
             } top_episode;
+            struct {
+                bool enabled = false;
+                ProfiledValueConfig<float> alpha{.value = 0.9f, .min_value = 0.0f};
+                float clip_min = -1.0f;
+                float clip_max = 1.0f;
+                std::string unknown_return_mode = kSailAdvantageOnly;
+                std::string truncation_mode = kTopEpisodeExclude;
+            } sail;
             int replay_capacity = 10000;
             int replay_batch_size = 128;
             int update_warmup_steps = 1000;

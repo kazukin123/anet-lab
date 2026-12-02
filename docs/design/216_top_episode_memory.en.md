@@ -41,6 +41,8 @@ Let G be the discounted return from a transition to the episode end. If Q (the m
 
 With TBO, the algorithm transforms G and compares it with Q in the model's transformed space. If any predicted quantile is negative on the original scale, the mean on that scale can fall below G even when the transformed mean meets its bound.
 
+All-row SAIL applies the same target shift to primary rows and memory rows with `td.mode = plain`. Combining it with memory-only `td.mode = sail` fails at construction. [DQN Agents §6.6](200_dqn_agents.en.md#66-all-row-sail)
+
 ## 3. Configuration and truncation
 
 The following design values are under `learner.top_episode.`

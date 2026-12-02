@@ -181,7 +181,12 @@ namespace anet::rl::dqn {
     std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeSailBonus(const torch::Tensor& q,
         const torch::Tensor& actions, const torch::Tensor& returns, float alpha, float clip_min, float clip_max);
 
-    /// 同じ尺度の収益と選択行動のQを比較し、行ごとの片側Huber損失と活動フラグを返す。
+    /// 本体・plain 記憶の SAIL 項、G が基準値を上回る行、自己模倣の量を返す。
+    std::tuple<torch::Tensor, torch::Tensor, torch::Tensor> ComputeReplaySailBonus(const torch::Tensor& q,
+        const torch::Tensor& reference, const torch::Tensor& actions, const torch::Tensor& returns,
+        const torch::Tensor& known, float alpha, float clip_min, float clip_max, bool zero_unknown);
+
+    /// 同じスケールの収益と選択行動のQを比較し、行ごとの片側Huber損失と活動フラグを返す。
     std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeLowerBound(
         const torch::Tensor& action_values, const torch::Tensor& returns, double kappa);
 

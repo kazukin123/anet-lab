@@ -71,6 +71,23 @@ std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeSailBonu
     return {alpha * (torch::maximum(returns, selected) - best).clamp(clip_min, clip_max), returns.gt(best)};
 }
 
+std::tuple<torch::Tensor, torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeReplaySailBonus(const torch::Tensor& q,
+    const torch::Tensor& reference, const torch::Tensor& actions, const torch::Tensor& returns,
+    const torch::Tensor& known, float alpha, float clip_min, float clip_max, bool zero_unknown)
+{
+    ANET_PROFILE_FUNC();
+    ANET_CHECK_MSG(q.dim() == 2 && q.size(1) > 0 && actions.dim() == 1 && actions.size(0) == q.size(0)
+        && reference.sizes() == actions.sizes() && returns.sizes() == actions.sizes() && known.sizes() == actions.sizes()
+        && known.scalar_type() == torch::kBool, "Replay SAIL requires Q [B,A] and one scalar per transition.");
+    const auto selected = torch::minimum(GatherSelectedActionValues(q, actions), reference);
+    const auto penalty = alpha * (selected - reference).clamp_min(clip_min);
+    const auto shift = alpha * (torch::maximum(returns, selected) - reference).clamp(clip_min, clip_max);
+    const auto zero = torch::zeros_like(shift);
+    // 収益が既知の行だけ、項の全量から行動の減点を除いた分を自己模倣量とする。
+    return {torch::where(known, shift, zero_unknown ? zero : penalty), known & returns.gt(reference),
+        torch::where(known, shift - penalty, zero)};
+}
+
 std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeLowerBound(
     const torch::Tensor& action_values, const torch::Tensor& returns, double kappa)
 {

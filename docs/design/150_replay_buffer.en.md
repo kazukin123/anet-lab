@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:30bb0de3a47c78172cb12144bb7dce38505ee790 date:2026-12-01 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:0d172128c78124186fcca7b8d3a407d76f8443b6 date:2026-12-02 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -223,6 +223,12 @@ Independently of n-step finalization, Push retains each transition's one-step re
 With a window configured, the sampleable range has a future-side delay of `max(1, n_step, J)`. Sample, uniform sampling without replacement, sampling-history probes, and counts use the same range. The minimum capacity includes this delay. PER initial-priority completion and eviction statistics retain the existing n-step ready range. Without a rule, the window is empty and no additional randomness is consumed.
 
 Additional variable-window rules are constructed with `CreateSampleWindowRule(SampleWindowRuleKind::ACTION_CHANGE, J)` (the continuous interval with the starting action) and `CreateSampleWindowRule(SampleWindowRuleKind::EPISODE_END, J)` (an interval ignoring both actions and decisions). The former stops immediately before a different-action slot; the latter does not stop at action changes. Both ignore decision flags, include a done/truncated transition before closing, and stop at J. A dummy inside the window is an error. Sampling candidate ranges, uniform selection of k, PER, and transfer contracts are shared across rules. See [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md) for boundary and shortened-Run checks.
+
+### 6.1.2 Discounted return to the episode end
+
+Set `ReplayBufferConfig::episode_discounted_return.enabled` to allocate the optional per-slot return and known flag. The defaults are disabled, reward `component = 0`, and `include_truncated = false`. Push uses the selected component's one-step rewards and discount from the terminating Push. Within the write lock it computes G backwards over surviving transitions in the same episode and lane. A true terminal takes precedence over truncation. A truncation alone writes returns only when requested. Overwriting a slot clears its return and flag.
+
+Sample info contains `episode_discounted_return` (float, zero while unknown) and `episode_discounted_return_known` (bool). Prefetch retains the values at sampling time. Sampling probabilities, keys, priority readiness, index ordering and locking are unchanged. Disabled storage omits both keys. Top episode memory computes both on admission, with all flags true. ReplaceLane requires disabled return storage because replacement supplies no discount.
 
 ### 6.2 One-Deep Prefetch and CUDA Transfer
 

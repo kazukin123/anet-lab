@@ -165,7 +165,7 @@ flowchart TB
 | NN module | `NetworkModule` | `anet/nn_head.hpp` に見える基底型 | 内部の module 登録口 | 登録口が非公開のため書けない | Linear module |
 | Forwarder の部品 | `ForwarderModule`、`ForwarderModuleFactory` | `anet/forwarder.hpp` の `SpecForwarder`、`MakePassThroughForwarder` | `RegisterForwarderModuleFactory` | 書ける | FrameStack、SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`、`anet/observers.hpp` | `Notifier::Attach` | コードで付けるなら書ける | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
+| ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController`、`ReplayBufferConfig::episode_discounted_return` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
 
 ## 5. 機能一覧
 

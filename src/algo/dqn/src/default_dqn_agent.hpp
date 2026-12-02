@@ -124,6 +124,14 @@ namespace anet::rl::dqn {
             learner.full_keys.CopyFieldFrom("quantile_mode", GetFullKeys(), "quantile_mode");
             learner.full_keys.CopyFieldFrom("num_quantiles", GetFullKeys(), "qr.num_quantiles");
             learner.ValidateTrainingValues();
+            if (learner.sail.enabled) {
+                ValidateRange(!reward_scaler.use_dynamic_scaling, GetFullKey("reward_scaler.use_dynamic_scaling"),
+                    reward_scaler.use_dynamic_scaling, "false with replay SAIL");
+                ValidateRange(!reward_scaler.use_auto_post_scale, GetFullKey("reward_scaler.use_auto_post_scale"),
+                    reward_scaler.use_auto_post_scale, "false with replay SAIL");
+                ValidateRange(!intrinsic.enabled || learner.intrinsic.decomposed, GetFullKey("intrinsic.value_mode"),
+                    intrinsic.value_mode, "decomposed when using intrinsic rewards with replay SAIL");
+            }
             if (learner.top_episode.enabled) {
                 ValidateRange(!intrinsic.enabled || learner.intrinsic.decomposed, GetFullKey("intrinsic.value_mode"),
                     intrinsic.value_mode, "decomposed when using intrinsic rewards with top episodes");
@@ -479,6 +487,12 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.td_clip_value);
             ANET_READ_CONFIG(config_data, learner.replay_capacity);
             ANET_READ_CONFIG(config_data, learner.replay_batch_size);
+            ANET_READ_CONFIG(config_data, learner.sail.enabled);
+            ANET_READ_CONFIG(config_data, learner.sail.alpha);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_min);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_max);
+            ANET_READ_CONFIG(config_data, learner.sail.unknown_return_mode);
+            ANET_READ_CONFIG(config_data, learner.sail.truncation_mode);
             ANET_READ_CONFIG(config_data, learner.top_episode.enabled);
             ANET_READ_CONFIG(config_data, learner.top_episode.td.mode);
             ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.alpha);
