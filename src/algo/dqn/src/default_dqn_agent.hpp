@@ -124,7 +124,7 @@ namespace anet::rl::dqn {
             learner.full_keys.CopyFieldFrom("quantile_mode", GetFullKeys(), "quantile_mode");
             learner.full_keys.CopyFieldFrom("num_quantiles", GetFullKeys(), "qr.num_quantiles");
             learner.ValidateTrainingValues();
-            if (learner.top_episode.mode != LearnerConfig::kTopEpisodeNone) {
+            if (learner.top_episode.enabled) {
                 ValidateRange(!intrinsic.enabled || learner.intrinsic.decomposed, GetFullKey("intrinsic.value_mode"),
                     intrinsic.value_mode, "decomposed when using intrinsic rewards with top episodes");
                 ValidateRange(!reward_scaler.use_dynamic_scaling, GetFullKey("reward_scaler.use_dynamic_scaling"),
@@ -479,13 +479,20 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.td_clip_value);
             ANET_READ_CONFIG(config_data, learner.replay_capacity);
             ANET_READ_CONFIG(config_data, learner.replay_batch_size);
-            ANET_READ_CONFIG(config_data, learner.top_episode.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.alpha);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.clip_min);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.clip_max);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.width);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.loss_weight);
             ANET_READ_CONFIG(config_data, learner.top_episode.episodes);
             ANET_READ_CONFIG(config_data, learner.top_episode.max_episode_length);
             ANET_READ_CONFIG(config_data, learner.top_episode.truncation_mode);
             ANET_READ_CONFIG(config_data, learner.top_episode.batch_size);
             ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.loss_weight);
-            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound_td.loss_weight);
             ANET_READ_CONFIG(config_data, learner.update_warmup_steps);
             ANET_READ_CONFIG(config_data, learner.update_interval);
             ANET_READ_CONFIG(config_data, learner.replay_ratio);

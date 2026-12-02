@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:97ea10f29f53356a908d19d7c6f3980d3b4a5fa6 date:2026-12-02 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:1b647d6ec97277a0c7f51164727f4295ac6e48b9 date:2026-12-02 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -587,7 +587,7 @@ See [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md) 
 
 ### 7.2 Configuration Groups
 
-Both DQN agents accept `learner.top_episode.mode` (`none`, `td`, `lower_bound`, `lower_bound_td`). `episodes` and `max_episode_length` set storage capacity. `truncation_mode` controls admission. `batch_size` sets the number of retained transitions per update, and each lower-bound mode has its own `loss_weight`. [Top episode memory](216_top_episode_memory.en.md)
+Both DQN agents enable top episode memory with `learner.top_episode.enabled`. On memory rows, combine `td.mode` (none, plain or sail), `lower_bound.enabled` and `margin.enabled`. `episodes` and `max_episode_length` set capacity, `truncation_mode` controls admission, and `batch_size` sets the number of retained transitions per update. [Top episode memory](216_top_episode_memory.en.md)
 
 | Group | Main responsibilities |
 |---|---|

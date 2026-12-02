@@ -46,6 +46,31 @@ torch::Tensor anet::rl::dqn::GatherSelectedActionValues(
     return values.gather(1, indices).squeeze(1);
 }
 
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeMargin(const torch::Tensor& q,
+    const torch::Tensor& actions, float width)
+{
+    ANET_PROFILE_FUNC();
+    const auto selected = GatherSelectedActionValues(q, actions);
+    const auto other = q.scatter(1, actions.unsqueeze(1), -std::numeric_limits<float>::infinity());
+    const auto gap = selected - std::get<0>(other.max(1));
+    // relu は幅にちょうど届いた行の勾配も 0。1 行動なら競合が無く、差は +inf。
+    return {torch::relu(width - gap), gap.detach().gt(0)};
+}
+
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeSailBonus(const torch::Tensor& q,
+    const torch::Tensor& actions, const torch::Tensor& returns, float alpha, float clip_min, float clip_max)
+{
+    ANET_PROFILE_FUNC();
+    // 収益の余分な軸が他の記憶行へブロードキャストされる前に行対応を検査する。
+    ANET_CHECK_MSG(q.dim() == 2 && q.size(1) > 0 && actions.dim() == 1 && returns.dim() == 1
+        && q.size(0) == actions.size(0) && q.size(0) == returns.size(0),
+        "Top episode SAIL requires Q [B,A], actions [B] and returns [B]; got "
+        << q.sizes() << ", " << actions.sizes() << " and " << returns.sizes());
+    const auto best = std::get<0>(q.max(1));
+    const auto selected = GatherSelectedActionValues(q, actions);
+    return {alpha * (torch::maximum(returns, selected) - best).clamp(clip_min, clip_max), returns.gt(best)};
+}
+
 std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeLowerBound(
     const torch::Tensor& action_values, const torch::Tensor& returns, double kappa)
 {
@@ -536,6 +561,26 @@ QuantileTailStatistics anet::rl::dqn::CalculateQuantileTailStatistics(const torc
 // ======================================================
 // 価値分解
 // ======================================================
+
+torch::Tensor DecomposedValueCombiner::ComputeMarginScores(const torch::Tensor& external, const torch::Tensor& internal,
+    float beta, bool use_tbo, float epsilon)
+{
+    ANET_PROFILE_FUNC();
+    auto values = external;
+    if (beta != 0.0f) {
+        if (use_tbo) {
+            const auto real_external = InverseDecomposedValue(external.detach(), epsilon);
+            const auto real_combined = real_external + beta * InverseDecomposedValue(internal.detach(), epsilon);
+            // h'(x) = ε + 1/(2√(1+|x|))。sign・abs の自動微分では消える原点の勾配も保つ。
+            const auto derivative = [epsilon](const torch::Tensor& x) { return epsilon + 0.5f * (1 + x.abs()).rsqrt(); };
+            values = TransformH(real_combined, epsilon)
+                + (external - external.detach()) * (derivative(real_combined) / derivative(real_external));
+        } else {
+            values = external + beta * internal.detach();
+        }
+    }
+    return values.dim() == 3 ? values.mean(2) : values;
+}
 
 void DecomposedValueCombiner::Combine(anet::TensorDict& output, float beta, bool use_tbo, float epsilon)
 {

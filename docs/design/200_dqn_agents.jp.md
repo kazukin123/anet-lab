@@ -583,7 +583,7 @@ Actorは判断時の長さ別回数をdevice上で累積し、`Sync()`（定期s
 
 ### 7.2 設定グループ
 
-両 DQN の `learner.top_episode.mode` で `none`、`td`、`lower_bound`、`lower_bound_td` を選ぶ。`episodes` と `max_episode_length` は容量、`truncation_mode` は打ち切り時の採否、`batch_size` は1更新で上位から引く件数を決める。下限を使う2モードには、それぞれ `loss_weight` がある。[上位エピソード記憶](216_top_episode_memory.jp.md)
+両 DQN で `learner.top_episode.enabled` を有効にすると、記憶から引いた行の `td.mode`（none・plain・sail）、`lower_bound.enabled`、`margin.enabled` を組み合わせられる。`episodes` と `max_episode_length` は容量、`truncation_mode` は打ち切り時の採否、`batch_size` は1更新で上位から引く件数を決める。[上位エピソード記憶](216_top_episode_memory.jp.md)
 
 | グループ | 主な責務 |
 |---|---|

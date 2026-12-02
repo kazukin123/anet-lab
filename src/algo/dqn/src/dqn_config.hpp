@@ -293,9 +293,8 @@ namespace anet::rl::dqn {
             static constexpr const char* kFeatureGradientSplit = "split";
 
             static constexpr char kTopEpisodeNone[] = "none";
-            static constexpr char kTopEpisodeTd[] = "td";
-            static constexpr char kTopEpisodeLowerBound[] = "lower_bound";
-            static constexpr char kTopEpisodeLowerBoundTd[] = "lower_bound_td";
+            static constexpr char kTopEpisodePlain[] = "plain";
+            static constexpr char kTopEpisodeSail[] = "sail";
             static constexpr char kTopEpisodeExclude[] = "exclude";
             static constexpr char kTopEpisodeTerminal[] = "terminal";
 
@@ -351,13 +350,28 @@ namespace anet::rl::dqn {
             float td_clip_value = 4.0f;
 
             struct {
-                std::string mode = kTopEpisodeNone;
+                bool enabled = false;
+                struct {
+                    std::string mode = kTopEpisodePlain;
+                    struct {
+                        ProfiledValueConfig<float> alpha{.value = 0.9f, .min_value = 0.0f};
+                        float clip_min = 0.0f;
+                        float clip_max = 1.0f;
+                    } sail;
+                } td;
                 int episodes = 16;
                 int max_episode_length = 4096;
                 std::string truncation_mode = kTopEpisodeExclude;
                 ProfiledValueConfig<int> batch_size{.value = 32, .min_value = 0};
-                struct LowerBound { ProfiledValueConfig<float> loss_weight{.value = 1.0f, .min_value = 0.0f}; };
-                LowerBound lower_bound, lower_bound_td;
+                struct {
+                    bool enabled = false;
+                    ProfiledValueConfig<float> loss_weight{.value = 1.0f, .min_value = 0.0f};
+                } lower_bound;
+                struct {
+                    bool enabled = false;
+                    float width = 0.1f;
+                    ProfiledValueConfig<float> loss_weight{.value = 1.0f, .min_value = 0.0f};
+                } margin;
             } top_episode;
             int replay_capacity = 10000;
             int replay_batch_size = 128;

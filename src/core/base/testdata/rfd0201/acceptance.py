@@ -90,13 +90,15 @@ def run(case, workspace, batch, label, game, baseline_exe, check_only):
     else:
         args += ["DropMergeEnv.max_step=32", "DropMergeEnv.time_penalty=0", "DropMergeEnv.noop_penalty=0"]
     if upper:
-        args += ["DefaultDQNAgent.learner.top_episode.mode=lower_bound",
+        args += ["DefaultDQNAgent.learner.top_episode.enabled=true",
+                 "DefaultDQNAgent.learner.top_episode.td.mode=none",
+                 "DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true",
                  "DefaultDQNAgent.learner.top_episode.episodes=" + ("2" if smoke else "16"),
                  "DefaultDQNAgent.learner.top_episode.max_episode_length=" + ("256" if smoke else "16384")]
         if not atari:
             args += ["DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"]
     elif not baseline:
-        args += ["DefaultDQNAgent.learner.top_episode.mode=none"]
+        args += ["DefaultDQNAgent.learner.top_episode.enabled=false"]
     # 標準出力を保存して起動し、終了コードと実測ファイルを Run ごとに記録する。
     log = HERE / (name + ".log")
     print("START", name, time.strftime("%H:%M:%S"), flush=True)

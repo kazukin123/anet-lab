@@ -57,6 +57,20 @@ namespace anet::rl::dqn {
         { .index = PlasticityWeightNormMetric::SpectralSigmaReadout, .key = "plasticity_spectral_sigma_readout" },
     }});
 
+    struct TopEpisodeUpdateMetric {
+        enum : size_t { LowerBoundLoss, LowerBoundActive, SailBonus, SailActive, ActionMatch, MarginLoss, MarginActive, Count };
+    };
+
+    inline constexpr auto kTopEpisodeUpdateMetricKeys = MakeDiagnosticMetricKeys<TopEpisodeUpdateMetric::Count>({{
+        { .index = TopEpisodeUpdateMetric::LowerBoundLoss, .key = "top_episode_lb_loss" },
+        { .index = TopEpisodeUpdateMetric::LowerBoundActive, .key = "top_episode_lb_active" },
+        { .index = TopEpisodeUpdateMetric::SailBonus, .key = "top_episode_sail_bonus" },
+        { .index = TopEpisodeUpdateMetric::SailActive, .key = "top_episode_sail_active" },
+        { .index = TopEpisodeUpdateMetric::ActionMatch, .key = "top_episode_act_match" },
+        { .index = TopEpisodeUpdateMetric::MarginLoss, .key = "top_episode_mg_loss" },
+        { .index = TopEpisodeUpdateMetric::MarginActive, .key = "top_episode_mg_active" },
+    }});
+
     struct SkipUpdateMetric {
         enum : size_t { Loss, TdAbsMean, SampleKMean, KmaxMean, GradNorm, PrimaryGradNorm, PrimaryClipRatio, Count };
     };
@@ -196,7 +210,8 @@ namespace anet::rl::dqn {
         // grad/loss/td
         std::optional<GradientNoiseMetrics> grad_noise;
         torch::Tensor grad_norm_tensor;
-        torch::Tensor top_episode_loss, top_episode_active;
+        torch::Tensor top_episode_metrics;
+        mutable torch::Tensor top_episode_metrics_cpu;
         torch::Tensor skip_metrics;
         mutable torch::Tensor skip_metrics_cpu;
         std::optional<float> grad_norm;
@@ -315,6 +330,7 @@ namespace anet::rl::dqn {
         torch::Tensor window;
         torch::Tensor diagnostics;
         torch::Tensor intrinsic;
+        torch::Tensor sail_bonus, sail_active;
     };
 
     struct SkipLearningResult {
@@ -495,10 +511,14 @@ namespace anet::rl::dqn {
             const anet::nn::NetworkForwardCallInfo& info, const torch::Tensor& taus = {});
         torch::Tensor CombinePriorityErrors(const torch::Tensor& primary, const SkipLearningResult& skip) const;
         anet::nn::NetworkForwardCallInfo MakeCurrentForwardInfo() const;
-        virtual std::pair<torch::Tensor, torch::Tensor> MakeTarget(
+        virtual LearningTargets MakeTarget(
             const ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_all,
             const TargetEvaluation& evaluation);
+        LearningTargets MakeExtrinsicTarget(const ExperienceSamples& samples, const anet::TensorDict& obs,
+            const TargetEvaluation& evaluation, const std::string& output_key, const torch::Tensor& bootstrap,
+            const torch::Tensor& munchausen_bonus = {}, const torch::Tensor& diagnostics = {},
+            const torch::Tensor& policy_current = {});
         void AddCombinedActionValues(anet::TensorDict& output) const;
         std::vector<MunchausenForwardResult> ForwardMunchausenValues(const ExperienceSamples& samples,
             const anet::TensorDict& obs, const anet::TensorDict& next_obs,
@@ -607,6 +627,9 @@ namespace anet::rl::dqn {
         std::shared_ptr<anet::rl::MixedReplayBuffer> mixed_replay_;
         std::optional<anet::ProfiledValue<int>> top_episode_count_;
         std::optional<anet::ProfiledValue<float>> top_episode_weight_;
+        std::optional<anet::ProfiledValue<float>> sail_alpha_, margin_weight_;
+        std::optional<anet::RandomGenerator> sail_random_;
+        std::optional<anet::nn::NetworkForwardRowMapping> sail_row_mapping_;
         std::shared_ptr<anet::rl::ReplayBuffer> replay_buffer_;
     protected:
         std::unique_ptr<torch::optim::Optimizer> optimizer_;
@@ -764,14 +787,14 @@ namespace anet::rl::dqn {
             const std::optional<RiskScoreSpec>& risk) const override;
         std::pair<torch::Tensor, torch::Tensor> ReadExtrinsicBootstrapValues(
             const DQNActionInfo& selection, const std::string& key) const override;
-        std::pair<torch::Tensor, torch::Tensor> MakeTarget(
+        LearningTargets MakeTarget(
             const ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_all,
             const TargetEvaluation& evaluation) override;
         ElementError ComputeElementError(const torch::Tensor& current,
             const torch::Tensor& target, const torch::Tensor& taus, const ElementErrorRequest& request,
             const torch::Tensor& current_mean = {}) const override;
-        std::pair<torch::Tensor, torch::Tensor> MakeMunchausenTarget(
+        LearningTargets MakeMunchausenTarget(
             const anet::rl::ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_dist_all,
             const TargetEvaluation& evaluation);

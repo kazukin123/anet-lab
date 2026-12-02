@@ -1,7 +1,7 @@
 ---
 id: issue-20261129-fea3ad
 title: 上位エピソード記憶の下限の損失（lower_bound・lower_bound_td）が Munchausen と組めず構築時に止まるので、組める形（SAIL の形など）を足す
-status: 調査中
+status: 解決
 raised: 2026-11-29
 phase: その他
 scope: DQN 系の Learner（上位エピソード記憶の下限の損失、Munchausen の目標、設定の検査 LearnerConfig::ValidateTopEpisodeLearning）
@@ -10,8 +10,8 @@ area:
   - 324_dqn
 type: 機能追加
 domain: アルゴリズム
-ai_judge: 残件有り
-ai_judged: 2026-12-01
+ai_judge: 残件無し
+ai_judged: 2026-12-02
 docs:
   - docs/memo/0201_top_episode_memory_sil_lower_bound_10rfd.md
   - docs/design/216_top_episode_memory.jp.md
@@ -24,8 +24,8 @@ urgency: 3
 risk: 1
 size: 8
 wsjf: 1.1
-resolved:
-resolution:
+resolved: 2026-12-02
+resolution: 対応済み
 memo:
 tags: []
 ---
@@ -66,6 +66,10 @@ tags: []
 
 ## 対応内容
 
+- 2026-12-02 記憶行の TD に SAIL項を加える設定と、記憶行動を他の行動より高くする margin 損失を追加した。下限・margin は独立に選べ、Munchausen とも併用できる。構築・固定値のテストと LunarLander 3 構成各30万 exp step で、関心別の指標と関連 WARN 0 件を確認した。[実装と検証](../../memo/0216_top_episode_sail_form_20impl.md)
+
 ## 備考
 
 - 2026-12-02 状態を `未着手` から `調査中` へ変更。工程の出来事による（RFD0216 のグリルを始めた）。
+- 2026-12-02 状態を `調査中` から `対応中` へ変更。工程の出来事による（RFD0216 の実装計画を保存した）。
+- 2026-12-02 状態を `対応中` から `解決` へ変更。コミットの準備で解決の候補を選んだ。記憶行の SAIL項と margin 損失を追加し、下限損失と Munchausen の併用を検証したため、AI の判定は「残件無し」。

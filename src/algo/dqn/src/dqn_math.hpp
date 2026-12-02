@@ -170,8 +170,16 @@ namespace anet::rl::dqn {
 
 
     // ======================================================
-    // 上位エピソードの下限損失
+    // 上位エピソード記憶の学習
     // ======================================================
+
+    /// 記憶の行動と最も高いほかの行動の差から、margin 損失と厳密に最大の行を返す。
+    std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeMargin(const torch::Tensor& q,
+        const torch::Tensor& actions, float width);
+
+    /// 実空間の target Q [B,A] から、記憶行の SAIL項と G が最大 Q を超える行を返す。
+    std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeSailBonus(const torch::Tensor& q,
+        const torch::Tensor& actions, const torch::Tensor& returns, float alpha, float clip_min, float clip_max);
 
     /// 同じ尺度の収益と選択行動のQを比較し、行ごとの片側Huber損失と活動フラグを返す。
     std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeLowerBound(
@@ -320,6 +328,9 @@ namespace anet::rl::dqn {
     class DecomposedValueCombiner {
     public:
         static void Combine(anet::TensorDict& output, float beta, bool use_tbo, float epsilon);
+        /// 記憶行の行動選択値。内的 Q は定数とし、外的 Q には変換の微分を適用する。
+        static torch::Tensor ComputeMarginScores(const torch::Tensor& external, const torch::Tensor& internal,
+            float beta, bool use_tbo, float epsilon);
     };
 
     /// DQN側だけで結合する同期呼び出し。NNの出力契約へβを持ち込まない。

@@ -1,6 +1,6 @@
-# 上位エピソード記憶と SIL の下限の損失
+# 上位エピソード記憶の TD・下限・margin 損失
 
-上位エピソード記憶は、まれに高い報酬を得た経験を、通常の Replay が上書きしたあとも学習に使うための記憶である。RND が新しい状態を探す手掛かりを作るのに対し、こちらは一度得た経験を再利用する。DQN の `learner.top_episode.mode` で有効にする。[RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) ／ [RND](212_rnd_lifelong_novelty.jp.md)
+上位エピソード記憶は、まれに高い報酬を得た経験を、通常の Replay が上書きしたあとも学習に使うための記憶である。RND が新しい状態を探す手掛かりを作るのに対し、こちらは一度得た経験を再利用する。DQN の `learner.top_episode.enabled` で有効にする。[RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) ／ [RFD0216](../memo/0216_top_episode_sail_form_10rfd.md) ／ [RND](212_rnd_lifelong_novelty.jp.md)
 
 ## 1. 何を保存するか
 
@@ -26,12 +26,13 @@ flowchart LR
 
 ## 2. どの損失で学ぶか
 
-| `learner.top_episode.mode` | 上位から引いた行に掛ける外的の損失 |
-|---|---|
-| `none` | 上位エピソード記憶を作らない |
-| `lower_bound` | 下限の損失 |
-| `lower_bound_td` | 下限の損失と通常の TD 損失 |
-| `td` | 通常の TD 損失 |
+記憶の行に掛ける TD を `td.mode` で選ぶ。`none` は TD を外し、`plain` は通常の目標を使う。`sail` は通常の目標の報酬側に次の SAIL項を加える。
+
+`b = α × clip(max(G, Q⁻(s,a)) − max_j Q⁻(s,j), clip_min, clip_max)`
+
+Q⁻ は現在の状態を target の網で評価した外的の Q。分位点ごとに実空間へ戻してから平均する。記憶の行の n-step 収益へ1回加え、全分位点に同じ値を使う。Munchausen が有効なら両方の項を加え、目標を完成させてから TBO 変換を掛ける。Replay 本体の行と skip の窓の SAIL項は 0。
+
+下限と margin はそれぞれ有効にできる。margin 損失は `max_j[Q(s,j) + width × 1(j ≠ a)] − Q(s,a)`。現在の網が行動を選ぶ Q を使う。価値分解では外的に β 倍の内的を加え、内的側を detach する。TBO の合成と分位点平均は行動選択と同じである。記憶の行動がほかの行動を幅以上上回れば損失と勾配は 0。各損失は重みを掛け、束全体で平均する。
 
 上位の行には内的報酬の損失と skip の損失を掛けず、IS 重みを 1 にする。通常の Replay の優先度は、そこから引いた行だけで更新する。価値を分解する構成では、下限の対象は外的の Head である。[外的と内的の価値の分解](214_value_decomposition.jp.md)
 
@@ -45,17 +46,24 @@ TBO が有効なら G を変換し、モデルが出した変換後の Q と比�
 
 | キー | 既定値 | 役割 |
 |---|---|---|
-| `mode` | `none` | 上位の行に掛ける損失 |
+| `enabled` | `false` | 上位エピソードを保存して学習に使う |
 | `episodes` | `16` | 保持するエピソード数の上限 |
 | `max_episode_length` | `4096` | 1本からコピーする末尾の長さの上限 |
 | `truncation_mode` | `exclude` | 打ち切りで終わった経験を採用候補にするか |
 | `batch_size` | `32` | 1回の更新で上位から引く遷移数 |
-| `lower_bound.loss_weight` | `1` | 下限だけを掛けるモードでの重み |
-| `lower_bound_td.loss_weight` | `1` | TD と併用するときの下限の重み |
+| `td.mode` | `plain` | 記憶行の TD。none・plain・sail から選ぶ |
+| `td.sail.alpha` | `0.9` | クリップ後に掛ける係数（予定可） |
+| `td.sail.clip_min` | `0` | 非正の下端 |
+| `td.sail.clip_max` | `1` | 正の上端 |
+| `lower_bound.enabled` | `false` | 下限の損失を掛ける |
+| `lower_bound.loss_weight` | `1` | 下限の損失の重み（予定可） |
+| `margin.enabled` | `false` | margin 損失を掛ける |
+| `margin.width` | `0.1` | 正の幅 |
+| `margin.loss_weight` | `1` | margin 損失の重み（予定可） |
 
 `exclude` は打ち切りを候補から外す。`terminal` は打ち切りまでの経験を候補にし、G の計算をそこで閉じる。通常の TD は元の打ち切りフラグと、最後の行動直後・リセット前の次観測を使って、続きの価値を足す。下限が実際に得た報酬だけに基づくことと、通常の TD が先の価値を使うことを両立させる。 打ち切り後に負の報酬が続くと、そこまでの G は、本来の続きまで含む収益を上回り得る。残りの割引収益が非負と見込めない用途では `exclude` を使う。
 
-上位エピソード記憶を使う3モード（`lower_bound`、`lower_bound_td`、`td`）では、内的報酬を使う場合に外的と内的の価値を分解し、外的報酬の尺度を学習中は固定する。`none` では上位エピソード記憶に伴うこれらの制約は掛からない。下限を使う2モードでは、保存時と学習時で下限の意味をそろえるため、外的の割引率は定数、Munchausen は無効とする。
+有効時は少なくとも1つの損失を選び、外的報酬のスケールを固定する。内的報酬を使うときは価値を分解する。下限と SAIL は保存時の割引収益を使うため、外的 γ を定数にする。margin 単独や通常 TD では γ を予定で変えられる。Munchausen はいずれとも併用できる。モード名と各値の範囲は無効時も検査し、重みと α は有限・非負、クリップの両端と幅も有限とする。
 
 ## 4. ログと検証
 
@@ -63,14 +71,24 @@ TBO が有効なら G を変換し、モデルが出した変換後の Q と比�
 
 `episodic_life=true` なら、ゲームが続くライフ終了にも番号付きの行を出す。ゲームも終了した場合はゲーム終了行で1回だけ記録する。`false` ではゲーム終了と打ち切りを記録する。抽選した個々の遷移や勾配を追う Trace は追加しない。
 
-`metrics.scalar.@top_episode` の `38_agent_top_episode/03_lb_active` は、上位から引いた行のうち比較目標が Q を上回った割合である。`lower_bound` または `lower_bound_td` の更新で値が **0** の行があれば「上位から引いたが、下限を下回る行はなかった」と読める。この2モードで上位から引かなかった更新では、値の行自体が出ない。`td` では上位から引いたときもこの指標は出ず、行の有無で実抽選を判別できない。性能比較では `lower_bound` を有効にした各 Run の測定区間に、有限な値の行が少なくとも1行あることを確かめる。0 の行も数える。実装前の基準 Run と `mode=none` の Run にはこの条件を課さない。部屋23の特定の経験に勾配が出たかは、この割合からは分からない。
+`metrics.scalar.@top_episode` で学習更新ごとに取得する。記憶行が無い更新と該当の損失が無効な更新では、その指標と EMA の行が出ない。下限が有効な更新の `03_lb_active` が 0 なら、記憶から引いた全行で下限の勾配が 0 だったことを表す。状態の指標11〜16は記憶が有効なときに取得する。
+
+| 生値 / EMA（38_agent_top_episode） | 計算と条件 |
+|---|---|
+| `05_sail_bonus` / `06_sail_bonus_ema` | SAIL項の記憶行平均。SAIL 有効時 |
+| `07_sail_active` / `08_sail_active_ema` | G が target の最大外的 Q を上回る割合。SAIL 有効時 |
+| `09_act_match` / `10_act_match_ema` | 記憶の行動がほかの全行動を上回る割合。記憶有効時 |
+| `21_mg_loss` / `22_mg_loss_ema` | 重みを掛ける前の記憶行の margin 損失平均。margin 有効時 |
+| `23_mg_active` / `24_mg_active_ema` | margin 損失が正の記憶行の割合。margin 有効時 |
 
 ## 5. 実装と検証の記録
 
-通常の Replay だけで学ぶときは既定の `DefaultDQNAgent.learner.top_episode.mode = none` を使う。短い Breakout Run では次を指定した。学習中の報酬尺度と外的 γ を固定し、上位2本の末尾256 stepまでを保存する。
+通常の Replay だけで学ぶときは既定の `DefaultDQNAgent.learner.top_episode.enabled = false` を使う。短い Breakout Run では次を指定した。学習中の報酬のスケールと外的 γ を固定し、上位2本の末尾256 stepまでを保存する。
 
 ```ini
-DefaultDQNAgent.learner.top_episode.mode = lower_bound
+DefaultDQNAgent.learner.top_episode.enabled = true
+DefaultDQNAgent.learner.top_episode.td.mode = none
+DefaultDQNAgent.learner.top_episode.lower_bound.enabled = true
 DefaultDQNAgent.learner.top_episode.episodes = 2
 DefaultDQNAgent.learner.top_episode.max_episode_length = 256
 DefaultDQNAgent.learner.munchausen.enabled = false

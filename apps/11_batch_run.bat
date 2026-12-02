@@ -583,7 +583,7 @@ goto :summary
 :mz_sil_stages
 SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
 SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
-SET "SILLB=DefaultDQNAgent.learner.top_episode.mode=lower_bound DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "SILLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
 SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
 SET "RUN_EXIT_CODE=0"
 call :wait_disk

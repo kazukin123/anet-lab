@@ -122,8 +122,10 @@ run.@noisy : A2.head.projection.noisy.enabled = true
 run.@noisy : A2.head.projection.noisy.sigma0 = 0.5
 run.@noisy : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > metrics.scalar.@munchausen > metrics.scalar.@noisy > M1
 
-# SIL（上位エピソード記憶と下限の損失、216）。下限は Munchausen 無効と報酬のスケールの固定が要るので、run.@munch とは重ねず run.@skip の後ろに置く
-run.@sil : DefaultDQNAgent.learner.top_episode.mode = lower_bound
+# SIL（上位エピソード記憶と下限の損失、216）。報酬のスケールを固定し、run.@skip の後ろに置く
+run.@sil : DefaultDQNAgent.learner.top_episode.enabled = true
+run.@sil : DefaultDQNAgent.learner.top_episode.td.mode = none
+run.@sil : DefaultDQNAgent.learner.top_episode.lower_bound.enabled = true
 run.@sil : DefaultDQNAgent.reward_scaler.use_dynamic_scaling = false
 run.@sil : DefaultDQNAgent.reward_scaler.use_auto_post_scale = false
 run.@sil : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1 > metrics.scalar.@skip > metrics.scalar.@top_episode

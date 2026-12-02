@@ -1,7 +1,7 @@
-<!-- translated-from: 216_top_episode_memory.jp.md blob:c276a71f7d6b8d84d262bb8a232db64cc2b6ef20 date:2026-11-29 progress:done -->
-# Top Episode Memory and the SIL Lower-Bound Loss
+<!-- translated-from: 216_top_episode_memory.jp.md blob:459aa4db42a41863492badc8525459d027dbf52c date:2026-12-02 progress:done -->
+# TD, Lower-Bound and Margin Losses for Top Episode Memory
 
-Top episode memory keeps rare, high-return experiences available for training after ordinary replay overwrites them. RND encourages exploration of unfamiliar states. Top episode memory reuses experience the agent has already collected. DQN enables it with `learner.top_episode.mode`. [RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) / [RND](212_rnd_lifelong_novelty.en.md)
+Top episode memory keeps rare, high-return experiences available for training after ordinary replay overwrites them. RND encourages exploration of unfamiliar states. Top episode memory reuses experience the agent has already collected. DQN enables it with `learner.top_episode.enabled`. [RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) / [RFD0216](../memo/0216_top_episode_sail_form_10rfd.md) / [RND](212_rnd_lifelong_novelty.en.md)
 
 ## 1. What the memory stores
 
@@ -27,12 +27,13 @@ A second replay stores one episode per slot. It uses the same n-step horizon, fr
 
 ## 2. Which loss applies
 
-| `learner.top_episode.mode` | Extrinsic loss on rows drawn from top episode memory |
-|---|---|
-| `none` | No top episode memory is created |
-| `lower_bound` | Lower-bound loss |
-| `lower_bound_td` | Lower-bound loss and ordinary TD loss |
-| `td` | Ordinary TD loss |
+Select TD on memory rows with `td.mode`. Use `none` to omit TD, `plain` for the ordinary target, or `sail` to add the following term to its reward.
+
+`b = α × clip(max(G, Q⁻(s,a)) − max_j Q⁻(s,j), clip_min, clip_max)`
+
+Q⁻ is the target network's extrinsic value at the current state. Convert each quantile to real space before taking its mean. Add b once to the n-step return on each memory row and broadcast it across target quantiles. Add the Munchausen term when enabled and apply TBO after completing the target. Ordinary replay rows and skip-window targets receive zero SAIL bonus.
+
+Enable the lower-bound and margin losses independently. The margin loss is `max_j[Q(s,j) + width × 1(j ≠ a)] − Q(s,a)`. Use the online action-selection values, combining extrinsic and detached β-weighted intrinsic values with the same TBO and quantile averaging as action selection. The loss and gradient are zero once the recorded action leads all alternatives by the requested width. Weight the row losses and average over the entire mixed batch.
 
 Top rows receive no intrinsic or skip loss and have an importance-sampling weight of 1. Only rows drawn from ordinary replay update its priorities. With value decomposition, the lower bound applies to the extrinsic head. [Extrinsic and intrinsic value decomposition](214_value_decomposition.en.md)
 
@@ -46,17 +47,24 @@ The following design values are under `learner.top_episode.`
 
 | Key | Default | Purpose |
 |---|---|---|
-| `mode` | `none` | Loss applied to top rows |
+| `enabled` | `false` | Store and train from top episodes |
 | `episodes` | `16` | Maximum episodes retained |
 | `max_episode_length` | `4096` | Maximum suffix length copied per episode |
 | `truncation_mode` | `exclude` | Whether a truncated episode is eligible for admission |
 | `batch_size` | `32` | Top transitions requested per update |
-| `lower_bound.loss_weight` | `1` | Weight in lower-bound-only mode |
-| `lower_bound_td.loss_weight` | `1` | Lower-bound weight when combined with TD |
+| `td.mode` | `plain` | TD on memory rows. Choose none, plain or sail |
+| `td.sail.alpha` | `0.9` | Scheduled multiplier after clipping |
+| `td.sail.clip_min` | `0` | Nonpositive lower limit |
+| `td.sail.clip_max` | `1` | Positive upper limit |
+| `lower_bound.enabled` | `false` | Apply the lower-bound loss |
+| `lower_bound.loss_weight` | `1` | Scheduled lower-bound weight |
+| `margin.enabled` | `false` | Apply the margin loss |
+| `margin.width` | `0.1` | Positive action gap |
+| `margin.loss_weight` | `1` | Scheduled margin weight |
 
 `exclude` discards truncated episodes from consideration. `terminal` admits them as candidates and ends the calculation of G at truncation. Ordinary TD still bootstraps using the original truncation flag and the observation immediately after the final action, before reset. This keeps the lower bound tied to observed rewards and allows TD to estimate the continuation value. If future rewards are negative, G at truncation can exceed the return including the continuation. Use `exclude` when the remaining discounted return cannot be assumed nonnegative.
 
-All three active modes (`lower_bound`, `lower_bound_td`, and `td`) require value decomposition when intrinsic rewards are present and a fixed extrinsic reward scale during training. With `none`, top episode memory imposes neither restriction. Both lower-bound modes require a constant extrinsic discount and disabled Munchausen so the bound retains its meaning between storage and learning.
+With memory enabled, select at least one loss, fix the extrinsic reward scale, and decompose the values if training with intrinsic rewards. The lower bound and SAIL require constant extrinsic γ because stored returns use the admission-time discount. Plain TD and margin allow scheduled γ. All combinations support Munchausen. Mode and range checks also apply while disabled. Weights and α must be finite and nonnegative. Clip limits and width must be finite.
 
 ## 4. Logs and verification
 
@@ -64,14 +72,24 @@ The shared `TopEpisodeMemory` reports each completed admission or replacement. T
 
 With `episodic_life=true`, a life loss that ends a learning episode while the game continues also produces a numbered record. If the game ends as well, the game-end record accounts for that episode once. With `false`, the Env records game ends and truncations. No additional Trace tracks individual draws or gradients.
 
-In `metrics.scalar.@top_episode`, `38_agent_top_episode/03_lb_active` is the fraction of sampled top rows whose comparison target exceeds Q. A **zero** value record in `lower_bound` or `lower_bound_td` mode means top rows were sampled and none fell below its bound. In these two modes, an update with no top rows produces no value record. In `td` mode the metric is absent even when top rows are sampled, so the absence of a record does not identify whether a draw occurred. Performance verification requires at least one finite value record in the measurement window of each `lower_bound` Run. Zero counts. This condition applies only to those Runs, excluding the pre-implementation baseline and `mode=none`. The fraction cannot establish whether a particular room-23 experience produced a gradient.
+Use `metrics.scalar.@top_episode` on learning updates. A batch with no memory rows or an inactive loss produces no rows for the corresponding loss metrics and EMAs. A zero `03_lb_active` record means all sampled memory rows met the lower bound. Storage metrics 11–16 apply whenever memory is enabled.
+
+| Raw / EMA (38_agent_top_episode) | Definition and condition |
+|---|---|
+| `05_sail_bonus` / `06_sail_bonus_ema` | Mean SAIL bonus on memory rows, with SAIL enabled |
+| `07_sail_active` / `08_sail_active_ema` | Fraction with G above the maximum target extrinsic Q, with SAIL enabled |
+| `09_act_match` / `10_act_match_ema` | Fraction where the recorded action strictly leads all alternatives, with memory enabled |
+| `21_mg_loss` / `22_mg_loss_ema` | Mean unweighted margin loss on memory rows, with margin enabled |
+| `23_mg_active` / `24_mg_active_ema` | Fraction of memory rows with positive margin loss, with margin enabled |
 
 ## 5. Implementation and validation records
 
-Use the default `DefaultDQNAgent.learner.top_episode.mode = none` to train from ordinary replay. The short Breakout Run used the settings below. The reward scale and extrinsic discount remain fixed during training. Each of the two slots retains up to 256 steps from the end of an episode.
+Use the default `DefaultDQNAgent.learner.top_episode.enabled = false` to train from ordinary replay. The short Breakout Run used the settings below. The reward scale and extrinsic discount remain fixed during training. Each of the two slots retains up to 256 steps from the end of an episode.
 
 ```ini
-DefaultDQNAgent.learner.top_episode.mode = lower_bound
+DefaultDQNAgent.learner.top_episode.enabled = true
+DefaultDQNAgent.learner.top_episode.td.mode = none
+DefaultDQNAgent.learner.top_episode.lower_bound.enabled = true
 DefaultDQNAgent.learner.top_episode.episodes = 2
 DefaultDQNAgent.learner.top_episode.max_episode_length = 256
 DefaultDQNAgent.learner.munchausen.enabled = false

@@ -57,8 +57,6 @@ constexpr std::array<const char*, 6> kTopEpisodeStorageKeys{
     "top_episode_count", "top_episode_transitions", "top_episode_return_min",
     "top_episode_return_max", "top_episode_replaced", "top_episode_rank_lost"
 };
-constexpr std::string_view kTopEpisodeLoss = "top_episode_lb_loss";
-constexpr std::string_view kTopEpisodeActive = "top_episode_lb_active";
 
 namespace {
 
@@ -686,9 +684,9 @@ std::pair<float, float> Learner::EvaluateReplayFit(const ExperienceSamples& inpu
         if (td) error.td = external.td.abs() + config_.intrinsic.priority_lambda * internal.td.abs();
         if (loss) error.loss = external.loss + config_.intrinsic.loss_weight * internal.loss;
     } else {
-        const auto [target, ignored] = MakeTarget(batch, normalized.obs, normalized.next_obs, all, evaluation);
+        const auto targets = MakeTarget(batch, normalized.obs, normalized.next_obs, all, evaluation);
         if (loss && config_.quantile_mode == ActionPolicyConfig::kQuantileModeIqn) taus = taus.unsqueeze(2);
-        error = ComputeElementError(selected, target, taus, ElementErrorRequest{.td = td, .loss = loss});
+        error = ComputeElementError(selected, targets.primary, taus, ElementErrorRequest{.td = td, .loss = loss});
     }
     // 必要な平均だけをまとめてCPUへ移し、IS weightや学習時の補助診断は適用しない。
     ANET_PROFILE_SCOPE_NEXT(aggregate);
@@ -1121,7 +1119,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
     auto primary_replay = anet::rl::CreateReplayBuffer(
         rep_config, env_spec, batch_env_spec.num_envs, torch::kCPU, false, seed, std::move(estimator));
     const auto& top = config_.top_episode;
-    if (top.mode != LearnerConfig::kTopEpisodeNone) {
+    if (top.enabled) {
         const int horizon = std::max(rep_config.n_step, rep_config.window_rule ? model_.GetSkipConfig().max_length : 1);
 
         auto memory_config = rep_config;
@@ -1143,8 +1141,12 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         auto capture = CreateEpisodeCapturingReplayBuffer(std::move(primary_replay), top_episode_memory_, batch_env_spec.num_envs,
             rep_config.capacity / batch_env_spec.num_envs, top.max_episode_length, 0, top.truncation_mode == LearnerConfig::kTopEpisodeTerminal);
         top_episode_count_.emplace(top.batch_size);
-        if (top.mode != LearnerConfig::kTopEpisodeTd) top_episode_weight_.emplace(top.mode == LearnerConfig::kTopEpisodeLowerBound
-            ? top.lower_bound.loss_weight : top.lower_bound_td.loss_weight);
+        if (top.lower_bound.enabled) top_episode_weight_.emplace(top.lower_bound.loss_weight);
+        if (top.margin.enabled) margin_weight_.emplace(top.margin.loss_weight);
+        if (top.td.mode == LearnerConfig::kTopEpisodeSail) {
+            sail_alpha_.emplace(top.td.sail.alpha);
+            if (UsesIqnTaus()) sail_random_.emplace(anet::SeedMaker(seed).MakeNamedSeed("top_episode_sail"));
+        }
         const auto selected = top_episode_count_->Value();
         mixed_replay_ = CreateMixedReplayBuffer({{.replay = capture, .count = config_.replay_batch_size - selected, .receives_push = true},
             {.replay = top_episode_replay_, .count = selected, .receives_push = false}});
@@ -1887,6 +1889,8 @@ Learner::UpdateFromBatch(const anet::rl::StepCounts& counts, const anet::rl::Bat
         const auto count = top_episode_count_->Value();
         if (count != previous) mixed_replay_->SetSampleCounts(std::array<int64_t, 2>{config_.replay_batch_size - count, count});
         if (top_episode_weight_) top_episode_weight_->Update(counts.exp_step);
+        if (sail_alpha_) sail_alpha_->Update(counts.exp_step);
+        if (margin_weight_) margin_weight_->Update(counts.exp_step);
     }
     learning_rate_.Update(counts.exp_step);
     weight_decay_.Update(counts.exp_step);
@@ -2282,6 +2286,53 @@ torch::Tensor Learner::MakeBellmanTarget(const ExperienceSamples& samples,
     return target;
 }
 
+LearningTargets Learner::MakeExtrinsicTarget(const ExperienceSamples& samples, const anet::TensorDict& obs,
+    const TargetEvaluation& evaluation, const std::string& output_key, const torch::Tensor& bootstrap,
+    const torch::Tensor& munchausen_bonus, const torch::Tensor& diagnostics, const torch::Tensor& policy_current)
+{
+    torch::NoGradGuard guard;
+    LearningTargets result;
+    result.diagnostics = diagnostics;
+    auto bonus = munchausen_bonus;
+    if (sail_alpha_ && !evaluation.diagnostic && samples.replay_index.defined()) {
+        const auto batch = obs.Size(0);
+        const auto first = GetPrimaryRowCount(samples);
+        const auto count = batch - first;
+        if (count > 0) {
+            ANET_PROFILE_SCOPE(sail_target);
+            torch::Tensor values;
+            if (policy_current.defined() && config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget) {
+                values = policy_current.narrow(0, first, count);
+            } else {
+                anet::TensorDict input;
+                for (const auto& [key, value] : obs) input.Set(key, value.narrow(0, first, count));
+                if (sail_random_) {
+                    const auto& taus = config_.iqn.target_taus;
+                    input.Set(kKey_Taus, GenerateTaus(count, taus.num_taus, taus.sample_mode, 0.0f, 1.0f, device_, *sail_random_));
+                }
+                // 同じ時計の NoisyNet は本体の束で使った行に対応させる。行数が変わった時だけ転送する。
+                if (!sail_row_mapping_ || sail_row_mapping_->GetRows() != count || sail_row_mapping_->GetSourceRows() != batch)
+                    sail_row_mapping_.emplace(torch::arange(first, batch, torch::kInt64), batch, device_);
+                const auto info = evaluation.info.WithRowMapping(sail_row_mapping_);
+                values = evaluation.forwards->target->Forward(input, info).At(output_key);
+            }
+            const auto raw = values.to(torch::kFloat32);
+            const auto real = config_.use_tbo ? TransformHInv(raw) : raw;
+            const auto returns = samples.info.At(TopEpisodeMemory::kReturnKey).narrow(0, first, count);
+            const auto& sail = config_.top_episode.td.sail;
+            const auto [shift, active] = ComputeTopEpisodeSailBonus(ComputeTargetActionMean(real),
+                samples.actions.narrow(0, first, count), returns, sail_alpha_->Value(), sail.clip_min, sail.clip_max);
+            // skip の窓が後ろに並ぶときも、先頭の通常目標のうち記憶行だけに加える。
+            bonus = bonus.defined() ? bonus.clone() : torch::zeros_like(samples.target_returns);
+            bonus.narrow(0, first, count).add_(shift);
+            result.sail_bonus = shift.mean();
+            result.sail_active = active.to(torch::kFloat32).mean();
+        }
+    }
+    result.primary = MakeBellmanTarget(samples, bootstrap, bonus);
+    return result;
+}
+
 void Learner::AddCombinedActionValues(anet::TensorDict& output) const
 {
     if (config_.intrinsic.decomposed)
@@ -2467,7 +2518,7 @@ std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::ReadExtrinsicBootst
     return {ComputeTargetActionMean(distribution), distribution};
 }
 
-std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::MakeMunchausenTarget(
+LearningTargets QuantileLearnerBase::MakeMunchausenTarget(
     const anet::rl::ExperienceSamples& samples, const anet::TensorDict& obs,
     const anet::TensorDict& next_obs, const torch::Tensor& current_dist_all,
     const TargetEvaluation& evaluation)
@@ -2490,7 +2541,8 @@ std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::MakeMunchausenTarge
     const auto soft_dist = (terms.next_policy.unsqueeze(2)
         * (next_real - terms.next_scaled_log_policy.unsqueeze(2))).sum(1);
 
-    return { MakeBellmanTarget(samples, soft_dist, terms.bonus), terms.diagnostics };
+    return MakeExtrinsicTarget(samples, obs, evaluation, HeadFactoryBase::kQDistOutputKey, soft_dist,
+        terms.bonus, terms.diagnostics, values.current_values);
 }
 
 QuantileMetrics QuantileLearnerBase::MakeQuantileMetrics(const torch::Tensor& current_dist, const torch::Tensor& q_values_mean) const
@@ -2683,8 +2735,7 @@ LearningTargets Learner::MakeLearningTargets(const ExperienceSamples& samples, c
     const anet::TensorDict& next_obs, const torch::Tensor& current_all, const TargetEvaluation& evaluation)
 {
     if (!skip_current_forward_) {
-        auto [target, diagnostics] = MakeTarget(samples, obs, next_obs, current_all, evaluation);
-        return {.primary = target, .diagnostics = diagnostics};
+        return MakeTarget(samples, obs, next_obs, current_all, evaluation);
     }
     ANET_PROFILE_FUNC();
     const auto batch = samples.actions.size(0);
@@ -2705,13 +2756,15 @@ LearningTargets Learner::MakeLearningTargets(const ExperienceSamples& samples, c
         .forwards = evaluation.forwards, .target_capture = evaluation.target_capture,
         .current_taus = evaluation.current_taus, .target_taus = evaluation.target_taus};
     // currentはBのまま、終端を2Bで渡す。Munchausen target方式はcurrentを1回だけ含む3Bになる。
-    auto [target, diagnostics] = MakeTarget(combined, obs, endpoints, current_all, paired);
+    auto targets = MakeTarget(combined, obs, endpoints, current_all, paired);
     if (evaluation.target_capture) {
         const bool target_mode = config_.munchausen.enabled
             && config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget;
         SetTargetCaptureSlice(batch, target_mode ? batch : 0);
     }
-    return {.primary = target.narrow(0, 0, batch), .window = target.narrow(0, batch, batch), .diagnostics = diagnostics};
+    targets.window = targets.primary.narrow(0, batch, batch);
+    targets.primary = targets.primary.narrow(0, 0, batch);
+    return targets;
 }
 
 SkipLearningResult Learner::ComputeSkipLoss(const ExperienceSamples& samples, const anet::TensorDict& input,
@@ -2765,7 +2818,7 @@ ElementError Learner::ComputeElementError(const torch::Tensor& current,
     return result;
 }
 
-std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::MakeTarget(
+LearningTargets QuantileLearnerBase::MakeTarget(
     const ExperienceSamples& samples, const anet::TensorDict& obs,
     const anet::TensorDict& next_obs, const torch::Tensor& current_all,
     const TargetEvaluation& evaluation)
@@ -2781,7 +2834,7 @@ std::pair<torch::Tensor, torch::Tensor> QuantileLearnerBase::MakeTarget(
     const auto output = evaluation.forwards->target->Forward(input, evaluation.info, evaluation.target_capture);
     const auto next_dist = GatherActionQuantiles(output.At(HeadFactoryBase::kQDistOutputKey), actions);
     const auto bootstrap = config_.use_tbo ? TransformHInv(next_dist) : next_dist;
-    return { MakeBellmanTarget(samples, bootstrap), {} };
+    return MakeExtrinsicTarget(samples, obs, evaluation, HeadFactoryBase::kQDistOutputKey, bootstrap);
 }
 
 ElementError QuantileLearnerBase::ComputeElementError(const torch::Tensor& current,
@@ -2803,16 +2856,14 @@ ElementError QuantileLearnerBase::ComputeElementError(const torch::Tensor& curre
     return result;
 }
 
-std::pair<torch::Tensor, torch::Tensor> Learner::MakeTarget(
+LearningTargets Learner::MakeTarget(
     const ExperienceSamples& samples, const anet::TensorDict& obs,
     const anet::TensorDict& next_obs, const torch::Tensor& q_all,
     const TargetEvaluation& evaluation)
 {
     const int64_t B = samples.actions.size(0);
     const int A = n_actions_;
-    torch::Tensor munchausen_diagnostics;
     torch::Tensor max_next_q;
-    torch::Tensor td_target;
     if (config_.munchausen.enabled) {
         torch::NoGradGuard no_grad;
         const auto values = ForwardMunchausenValues(samples, obs, next_obs,
@@ -2824,8 +2875,8 @@ std::pair<torch::Tensor, torch::Tensor> Learner::MakeTarget(
         const auto next_q = config_.use_tbo ? TransformHInv(values.next_values.to(torch::kFloat32)) : values.next_values.to(torch::kFloat32);
         const auto terms = MakeMunchausenTargetTerms(current_q, next_q, next_q, samples.actions, munchausen_values_, !evaluation.diagnostic, GetPrimaryRowCount(samples));
         max_next_q = (terms.next_policy * (next_q - terms.next_scaled_log_policy)).sum(1);
-        munchausen_diagnostics = terms.diagnostics;
-        td_target = MakeBellmanTarget(samples, max_next_q, terms.bonus);
+        return MakeExtrinsicTarget(samples, obs, evaluation, HeadFactoryBase::kQOutputKey, max_next_q,
+            terms.bonus, terms.diagnostics, values.current_values);
     } else {
         torch::NoGradGuard no_grad;
 
@@ -2844,11 +2895,8 @@ std::pair<torch::Tensor, torch::Tensor> Learner::MakeTarget(
     // ------------------------------------------------------------
     // TD target & TD Error
     // ------------------------------------------------------------
-    if (!config_.munchausen.enabled) {
-        const auto bootstrap = config_.use_tbo ? TransformHInv(max_next_q.detach()) : max_next_q.detach();
-        td_target = MakeBellmanTarget(samples, bootstrap);
-    }
-    return { td_target, munchausen_diagnostics };
+    const auto bootstrap = config_.use_tbo ? TransformHInv(max_next_q.detach()) : max_next_q.detach();
+    return MakeExtrinsicTarget(samples, obs, evaluation, HeadFactoryBase::kQOutputKey, bootstrap);
 }
 
 std::vector<float> Learner::ComponentGammas() const
@@ -2900,7 +2948,7 @@ LearningTargets Learner::MakeDecomposedTargets(const ExperienceSamples& samples,
     const auto gather = [&](const torch::Tensor& value, const torch::Tensor& action) {
         return GatherSelectedActionValues(value, action);
     };
-    torch::Tensor external_bootstrap, internal_bootstrap, bonus, diagnostics;
+    torch::Tensor external_bootstrap, internal_bootstrap, bonus, diagnostics, policy_current;
     if (config_.munchausen.enabled) {
         const auto values = ForwardMunchausenValues(samples, obs, next_obs, current.output, evaluation,
             {external_key, internal_key}, iqn, "Decomposed Munchausen");
@@ -2927,6 +2975,7 @@ LearningTargets Learner::MakeDecomposedTargets(const ExperienceSamples& samples,
         const auto entropy = has_distribution ? external_terms.next_scaled_log_policy.unsqueeze(2) : external_terms.next_scaled_log_policy;
         external_bootstrap = (external_policy * (external_next_real - entropy)).sum(1);
         internal_bootstrap = (internal_policy * internal_next_real).sum(1);
+        policy_current = values[0].current_values;
         bonus = external_terms.bonus;
         diagnostics = external_terms.diagnostics;
     } else {
@@ -2947,12 +2996,12 @@ LearningTargets Learner::MakeDecomposedTargets(const ExperienceSamples& samples,
     }
     auto component = samples;
     component.target_returns = samples.target_returns.select(1, 0);
-    auto external_target = MakeBellmanTarget(component, external_bootstrap, bonus);
+    auto targets = MakeExtrinsicTarget(component, obs, evaluation, external_key, external_bootstrap, bonus, diagnostics, policy_current);
     component.target_returns = samples.target_returns.select(1, 1);
     if (config_.intrinsic.terminal_mode == LearnerConfig::kTerminalNonEpisodic)
         component.next_state.terminals = samples.next_state.terminals & samples.next_state.truncated;
-    const auto internal_target = MakeBellmanTarget(component, internal_bootstrap, {}, ComponentGammas()[1]);
-    return {.primary = std::move(external_target), .diagnostics = std::move(diagnostics), .intrinsic = internal_target};
+    targets.intrinsic = MakeBellmanTarget(component, internal_bootstrap, {}, ComponentGammas()[1]);
+    return targets;
 }
 
 std::shared_ptr<anet::rl::dqn::BatchUpdateResult>
@@ -2987,6 +3036,7 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
     SkipLearningResult skip_result;
     torch::Tensor extrinsic_loss, intrinsic_loss, head_values;
     torch::Tensor lower_bound_loss, lower_bound_active, diagnostic_external, diagnostic_internal;
+    torch::Tensor top_metrics;
     const int64_t primary_count = GetPrimaryRowCount(samples);
     {
         // current の forward から PER の重み付けと平均までを同じ AMP 範囲に置く。
@@ -3036,7 +3086,8 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
         if (upper_count > 0) {
             const auto ordinary = element_loss.narrow(0, 0, primary_count);
             auto upper = element_loss.narrow(0, primary_count, upper_count);
-            if (config_.top_episode.mode != LearnerConfig::kTopEpisodeTd) {
+            if (config_.top_episode.td.mode == LearnerConfig::kTopEpisodeNone) upper = torch::zeros_like(upper);
+            if (config_.top_episode.lower_bound.enabled) {
                 auto returns = samples.info.At(TopEpisodeMemory::kReturnKey).narrow(0, primary_count, upper_count);
                 if (config_.use_tbo) returns = TransformH(returns);
                 const auto values = current.action_values.narrow(0, primary_count, upper_count);
@@ -3045,9 +3096,33 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
                 lower_bound_loss = bounds.detach().mean();
                 lower_bound_active = active.to(torch::kFloat32).mean();
                 const auto weighted_bound = top_episode_weight_->Value() * bounds;
-                upper = config_.top_episode.mode == LearnerConfig::kTopEpisodeLowerBound ? weighted_bound : upper + weighted_bound;
-                element_loss = torch::cat({ordinary, upper});
+                upper = upper + weighted_bound;
             }
+            // 通常の行動選択値を使い、margin の勾配だけ外的の Head に限定する。
+            auto scores = current.output.At(HeadFactoryBase::kQOutputKey).narrow(0, primary_count, upper_count);
+            if (margin_weight_ && config_.intrinsic.decomposed) {
+                const auto [external_key, internal_key] = GetDecomposedTargetKeys();
+                const auto external = current.output.At(external_key).narrow(0, primary_count, upper_count);
+                const auto internal = current.output.At(internal_key).narrow(0, primary_count, upper_count);
+                scores = DecomposedValueCombiner::ComputeMarginScores(external, internal, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
+            }
+            const auto [margins, match] = ComputeTopEpisodeMargin(scores, samples.actions.narrow(0, primary_count, upper_count),
+                config_.top_episode.margin.width);
+            const auto nan = torch::full({}, std::numeric_limits<float>::quiet_NaN(), scores.options());
+            auto margin_loss = nan;
+            auto margin_active = nan;
+            if (margin_weight_) {
+                upper = upper + margin_weight_->Value() * margins;
+                margin_loss = margins.detach().mean();
+                margin_active = margins.detach().gt(0).to(torch::kFloat32).mean();
+            }
+            element_loss = torch::cat({ordinary, upper});
+            using Metric = TopEpisodeUpdateMetric;
+            top_metrics = StackDiagnosticValues<Metric::Count, Metric::LowerBoundLoss, Metric::LowerBoundActive,
+                Metric::SailBonus, Metric::SailActive, Metric::ActionMatch, Metric::MarginLoss, Metric::MarginActive>(
+                lower_bound_loss.defined() ? lower_bound_loss : nan, lower_bound_active.defined() ? lower_bound_active : nan,
+                targets.sail_bonus.defined() ? targets.sail_bonus : nan, targets.sail_active.defined() ? targets.sail_active : nan,
+                match.to(torch::kFloat32).mean(), margin_loss, margin_active);
         }
         if (config_.intrinsic.decomposed) {
             const auto internal = ComputeElementError(current.intrinsic_action_values, targets.intrinsic, current.taus, current.error_request);
@@ -3113,8 +3188,7 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
     auto result = MakeBatchUpdateResult(diagnostic_loss, SelectPrimaryRows(td_error, primary_count), opt_result,
         SelectPrimaryRows(metrics.max_q, primary_count), SelectPrimaryRows(metrics.q_sa, primary_count), per_result,
         metrics.q_std, metrics.q_gap, metrics.q_gap_rel, skip_result);
-    result->top_episode_loss = lower_bound_loss;
-    result->top_episode_active = lower_bound_active;
+    result->top_episode_metrics = top_metrics;
     return result;
 }
 
@@ -3285,8 +3359,12 @@ std::optional<float> BatchUpdateResult::GetScalar(const std::string& key, int64_
 {
     ANET_PROFILE_FUNC();
     // 名前の解析や固定のキー配列を使う群は、従来の順に先に引く。
-    if (key == kTopEpisodeLoss) return top_episode_loss.defined() ? top_episode_loss.item<float>() : std::numeric_limits<float>::quiet_NaN();
-    if (key == kTopEpisodeActive) return top_episode_active.defined() ? top_episode_active.item<float>() : std::numeric_limits<float>::quiet_NaN();
+    if (const auto value = ReadDiagnosticScalar(ParseDiagnosticMetric(key, kTopEpisodeUpdateMetricKeys),
+        [&](size_t metric) -> std::optional<float> {
+            if (!top_episode_metrics.defined()) return std::nullopt;
+            if (!top_episode_metrics_cpu.defined()) top_episode_metrics_cpu = top_episode_metrics.cpu();
+            return top_episode_metrics_cpu[static_cast<int64_t>(metric)].item<float>();
+        })) return value;
     if (const auto value = GetAttentionEntropyScalar(key)) return value;
     if (const auto value = GetSkipScalar(key)) return value;
     if (const auto value = GetGradientNoiseScalar(key)) return value;
