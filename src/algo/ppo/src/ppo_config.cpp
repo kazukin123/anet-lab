@@ -34,6 +34,11 @@ PPOAgentConfig::PPOAgentConfig(const anet::ConfigData& config_data, const std::s
     head.value.init.manual_gain = 1.0;
 
     // rollout と Learner の設定を読む。
+    ANET_READ_CONFIG(config_data, policy.continuous.transform);
+    ANET_READ_CONFIG(config_data, policy.continuous.log_std_init);
+    RequireChoice(GetFullKey("policy.continuous.transform"), policy.continuous.transform, { "clip", "tanh" });
+    RequireRange(std::isfinite(std::exp(2.0f * std::abs(policy.continuous.log_std_init))), GetFullKey("policy.continuous.log_std_init"),
+        policy.continuous.log_std_init, "a log standard deviation with finite float32 variance and inverse variance");
     ANET_READ_CONFIG(config_data, rollout.length);
     ANET_READ_CONFIG(config_data, learner.epochs);
     ANET_READ_CONFIG(config_data, learner.minibatch_count);

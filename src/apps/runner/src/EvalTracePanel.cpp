@@ -406,7 +406,7 @@ void EvalTracePanel::AddRow(const std::shared_ptr<StepTrace>& trace, const Train
     Row row;
     row.trace = trace;
     // experience自体は通知中の借用なので、状態のTensor参照と通知の共有部品だけを残す。
-    row.dump_data = {.state=event.experience.state, .action_info=event.action_info, .step_result=event.step_result,
+    row.dump_data = {.state=event.experience.state, .action_info=event.experience.action, .step_result=event.step_result,
         .counts=event.counts, .runner_name=event.runner->GetName(), .env_name=env_name_, .agent_name=agent_name_,
         .forced=event.runner->GetScalar(EvalRunner::kKeyForced, trace->lane).value()};
     row.percentiles.assign(columns_.size(), std::numeric_limits<float>::quiet_NaN());

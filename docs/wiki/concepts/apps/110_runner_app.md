@@ -233,6 +233,7 @@ updated: 2026-11-28
 - [GridMaze_muzero.txt](../../../../apps/runner/config/GridMaze_muzero.txt)
 - [ImageCls.txt](../../../../apps/runner/config/ImageCls.txt)
 - [LunarLander.txt](../../../../apps/runner/config/LunarLander.txt)
+- [LunarLanderContinuous_ppo.txt](../../../../apps/runner/config/LunarLanderContinuous_ppo.txt)
 - [LunarLander_cpu.txt](../../../../apps/runner/config/LunarLander_cpu.txt)
 - [_main.txt](../../../../apps/runner/config/_main.txt)
 - [_workspace_template.txt](../../../../apps/runner/config/_workspace_template.txt)
@@ -243,6 +244,7 @@ updated: 2026-11-28
 - [nn.txt](../../../../apps/runner/config/nn.txt)
 - [nn_cnx.txt](../../../../apps/runner/config/nn_cnx.txt)
 - [CMakeLists.txt](../../../../src/apps/runner/CMakeLists.txt)
+- [continuous_lander_trace.txt](../../../../src/apps/runner/testdata/continuous_lander_trace.txt)
 
 ## RFD の一覧
 
@@ -303,6 +305,7 @@ updated: 2026-11-28
 - [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md) — RFD0210: Runner・メトリクスの宣言・Env 基盤の、挙動を変えない整理 10 件（設定の記録のファイル名、RunManager と EvalRunner の分割、episode group の対応、メトリクスの宣言の語と定義、Evaluation Trace の列、probe、観測のキー、テストの文字列）
 - [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) — RFD0211: NN と設定の部品・Env 個別の、挙動を変えない整理と、道具のテストの追加（Network の走査、SN の式、重みの写し、ProfiledValue の有無、報酬の変換と clip、DropMerge の Step と統計、BTR 変換・Optuna・Viewer のテスト）
 - [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) — RFD0212: DQN の Actor・Learner・Replay・RND の、挙動を変えない整理（UQE の問い合わせと探索、行動側の診断の読み出し、Actor の設定の分け方、RND の方式の分岐、合わせた Q、分解の目標値、窓の規則と PER の鍵）
+- [RFD0213](../../../memo/0213_continuous_actions_and_ppo_10rfd.md) — RFD0213 連続行動の受け渡しと LunarLander の PPO
 
 ## 課題
 

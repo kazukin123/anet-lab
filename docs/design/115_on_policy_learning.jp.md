@@ -56,6 +56,12 @@ const auto entropy = distribution.ComputeEntropy();                      // [行
 | logitsが未定義、浮動小数でない、rankが2でない、行動数が2未満 | 構築 |
 | 行動が未定義、整数の型でない、形が`[行]`でない | `ComputeLogProb` |
 
+### 2.3 連続行動の分布
+
+`ActionDistribution` は抽選・代表値・log 確率を返す。閉じた式で entropy を計算できる Categorical と対角 Gaussian は `EntropyActionDistribution` を実装する。
+
+`DiagGaussianDistribution` は float32 の平均と log 標準偏差を行・次元の順で受け、個々の次元の log 密度を加算して行ごとに返す。`TanhDiagGaussianDistribution` は縮める前の値を保ち、tanh のヤコビアンを差し引く。両者とも抽選と代表値は変換前の座標で返す。実行値への変換は Actor が行う。
+
 ## 3. advantageの推定
 
 ### 3.1 ComputeGae

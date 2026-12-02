@@ -3,12 +3,14 @@
 #pragma once
 
 #include <optional>
+#include <array>
 #include <vector>
 #include <memory>
 #include <wx/wx.h>
 #include <torch/torch.h>
 #include "anet/rl.hpp"
 #include "anet/gui.hpp"
+#include "LunarLanderEnv.hpp"
 
 
 // ======================================================
@@ -40,7 +42,8 @@ struct LunarLanderData {
 
     // RL由来情報
     anet::rl::SingleState state;
-    std::int64_t action;
+    std::int64_t action = 0;
+    std::optional<std::array<float, 2>> continuous_action;
     float reward;
 
     // ENV由来情報
@@ -79,6 +82,7 @@ private:
     void DrawLander(wxDC& dc, int width, int height);
     void DrawLegs(wxDC& dc, int width, int height);
     void DrawThrust(wxDC& dc, int width, int height);
+    void DrawEngine(wxDC& dc, int width, int height, int64_t action, float power);
     void DrawWind(wxDC& dc, int width, int height);
     void DrawMotion(wxDC& dc, int width, int height);
 private:
@@ -114,7 +118,7 @@ public:
 // LunarLanderViewCreator
 // ======================================================
 
-class LunarLanderViewCreator final : public anet::rl::gui::ViewCreator {
+class LunarLanderViewCreator : public anet::rl::gui::ViewCreator {
 public:
     LunarLanderViewCreator() = default;
     std::shared_ptr<anet::rl::gui::View> CreateView(
@@ -124,6 +128,11 @@ public:
     }
     std::string GetTargetClassId() const override
     {
-        return "LunarLanderEnv";
+        return anet::rl::env::kLunarLanderClassId;
     }
+};
+
+class LunarLanderContinuousViewCreator final : public LunarLanderViewCreator {
+public:
+    std::string GetTargetClassId() const override { return anet::rl::env::kContinuousLanderClassId; }
 };

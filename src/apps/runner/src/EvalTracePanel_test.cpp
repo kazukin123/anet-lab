@@ -1,4 +1,5 @@
 #include "anet/test/catch.hpp"
+#include <format>
 #include <fstream>
 #include <string_view>
 #include "anet/test/util.hpp"
@@ -1470,6 +1471,33 @@ TEST_CASE("Runner forwards Trace arrows without steps and reports successful for
         event.SetWindow(train);
         frame->GetEventHandler()->ProcessEvent(event);
     };
+    if (!runner->GetBatchEnv()->GetSpec().action_spec.is_discrete) {
+        // 連続版では矢印を押しても観測・履歴を進めない。通常の Step は実行値の 2 列を残す。
+        const auto before = runner->GetCounts().exp_step;
+        key(WXK_UP);
+        CHECK(runner->GetCounts().exp_step == before);
+        CHECK(frame->GetStatusBar()->GetStatusText(0).Contains("discrete"));
+        torch::Tensor executed;
+        auto capture = wxGetApp().GetRunManager().GetNotifier()->AttachScoped<anet::rl::FunctionTrainObserver>(runner,
+            [&executed](const anet::rl::TrainEvent& event) {
+                executed = event.experience.action->GetAction(torch::kCPU).clone();
+            }, "Continuous trace acceptance");
+        eval->DoStep();
+        REQUIRE(executed.defined());
+        REQUIRE(executed.size(1) == 2);
+        int dimension = 0;
+        CHECK(runner->GetCounts().exp_step == before + 1);
+        CHECK(runner->GetScalar("forced", 0) == 0.0f);
+        for (const auto* label : {"main", "side"}) {
+            int col = 0;
+            while (col < grid->GetNumberCols() && grid->GetColLabelValue(col) != label) ++col;
+            REQUIRE(col < grid->GetNumberCols());
+            const auto actual = executed[0][dimension++].item<float>();
+            CHECK(std::abs(actual) <= 1.0f);
+            CHECK(grid->GetCellValue(0, col).ToStdString() == std::format("{:.4g}", actual));
+        }
+        return;
+    }
     select_first();
     REQUIRE(panel->IsTraceMode());
     const auto before = runner->GetCounts().exp_step;

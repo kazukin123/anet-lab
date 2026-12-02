@@ -3,6 +3,7 @@
 #include <limits>
 #include "anet/random.hpp"
 #include "anet/distribution.hpp"
+#include "anet/rl.hpp"
 
 TEST_CASE("Categorical distribution matches hand-computed probabilities, log probabilities and entropy",
     "[distribution][rfd0209]")
@@ -94,4 +95,71 @@ TEST_CASE("Categorical distribution rejects invalid logits and actions", "[distr
     CHECK_THROWS(distribution.ComputeLogProb(torch::zeros({ 3 }, torch::kInt64)));
     CHECK_THROWS(distribution.ComputeLogProb(torch::zeros({ 2, 1 }, torch::kInt64)));
     CHECK_THROWS(distribution.ComputeLogProb(torch::zeros({ 2 }, torch::kFloat32)));
+}
+
+TEST_CASE("Gaussian density and squashing Jacobian agree with independent values", "[distribution][continuous]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    const auto mean = torch::zeros({1, 2}, torch::TensorOptions().device(device));
+    const auto scale = torch::tensor({{0.0f, std::log(2.0f)}}).to(device);
+    const auto samples = torch::tensor({{0.3f, -0.8f}}).to(device);
+    const anet::rl::DiagGaussianDistribution gaussian(mean, scale);
+    const double log_density = -std::log(2 * std::acos(-1.0)) - std::log(2.0) - 0.5 * (0.09 + 0.16);
+    CHECK(gaussian.ComputeLogProb(samples).item<float>() == Catch::Approx(log_density).margin(1e-5));
+    CHECK(gaussian.ComputeEntropy().item<float>()
+        == Catch::Approx(std::log(2 * std::acos(-1.0)) + 1 + std::log(2.0)).margin(1e-5));
+    const anet::rl::TanhDiagGaussianDistribution squashed(mean, scale);
+    const auto slope = [](double x) { return (std::tanh(x + 1e-3) - std::tanh(x - 1e-3)) / 2e-3; };
+    CHECK(squashed.ComputeLogProb(samples).item<float>()
+        == Catch::Approx(log_density - std::log(slope(0.3) * slope(-0.8))).margin(1e-5));
+    const auto edges = torch::tensor({{20.0f, -30.0f}}).to(device).requires_grad_(true);
+    const auto tail = squashed.ComputeLogProb(edges);
+    tail.sum().backward();
+    CHECK(torch::isfinite(tail).all().item<bool>());
+    CHECK(torch::isfinite(edges.grad()).all().item<bool>());
+}
+
+TEST_CASE("Different raw Gaussian samples retain different scores at one action boundary", "[distribution][continuous]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    const auto mean = torch::zeros({2, 1}, torch::TensorOptions().device(device));
+    const auto log_std = torch::zeros_like(mean);
+    const auto clip_samples = torch::tensor({{2.0f}, {3.0f}}).to(device);
+    CHECK(clip_samples.clamp(-1, 1).eq(1).all().item<bool>());
+    const auto clip_scores = anet::rl::DiagGaussianDistribution(mean, log_std).ComputeLogProb(clip_samples);
+    CHECK(clip_scores[0].item<float>() > clip_scores[1].item<float>());
+
+    const auto tanh_samples = torch::tensor({{20.0f}, {30.0f}}).to(device);
+    CHECK(tanh_samples.tanh().eq(1).all().item<bool>());
+    const auto tanh_scores = anet::rl::TanhDiagGaussianDistribution(mean, log_std).ComputeLogProb(tanh_samples);
+    CHECK(tanh_scores[0].item<float>() > tanh_scores[1].item<float>());
+}
+
+TEST_CASE("Continuous dimensions require finite increasing bounds", "[continuous][action_spec]")
+{
+    anet::rl::ActionSpec spec{ .is_discrete = false };
+    CHECK_THROWS(spec.ValidateContinuousBounds());
+    spec.dims = {{1, 1, "fixed"}};
+    CHECK_THROWS(spec.ValidateContinuousBounds());
+    spec.dims = {{-1, std::numeric_limits<float>::infinity(), "infinite"}};
+    CHECK_THROWS(spec.ValidateContinuousBounds());
+    spec.dims = {{0, 1, "first"}, {-1, 1, "second"}};
+    CHECK_NOTHROW(spec.ValidateContinuousBounds());
+    CHECK(spec.GetShape() == std::vector<int64_t>{2});
+}
+
+TEST_CASE("Masked categorical entropy has finite gradients and zero gradient at zero probability",
+    "[distribution][masked_entropy]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    const auto tail = GENERATE(-std::numeric_limits<float>::infinity(), -1000.0f);
+    const auto logits = torch::tensor({{0.0f, 0.0f, tail}, {0.0f, -2.0f, tail}}).to(device).requires_grad_(true);
+    const anet::rl::CategoricalDistribution distribution(logits);
+    distribution.ComputeEntropy().sum().backward();
+    CHECK(torch::isfinite(logits.grad()).all().item<bool>());
+    CHECK(logits.grad().select(1, 2).eq(0).all().item<bool>());
+    CHECK(logits.grad()[1][0].item<float>() < 0);
 }

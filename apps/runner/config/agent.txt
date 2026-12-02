@@ -574,6 +574,10 @@ PPOAgent.@baseline : learner.value_coef ?= 0.5
 PPOAgent.@baseline : learner.kl_stop.mode ?= none               # none | epoch（epoch の終わりの approx KL が閾値を超えたら、残りの epoch をやめる）
 PPOAgent.@baseline : learner.kl_stop.epoch.threshold ?= 0.015
 
+# --- 連続方策
+PPOAgent.@baseline : policy.continuous.transform ?= clip        # clip | tanh
+PPOAgent.@baseline : policy.continuous.log_std_init ?= 0        # 各行動次元の log 標準偏差の初期値
+
 # --- Head（最後の Linear 1 層）の初期化
 PPOAgent.@baseline : head.policy.init.mode ?= orthogonal
 PPOAgent.@baseline : head.policy.init.manual_gain ?= 0.01       # 小さくして、学習の初めの行動の確率をほぼ一様にする

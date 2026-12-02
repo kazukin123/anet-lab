@@ -42,6 +42,15 @@ TensorVectorProbe::TensorVectorProbe(
         if (index_ < tspec.labels.size()) {
             name_spec = tspec.labels[index_];
         }
+    } else if (action_spec && !action_spec->is_discrete) {
+        if (index_ >= 0) {
+            ANET_CHECK_MSG(static_cast<size_t>(index_) < action_spec->dims.size(), "Invalid action dimension " << index_
+                << "; expected index below " << action_spec->dims.size());
+            const auto& dim = action_spec->dims[index_];
+            min_ = dim.min_value;
+            max_ = dim.max_value;
+            name_spec = dim.name;
+        }
     } else if (action_spec != nullptr) {
         //  ActionSpec では index_ は使わない（離散を想定）
         // ActionSpec から範囲を取る（離散を想定）

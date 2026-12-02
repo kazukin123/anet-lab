@@ -51,7 +51,7 @@ static bool IsPadFixture(const b2Fixture* fixture)
         static_cast<std::uintptr_t>(GroundFixtureType::Pad);
 }
 
-anet::rl::EnvSpec LunarLanderEnv::GetSpec() const
+anet::rl::EnvSpec LunarLanderWorld::GetSpec(bool continuous) const
 {
     // obs_spec
     anet::TensorSpec obs_spec {
@@ -83,6 +83,10 @@ anet::rl::EnvSpec LunarLanderEnv::GetSpec() const
         }
     };
 
+    if (continuous) {
+        action_spec = { .is_discrete = false, .value_labels = {}, .dims = {{-1, 1, "main"}, {-1, 1, "side"}} };
+    }
+
     // EnvSpec
     anet::rl::EnvSpec env_spec {
         .state_spec = state_spec,
@@ -95,7 +99,7 @@ anet::rl::EnvSpec LunarLanderEnv::GetSpec() const
 
 // ===== ContactListener =====
 
-void LunarLanderEnv::ContactListener::BeginContact(b2Contact* contact)
+void LunarLanderWorld::ContactListener::BeginContact(b2Contact* contact)
 {
     b2Fixture* fixture_a = contact->GetFixtureA();
     b2Fixture* fixture_b = contact->GetFixtureB();
@@ -142,7 +146,7 @@ void LunarLanderEnv::ContactListener::BeginContact(b2Contact* contact)
     }
 }
 
-void LunarLanderEnv::ContactListener::EndContact(b2Contact* contact)
+void LunarLanderWorld::ContactListener::EndContact(b2Contact* contact)
 {
     b2Fixture* fa = contact->GetFixtureA();
     b2Fixture* fb = contact->GetFixtureB();
@@ -172,11 +176,11 @@ void LunarLanderEnv::ContactListener::EndContact(b2Contact* contact)
     }
 }
 
-// ===== LunarLanderEnv::StepResult =====
+// ===== LunarLanderWorld::StepResult =====
 
-class LunarLanderEnv::Result : virtual public anet::rl::SingleEnvResult {
+class LunarLanderWorld::Result : virtual public anet::rl::SingleEnvResult {
 public:
-    Result(const LunarLanderEnv& env, float reward, float raw_reward);
+    Result(const LunarLanderWorld& env, float reward, float raw_reward);
     anet::rl::AuxData GetAuxData() const override;
     ~Result() override = default;
 private:
@@ -196,31 +200,30 @@ private:
     std::array<float, 2> rewards_{};
 };
 
-class LunarLanderEnv::ResetResult : public anet::rl::SingleResetResult, public LunarLanderEnv::Result {
+class LunarLanderWorld::ResetResult : public anet::rl::SingleResetResult, public LunarLanderWorld::Result {
 public:
     ResetResult(
-        const LunarLanderEnv& env, const anet::rl::SingleState state)
+        const LunarLanderWorld& env, const anet::rl::SingleState state)
         : Result(env, 0.0f, 0.0f), SingleResetResult(std::move(state)) { }
 };
 
-class LunarLanderEnv::StepResult : public anet::rl::SingleStepResult, public LunarLanderEnv::Result {
+class LunarLanderWorld::StepResult : public anet::rl::SingleStepResult, public LunarLanderWorld::Result {
 public:
     StepResult(
-        const LunarLanderEnv& env, float reward, float raw_reward,
+        const LunarLanderWorld& env, float reward, float raw_reward,
         anet::rl::SingleState next_state)
         : Result(env, reward, raw_reward), SingleStepResult(reward, std::move(next_state)) { }
 };
 
 // ===== LunarLanderEnv =====
 
-LunarLanderEnv::LunarLanderEnv(
+LunarLanderWorld::LunarLanderWorld(
     const LunarLanderEnvConfig& config,
     const torch::Device& device,
     const std::string& name,
-    const std::optional<anet::seed_t> seed,
-    anet::rl::RunMode run_mode)
-    : SingleDiscreteEnvBase(name, run_mode, config.GetScopedConfigData())
-    , anet::RandomHolder(seed)
+    const std::optional<anet::seed_t> seed)
+    : anet::RandomHolder(seed)
+    , log(name + ": ")
     , config_(config)
 {
     ANET_LOG_DEBUG_PREFIXED("seed=" << this->GetSeed());
@@ -233,12 +236,12 @@ LunarLanderEnv::LunarLanderEnv(
     buildWorld(0.0f, default_start_y, 0.0f);
 }
 
-LunarLanderEnv::~LunarLanderEnv()
+LunarLanderWorld::~LunarLanderWorld()
 {
     destroyWorld();
 }
 
-void LunarLanderEnv::buildGround()
+void LunarLanderWorld::buildGround()
 {
     terrain_points_.clear();
 
@@ -350,7 +353,7 @@ void LunarLanderEnv::buildGround()
     }
 }
 
-void LunarLanderEnv::buildLander(float init_x, float init_y, float init_angle)
+void LunarLanderWorld::buildLander(float init_x, float init_y, float init_angle)
 {
     // 本体
     {
@@ -475,7 +478,7 @@ void LunarLanderEnv::buildLander(float init_x, float init_y, float init_angle)
         kLegRestAngle);
 }
 
-void LunarLanderEnv::applyWind()
+void LunarLanderWorld::applyWind()
 {
     if (!config_.enable_wind) {
         return;
@@ -517,7 +520,7 @@ void LunarLanderEnv::applyWind()
     last_wind_torque_ = torque_mag;
 }
 
-bool LunarLanderEnv::shouldStopWind() const
+bool LunarLanderWorld::shouldStopWind() const
 {
     if (config_.wind_stop_mode == "none") {
         return false;
@@ -536,7 +539,7 @@ bool LunarLanderEnv::shouldStopWind() const
     return false;
 }
 
-bool LunarLanderEnv::legTouchesGround(const b2Body* leg_body) const
+bool LunarLanderWorld::legTouchesGround(const b2Body* leg_body) const
 {
     if (!leg_body || !ground_body_) {
         return false;
@@ -565,7 +568,7 @@ bool LunarLanderEnv::legTouchesGround(const b2Body* leg_body) const
     return false;
 }
 
-bool LunarLanderEnv::legTouchesPad(const b2Body* leg_body) const
+bool LunarLanderWorld::legTouchesPad(const b2Body* leg_body) const
 {
     if (!leg_body) {
         return false;
@@ -594,7 +597,7 @@ bool LunarLanderEnv::legTouchesPad(const b2Body* leg_body) const
     return false;
 }
 
-void LunarLanderEnv::destroyWorld()
+void LunarLanderWorld::destroyWorld()
 {
     if (!world_) {
         return;
@@ -611,7 +614,7 @@ void LunarLanderEnv::destroyWorld()
     world_.reset();
 }
 
-void LunarLanderEnv::buildWorld(float init_x, float init_y, float init_angle)
+void LunarLanderWorld::buildWorld(float init_x, float init_y, float init_angle)
 {
     destroyWorld();
 
@@ -625,7 +628,7 @@ void LunarLanderEnv::buildWorld(float init_x, float init_y, float init_angle)
     buildLander(init_x, init_y, init_angle);
 }
 
-std::shared_ptr<const anet::rl::SingleResetResult> LunarLanderEnv::Reset()
+std::shared_ptr<const anet::rl::SingleResetResult> LunarLanderWorld::Reset()
 {
     ANET_PROFILE_FUNC();
 
@@ -689,36 +692,23 @@ std::shared_ptr<const anet::rl::SingleResetResult> LunarLanderEnv::Reset()
     return ret;
 }
 
-void LunarLanderEnv::applyActionForce(int64_t action)
+void LunarLanderWorld::applyActionForce(float main, float side)
 {
     if (!lander_body_) {
         return;
     }
 
-    switch (action) {
-    case kActionMain: { // main engine
-        b2Vec2 force(0.0f, kMainEngineForce);
-        lander_body_->ApplyForceToCenter(force, true);
-        break;
+    if (main > 0.0f) {
+        lander_body_->ApplyForceToCenter(b2Vec2(0.0f, main * kMainEngineForce), true);
     }
-    case kActionLeft: { // left engine
-        b2Vec2 force(+kSideEngineForce, kSideEngineForce * 0.5f);
+    if (side != 0.0f) {
+        const b2Vec2 force(-side * kSideEngineForce, std::abs(side) * kSideEngineForce * 0.5f);
         lander_body_->ApplyForceToCenter(force, true);
-        lander_body_->ApplyTorque(-kSideEngineTorque, true);
-        break;
-    }
-    case kActionRight: { // right engine
-        b2Vec2 force(-kSideEngineForce, kSideEngineForce * 0.5f);
-        lander_body_->ApplyForceToCenter(force, true);
-        lander_body_->ApplyTorque(+kSideEngineTorque, true);
-        break;
-    }
-    default:
-        break;
+        lander_body_->ApplyTorque(side * kSideEngineTorque, true);
     }
 }
 
-bool LunarLanderEnv::checkCrash() const
+bool LunarLanderWorld::checkCrash() const
 {
     if (!lander_body_)
         return true;
@@ -745,7 +735,7 @@ bool LunarLanderEnv::checkCrash() const
     return false;
 }
 
-bool LunarLanderEnv::checkLanded() const
+bool LunarLanderWorld::checkLanded() const
 {
     if (!lander_body_) {
         return false;
@@ -784,7 +774,7 @@ bool LunarLanderEnv::checkLanded() const
     //return over_pad && slow_enough && legs_contact;
 }
 
-anet::rl::SingleState LunarLanderEnv::makeState() const
+anet::rl::SingleState LunarLanderWorld::makeState() const
 {
 
     if (!lander_body_) {
@@ -836,7 +826,7 @@ anet::rl::SingleState LunarLanderEnv::makeState() const
     return s;
 }
 
-float LunarLanderEnv::computeShaping(const anet::rl::SingleState& state) const
+float LunarLanderWorld::computeShaping(const anet::rl::SingleState& state) const
 {
     const auto obs = state.obs.At(anet::rl::ObsKeys::kVector);
 
@@ -862,7 +852,7 @@ float LunarLanderEnv::computeShaping(const anet::rl::SingleState& state) const
     return shaping;
 }
 
-std::pair<float, float> LunarLanderEnv::calcReward(const anet::rl::SingleState& state, bool crashed, bool landed, int64_t action)
+std::pair<float, float> LunarLanderWorld::calcReward(const anet::rl::SingleState& state, bool crashed, bool landed, float main, float side)
 {
     float reward = kStepPenality;
     float raw_reward = kStepPenality;
@@ -884,12 +874,13 @@ std::pair<float, float> LunarLanderEnv::calcReward(const anet::rl::SingleState& 
     has_prev_shaping_ = true;
 
     // 燃料噴射ペナルティ
-    if (action == kActionMain) {
-        reward -= 0.3f;     // main engine fire
-        raw_reward -= 0.3f;
-    } else if (action == kActionLeft || action == kActionRight) {   // side engine fire
-        reward -= 0.03f;
-        raw_reward -= 0.03f;
+    if (main > 0.0f) {
+        reward -= 0.3f * main;
+        raw_reward -= 0.3f * main;
+    }
+    if (side != 0.0f) {
+        reward -= 0.03f * std::abs(side);
+        raw_reward -= 0.03f * std::abs(side);
     }
     //ANET_LOG_DEBUG("reward=" << reward);
     //ANET_LOG_DEBUG("raw_reward=" << raw_reward);
@@ -909,7 +900,7 @@ std::pair<float, float> LunarLanderEnv::calcReward(const anet::rl::SingleState& 
     return { reward, raw_reward };
 }
 
-std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderEnv::Step(int64_t action)
+std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderWorld::Step(float main, float side, int64_t action)
 {
     ANET_PROFILE_FUNC();
 
@@ -917,7 +908,7 @@ std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderEnv::Step(int64_t a
     last_action_ = action;
 
     applyWind();
-    applyActionForce(action);
+    applyActionForce(main, side);
 
     const float time_step = 1.0f / 50.0f;
     const int vel_iter = 10;
@@ -937,8 +928,8 @@ std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderEnv::Step(int64_t a
     auto state = makeState();
     state.done = done;
     state.truncated = truncated;
-    const auto rewards = calcReward(state, crashed, landed, action);
-    const auto result = std::make_shared<LunarLanderEnv::StepResult>(
+    const auto rewards = calcReward(state, crashed, landed, main, side);
+    const auto result = std::make_shared<LunarLanderWorld::StepResult>(
         *this, rewards.first, rewards.second, std::move(state));
 
     return result;
@@ -963,7 +954,7 @@ static Segment getLegSegment(const b2Body* leg_body, float leg_length)
     return s;
 }
 
-std::optional<float> LunarLanderEnv::GetScalar(const std::string& key, int64_t index) const
+std::optional<float> LunarLanderWorld::GetScalar(const std::string& key, int64_t index) const
 {
     ANET_ASSERT(index == -1 || index == 0);
 
@@ -973,7 +964,7 @@ std::optional<float> LunarLanderEnv::GetScalar(const std::string& key, int64_t i
     return std::nullopt;
 }
 
-std::optional<torch::Tensor> LunarLanderEnv::GetTensor(const std::string& key, int64_t index) const
+std::optional<torch::Tensor> LunarLanderWorld::GetTensor(const std::string& key, int64_t index) const
 {
     ANET_ASSERT(index == -1 || index == 0);
 
@@ -1011,7 +1002,7 @@ std::optional<torch::Tensor> LunarLanderEnv::GetTensor(const std::string& key, i
 }
 
 std::optional<std::vector<torch::Tensor>>
-LunarLanderEnv::GetTensorVector(const std::string& key, int64_t index) const
+LunarLanderWorld::GetTensorVector(const std::string& key, int64_t index) const
 {
     ANET_ASSERT(index == -1 || index == 0);
 
@@ -1030,7 +1021,7 @@ LunarLanderEnv::GetTensorVector(const std::string& key, int64_t index) const
     return std::nullopt;
 }
 
-LunarLanderEnv::Result::Result(const LunarLanderEnv& env, float reward, float raw_reward)
+LunarLanderWorld::Result::Result(const LunarLanderWorld& env, float reward, float raw_reward)
     : float_opt_(env.float_opt_), bool_opt_(env.bool_opt_), has_body_(env.lander_body_ != nullptr)
 {
     // Stepの既存計測範囲内でnative値を固定し、描画しない遷移でTensorを生成しない。
@@ -1059,7 +1050,7 @@ LunarLanderEnv::Result::Result(const LunarLanderEnv& env, float reward, float ra
     rewards_ = {reward, raw_reward};
 }
 
-anet::rl::AuxData LunarLanderEnv::Result::GetAuxData() const
+anet::rl::AuxData LunarLanderWorld::Result::GetAuxData() const
 {
     ANET_PROFILE_FUNC();
     anet::rl::AuxData aux;
@@ -1098,4 +1089,38 @@ LunarLanderEnvFactory::CreateSingleEnv(const anet::ConfigData& config_data, cons
     LunarLanderEnvConfig config(config_data, config_prefix);
     //LOG::info() << "LunarLanderEnvFactory: config_prefix=" << config_prefix << " config=" << config.ToJson();
     return std::make_shared<LunarLanderEnv>(config, device, name, seed, run_mode);
+}
+
+std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderEnv::Step(int64_t action)
+{
+    const float main = action == kActionMain ? 1.0f : 0.0f;
+    const float side = static_cast<float>((action == kActionRight) - (action == kActionLeft));
+    return world_.Step(main, side, action);
+}
+
+std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderContinuousEnv::Step(std::span<const float> action)
+{
+    ANET_CHECK_MSG(action.size() == 2, "Continuous LunarLander expects 2 actions (main, side); actual=" << action.size());
+    for (size_t dim = 0; dim < action.size(); ++dim) {
+        const auto value = action[dim];
+        ANET_CHECK_MSG(value >= -1.0f && value <= 1.0f, "Continuous LunarLander action outside [-1, 1]. dim="
+            << dim << " value=" << value);
+    }
+    const float main = action[0] > 0.0f ? (action[0] + 1.0f) * 0.5f : 0.0f;
+    const float side = std::abs(action[1]) > 0.5f ? action[1] : 0.0f;
+    return world_.Step(main, side, -1);
+}
+
+void LunarLanderContinuousEnvFactory::ValidateConfig(
+    const anet::ConfigData& data, anet::rl::RunMode, const std::string& prefix) const
+{
+    const LunarLanderEnvConfig config(data, prefix);
+    ANET_CHECK_MSG(!config.obs_include_action, "Continuous LunarLander requires " << config.GetFullKey("obs_include_action") << "=false.");
+}
+
+std::shared_ptr<anet::rl::SingleContinuousEnv> LunarLanderContinuousEnvFactory::CreateSingleEnv(
+    const anet::ConfigData& data, const torch::Device& device, const std::string& name,
+    std::optional<anet::seed_t> seed, anet::rl::RunMode mode, const std::string& prefix)
+{
+    return std::make_shared<LunarLanderContinuousEnv>(LunarLanderEnvConfig(data, prefix), device, name, seed, mode);
 }

@@ -7,6 +7,7 @@
 #include <vector>
 #include "anet/serialize.hpp"
 #include "anet/agent.hpp"
+#include "anet/env.hpp"
 #include "anet/observers.hpp"
 #include "anet/trainer.hpp"
 #include "anet/algo/ppo.hpp"
@@ -300,4 +301,139 @@ TEST_CASE("PPO agent solves the small corridor task for every seed", "[.][ppo_le
     const auto last = ComputeMeanReturn(returns, kRolloutCount - kWindow, kRolloutCount);
     WARN("seed=" << seed << " last=" << last << " optimal=" << CorridorEnv::kOptimalReturn);
     CHECK(last >= kRequiredRatio * CorridorEnv::kOptimalReturn);
+}
+
+namespace {
+    // 各 lane の報酬は目標ベクトルまでの二乗距離。行動と報酬を一括で計算する。
+    class BoundedTargetEnv final : public anet::rl::BatchEnvBase {
+    public:
+        BoundedTargetEnv(int lanes, torch::Device device, bool adjacent_bounds = false)
+            : BatchEnvBase("target", lanes), lanes_(lanes), device_(device), adjacent_bounds_(adjacent_bounds) {}
+        anet::rl::EnvSpec GetSpec() const override
+        {
+            auto spec = MakeEnvSpec(4, 2);
+            spec.action_spec = { .is_discrete = false, .dims = {
+                {0, 1, "first"}, {-1, 1, "second"}, {2, 4, "third"}, {-3, -2, "fourth"} } };
+            if (adjacent_bounds_) {
+                // 隣接する float32 の間では、どの実行値も必ずどちらかの端に丸まる。
+                spec.action_spec.dims[0].min_value = 1.0f;
+                spec.action_spec.dims[0].max_value = std::nextafter(1.0f, 2.0f);
+            }
+            return spec;
+        }
+        anet::rl::BatchEnvSpec GetBatchSpec() const override { return {lanes_, 1}; }
+        torch::Device GetDevice() const override { return device_; }
+        std::shared_ptr<const anet::rl::BatchResetResult> Reset() override
+        {
+            return std::make_shared<anet::rl::PlainBatchResetResult>(
+                MakeState(torch::ones({lanes_, 4}, torch::TensorOptions().device(device_))), std::vector<anet::rl::AuxData>{});
+        }
+        std::shared_ptr<const anet::rl::BatchStepResult> Step(std::shared_ptr<anet::rl::BatchActionInfo> info) override
+        {
+            const auto actions = info->GetAction(device_);
+            const auto target = torch::tensor({0.9f, -0.8f, 3.8f, -2.1f}, actions.options());
+            const auto reward = -(actions - target).square().mean(1);
+            auto state = MakeState(torch::ones_like(actions));
+            state.done = torch::ones_like(state.done);
+            return std::make_shared<anet::rl::PlainBatchStepResult>(
+                reward, state, Reset()->state, lanes_, lanes_, std::vector<anet::rl::AuxData>{});
+        }
+        std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
+        std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
+        std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t) const override
+        { return std::nullopt; }
+    private:
+        int lanes_;
+        torch::Device device_;
+        bool adjacent_bounds_;
+    };
+}
+
+TEST_CASE("PPO updates a four-dimensional bounded continuous policy", "[ppo][continuous_rollout]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    const auto transform = GENERATE(std::string("clip"), std::string("tanh"));
+    auto data = MakeConfigData();
+    data.Set("PPOAgent.policy.continuous.transform", transform);
+    data.Set("PPOAgent.rollout.length", 2);
+    data.Set("PPOAgent.learner.epochs", 1);
+    data.Set("PPOAgent.learner.minibatch_count", 2);
+    const bool adjacent_bounds = GENERATE(false, true);
+    BoundedTargetEnv env(2, device, adjacent_bounds);
+    const auto spec = env.GetSpec();
+    auto rig = MakeRig(data, spec, 2, device);
+    rig.agent->ConfigureScalarMetricSubscriptions(MakeAllSubscriptions(2));
+    const auto state = MakeState(torch::zeros({ 2, 4 }));
+    const auto actions = rig.actor->MakeAction({}, state)->GetAction(torch::kCPU);
+    CHECK_THROWS(rig.actor->MakeAction({}, state, MakeForcedActionOptions(torch::zeros({2}, torch::kInt64))));
+    REQUIRE(actions.sizes() == torch::IntArrayRef({ 2, 4 }));
+    REQUIRE(actions.scalar_type() == torch::kFloat32);
+    for (int64_t dim = 0; dim < actions.size(1); ++dim) {
+        const auto component = actions.select(1, dim);
+        CHECK(component.min().item<float>() >= spec.action_spec.dims[dim].min_value);
+        CHECK(component.max().item<float>() <= spec.action_spec.dims[dim].max_value);
+    }
+    std::vector<torch::Tensor> executed;
+    auto run_step = [&] {
+        const auto info = rig.actor->MakeAction({}, state);
+        executed.push_back(info->GetAction(device));
+        const auto step = env.Step(info);
+        return rig.learner->UpdateFromBatch({}, {state, info, step->reward, step->next_state});
+    };
+    CHECK(run_step().empty());
+    const auto results = run_step();
+    REQUIRE(results.size() == 2);
+    CHECK(std::isfinite(results.front()->GetScalar("loss_total").value()));
+    const auto all_actions = torch::cat(executed).cpu();
+    const auto expected_std = all_actions.std(0, false);
+    const auto expected_mean = all_actions.mean(0);
+    for (const auto& result : results) {
+        for (int64_t dim = 0; dim < expected_std.numel(); ++dim) {
+            const auto measured = result->GetScalar("action_std_" + std::to_string(dim));
+            REQUIRE(measured.has_value());
+            const auto& bounds = spec.action_spec.dims[dim];
+            const auto normalized = 2.0f * (all_actions.select(1, dim) - bounds.min_value)
+                / (bounds.max_value - bounds.min_value) - 1.0f;
+            const auto edge = normalized.abs().ge(0.999).to(torch::kFloat32).mean().item<float>();
+            CHECK(result->GetScalar("edge_fraction_" + std::to_string(dim)).value() == Catch::Approx(edge));
+            CHECK(result->GetScalar("action_mean_" + std::to_string(dim)).value()
+                == Catch::Approx(expected_mean[dim].item<float>()).margin(1e-6));
+            CHECK(*measured == Catch::Approx(expected_std[dim].item<float>()).margin(1e-6));
+        }
+    }
+}
+
+TEST_CASE("Continuous PPO learns a bounded vector target", "[.][ppo_continuous_learn]")
+{
+    const auto transform = GENERATE(std::string("clip"), std::string("tanh"));
+    constexpr int lanes = 16;
+    BoundedTargetEnv env(lanes, torch::kCPU);
+    auto data = MakeConfigData();
+    data.Set("PPOAgent.policy.continuous.transform", transform);
+    data.Set("PPOAgent.rollout.length", 16);
+    data.Set("PPOAgent.learner.minibatch_count", 4);
+    data.Set("PPOAgent.learner.epochs", 4);
+    data.Set("PPOAgent.learner.learning_rate", 0.003);
+    auto rig = MakeRig(data, env.GetSpec(), lanes, torch::kCPU, 123);
+    auto state = env.Reset()->state;
+    anet::rl::StepCounts counts;
+    auto eval = rig.agent->CreateActor(anet::rl::ActorRequest{ .batch_env_spec = rig.batch_env_spec,
+        .env_spec = rig.env_spec, .device = torch::kCPU, .seed = 321, .actor_key = kEvalActorKey });
+    const auto first_greedy = env.Step(eval->MakeAction({}, state))->reward.mean().item<float>();
+    double early = 0, late = 0;
+    for (int t = 0; t < 40 * 16; ++t) {
+        const auto action = rig.actor->MakeAction(counts, state);
+        const auto step = env.Step(action);
+        rig.learner->UpdateFromBatch(counts, {state, action, step->reward, step->next_state});
+        if (t < 64) early += step->reward.mean().item<float>();
+        if (t >= 36 * 16) late += step->reward.mean().item<float>();
+        counts.exp_step += lanes;
+        state = step->continue_state;
+    }
+    INFO("transform=" << transform << " first=" << early / 64 << " last=" << late / 64);
+    eval->Sync();
+    const auto last_greedy = env.Step(eval->MakeAction({}, state))->reward.mean().item<float>();
+    CHECK(last_greedy > first_greedy);
+    CHECK(late / 64 > early / 64 + 0.05);
 }

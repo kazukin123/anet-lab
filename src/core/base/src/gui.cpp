@@ -762,6 +762,12 @@ std::string TraceDumpFormatter::FormatInfo(const Data& data, const anet::rl::Ste
     if (actions.is_discrete && action.defined() && action.dim() == 1) {
         const auto index = TraceDumpCpuTensor(action)[trace.lane].item<int64_t>();
         output << index << ':' << actions.value_labels.at(static_cast<size_t>(index));
+    } else if (!actions.is_discrete && action.defined() && action.dim() == 2) {
+        const auto executed = TraceDumpCpuTensor(action)[trace.lane];
+        for (size_t i = 0; i < actions.dims.size(); ++i) {
+            if (i > 0) output << ", ";
+            output << actions.dims[i].name << '=' << executed[i].item<float>();
+        }
     } else AppendTraceTensorSummary(output, action);
     output << " runner.forced=" << data.forced << " step_result.reward=";
     AppendTraceTensorSummary(output, data.step_result->reward);

@@ -1,4 +1,4 @@
-<!-- translated-from: 120_environments.jp.md blob:462384d6f89cdc95e5deb0c9f9d6a9a433832ab0 date:2026-12-01 progress:done -->
+<!-- translated-from: 120_environments.jp.md blob:57f4e6302709d0bdfdb3bd52e6ccc2fb7989677a date:2026-12-02 progress:done -->
 # Environments
 
 > Primary perspective: function (Env, with internal processing stages in chronological order)
@@ -49,7 +49,9 @@ Standard Observation keys are `vector`, `grid`, and `action_mask`. `action_mask`
 
 ### 2.3 Single and Batch
 
-`SingleDiscreteEnv` represents one environment with one discrete Action.
+`SingleEnv` defines the shared operations for a single environment. `SingleDiscreteEnv::Step` takes an integer. `SingleContinuousEnv::Step` takes a `std::span<const float>` in environment units. The span is valid for the duration of the call. A continuous `ActionSpec` contains a name and bounds for each dimension. A single action has shape `[A]` and a batch has shape `[B,A]`.
+
+`SingleBatchEnv` checks every continuous action before passing each lane its slice of a contiguous CPU array. Serial and thread-pool execution share the code that records results and automatically resets finished lanes. Native batch environments implement `BatchEnv` directly.
 `BatchEnv` groups multiple environments for Runner.
 
 Ordinary concrete Envs inherit `SingleDiscreteEnvBase`; `BatchEnvBuilder` batches them using one of these:
@@ -78,7 +80,8 @@ Both Bases also hold protected `anet::log::Logger log`, constructing the prefix 
 | `SingleDiscreteEnvFactory` | Creates concrete single Envs from config, device, a completed lane name, and seed |
 | `BatchEnv` | Exposes batched Reset/Step, specs, device, and shutdown |
 | `BatchEnvBase` | Base holding BatchEnv and all lane names and implementing shared name accessors |
-| `DiscreteBatchEnvBase` | Base providing spec validation, aggregation, and common metrics for multiple single Envs |
+| `DiscreteBatchEnvBase` | Base for the existing serial and pooled adapters taking a discrete Factory. |
+| `SingleBatchEnv` | Base providing spec validation, aggregation, and common metrics for multiple single Envs |
 | `VectorizedDiscreteBatchEnv` | Batch implementation driving single Envs on one thread |
 | `ThreadPoolDiscreteEnv` | Batch implementation driving single Envs through a thread pool |
 | `BatchEnvFactory` | Per-Env-class factory interface creating native batch Envs |
@@ -145,6 +148,7 @@ class BatchEnv {
   +Shutdown()
 }
 class BatchEnvBase
+class SingleBatchEnv
 class DiscreteBatchEnvBase
 class VectorizedDiscreteBatchEnv
 class ThreadPoolDiscreteEnv
@@ -157,7 +161,8 @@ BatchEnvFactory ..> ImageClsEnv : native batchを生成
 SingleDiscreteEnvFactory ..> SingleDiscreteEnv : N個生成
 SingleDiscreteEnv <|-- SingleDiscreteEnvBase
 BatchEnv <|-- BatchEnvBase
-BatchEnvBase <|-- DiscreteBatchEnvBase
+BatchEnvBase <|-- SingleBatchEnv
+SingleBatchEnv <|-- DiscreteBatchEnvBase
 DiscreteBatchEnvBase <|-- VectorizedDiscreteBatchEnv
 DiscreteBatchEnvBase <|-- ThreadPoolDiscreteEnv
 BatchEnvBase <|-- ImageClsEnv
@@ -255,6 +260,8 @@ LunarLanderView displays arrows around the lander at three levels. Middle-click 
 | + motion | Velocity arrow and angular-velocity arc (dark green) | Motion over 0.5 seconds at the current values. The arrow tip is the position after 0.5 seconds; the arc spans the angle turned in 0.5 seconds |
 
 Arcs are centered directly above the lander, with positive values drawn counterclockwise. The angular-velocity arc sits outside the torque arc. Acceleration is omitted because it is largely determined by each step's action and varies sharply; displaying it at intervals of about 200 ms would flicker.
+
+`LunarLanderEnv` and `LunarLanderContinuousEnv` share their configuration, physics, observations and reward calculation. The continuous environment accepts main and side controls, in that order, each in [−1, 1]. Main is off at or below zero and otherwise ranges from half to full thrust. Side fires in proportion to the input magnitude when it exceeds 0.5. Both engines can fire together. Each engine incurs a fuel penalty proportional to its output. The continuous environment requires `obs_include_action=false`.
 
 ### 7.6 DropMerge NOOP Penalties
 

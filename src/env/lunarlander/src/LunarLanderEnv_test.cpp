@@ -2,6 +2,8 @@
 
 #include "LunarLanderEnv.hpp"
 
+#include <array>
+#include <tuple>
 #include <clocale>
 #include <exception>
 #include <memory>
@@ -278,6 +280,7 @@ int main(int argc, char* argv[])
         return anet::test::ReportTestArgsError(e);
     }
     anet::test::SetupTestFailureDialog(test_args.failure_dialog_enabled);
+    anet::test::StderrLogGuard log_target_guard;
 
     Catch::Session session;
     session.configData().showDurations = Catch::ShowDurations::Always;
@@ -320,4 +323,63 @@ TEST_CASE("LunarLander results outlive a stack-owned environment", "[lunarlander
     CHECK(reset->state.obs.At(kVectorKey).numel() > 0);
     CHECK(step->next_state.obs.At(kVectorKey).numel() > 0);
     CHECK_FALSE(step->GetAuxData().empty());
+}
+
+TEST_CASE("Continuous LunarLander preserves dead zones and full thrust at both endpoints", "[lunarlander][continuous]")
+{
+    using namespace anet::rl::env;
+    const auto config = MakeConfig(false);
+    for (const auto [main, side, discrete] : std::vector<std::tuple<float, float, int64_t>>{
+        {-1, -0.5f, kActionNoop}, {0, 0.5f, kActionNoop}, {1, 0, kActionMain},
+        {0, -1, kActionLeft}, {0, 1, kActionRight}}) {
+        LunarLanderEnv reference(config, torch::kCPU, "discrete", 17);
+        LunarLanderContinuousEnv continuous(config, torch::kCPU, "continuous", 17);
+        REQUIRE(continuous.GetSpec().action_spec.GetShape() == std::vector<int64_t>{2});
+        reference.Reset();
+        continuous.Reset();
+        const auto expected = reference.Step(discrete);
+        const auto actual = continuous.Step(std::array<float, 2>{main, side});
+        CHECK(torch::equal(VectorObs(actual->next_state), VectorObs(expected->next_state)));
+        CHECK(actual->reward == expected->reward);
+    }
+    LunarLanderContinuousEnv env(config, torch::kCPU, "fuel", 17);
+    env.Reset();
+    CHECK_THROWS(env.Step(std::array<float, 2>{0, 1.01f}));
+    CHECK_THROWS(env.Step(std::array<float, 1>{0}));
+    // Reset 直後は shaping 差分がまだ無く、step の罰と同時噴射の燃料だけが残る。
+    for (float side : {-0.5001f, 0.5001f}) {
+        const auto edge = env.Step(std::array<float, 2>{0.0001f, side});
+        CHECK(edge->reward == Catch::Approx(-0.01f - 0.3f * 0.50005f - 0.03f * std::abs(side)).margin(1e-6));
+        env.Reset();
+    }
+    const auto both = env.Step(std::array<float, 2>{0.5f, -0.75f});
+    REQUIRE_FALSE(both->next_state.done);
+    CHECK(both->reward == Catch::Approx(-0.01f - 0.3f * 0.75f - 0.03f * 0.75f).margin(1e-6));
+    CHECK_THROWS(LunarLanderContinuousEnv(MakeConfig(true), torch::kCPU, "invalid", 17));
+}
+
+TEST_CASE("Continuous single lanes validate the whole batch before serial or pooled steps", "[lunarlander][continuous_batch]")
+{
+    using namespace anet::rl;
+    auto data = MakeConfigData(false, 2);
+    auto factory = std::make_shared<env::LunarLanderContinuousEnvFactory>();
+    const auto run_mode = RunMode::Train;
+    SingleBatchEnv serial(data, factory, "serial", 2, torch::kCPU, 11, run_mode, "");
+    SingleBatchEnv parallel(data, factory, "parallel", 2, torch::kCPU, 11, run_mode, "",
+        std::make_shared<anet::PinnedThreadPool>(2));
+    CHECK(torch::equal(serial.Reset()->state.obs.At(kVectorKey), parallel.Reset()->state.obs.At(kVectorKey)));
+    const auto make = [](torch::Tensor actions) { return std::make_shared<BatchActionInfo>(actions); };
+    CHECK_THROWS(parallel.Step(make(torch::tensor({{0.5f, 0.0f}, {0.0f, 1.1f}}))));
+    CHECK_THROWS(serial.Step(make(torch::zeros({2, 2}, torch::kInt64))));
+    CHECK_THROWS(serial.Step(make(torch::zeros({2, 1}))));
+    const auto action = make(torch::tensor({{0.5f, 0.75f}, {-1.0f, -0.5f}}));
+    for (int t = 0; t < 3; ++t) {
+        const auto first = serial.Step(action);
+        const auto second = parallel.Step(action);
+        CHECK(torch::equal(first->next_state.obs.At(kVectorKey), second->next_state.obs.At(kVectorKey)));
+        CHECK(torch::equal(first->continue_state.obs.At(kVectorKey), second->continue_state.obs.At(kVectorKey)));
+        CHECK(torch::equal(first->reward, second->reward));
+        CHECK(first->n_episode_end == second->n_episode_end);
+        CHECK(second->GetAuxDataList(2).empty());
+    }
 }

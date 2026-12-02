@@ -1,0 +1,62 @@
+# LunarLander の連続行動 PPO。学習と評価は CPU で実行する。
+app.$ = app.online
+run.seed = 1
+env.class_id = LunarLanderContinuousEnv
+agent.class_id = PPOAgent
+env.device = cpu
+agent.device = cpu
+run.eval_device = cpu
+run.train.runner_type = serial
+run.train.num_envs = 16
+
+# 16 lane × 1,024 step を 64 遷移ずつに分ける。
+PPOAgent.$ = @baseline > A1
+A1.policy.continuous.transform = clip
+A1.policy.continuous.log_std_init = 0
+A1.rollout.length = 1024
+A1.learner.minibatch_count = 256
+A1.learner.epochs = 4
+A1.learner.gamma = 0.999
+A1.learner.gae_lambda = 0.98
+A1.learner.entropy_coef = 0.01
+A1.learner.learning_rate = 0.0003
+A1.learner.use_value_clip = false
+A1.net.branch.[policy_body].bind = vector
+A1.net.branch.[policy_body].structure = Flatten > PPO_FC1 > Tanh > PPO_FC2 > Tanh
+A1.net.branch.[value_body].bind = vector
+A1.net.branch.[value_body].structure = Flatten > PPO_FC1 > Tanh > PPO_FC2 > Tanh
+A1.net.body.output.[policy_feature] = policy_body
+A1.net.body.output.[value_feature] = value_body
+
+# 2 rollout ごとに Greedy と抽選の平均エピソード報酬を測る。
+run.eval_schedule.[eval].interval = 2048
+run.eval_schedule.[eval_sample].interval = 2048
+run.eval_schedule.[eval_target].interval = 0
+run.eval.[eval].eval_episodes = 5
+run.eval.[eval_sample].eval_episodes = 5
+run.eval.[eval_sample].eval_batch_size = 1
+app.online.exp_pause_step = 1,000,000
+app.batchrun.exp_exit_step = 1,000,000
+
+app.eval_trace_panel.columns.[220] ?= $action_info action.[0] label:main
+app.eval_trace_panel.columns.[221] ?= $action_info action.[1] label:side
+
+metrics.scalar.$ = metrics.scalar.@ppo > M1
+M1.[79_agent_policy/40_main_mean] = action_mean_0 @learn $update_result $exp_step
+M1.[79_agent_policy/41_main_mean_ema] = action_mean_0 @learn $update_result $exp_step $ema ema_alpha:0.01
+M1.[79_agent_policy/42_side_mean] = action_mean_1 @learn $update_result $exp_step
+M1.[79_agent_policy/43_side_mean_ema] = action_mean_1 @learn $update_result $exp_step $ema ema_alpha:0.01
+M1.[79_agent_policy/50_main_std] = action_std_0 @learn $update_result $exp_step
+M1.[79_agent_policy/51_main_std_ema] = action_std_0 @learn $update_result $exp_step $ema ema_alpha:0.01
+M1.[79_agent_policy/52_side_std] = action_std_1 @learn $update_result $exp_step
+M1.[79_agent_policy/53_side_std_ema] = action_std_1 @learn $update_result $exp_step $ema ema_alpha:0.01
+M1.[79_agent_policy/60_main_log_std] = log_std_0 @learn $update_result $exp_step
+M1.[79_agent_policy/61_main_log_std_ema] = log_std_0 @learn $update_result $exp_step $ema ema_alpha:0.01
+M1.[79_agent_policy/62_side_log_std] = log_std_1 @learn $update_result $exp_step
+M1.[79_agent_policy/63_side_log_std_ema] = log_std_1 @learn $update_result $exp_step $ema ema_alpha:0.01
+M1.[79_agent_policy/70_main_edge] = edge_fraction_0 @learn $update_result $exp_step
+M1.[79_agent_policy/71_main_edge_ema] = edge_fraction_0 @learn $update_result $exp_step $ema ema_alpha:0.01
+M1.[79_agent_policy/72_side_edge] = edge_fraction_1 @learn $update_result $exp_step
+M1.[79_agent_policy/73_side_edge_ema] = edge_fraction_1 @learn $update_result $exp_step $ema ema_alpha:0.01
+
+M1.[79_agent_policy/04_entropy_estimate] = entropy_estimate @learn $update_result $exp_step

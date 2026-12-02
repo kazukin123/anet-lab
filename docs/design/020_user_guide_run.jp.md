@@ -484,7 +484,7 @@ Run制御ツールバーの`Train`を選ぶとTrainをpause/resumeする。Train
 | 右クリック | EvalPanelをpause/resumeする。resume時にpaneが非表示なら表示する |
 | `Space` | EvalPanelをpause/resumeする。paneの表示は変えない |
 | `Ctrl` | Evalを1 step自動実行する |
-| 矢印キー | Live中はLunarLander向けに`0`から`3`の強制行動でEvalを1 step進める。Trace中にViewなどから転送された↑↓は表の行を移動し、←→は何もしない |
+| 矢印キー | Live中は離散版のLunarLander向けに`0`から`3`の強制行動でEvalを1 step進める。Trace中にViewなどから転送された↑↓は表の行を移動し、←→は何もしない |
 | テンキー`0`から`9` | 同じ番号のActionを指定してEvalを1 step進める |
 | `View > Train View` | Train paneの表示を切り替える。最後の主paneは隠せない |
 | `View > Evaluation View` | Eval paneの表示を切り替える。最後の主paneは隠せない |
@@ -495,6 +495,8 @@ Run制御ツールバーの`Train`を選ぶとTrainをpause/resumeする。Train
 | Run操作ツールバーの`Open Run Folder` | 現在のRun directoryをExplorerで開く |
 
 Action数はEnvごとに異なる。QValue paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
+
+連続版は配布設定 [LunarLanderContinuous_ppo.txt](../../apps/runner/config/LunarLanderContinuous_ppo.txt) を選ぶ。Eval の通常の Step で方策の行動を実行し、Evaluation Trace の `main`・`side` 列で各成分を確認する。連続環境で矢印・テンキーから離散行動を指定すると、ステータス欄に案内を表示し、その step は進まない。
 
 矢印・テンキー・QValueの行のクリックで強制行動を実行すると、ステータス欄0に`Forced action: 2:UP`のように番号と名前が表示される。`Ctrl`とツールバーのStepではこの通知は出ない。
 

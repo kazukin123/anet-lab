@@ -94,7 +94,15 @@ LunarLanderData LunarLanderData::Create(anet::rl::TrainEvent event)
         .truncated = event.step_result->next_state.truncated[ENV_INDEX].item<bool>(),
         .episode_start = event.step_result->next_state.episode_start[ENV_INDEX].item<bool>(),
     };
-    auto action = event.experience.action->GetAction(torch::kCPU)[ENV_INDEX].item<int64_t>();
+    const auto lane_action = event.experience.action->GetAction(torch::kCPU)[ENV_INDEX];
+    int64_t action = 0;
+    std::optional<std::array<float, 2>> continuous;
+    if (lane_action.dim() == 0) {
+        action = lane_action.item<int64_t>();
+    } else {
+        ANET_CHECK(lane_action.numel() == 2);
+        continuous = std::array<float, 2>{lane_action[0].item<float>(), lane_action[1].item<float>()};
+    }
     auto reward = event.experience.reward[ENV_INDEX].item<float>();
 
     // aux情報
@@ -103,7 +111,7 @@ LunarLanderData LunarLanderData::Create(anet::rl::TrainEvent event)
     auto aux = auxs[0];
 
     // Snapshotを作る
-    LunarLanderData snapshot{ exp_step, state, action, reward, aux };
+    LunarLanderData snapshot{ exp_step, state, action, continuous, reward, aux };
 
     return snapshot;
 }
@@ -347,7 +355,17 @@ void LunarLanderPanel::DrawLegs(wxDC& dc, int width, int height)
 
 void LunarLanderPanel::DrawThrust(wxDC& dc, int width, int height)
 {
-    const int64_t action = snapshot_.action;
+    if (snapshot_.continuous_action) {
+        const auto [main, side] = *snapshot_.continuous_action;
+        if (main > 0.0f) DrawEngine(dc, width, height, kActionMain, (main + 1.0f) * 0.5f);
+        if (std::abs(side) > 0.5f) DrawEngine(dc, width, height, side < 0 ? kActionLeft : kActionRight, std::abs(side));
+    } else {
+        DrawEngine(dc, width, height, snapshot_.action, 1.0f);
+    }
+}
+
+void LunarLanderPanel::DrawEngine(wxDC& dc, int width, int height, int64_t action, float power)
+{
     if (action == 0) {
         return;
     }
@@ -398,6 +416,7 @@ void LunarLanderPanel::DrawThrust(wxDC& dc, int width, int height)
         return;
     }
 
+    arrow_len *= power;
     // --- 回転変換 ---
     const float ca = std::cos(angle);
     const float sa = std::sin(angle);
@@ -531,7 +550,12 @@ void LunarLanderPanel::DrawRL(wxDC& dc)
     dc.DrawText(wxString::Format("Reward: %.2f (%.2f)", snapshot_.reward, raw_reward), 10, 30);
 
     // Action
-    dc.DrawText(wxString::Format("Action: %llu", snapshot_.action), 10, 50);
+    if (snapshot_.continuous_action) {
+        const auto [main, side] = *snapshot_.continuous_action;
+        dc.DrawText(wxString::Format("main=%.3f, side=%.3f", main, side), 10, 50);
+    } else {
+        dc.DrawText(wxString::Format("Action: %lld", static_cast<long long>(snapshot_.action)), 10, 50);
+    }
 
     // pos
     auto obs = snapshot_.state.obs.At(anet::rl::ObsKeys::kVector);

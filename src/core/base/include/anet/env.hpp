@@ -71,6 +71,20 @@ namespace anet::rl {
     // BatchEnv の結果
     // ======================================================
 
+    /// lane の指定を共通に扱う。全件取得の順番と null の扱いは結果側が決める。
+    template<class Append>
+    std::vector<AuxData> SelectLaneAux(int env_index, int64_t count, Append append)
+    {
+        std::vector<AuxData> result;
+        if (env_index < 0) {
+            result.reserve(count);
+            for (int64_t lane = 0; lane < count; ++lane) append(result, lane);
+        } else if (env_index < count) {
+            append(result, env_index);
+        }
+        return result;
+    }
+
     /// batch-native Env が追加情報をそのまま保持する標準 Reset result。
     class PlainBatchResetResult final : public BatchResetResult {
     public:
@@ -78,9 +92,9 @@ namespace anet::rl {
             : BatchResetResult(std::move(state)), aux_data_(std::move(aux_data)) {}
         std::vector<AuxData> GetAuxDataList(int env_index = -1) const override
         {
-            if (env_index < 0) return aux_data_;
-            if (env_index >= static_cast<int>(aux_data_.size())) return {};
-            return { aux_data_[static_cast<size_t>(env_index)] };
+            return SelectLaneAux(env_index, aux_data_.size(), [this](auto& result, auto lane) {
+                result.push_back(aux_data_[lane]);
+            });
         }
     private:
         std::vector<AuxData> aux_data_;
@@ -98,9 +112,9 @@ namespace anet::rl {
             , aux_data_(std::move(aux_data)) {}
         std::vector<AuxData> GetAuxDataList(int env_index = -1) const override
         {
-            if (env_index < 0) return aux_data_;
-            if (env_index >= static_cast<int>(aux_data_.size())) return {};
-            return { aux_data_[static_cast<size_t>(env_index)] };
+            return SelectLaneAux(env_index, aux_data_.size(), [this](auto& result, auto lane) {
+                result.push_back(aux_data_[lane]);
+            });
         }
     private:
         std::vector<AuxData> aux_data_;
@@ -213,20 +227,27 @@ namespace anet::rl {
 
 
     // ======================================================
-    // DiscreteBatchEnvBase
+    // SingleBatchEnv
     // ======================================================
 
-    class DiscreteBatchEnvBase : public BatchEnvBase, public RandomHolder {
+    using SingleEnvFactory = std::variant<std::shared_ptr<SingleDiscreteEnvFactory>, std::shared_ptr<SingleContinuousEnvFactory>>;
+
+    class SingleBatchEnv : public BatchEnvBase, public RandomHolder {
     public:
-        DiscreteBatchEnvBase(
+        SingleBatchEnv(
             const ConfigData& config_data,
-            std::shared_ptr<SingleDiscreteEnvFactory> factory,
+            SingleEnvFactory factory,
             const std::string& name,
             int num_envs,
             const torch::Device& device,
             std::optional<seed_t> seed,
             RunMode run_mode,
-            const std::string& config_prefix);
+            const std::string& config_prefix, std::shared_ptr<ThreadPool> pool = nullptr);
+        ~SingleBatchEnv() override;
+
+        void Shutdown() override;
+        std::shared_ptr<const BatchResetResult> Reset() override;
+        std::shared_ptr<const BatchStepResult> Step(std::shared_ptr<BatchActionInfo> action_info) override;
 
         EnvSpec GetSpec() const override;
         BatchEnvSpec GetBatchSpec() const override;
@@ -240,15 +261,18 @@ namespace anet::rl {
         class ResetResult;
         class StepResult;
     protected:
-        std::shared_ptr<DiscreteBatchEnvBase::ResetResult> createEmptyResetResult() const;
-        std::shared_ptr<DiscreteBatchEnvBase::StepResult> createEmptyStepResult() const;
-        std::shared_ptr<DiscreteBatchEnvBase::ResetResult> getResetResult() const;
-        std::shared_ptr<DiscreteBatchEnvBase::StepResult> getStepResult() const;
+        std::shared_ptr<SingleBatchEnv::ResetResult> createEmptyResetResult() const;
+        std::shared_ptr<SingleBatchEnv::StepResult> createEmptyStepResult() const;
+        std::shared_ptr<SingleBatchEnv::ResetResult> getResetResult() const;
+        std::shared_ptr<SingleBatchEnv::StepResult> getStepResult() const;
     private:
         anet::TensorDict createEmptyObsDict() const;
+        void RunLanes(const std::function<void(int64_t)>& process);
+        torch::Tensor PrepareActions(const BatchActionInfo& info) const;
     protected:
         int64_t num_envs_;
-        std::vector<std::shared_ptr<SingleDiscreteEnv>> envs_;
+        std::vector<std::shared_ptr<SingleEnv>> envs_;
+        std::shared_ptr<ThreadPool> pool_;
         std::unique_ptr<EnvSpec> spec_;
         BatchEnvSpec batch_spec_;
         torch::Device device_;
@@ -260,6 +284,18 @@ namespace anet::rl {
         std::shared_ptr<StepResult> step_result_;
     };
 
+
+    // ======================================================
+    // DiscreteBatchEnvBase
+    // ======================================================
+
+    class DiscreteBatchEnvBase : public SingleBatchEnv {
+    public:
+        DiscreteBatchEnvBase(const ConfigData& config, std::shared_ptr<SingleDiscreteEnvFactory> factory,
+            const std::string& name, int num_envs, const torch::Device& device, std::optional<seed_t> seed,
+            RunMode mode, const std::string& prefix, std::shared_ptr<ThreadPool> pool = nullptr)
+            : SingleBatchEnv(config, std::move(factory), name, num_envs, device, seed, mode, prefix, std::move(pool)) {}
+    };
 
     // ======================================================
     // VectorizedDiscreteBatchEnv
@@ -276,8 +312,6 @@ namespace anet::rl {
             std::optional<seed_t> seed = std::nullopt,
             RunMode run_mode = RunMode::Train,
             const std::string& config_prefix = "");
-        std::shared_ptr<const BatchResetResult> Reset() override;
-        std::shared_ptr<const BatchStepResult> Step(std::shared_ptr<BatchActionInfo> action_info) override;
     };
 
 
@@ -298,13 +332,6 @@ namespace anet::rl {
             RunMode run_mode = RunMode::Train,
             const std::string& config_prefix = "");
 
-        virtual ~ThreadPoolDiscreteEnv();
-
-        std::shared_ptr<const BatchResetResult> Reset() override;
-        std::shared_ptr<const BatchStepResult> Step(std::shared_ptr<BatchActionInfo> action_info) override;
-        void Shutdown() override;
-    private:
-        std::shared_ptr<ThreadPool> pool_;
     };
 
 
@@ -322,9 +349,12 @@ namespace anet::rl {
 
         /// @todo SingleDiscreteEnvFactory → SingleDiscreteEnvCreator
 
-        using Factory = std::variant<std::shared_ptr<SingleDiscreteEnvFactory>, std::shared_ptr<BatchEnvFactory>>;
+        using Factory = std::variant<std::shared_ptr<SingleDiscreteEnvFactory>, std::shared_ptr<SingleContinuousEnvFactory>,
+            std::shared_ptr<BatchEnvFactory>>;
     public:
         void Regist(std::shared_ptr<SingleDiscreteEnvFactory> factory);
+        void Regist(std::shared_ptr<SingleContinuousEnvFactory> factory);
+        std::shared_ptr<SingleContinuousEnvFactory> GetSingleContinuousEnvFactory(const std::string& id) const;
         void Regist(std::shared_ptr<BatchEnvFactory> factory);
         std::shared_ptr<SingleDiscreteEnvFactory> GetSingleDiscreteEnvFactory(const std::string& id) const;
         std::shared_ptr<BatchEnvFactory> GetBatchEnvFactory(const std::string& id) const;
@@ -339,6 +369,11 @@ namespace anet::rl {
     inline void RegistEnvFactory(std::shared_ptr<SingleDiscreteEnvFactory> factory)
     {
         EnvRepository::Instance().Regist(factory);
+    }
+
+    inline void RegistEnvFactory(std::shared_ptr<SingleContinuousEnvFactory> factory)
+    {
+        EnvRepository::Instance().Regist(std::move(factory));
     }
 
     inline void RegistEnvFactory(std::shared_ptr<BatchEnvFactory> factory)

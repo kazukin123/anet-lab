@@ -247,6 +247,7 @@ namespace anet::rl {
 
     // 行動仕様（離散/連続を一本化）
     struct ActionSpec {
+        void ValidateContinuousBounds() const;
         bool is_discrete;
         std::vector<std::string> value_labels; // 離散アクションの場合のみ使用
         std::vector<ActionDimInfo> dims; // 連続アクションの場合のみ使用
@@ -257,11 +258,7 @@ namespace anet::rl {
             if (is_discrete) {
                 return { }; // 離散アクションではスカラー
             } else {
-                std::vector<int64_t> shape;
-                for (const auto& dim : dims) {
-                    shape.push_back(1); // 連続アクションは各次元がスカラーなので、shapeは(dims.size(),)となる
-                }
-                return shape;
+                return { static_cast<int64_t>(dims.size()) };
             }
 		}
 
@@ -455,8 +452,8 @@ namespace anet::rl {
 
         SingleExperience To(torch::Device device) const
         {
-            ANET_ASSERT_SHAPE(action, { });
-            ANET_ASSERT(action.dtype() == torch::kInt64 || action.dtype() == torch::kFloat32);
+            ANET_ASSERT((action.scalar_type() == torch::kInt64 && action.dim() == 0)
+                || (action.scalar_type() == torch::kFloat32 && action.dim() == 1));
             return {
                 state.To(device), action.to(device), reward, next_state.To(device)
             };
@@ -702,16 +699,38 @@ namespace anet::rl {
     // Environment
     // ======================================================
 
-    /// not-thread-safe
-    class SingleDiscreteEnv : public Module {
+    /// 単体 Env に共通する操作。逐次・並列ともに、行動を一括転送してから各 lane に配る。
+    class SingleEnv : public Module {
     public:
         virtual const std::string& GetName() const = 0;
         virtual RunMode GetRunMode() const = 0;
         virtual EnvSpec GetSpec() const = 0;
         virtual std::shared_ptr<const SingleResetResult> Reset() = 0;
-        virtual std::shared_ptr<const SingleStepResult> Step(int64_t action) = 0;
+    private:
+        friend class SingleBatchEnv;
+        virtual std::shared_ptr<const SingleStepResult> StepFromBatch(const torch::Tensor& actions, int64_t lane) = 0;
+    };
 
-        virtual ~SingleDiscreteEnv() = default;
+    class SingleDiscreteEnv : public SingleEnv {
+    public:
+        virtual std::shared_ptr<const SingleStepResult> Step(int64_t action) = 0;
+    private:
+        std::shared_ptr<const SingleStepResult> StepFromBatch(const torch::Tensor& actions, int64_t lane) final
+        {
+            return Step(actions.const_data_ptr<int64_t>()[lane]);
+        }
+    };
+
+    class SingleContinuousEnv : public SingleEnv {
+    public:
+        /// 次元ごとの値はこの呼び出しの間だけ有効。
+        virtual std::shared_ptr<const SingleStepResult> Step(std::span<const float> action) = 0;
+    private:
+        std::shared_ptr<const SingleStepResult> StepFromBatch(const torch::Tensor& actions, int64_t lane) final
+        {
+            const auto width = actions.size(1);
+            return Step({ actions.const_data_ptr<float>() + lane * width, static_cast<size_t>(width) });
+        }
     };
 
     class SingleDiscreteEnvFactory {
@@ -733,6 +752,28 @@ namespace anet::rl {
         virtual std::vector<std::string> GetConfigPrefixes() const { return {GetDefaultConfigPrefix()}; }
 
         virtual ~SingleDiscreteEnvFactory() = default;
+    };
+
+    class SingleContinuousEnvFactory {
+    public:
+        virtual ~SingleContinuousEnvFactory() = default;
+
+        virtual void ValidateConfig(const anet::ConfigData&, RunMode, const std::string&) const {}
+        virtual std::shared_ptr<SingleContinuousEnv> CreateSingleEnv(
+            const anet::ConfigData& config_data,
+            const torch::Device& device,
+            const std::string& name,
+            std::optional<anet::seed_t> seed = std::nullopt,
+            RunMode run_mode = RunMode::Train,
+            const std::string& config_prefix = "") = 0;
+
+        virtual std::string GetTargetEnvClassId() const = 0;
+        virtual std::string GetDefaultConfigPrefix() const
+        {
+            return GetTargetEnvClassId();
+        }
+        virtual std::vector<std::string> GetConfigPrefixes() const { return {GetDefaultConfigPrefix()}; }
+
     };
 
     class BatchEnv : public Module {

@@ -2088,3 +2088,11 @@
 2026-11-30 query SIL の段 90 が最後に伸び悩んだのは Run ごとのぶれか、SIL の性質か（学習側のゲームが長くなっている） → なし（実験記録は 90〜92 のあとにまとめて書く）（判定: 無い。根拠: なし）
 2026-11-30 ingest docs/experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md blob:5ca57c69dc79fd07f83d95cdc7ac6e55fd261e0b → docs/wiki/summary/experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned_summary.md, docs/wiki/concepts/subjects/montezuma_revenge.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/methods/intrinsic_novelty.md, docs/wiki/concepts/methods/reward_scale_discount.md, docs/wiki/concepts/methods/nstep_return.md, docs/wiki/index.md
 2026-11-30 ingest docs/experiments/default-dqn/atari/README.md blob:d4714b5cb87e143e7eb808f8b13683c4007fbc49 → docs/wiki/summary/experiments/default-dqn/atari/README_summary.md
+
+2026-12-01 writeback docs/memo/0213_continuous_actions_and_ppo_10rfd.md blob:f2d243e6d430aeb74763e34513506b0a90c78d51 → docs/wiki/summary/rfd/0213_continuous_actions_and_ppo_10rfd_summary.md, docs/wiki/concepts/framework/320_env_core.md, docs/wiki/concepts/framework/326_ppo.md
+
+2026-12-02 writeback docs/memo/0213_continuous_actions_and_ppo_10rfd.md blob:8194ccd8c158daded22de254aa9328d2db881b1b → docs/wiki/summary/rfd/0213_continuous_actions_and_ppo_10rfd_summary.md（方策 Head の配置と初期分散の範囲を追随）
+
+2026-12-02 writeback docs/memo/0213_continuous_actions_and_ppo_10rfd.md blob:9425b5bc8cdbfb37737c2362afbcfd4d90dfe0e0 → docs/wiki/summary/rfd/0213_continuous_actions_and_ppo_10rfd_summary.md（クラス一覧・初回と再試行の判定）
+
+2026-12-02 writeback docs/memo/0213_continuous_actions_and_ppo_10rfd.md blob:e3521dd8b1fc75b3738414c78898f5a36ba95219 → docs/wiki/summary/rfd/0213_continuous_actions_and_ppo_10rfd_summary.md（専用 Head の置き場と受入の確認対象）

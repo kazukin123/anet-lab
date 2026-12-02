@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 320_env_core
 description: SingleDiscreteEnvとBatchEnv、spec・state・Reset・Step、factoryとBuilderの共通契約を扱う。
-updated: 2026-11-29
+updated: 2026-12-01
 ---
 # 320 Env 共通基盤
 
@@ -52,6 +52,8 @@ updated: 2026-11-29
 - 終了が早かった順に先着 N エピソードを採用する — 不採用: 長いエピソードは採用される前に打ち切られ、短いエピソードに偏る（出典: [ADR 0034](../../../adr/0034-eval-session-aggregation-in-batchenv-decorator.md)、Considered Options）。
 - SHARED の episode_steps を Step 回数と lane 数の積にする — 不採用: 長さが並列度に依存する遷移数となり、PER_LANE と同じ尺度で比較できない（出典: [ADR 0043](../../../adr/0043-episode-steps-shared-scope-is-step-count.md)、Considered Options）。
 - テストのタグや検証資材だけ旧い呼び名を残す形 — 不採用: 現行のテストと参照手順に旧名が残り、同じ変更の参照が分かれる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D9・D12）
+
+- 連続行動を足す暫定案は、離散・連続ごとに型の異なる Step を設け、単体 Env を並べる処理を共有する。直接バッチを扱う Env は BatchEnv に登録する。出典は [RFD0213 §3](../../../memo/0213_continuous_actions_and_ppo_10rfd.md)。
 
 ## 変えるときの条件
 
@@ -111,6 +113,7 @@ updated: 2026-11-29
 - [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md) — RFD0210: Runner・メトリクスの宣言・Env 基盤の、挙動を変えない整理 10 件（設定の記録のファイル名、RunManager と EvalRunner の分割、episode group の対応、メトリクスの宣言の語と定義、Evaluation Trace の列、probe、観測のキー、テストの文字列）
 - [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) — RFD0211: NN と設定の部品・Env 個別の、挙動を変えない整理と、道具のテストの追加（Network の走査、SN の式、重みの写し、ProfiledValue の有無、報酬の変換と clip、DropMerge の Step と統計、BTR 変換・Optuna・Viewer のテスト）
 - [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) — RFD0212: DQN の Actor・Learner・Replay・RND の、挙動を変えない整理（UQE の問い合わせと探索、行動側の診断の読み出し、Actor の設定の分け方、RND の方式の分岐、合わせた Q、分解の目標値、窓の規則と PER の鍵）
+- [RFD0213](../../../memo/0213_continuous_actions_and_ppo_10rfd.md) — RFD0213 連続行動の受け渡しと LunarLander の PPO
 
 ## 課題
 
@@ -119,8 +122,8 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261201-4ffeb3](../../../management/issues/issue-20261201-4ffeb3.md) | 対応中 | 1.2 | — | コード | RFD | 320_env_core, 326_ppo | 学習基盤 | 機能追加 | [RFD0213](../../../memo/0213_continuous_actions_and_ppo_10rfd.md) | 残件有り | LunarLander で連続行動の PPO を学習・評価できるようにする |
 | [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 未確認 | Env 別の設定記録で浮動小数点数の有効桁が失われる |
-| [issue-20261111-006d9a](../../../management/issues/issue-20261111-006d9a.md) | 未着手 | 3.0 | — | コード | 監査 | 320_env_core | 学習基盤 | リファクタリング | — | 残件有り | env.cpp で lane 1 本分の Reset・Step の結果を書き込む処理が 4 か所に写され、GetAuxDataList も 3 つあり、数え方と範囲の外の扱いが食い違っている |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261103-e29c92](../../../management/issues/issue-20261103-e29c92.md) | 未着手 | 1.4 | — | コード | 監査 | 321_agent_core, 320_env_core, 319_gui, 315_nn | 基盤 | リファクタリング | — | 残件有り | 名前→factoryのRepositoryと自動登録マクロを4か所で別々に実装し、重複登録の扱いが食い違う |
 | [issue-20261103-182ca1](../../../management/issues/issue-20261103-182ca1.md) | 未着手 | 1.4 | — | コード | RFD | 318_rl_core, 324_dqn, 315_nn, 320_env_core | 学習基盤 | 性能改善 | [RFD0180](../../../memo/0180_core_perf_candidates_202607_10rfd.md) | 残件有り | 2026-07 のコアの詳細レビューで挙がった性能の改善候補 5 件 |

@@ -1,0 +1,15 @@
+# 実際の連続 LunarLander 設定を使う Trace・キー入力の GUI テスト。
+$include "../../../../apps/runner/config/_main.txt"
+$include "../../../../apps/runner/config/LunarLanderContinuous_ppo.txt"
+app.$ = app.online
+app.runs_dir = workspaces/rfd0213-trace/runs
+app.run_name = run_{t}_continuous_trace
+app.show_error_dialog = false
+app.save_agent_on_close = false
+app.train_auto_start = false
+app.eval_panel.auto_start = false
+app.eval_panel.fps = 0
+app.train_panel.fps = 0
+backend.torch_num_threads = 1
+run.eval_schedule.[eval].use_background = false
+run.eval_schedule.[eval_sample].use_background = false

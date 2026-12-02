@@ -8,6 +8,7 @@
 #include "anet/random.hpp"
 #include "anet/serialize.hpp"
 #include "anet/nn.hpp"
+#include "anet/rl.hpp"
 
 namespace anet::rl::ppo {
 
@@ -28,11 +29,14 @@ namespace anet::rl::ppo {
         static constexpr char kPolicyHeadName[] = "policy";
         static constexpr char kValueHeadName[] = "value";
         static constexpr char kLogitsKey[] = "logits"; ///< Network の出力。[行, 行動数]。
+        static constexpr char kMeanKey[] = "mean";
+        static constexpr char kLogStdKey[] = "log_std";
         static constexpr char kValueKey[] = "value";   ///< Network の出力。[行, 1]。
     public:
         NetworkModel(const anet::nn::NetworkConfig& network_config, const anet::TensorSpecMap& obs_specs,
             int64_t action_count, const anet::nn::WeightInitConfig& policy_init,
-            const anet::nn::WeightInitConfig& value_init, torch::Device device, anet::seed_t seed);
+            const anet::nn::WeightInitConfig& value_init, torch::Device device, anet::seed_t seed,
+            std::vector<ActionDimInfo> dimensions = {}, bool squash = false, float log_std_init = 0.0f);
 
         /// 観測の spec から、Network の入力の spec を作る。各キーの先頭に長さ 1 の stack 軸を足す。
         static anet::TensorSpecMap MakeInputSpecs(const anet::TensorSpecMap& obs_specs);
@@ -44,6 +48,12 @@ namespace anet::rl::ppo {
         std::shared_ptr<anet::nn::Network> CloneNetwork(torch::Device device) const;
     public:
         ParameterGroups MakeParameterGroups() const;
+        bool IsContinuous() const { return !dimensions_.empty(); }
+        bool UsesTanh() const { return squash_; }
+        /// 各次元の下限と上限 [2,A]。Actor を作るときに、その device に一度だけ置く。
+        torch::Tensor MakeBounds(torch::Device device) const;
+        torch::Tensor NormalizeSample(const torch::Tensor& samples) const;
+        torch::Tensor ToEnvAction(const torch::Tensor& normalized, const torch::Tensor& bounds) const;
     public:
         /// 方策の世代。Learner が 1 つの rollout の更新を終えるたびに 1 進む。
         uint64_t GetPolicyVersion() const { return policy_version_.load(); }
@@ -53,6 +63,8 @@ namespace anet::rl::ppo {
         int64_t Load(anet::InputArchive& archive);
     private:
         const anet::nn::NetworkConfig network_config_;
+        std::vector<ActionDimInfo> dimensions_;
+        bool squash_;
         std::shared_ptr<anet::nn::Network> network_;
         std::atomic<uint64_t> policy_version_{ 0 }; ///< Learner が進め、Actor が読む。
     };

@@ -217,7 +217,11 @@ void EvalPanel::DoStep()
 void EvalPanel::DoStep(int64_t action)
 {
     // 範囲外入力では、Live復帰やモデル同期も行わず表示履歴を維持する。
-    if (action_spec_.is_discrete && (action < 0 || action >= action_spec_.GetNumActions())) {
+    if (!action_spec_.is_discrete) {
+        wxGetApp().GetMainFrame()->SetStatusText("Forced actions are available for discrete environments only.", 0);
+        return;
+    }
+    if (action < 0 || action >= action_spec_.GetNumActions()) {
         wxGetApp().GetMainFrame()->SetStatusText(wxString::Format(
             "Action %lld is unavailable; valid range: 0-%d.",
             static_cast<long long>(action), action_spec_.GetNumActions() - 1), 0);

@@ -6,7 +6,7 @@
 
 ### 1.1 目的と範囲
 
-本書は、方策ベースのAgentの系統「PPO系」と、その最初のAgentである`PPOAgent`を説明する。`PPOAgent`は、離散行動のPPO（Proximal Policy Optimization）を実装する。
+本書は、方策ベースのAgentの系統「PPO系」と、その最初のAgentである`PPOAgent`を説明する。`PPOAgent`は、離散行動と連続行動のPPO（Proximal Policy Optimization）を実装する。
 
 PPO系は、DQN系と並ぶAgentの系統である。DQN系が行動の価値（Q）を学んで行動を選ぶのに対し、PPO系は方策（状態から行動の確率への対応）を直接学ぶ。経験はReplayにためず、今の方策で集めた経験のまとまり（rollout）を1回の更新で使い切る。
 
@@ -66,6 +66,10 @@ Networkは1つで、Headが2つの出力を返す。
 | `value` | `[行, 1]` | 状態のvalue（その状態から先の、割引した収益の見積もり） |
 
 Headは、coreの`CompositeHeadFactory`で、Linear 1層のHeadを2つ並べたものである。方策のHead（名前`policy`）はBodyの出力のキー`policy_feature`を、価値のHead（名前`value`）は`value_feature`を受け取る。
+
+#### 連続方策の Head
+
+`GaussianHeadFactory` は特徴の幅と行動の次元数から `GaussianHead` を作る。Head は各状態の平均を Linear 層で計算し、全状態で共有する次元別の `log_std` を Network のパラメータとして保持する。Actor の同期と checkpoint は両方を含む。
 
 ### 3.2 Bodyの共有と分離
 
@@ -147,6 +151,14 @@ rolloutの長さ（`rollout.length`）は、経験の受け入れ（intake）の
 - 強制行動を反映したlaneの`log_prob`は、強制した行動のlog確率である。実行された行動と、記録したlog確率が食い違わない。
 - 学習のActor（`clone_model = false`）は、LearnerとNetworkを共有する。評価のActor（`clone_model = true`）は写しを持ち、評価のRunnerが評価の初めに呼ぶ`Sync()`で、今の重みと方策の世代を写す。
 - Networkを共有するActorは、Agentと同じdeviceで作る。
+
+### 5.1 連続行動
+
+方策 Head は状態から次元ごとの平均を求め、状態に依存しない学習パラメータ log 標準偏差と組み合わせる。`policy.continuous.log_std_init` はその初期値で、分散とその逆数を float32 の正の有限値で表せる範囲に設定する。`policy.continuous.transform` が `clip`（既定）のときは正規標本を −1〜1 に切り詰め、`tanh` のときは tanh で縮める。評価の greedy は平均に同じ変換を適用する。最後に各 Env の上下限へ一次変換する。
+
+経験には実行値を、rollout には変換前の標本と収集時の log 確率を残す。ミニバッチでは時刻と lane をまとめ、次元軸を保って再採点する。離散番号による強制入力は連続方策で拒否する。表示と Trace は実行値を用いる。配布例は [連続 LunarLander の設定](../../apps/runner/config/LunarLanderContinuous_ppo.txt)。
+
+`action_mean_N` と `action_std_N` は rollout 全遷移の実行値から求める平均と母標準偏差である。単位は Env の行動と同じで、`log_std_N` は正規分布の座標で測る。`edge_fraction_N` はEnv に渡した float32 の実行値を各次元の範囲で再び −1〜1 に写し、その絶対値が 0.999 以上になる割合。分母は rollout の遷移数である。clip の `entropy` は解析値で、tanh の `entropy_estimate` は再抽選して見積もった値である。
 
 ## 6. rolloutとadvantage
 
@@ -305,7 +317,7 @@ learn stepは、返した件数だけ進む。rolloutが埋まるまでのintake
 
 - 型・値域に反した値は、構築時に止まる。メッセージは、完全キー・指定値・期待する範囲を含む。
 - 使わない側の設定キー（`use_value_clip = false`のときの`value_clip_range`など）も読み、値域を検証する。モードを切り替えるだけで動かせる。
-- Envの行動が離散でない、行動数が2未満のときは、構築時に止まる。
+- 離散の行動数が 2 未満、または連続の各次元の上下限が有限でないか下限が上限以上なら、構築時に止まる。
 - 学習率を学習の長さに合わせて0へ下げるscheduleは、envの設定が書く。出荷のCartPoleの設定は、exp step 500,000で、2.5e-4から0へ線形に下げる。
 
 ```text

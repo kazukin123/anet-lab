@@ -1,5 +1,7 @@
 #include "anet/distribution.hpp"
 #include <string>
+#include <numbers>
+#include <cmath>
 #include "anet/tensor_util.hpp"
 #include "anet/diag.hpp"
 
@@ -46,7 +48,50 @@ torch::Tensor CategoricalDistribution::ComputeLogProb(const torch::Tensor& actio
 
 torch::Tensor CategoricalDistribution::ComputeEntropy() const
 {
-    // H(π) = −Σ_a π(a) log π(a)。xlogy は π(a) = 0 の項を 0 にするので、
-    // logits が −∞ の行動（合法手のマスクなど）があっても NaN にならない。
-    return torch::xlogy(probs_, probs_).sum(1).neg();
+    // p=0 の項は寄与も勾配も 0。xlogy(0,0) の backward には 0/0 があるため、
+    // マスク位置だけ定数 1 に置き換える。1 log 1 は 0 で、ここから勾配は戻らない。
+    const auto safe_probs = probs_.masked_fill(probs_.eq(0), 1.0);
+    return torch::xlogy(safe_probs, safe_probs).sum(1).neg();
+}
+
+DiagGaussianDistribution::DiagGaussianDistribution(torch::Tensor mean, torch::Tensor log_std)
+    : mean_(std::move(mean)), log_std_(std::move(log_std))
+{
+    if (!mean_.defined() || !log_std_.defined() || mean_.dim() != 2 || mean_.size(1) == 0
+        || mean_.sizes() != log_std_.sizes() || mean_.device() != log_std_.device()
+        || mean_.scalar_type() != torch::kFloat32 || log_std_.scalar_type() != torch::kFloat32) {
+        ANET_SYSTEM_ERROR("Expected Gaussian mean and log_std as float32 [rows, dimensions] on the same device. mean="
+            << (mean_.defined() ? anet::ToDefString(mean_) : "undefined") << " log_std="
+            << (log_std_.defined() ? anet::ToDefString(log_std_) : "undefined"));
+    }
+}
+
+torch::Tensor DiagGaussianDistribution::Sample(torch::Generator generator) const
+{
+    // 再パラメータ化した標本なので、tanh の entropy の推定でも勾配が通る。
+    return mean_ + log_std_.exp() * torch::randn(mean_.sizes(), generator, mean_.options());
+}
+
+torch::Tensor DiagGaussianDistribution::ComputeLogProb(const torch::Tensor& samples) const
+{
+    if (!samples.defined() || samples.sizes() != mean_.sizes() || samples.scalar_type() != torch::kFloat32
+        || samples.device() != mean_.device()) {
+        ANET_SYSTEM_ERROR("Expected Gaussian samples matching " << anet::ToDefString(mean_)
+            << "; actual=" << (samples.defined() ? anet::ToDefString(samples) : "undefined"));
+    }
+    const auto z = (samples - mean_) * (-log_std_).exp();
+    return (-0.5 * z.square() - log_std_ - 0.5 * std::log(2.0 * std::numbers::pi)).sum(1);
+}
+
+torch::Tensor DiagGaussianDistribution::ComputeEntropy() const
+{
+    return (log_std_ + 0.5 * (1.0 + std::log(2.0 * std::numbers::pi))).sum(1);
+}
+
+torch::Tensor TanhDiagGaussianDistribution::ComputeLogProb(const torch::Tensor& samples) const
+{
+    // log(1 - tanh(u)^2) を tanh の丸めや逆変換に依存せずに計算する。
+    const auto normal_log_prob = normal_.ComputeLogProb(samples);
+    const auto log_jacobian = 2.0 * (std::numbers::ln2 - samples - torch::softplus(-2.0 * samples));
+    return normal_log_prob - log_jacobian.sum(1);
 }

@@ -942,6 +942,10 @@ TEST_CASE("Automatic UpdateResult lookup averages only finite values", "[metrics
 
     auto notifier = std::make_shared<rl::Notifier>();
     auto agent = std::make_shared<TestAgent>(99.0f);
+    const bool large = GENERATE(false, true);
+    const float first = large ? 2.0e38f : 2.0f;
+    const float second = large ? 3.0e38f : 4.0f;
+    const float expected = static_cast<float>((static_cast<double>(first) + second) / 2.0);
     auto env = std::make_shared<TestBatchEnv>("observer-update-result-average", 1);
     auto runner = std::make_shared<TestRunner>(env, agent, notifier);
     rl::BatchUpdateResultList update_results{
@@ -949,13 +953,13 @@ TEST_CASE("Automatic UpdateResult lookup averages only finite values", "[metrics
             { "agent_score", std::numeric_limits<float>::quiet_NaN() },
         }),
         std::make_shared<TestBatchUpdateResult>(std::unordered_map<std::string, float>{
-            { "agent_score", 2.0f },
+            { "agent_score", first },
         }),
         std::make_shared<TestBatchUpdateResult>(std::unordered_map<std::string, float>{
             { "agent_score", std::numeric_limits<float>::infinity() },
         }),
         std::make_shared<TestBatchUpdateResult>(std::unordered_map<std::string, float>{
-            { "agent_score", 4.0f },
+            { "agent_score", second },
         }),
     };
     rl::MetricsLogLearnObserver observer(
@@ -974,7 +978,7 @@ TEST_CASE("Automatic UpdateResult lookup averages only finite values", "[metrics
     rl::LearnEvent event{ experience, runner, counts, agent, update_results };
     observer.OnLearn(event);
 
-    CHECK(HasScalarRecord(*backend_raw, "finite_update_result_average", 200, 3.0));
+    CHECK(HasScalarRecord(*backend_raw, "finite_update_result_average", 200, expected));
     CHECK(agent->GetScalarQueryCount() == 0);
     CHECK(runner->GetScalarQueryCount() == 0);
     CHECK(env->GetScalarQueryCount() == 0);

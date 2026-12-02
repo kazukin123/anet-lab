@@ -48,7 +48,9 @@ RunnerとAgentが環境固有実装へ依存せず、同じState、Action、Rese
 
 ### 2.3 SingleとBatch
 
-`SingleDiscreteEnv`は1環境・1離散Actionを表す。
+`SingleEnv` が単体環境の共通操作を持つ。`SingleDiscreteEnv` は整数、`SingleContinuousEnv` は自然な単位の `std::span<const float>` を Step に受け取る。span の寿命は呼び出し中に限る。連続の ActionSpec は各次元の名前と上下限を持ち、単体行動の形は `[A]`、バッチ行動の形は `[B,A]` となる。
+
+`SingleBatchEnv` は全 lane の連続値を検査してから、連続した CPU 配列を lane ごとに渡す。逐次実行とスレッドプールで、結果の書き込み・自動リセットを共用する。直接バッチ計算する環境は従来どおり `BatchEnv` を実装する。
 `BatchEnv`は複数環境をまとめてRunnerへ公開する。
 
 通常の具象Envは`SingleDiscreteEnvBase`を継承し、`BatchEnvBuilder`が次のいずれかでbatch化する。
@@ -77,7 +79,8 @@ nameは不透明な表示文字列であり、Env class ID、RunMode、config pr
 | `SingleDiscreteEnvFactory` | config、device、完成済みlane name、seedから具象single Envを生成する |
 | `BatchEnv` | batch化されたReset/Stepとspec、device、shutdownを公開する |
 | `BatchEnvBase` | BatchEnv nameと全lane nameを保持し、interfaceのname accessorを共通実装する基底 |
-| `DiscreteBatchEnvBase` | 複数single Envのspec検証、集約、共通metricsを提供する基底 |
+| `DiscreteBatchEnvBase` | 既存の離散 Factory を取る基底。逐次・プールの離散クラスが共有する。 |
+| `SingleBatchEnv` | 複数single Envのspec検証、集約、共通metricsを提供する基底 |
 | `VectorizedDiscreteBatchEnv` | single-threadでsingle Env群を駆動するbatch実装 |
 | `ThreadPoolDiscreteEnv` | thread poolでsingle Env群を駆動するbatch実装 |
 | `BatchEnvFactory` | native batch Envを生成するEnvクラス単位のfactory interface |
@@ -144,6 +147,7 @@ class BatchEnv {
   +Shutdown()
 }
 class BatchEnvBase
+class SingleBatchEnv
 class DiscreteBatchEnvBase
 class VectorizedDiscreteBatchEnv
 class ThreadPoolDiscreteEnv
@@ -156,7 +160,8 @@ BatchEnvFactory ..> ImageClsEnv : native batchを生成
 SingleDiscreteEnvFactory ..> SingleDiscreteEnv : N個生成
 SingleDiscreteEnv <|-- SingleDiscreteEnvBase
 BatchEnv <|-- BatchEnvBase
-BatchEnvBase <|-- DiscreteBatchEnvBase
+BatchEnvBase <|-- SingleBatchEnv
+SingleBatchEnv <|-- DiscreteBatchEnvBase
 DiscreteBatchEnvBase <|-- VectorizedDiscreteBatchEnv
 DiscreteBatchEnvBase <|-- ThreadPoolDiscreteEnv
 BatchEnvBase <|-- ImageClsEnv
@@ -254,6 +259,8 @@ LunarLanderViewは機体のまわりの矢印を3段で出す。中クリック�
 | ＋運動 | 速度の矢印と角速度の円弧（深緑） | いまの値のまま0.5秒進んだ量。速度の矢印の先は0.5秒後の位置、円弧は0.5秒で回る角度 |
 
 円弧は機体の真上を中点とし、正の値を反時計回りに描く。角速度の円弧は回転力の円弧の外側に置く。加速度は1 stepの行動でほぼ決まって毎回大きく変わり、約200msごとに間引かれる表示ではちらつくため出さない。
+
+離散版 `LunarLanderEnv` と連続版 `LunarLanderContinuousEnv` は同じ設定・物理・観測・報酬計算を共有する。連続版は main・side の順に各 −1〜1 を受け取る。main は正のとき半分から全開、side は絶対値が 0.5 を超えたとき値に比例して噴射する。2 系統は同時に噴射でき、燃料の罰はそれぞれの出力に比例する。連続版は `obs_include_action=false` を必要とする。
 
 ### 7.6 DropMergeのNOOPへの罰
 

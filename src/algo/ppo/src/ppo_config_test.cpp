@@ -183,7 +183,7 @@ TEST_CASE("PPO config checks the rollout size against the lane count", "[ppo][pp
     }
 }
 
-TEST_CASE("PPO agent requires a discrete action space with at least two actions", "[ppo][ppo_config][rfd0209]")
+TEST_CASE("PPO agent accepts ordered continuous bounds and requires two discrete actions", "[ppo][ppo_config][rfd0209]")
 {
     const auto data = MakeConfigData();
     const auto device = torch::Device(torch::kCPU);
@@ -195,8 +195,17 @@ TEST_CASE("PPO agent requires a discrete action space with at least two actions"
     continuous.action_spec.dims = {
         anet::rl::ActionDimInfo{ .min_value = -1.0f, .max_value = 1.0f, .name = "x" },
         anet::rl::ActionDimInfo{ .min_value = -1.0f, .max_value = 1.0f, .name = "y" } };
-    CHECK_THROWS_WITH(MakeRig(data, continuous, 2, device), Catch::Matchers::ContainsSubstring("PPOAgent")
-        && Catch::Matchers::ContainsSubstring("discrete"));
+    CHECK_NOTHROW(MakeRig(data, continuous, 2, device));
+    continuous.action_spec.dims.front().max_value = -1.0f;
+    CHECK_THROWS_WITH(MakeRig(data, continuous, 2, device), Catch::Matchers::ContainsSubstring("bounds"));
     // 行動が 1 つだけの Env は、選ぶものが無い。
     CHECK_THROWS_WITH(MakeRig(data, MakeEnvSpec(4, 1), 2, device), Catch::Matchers::ContainsSubstring("actions=1"));
+}
+
+TEST_CASE("PPO rejects Gaussian scales that overflow in float32", "[ppo][ppo_config][continuous]")
+{
+    const auto log_std = GENERATE(-100.0f, -88.0f, 88.0f, 100.0f);
+    auto data = MakeConfigData();
+    data.Set("PPOAgent.policy.continuous.log_std_init", log_std);
+    CHECK_THROWS_WITH(PPOAgentConfig{data}, Catch::Matchers::ContainsSubstring("log_std_init"));
 }

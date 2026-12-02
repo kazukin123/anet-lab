@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <ATen/record_function.h>
 #include "ppo_actor.hpp"
 #include "ppo_fixture_test.hpp"
 #include "ppo_learner.hpp"
@@ -380,6 +381,7 @@ TEST_CASE("PPO update result answers every documented metric key and nothing els
         // 行動数を超える番号は、既知の鍵だが値が成立しない。
         CHECK(std::isnan(ReadScalar(results, "action_prob_2")));
         CHECK(std::isnan(ReadScalar(results, "action_freq_2")));
+        CHECK(std::isnan(ReadScalar(results, "action_mean_0")));
         // 番号でないものと、表に無い鍵は、値なしである。
         for (const auto* key : { "action_prob_", "action_prob_x", "action_prob_-1", "action_freq_1x", "unknown" }) {
             INFO("key=" << key);
@@ -448,4 +450,67 @@ TEST_CASE("PPO update result reports no shared gradient norm when the bodies are
     CHECK(std::isnan(ReadScalar(results, kGradNormSharedKey)));
     CHECK(ReadScalar(results, kGradNormPolicyKey) > 0.0f);
     CHECK(ReadScalar(results, kGradNormValueKey) > 0.0f);
+}
+
+namespace {
+    // この fixture の共有 Body は Flatten > Linear > Tanh。末尾の観測を受けた最初の Linear を数える。
+    class ObservationForwardCounter {
+    public:
+        explicit ObservationForwardCounter(const torch::Tensor& observation)
+            : observation_(observation)
+            , handle_(at::addThreadLocalCallback(at::RecordFunctionCallback(&OnOperator).needsInputs(true)))
+        {
+            active_ = this;
+        }
+
+        ~ObservationForwardCounter()
+        {
+            at::removeCallback(handle_);
+            active_ = nullptr;
+        }
+
+        int GetCount() const { return count_; }
+
+    private:
+        static std::unique_ptr<at::ObserverContext> OnOperator(const at::RecordFunction& op)
+        {
+            if (active_ && std::string_view(op.name()) == "aten::addmm" && op.inputs().size() > 1
+                && op.inputs()[1].isTensor()) {
+                // libtorch の bias 付き Linear は addmm(bias, input, weight.t()) を呼ぶ。
+                const auto input = op.inputs()[1].toTensor();
+                if (input.sizes() == active_->observation_.sizes() && input.equal(active_->observation_)) {
+                    ++active_->count_;
+                }
+            }
+            return nullptr;
+        }
+
+        inline static thread_local ObservationForwardCounter* active_ = nullptr;
+        torch::Tensor observation_;
+        at::CallbackHandle handle_;
+        int count_ = 0;
+    };
+}
+
+TEST_CASE("A truncated final observation passes through the shared body once", "[ppo][bootstrap_forward]")
+{
+    auto data = MakeConfigData(true);
+    data.Set("PPOAgent.rollout.length", 1);
+    data.Set("PPOAgent.learner.epochs", 1);
+    data.Set("PPOAgent.learner.minibatch_count", 1);
+    auto rig = MakeRig(data, MakeEnvSpec(kObsSize, kActionCount), 2, torch::kCPU);
+    const auto state = MakeState(torch::zeros({2, kObsSize}));
+    const auto action = rig.actor->MakeAction({}, state);
+    const auto last_obs = torch::ones({2, kObsSize});
+    const auto last = MakeState(last_obs, {false, false}, {true, false});
+    {
+        // 同じ入力で 2 回推論すれば、Body の実行が 2 回数えられる。
+        const ObservationForwardCounter control(last_obs);
+        rig.actor->MakeAction({}, last);
+        rig.actor->MakeAction({}, last);
+        REQUIRE(control.GetCount() == 2);
+    }
+    const ObservationForwardCounter counter(last_obs);
+    rig.learner->UpdateFromBatch({}, {state, action, torch::zeros({2}), last});
+    CHECK(counter.GetCount() == 1);
 }

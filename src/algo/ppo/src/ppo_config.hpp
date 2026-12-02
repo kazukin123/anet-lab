@@ -98,6 +98,12 @@ namespace anet::rl::ppo {
         /// lane 数と突き合わせる検査。rollout の遷移の数がミニバッチの数で割り切れることなどを確かめる。
         void ValidateLaneCount(int64_t lane_count) const;
 
+        struct Policy {
+            struct Continuous {
+                std::string transform = "clip";
+                float log_std_init = 0.0f;
+            } continuous;
+        } policy;
         Rollout rollout;
         LearnerConfig learner;
         Head head;

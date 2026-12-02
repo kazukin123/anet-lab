@@ -142,3 +142,17 @@ TEST_CASE("PPO network model counts policy versions and clones keep the weights"
     CHECK(torch::equal(clone->Forward(input).At(NetworkModel::kLogitsKey),
         model->GetNetwork()->Forward(input).At(NetworkModel::kLogitsKey)));
 }
+
+TEST_CASE("Continuous PPO maps the entire finite action range on the actor device", "[ppo][continuous_bounds]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    constexpr float limit = 3.0e38f;
+    const anet::nn::NetworkConfig config(MakeConfigData(true), kNetworkConfigPrefix);
+    const NetworkModel model(config, MakeObsSpecs(), 1, {}, {}, device, kSeed, {{-limit, limit, "wide"}});
+    const auto normalized = torch::tensor({{-1.0f}, {0.0f}, {1.0f}}).to(device);
+    const auto actions = model.ToEnvAction(normalized, model.MakeBounds(device));
+    INFO(actions);
+    CHECK(actions.scalar_type() == torch::kFloat32);
+    CHECK(torch::equal(actions, normalized * limit));
+}

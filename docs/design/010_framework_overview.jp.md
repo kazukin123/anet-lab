@@ -372,6 +372,8 @@ Event、Observer、成果物形式は[可観測性](140_observability.jp.md)を�
 
 ### 6.12 Agent と Env の具象実装
 
+単体 Env を追加するときは、離散は `SingleDiscreteEnvFactory`、連続は `SingleContinuousEnvFactory` を `RegistEnvFactory` に登録する。`env.class_id` ごとに行動仕様が一つ決まり、`BatchEnvBuilder` が各 lane をまとめる。tensor で直接バッチ計算する Env は `BatchEnvFactory` を登録する。
+
 Agent と Env の具象実装は、共通 interface に対する選択可能な実装です。設定の class ID を repository/factory が解決し、Agent は利用する Actor、Learner、NetworkModel を、Env は `EnvSpec` と Reset/Step の挙動を提供します。新しい実装は共通基盤の契約を維持したまま登録し、固有設定と可視化だけを追加します。
 
 Agent共通の拡張契約は[Agent と学習](110_agents_and_learning.jp.md)、DQN系の具象構成は[DQN系Agent](200_dqn_agents.jp.md)、PPO系の具象構成は[PPO系Agent](230_ppo_agents.jp.md)、Envの拡張箇所は[環境](120_environments.jp.md)を参照してください。

@@ -52,6 +52,8 @@ namespace anet::rl::ppo {
             /// device の上の統計を 1 本にまとめたもの。ミニバッチの行（件数 × 幅）のあとに、rollout の値が続く。
             /// 統計の購読が無い rollout では未定義で、device の統計の鍵は NaN を返す。
             torch::Tensor device_values;
+            bool continuous = false;
+            bool entropy_estimated = false;
             int64_t row_count = 0;    ///< 実行した optimizer の step の数。
             int64_t action_count = 0; ///< 行動数。行動ごとの鍵の範囲を決める。
             std::array<float, kHostStatCount> host_values{};
@@ -80,7 +82,8 @@ namespace anet::rl::ppo {
         /// device の上で計算する統計の鍵（ミニバッチ・rollout・行動ごと）かを返す。
         static bool IsDeviceStatKey(const std::string& key);
         /// 1 ミニバッチの行の幅（統計の数に、行動ごとの確率と頻度を足した数）。
-        static int64_t GetRowWidth(int64_t action_count) { return kMinibatchStatCount + 2 * action_count; }
+        static int64_t GetRowWidth(int64_t action_count, bool continuous = false)
+            { return kMinibatchStatCount + (continuous ? 1 : 2) * action_count; }
     private:
         std::shared_ptr<const RolloutStatistics> statistics_;
         int64_t row_;
@@ -121,6 +124,7 @@ namespace anet::rl::ppo {
         const int rollout_length_;
         const int64_t lane_count_;
         const int64_t action_count_;
+        torch::Tensor bounds_;
         std::shared_ptr<std::shared_mutex> mutex_; ///< Agent が持つ Network のロック。
         std::shared_ptr<NetworkModel> model_;      ///< Agent が所有する Resource。
         const torch::Device device_;

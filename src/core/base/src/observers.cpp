@@ -991,6 +991,8 @@ MetricsLogObserverBase::UpdateResultMetricsLookup MetricsLogObserverBase::GetMet
         // StepAxis::LEARN以外の場合は平均値
 
         float sum = 0.0f;
+        // 通常の積算順と丸めを維持し、有限値の和が float の上限を超えたときだけ倍精度の和を使う。
+        double wide_sum = 0.0;
         int count = 0;
         for (const auto& update_result : *update_result_list) {
             auto scaler = MetricValueReader::Read(
@@ -1000,6 +1002,7 @@ MetricsLogObserverBase::UpdateResultMetricsLookup MetricsLogObserverBase::GetMet
             ret.recognized = true;
             if (!std::isfinite(*scaler)) continue;
             sum += *scaler;
+            wide_sum += *scaler;
             count++;
         }
         if (count > 0) {
@@ -1007,7 +1010,8 @@ MetricsLogObserverBase::UpdateResultMetricsLookup MetricsLogObserverBase::GetMet
             auto step = counts.GetByAxis(this->step_axis_);
 
             // 平均値として値算出
-            float mean = sum / static_cast<float>(count);
+            const float mean = std::isfinite(sum) ? sum / static_cast<float>(count)
+                : static_cast<float>(wide_sum / count);
 
             // メトリクス情報追加
             MetricsData data{ step, mean };

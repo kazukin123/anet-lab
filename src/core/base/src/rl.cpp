@@ -771,7 +771,8 @@ std::vector<SingleExperience> BatchExperience::ToExperienceList() const
         "MakeFromBatch: next_state.episode_start batch size mismatch.");
 
     // ---- actions の整合検査 ----
-    ANET_ASSERT_DTYPE(action->GetAction(), torch::kInt64);
+    ANET_ASSERT((action->GetAction().scalar_type() == torch::kInt64 && action->GetAction().dim() == 1)
+        || (action->GetAction().scalar_type() == torch::kFloat32 && action->GetAction().dim() == 2));
     ANET_ASSERT_MSG(action->GetAction().size(0) == N, "MakeFromBatch: action.action batch size mismatch.");
 
     // ---- rewards の shape チェック ----
@@ -1293,4 +1294,13 @@ std::optional<float> BatchStepResult::GetScalar(const std::string& key, int64_t 
     if (key == "done") return next_state.done[lane].item<float>();
     if (key == "truncated") return next_state.truncated[lane].item<float>();
     return std::nullopt;
+}
+
+void anet::rl::ActionSpec::ValidateContinuousBounds() const
+{
+    if (dims.empty()) ANET_SYSTEM_ERROR("Expected at least one continuous action dimension.");
+    for (const auto& dim : dims) {
+        if (!std::isfinite(dim.min_value) || !std::isfinite(dim.max_value) || dim.min_value >= dim.max_value)
+            ANET_SYSTEM_ERROR("Expected finite increasing bounds for action dimension '" << dim.name << "'; actual min=" << dim.min_value << " max=" << dim.max_value << ".");
+    }
 }

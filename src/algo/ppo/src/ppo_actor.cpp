@@ -16,6 +16,7 @@ Actor::Actor(const ActorConfig& config, std::shared_ptr<std::shared_mutex> mutex
     , mutex_(std::move(mutex))
     , model_(std::move(model))
     , device_(device)
+    , bounds_(model_->MakeBounds(device))
     , random_(seed)
 {
     if (config_.clone_model) {
@@ -53,12 +54,26 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
 
     // 分布 π(·|s) から行動を選ぶ。学習の Actor は抽選（探索を兼ねる）、評価の Actor は確率が最大の行動も選べる。
     ANET_PROFILE_SCOPE_NEXT(select_action);
-    const anet::rl::CategoricalDistribution distribution(outputs.At(NetworkModel::kLogitsKey));
-    auto actions = config_.action_mode == ActorConfig::kActionModeGreedy
-        ? distribution.GetMode()
-        : distribution.Sample(random_.GetTorchGenerator(device_));
-    // 強制行動は方策の選択のあとに反映し、実行される行動を Actor の出力にする。
-    if (options.forced_actions) actions = options.forced_actions->Apply(actions, distribution.GetActionCount());
+    const bool greedy = config_.action_mode == ActorConfig::kActionModeGreedy;
+    torch::Tensor actions, samples, log_prob;
+    if (model_->IsContinuous()) {
+        if (options.forced_actions) ANET_SYSTEM_ERROR("Discrete forced actions cannot be applied to continuous PPO.");
+        // 抽選の座標を保存する。Env へ渡す値からは、clip の前の標本を復元できない。
+        const auto choose = [&](const ActionDistribution& distribution) {
+            samples = greedy ? distribution.GetMode() : distribution.Sample(random_.GetTorchGenerator(device_));
+            log_prob = distribution.ComputeLogProb(samples);
+        };
+        const auto& mean = outputs.At(NetworkModel::kMeanKey);
+        const auto& log_std = outputs.At(NetworkModel::kLogStdKey);
+        if (model_->UsesTanh()) choose(TanhDiagGaussianDistribution(mean, log_std));
+        else choose(DiagGaussianDistribution(mean, log_std));
+        actions = model_->ToEnvAction(model_->NormalizeSample(samples), bounds_);
+    } else {
+        const CategoricalDistribution distribution(outputs.At(NetworkModel::kLogitsKey));
+        actions = greedy ? distribution.GetMode() : distribution.Sample(random_.GetTorchGenerator(device_));
+        if (options.forced_actions) actions = options.forced_actions->Apply(actions, distribution.GetActionCount());
+        log_prob = distribution.ComputeLogProb(actions);
+    }
 
     // Learner へ運ぶ値を、行動の情報に載せる。どれも device の上のままで、CPU へ読み戻さない。
     //   log_prob: 実行される行動の log π_old(a|s)。更新で、新しい方策との比の分母になる。
@@ -66,7 +81,8 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     //   input.* : Network へ渡した入力。Learner は、これをためて更新の forward に使う（観測を送り直さない）。
     ANET_PROFILE_SCOPE_NEXT(build_action_info);
     anet::TensorDict info;
-    info.Set(kLogProbKey, distribution.ComputeLogProb(actions));
+    info.Set(kLogProbKey, log_prob);
+    if (samples.defined()) info.Set(kSampleKey, samples);
     info.Set(kValueKey, outputs.At(NetworkModel::kValueKey).squeeze(1));
     info.Set(kPolicyVersionKey, torch::tensor(static_cast<int64_t>(policy_version), torch::kInt64));
     for (const auto& [key, value] : input) info.Set(std::string(kInputKeyPrefix) + key, value);

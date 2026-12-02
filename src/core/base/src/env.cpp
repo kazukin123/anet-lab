@@ -472,10 +472,10 @@ std::optional<std::vector<torch::Tensor>> EvalSessionEnv::GetTensorVector(
 
 
 // ======================================================
-// DiscreteBatchEnvBase Result
+// SingleBatchEnv Result
 // ======================================================
 
-class DiscreteBatchEnvBase::Result : virtual public BatchEnvResult {
+class SingleBatchEnv::Result : virtual public BatchEnvResult {
 public:
     Result(int num_envs)
     {
@@ -483,30 +483,16 @@ public:
     }
     std::vector<AuxData> GetAuxDataList(int env_index = -1) const override
     {
-        std::vector<AuxData> auxs;
-        if (env_index >= 0) {
-            auto result = single_results[env_index];
-            if (result != nullptr) {
-                auto aux = result->GetAuxData();
-                auxs.push_back(aux);
-            }
-        } else {
-            for (auto result : single_results) {
-                if (result != nullptr) {
-                    auto aux = result->GetAuxData();
-                    auxs.push_back(aux);
-                }
-            }
-        }
-
-        return auxs;
+        return SelectLaneAux(env_index, single_results.size(), [this](auto& result, auto lane) {
+            if (const auto& single = single_results[lane]) result.push_back(single->GetAuxData());
+        });
     }
 public:
     std::vector<std::shared_ptr<const SingleEnvResult>> single_results;
 
 };
 
-class DiscreteBatchEnvBase::ResetResult : virtual public DiscreteBatchEnvBase::Result, public anet::rl::BatchResetResult {
+class SingleBatchEnv::ResetResult : virtual public SingleBatchEnv::Result, public anet::rl::BatchResetResult {
 public:
     ResetResult(int num_envs, anet::rl::BatchState state)
         : Result(num_envs), BatchResetResult(std::move(state))
@@ -515,7 +501,7 @@ public:
     }
 };
 
-class DiscreteBatchEnvBase::StepResult : virtual public DiscreteBatchEnvBase::Result, public anet::rl::BatchStepResult {
+class SingleBatchEnv::StepResult : virtual public SingleBatchEnv::Result, public anet::rl::BatchStepResult {
 public:
     StepResult(int num_envs,
         torch::Tensor reward, BatchState next_state, BatchState continue_state, uint32_t n_transitions, uint32_t n_done)
@@ -534,17 +520,18 @@ public:
 
 
 // ======================================================
-// DiscreteBatchEnvBase
+// SingleBatchEnv
 // ======================================================
 
-DiscreteBatchEnvBase::DiscreteBatchEnvBase(
+SingleBatchEnv::SingleBatchEnv(
     const ConfigData& config_data,
-    std::shared_ptr<SingleDiscreteEnvFactory> factory, const std::string& name, int num_envs,
+    SingleEnvFactory factory, const std::string& name, int num_envs,
     const torch::Device& device, std::optional<seed_t> seed, RunMode run_mode,
-    const std::string& config_prefix)
+    const std::string& config_prefix, std::shared_ptr<ThreadPool> pool)
     : BatchEnvBase(name, num_envs, run_mode)
     , RandomHolder(seed)
-    , batch_spec_({ num_envs, 1 })
+    , pool_(std::move(pool))
+    , batch_spec_({ num_envs, pool_ ? pool_->GetWorkerCount() : 1 })
     , num_envs_(num_envs)
     , device_(device)
 {
@@ -558,7 +545,9 @@ DiscreteBatchEnvBase::DiscreteBatchEnvBase(
     envs_.reserve(num_envs_);
     for (int i = 0; i < num_envs; ++i) {
         anet::seed_t env_seed = seed_maker.MakeIndexedSeed(i);
-        auto env = factory->CreateSingleEnv(config_data, device, GetEnvName(i), env_seed, run_mode, config_prefix);
+        auto env = std::visit([&](const auto& typed_factory) -> std::shared_ptr<SingleEnv> {
+            return typed_factory->CreateSingleEnv(config_data, device, GetEnvName(i), env_seed, run_mode, config_prefix);
+        }, factory);
         envs_.push_back(std::move(env));
     }
 
@@ -580,6 +569,20 @@ DiscreteBatchEnvBase::DiscreteBatchEnvBase(
     // EnvSpec取得
     spec_ = std::make_unique<EnvSpec>(envs_[0]->GetSpec());
     spec_->state_spec.AssertSanity();
+    const bool discrete = std::holds_alternative<std::shared_ptr<SingleDiscreteEnvFactory>>(factory);
+    const auto& first = spec_->action_spec;
+    ANET_CHECK_MSG(first.is_discrete == discrete, "Single Env action_spec.is_discrete=" << first.is_discrete << "; factory expects " << discrete);
+    if (!discrete) {
+        first.ValidateContinuousBounds();
+        for (int lane = 1; lane < num_envs_; ++lane) {
+            const auto other = envs_[lane]->GetSpec().action_spec;
+            ANET_CHECK_MSG(!other.is_discrete && std::ranges::equal(first.dims, other.dims,
+                [](const auto& a, const auto& b) {
+                    return a.name == b.name && a.min_value == b.min_value && a.max_value == b.max_value;
+                }), "Mismatched continuous action dimensions at lane " << lane
+                    << ": actual=" << other.ToJson().dump() << " expected=" << first.ToJson().dump());
+        }
+    }
 
     // 初期化
     float_opt_ = torch::TensorOptions().dtype(torch::kFloat32).device(device);
@@ -592,17 +595,17 @@ DiscreteBatchEnvBase::DiscreteBatchEnvBase(
     step_result_ = createEmptyStepResult();
 }
 
-EnvSpec DiscreteBatchEnvBase::GetSpec() const
+EnvSpec SingleBatchEnv::GetSpec() const
 {
     return *spec_;
 }
 
-BatchEnvSpec DiscreteBatchEnvBase::GetBatchSpec() const
+BatchEnvSpec SingleBatchEnv::GetBatchSpec() const
 {
     return batch_spec_;
 }
 
-anet::TensorDict DiscreteBatchEnvBase::createEmptyObsDict() const
+anet::TensorDict SingleBatchEnv::createEmptyObsDict() const
 {
     anet::TensorDict dict;
 
@@ -622,9 +625,9 @@ anet::TensorDict DiscreteBatchEnvBase::createEmptyObsDict() const
     return dict;
 }
 
-std::shared_ptr<DiscreteBatchEnvBase::ResetResult> DiscreteBatchEnvBase::createEmptyResetResult() const
+std::shared_ptr<SingleBatchEnv::ResetResult> SingleBatchEnv::createEmptyResetResult() const
 {
-    auto result = std::make_shared<DiscreteBatchEnvBase::ResetResult>(
+    auto result = std::make_shared<SingleBatchEnv::ResetResult>(
         num_envs_,
         anet::rl::BatchState {
             createEmptyObsDict(),
@@ -635,9 +638,9 @@ std::shared_ptr<DiscreteBatchEnvBase::ResetResult> DiscreteBatchEnvBase::createE
     return result;
 }
 
-std::shared_ptr<DiscreteBatchEnvBase::StepResult> DiscreteBatchEnvBase::createEmptyStepResult() const
+std::shared_ptr<SingleBatchEnv::StepResult> SingleBatchEnv::createEmptyStepResult() const
 {
-    auto result = std::make_shared<DiscreteBatchEnvBase::StepResult>(
+    auto result = std::make_shared<SingleBatchEnv::StepResult>(
         num_envs_,
 
         torch::empty({ num_envs_ }, float_opt_),       // reward        (N) kFloat32
@@ -660,24 +663,24 @@ std::shared_ptr<DiscreteBatchEnvBase::StepResult> DiscreteBatchEnvBase::createEm
     return result;
 }
 
-std::shared_ptr<DiscreteBatchEnvBase::ResetResult> DiscreteBatchEnvBase::getResetResult() const
+std::shared_ptr<SingleBatchEnv::ResetResult> SingleBatchEnv::getResetResult() const
 {
     /// @todo どこかでDeepCopyしてない処理があるみたいので特定＆修正し、使いまわし&pinnedで高速化
 
-    std::shared_ptr<DiscreteBatchEnvBase::ResetResult> result = this->reset_result_;    // 使い回す
-    //std::shared_ptr<DiscreteBatchEnvBase::ResetResult> result = createEmptyResetResult();
+    std::shared_ptr<SingleBatchEnv::ResetResult> result = this->reset_result_;    // 使い回す
+    //std::shared_ptr<SingleBatchEnv::ResetResult> result = createEmptyResetResult();
     return result;
 }
 
-std::shared_ptr<DiscreteBatchEnvBase::StepResult> DiscreteBatchEnvBase::getStepResult() const
+std::shared_ptr<SingleBatchEnv::StepResult> SingleBatchEnv::getStepResult() const
 {
-    //std::shared_ptr<DiscreteBatchEnvBase::StepResult> result = this->step_result_;    // 使い回す
-    std::shared_ptr<DiscreteBatchEnvBase::StepResult> result = createEmptyStepResult();
+    //std::shared_ptr<SingleBatchEnv::StepResult> result = this->step_result_;    // 使い回す
+    std::shared_ptr<SingleBatchEnv::StepResult> result = createEmptyStepResult();
     return result;
 }
 
 
-std::optional<float> DiscreteBatchEnvBase::GetScalar(const std::string& key, int64_t index) const
+std::optional<float> SingleBatchEnv::GetScalar(const std::string& key, int64_t index) const
 {
     ANET_ASSERT(index < 0 || index < envs_.size());
 
@@ -691,7 +694,7 @@ std::optional<float> DiscreteBatchEnvBase::GetScalar(const std::string& key, int
     const auto parsed = anet::ParseScalarAggregationKey(key);
     if (!parsed.has_value()) {
         // 集約方法が指定されない要求は、意味を暗黙に補わず設定箇所で検出させる。
-        ANET_SYSTEM_ERROR("DiscreteBatchEnvBase scalar key requires an aggregation prefix. key='"
+        ANET_SYSTEM_ERROR("SingleBatchEnv scalar key requires an aggregation prefix. key='"
             << key << "' expected_prefix='max.|mean.|min.|std.'");
     }
 
@@ -703,20 +706,124 @@ std::optional<float> DiscreteBatchEnvBase::GetScalar(const std::string& key, int
     return samples.Get(parsed->aggregation);
 }
 
-std::optional<torch::Tensor> DiscreteBatchEnvBase::GetTensor(const std::string& key, int64_t index) const
+std::optional<torch::Tensor> SingleBatchEnv::GetTensor(const std::string& key, int64_t index) const
 {
     ANET_ASSERT(index >= 0 && index < envs_.size());
     return envs_[index]->GetTensor(key, -1);
     /// @todo vec対応
 }
 
-std::optional<std::vector<torch::Tensor>> DiscreteBatchEnvBase::GetTensorVector(const std::string& key, int64_t index) const
+std::optional<std::vector<torch::Tensor>> SingleBatchEnv::GetTensorVector(const std::string& key, int64_t index) const
 {
     ANET_ASSERT(index >= 0 && index < envs_.size());
     return envs_[index]->GetTensorVector(key, -1);
     /// @todo vec対応
 }
 
+
+void SingleBatchEnv::Shutdown()
+{
+    if (pool_) pool_->Stop();
+}
+
+SingleBatchEnv::~SingleBatchEnv()
+{
+    Shutdown();
+}
+
+void SingleBatchEnv::RunLanes(const std::function<void(int64_t)>& process)
+{
+    ANET_PROFILE_FUNC();
+    if (!pool_) {
+        for (int64_t lane = 0; lane < num_envs_; ++lane) process(lane);
+        return;
+    }
+    // 各 worker は担当 lane の行だけを書き、他の worker と同じ行を更新しない。
+    EnvTaskBatch tasks(*pool_, num_envs_);
+    const int workers = pool_->GetWorkerCount();
+    for (int lane = 0; lane < num_envs_; ++lane) {
+        tasks.Enqueue(lane, lane % workers, [&process, lane] { process(lane); });
+    }
+    // 全 lane の終了を待ち、タスクが保持した例外を呼び出し側へ返す。
+    tasks.Wait();
+}
+
+static void CopyLaneState(BatchState& batch, int64_t lane, const SingleState& state)
+{
+    batch.obs.CopyBatchItem(lane, state.obs);
+    batch.done[lane].fill_(state.done);
+    batch.truncated[lane].fill_(state.truncated);
+    batch.episode_start[lane].fill_(state.episode_start);
+}
+
+std::shared_ptr<const BatchResetResult> SingleBatchEnv::Reset()
+{
+    ANET_PROFILE_FUNC();
+    // 各 lane の開始状態と追加情報を同じ行に格納する。
+    auto result = getResetResult();
+    RunLanes([&](int64_t lane) {
+        auto reset = envs_[lane]->Reset();
+        ANET_ASSERT_DEVICE(reset->state.obs, device_);
+        CopyLaneState(result->state, lane, reset->state);
+        result->single_results[lane] = std::move(reset);
+    });
+    return result;
+}
+
+torch::Tensor SingleBatchEnv::PrepareActions(const BatchActionInfo& info) const
+{
+    ANET_PROFILE_FUNC();
+    const auto& spec = spec_->action_spec;
+    const auto actions = info.GetAction(torch::kCPU).contiguous();
+    if (actions.scalar_type() != spec.GetDataType() || actions.dim() != (spec.is_discrete ? 1 : 2)
+        || actions.size(0) != num_envs_) {
+        ANET_SYSTEM_ERROR("Invalid single Env action batch: " << anet::ToDefString(actions)
+            << "; expected dtype=" << spec.GetDataType() << " lanes=" << num_envs_
+            << " rank=" << (spec.is_discrete ? 1 : 2));
+    }
+    if (!spec.is_discrete) {
+        const int64_t width = static_cast<int64_t>(spec.dims.size());
+        if (actions.size(1) != width) ANET_SYSTEM_ERROR("Invalid continuous action width=" << actions.size(1) << "; expected " << width << ".");
+        // 全 lane を動かす前に検証し、後ろの lane に不正値があっても一部だけ進むことを防ぐ。
+        const auto* values = actions.const_data_ptr<float>();
+        for (int64_t lane = 0; lane < num_envs_; ++lane) {
+            for (int64_t dim = 0; dim < width; ++dim) {
+                const float value = values[lane * width + dim];
+                if (!(spec.dims[dim].min_value <= value && value <= spec.dims[dim].max_value)) {
+                    ANET_SYSTEM_ERROR("Invalid continuous action at lane=" << lane << " dimension=" << dim
+                        << " value=" << value << "; expected [" << spec.dims[dim].min_value << ", " << spec.dims[dim].max_value << "].");
+                }
+            }
+        }
+    }
+    return actions;
+}
+
+std::shared_ptr<const BatchStepResult> SingleBatchEnv::Step(std::shared_ptr<BatchActionInfo> action_info)
+{
+    ANET_PROFILE_FUNC();
+    if (pool_) ANET_LOG_DEBUG_PREFIXED("action=" << anet::ToString(action_info->GetAction()));
+    auto actions = PrepareActions(*action_info);
+    auto result = getStepResult();
+    RunLanes([&](int64_t lane) {
+        auto step = envs_[lane]->StepFromBatch(actions, lane);
+        ANET_ASSERT_DEVICE(step->next_state.obs, device_);
+        CopyLaneState(result->next_state, lane, step->next_state);
+        result->reward.select(0, lane).fill_(step->reward);
+        // 終端の観測は next_state に保持し、次に使う continue_state だけをリセットする。
+        if (step->next_state.done || step->next_state.truncated) {
+            const auto reset = envs_[lane]->Reset();
+            ANET_ASSERT_DEVICE(reset->state.obs, device_);
+            CopyLaneState(result->continue_state, lane, reset->state);
+        } else {
+            CopyLaneState(result->continue_state, lane, step->next_state);
+        }
+        result->single_results[lane] = std::move(step);
+    });
+    result->n_transitions = num_envs_;
+    result->n_episode_end = result->GetEpisodeEndMask().sum().item<int>();
+    return result;
+}
 
 // ======================================================
 // VectorizedDiscreteBatchEnv
@@ -736,80 +843,6 @@ VectorizedDiscreteBatchEnv::VectorizedDiscreteBatchEnv(
     ANET_LOG_DEBUG_PREFIXED("seed=" << this->GetSeed());
 }
 
-std::shared_ptr<const BatchResetResult> VectorizedDiscreteBatchEnv::Reset()
-{
-    ANET_PROFILE_FUNC();
-
-    // 戻りの枠生成
-    auto result = getResetResult();
-
-    // 全環境を初期化し、state_ バッファに書き込む（バッファは constructor 確保済み）
-    for (int i = 0; i < num_envs_; ++i) {
-        auto reset_result = envs_[i]->Reset();
-        ANET_ASSERT_DEVICE(reset_result->state.obs, device_);
-        result->state.obs.CopyBatchItem(i, reset_result->state.obs);
-        result->state.done[i].fill_(reset_result->state.done);
-        result->state.truncated[i].fill_(reset_result->state.truncated);
-        result->state.episode_start[i].fill_(reset_result->state.episode_start);
-        result->single_results[i] = reset_result;
-    }
-
-    return result;
-}
-
-std::shared_ptr<const BatchStepResult> VectorizedDiscreteBatchEnv::Step(std::shared_ptr<BatchActionInfo> action_info)
-{
-    ANET_PROFILE_FUNC();
-
-    const int64_t N = batch_spec_.num_envs;
-
-    ANET_ASSERT_DTYPE_MSG(action_info->GetAction(), torch::kInt64,
-        "VectorizedDiscreteBatchEnv supports discrete action only. actions should be kInt64.");
-    ANET_ASSERT_SHAPE(action_info->GetAction(), {N});
-
-    // 戻りの枠生成
-    auto result = getStepResult();
-
-    auto actions = action_info->GetAction(device_);
-    // ----- 環境を順次実行して埋める -----
-    for (int i = 0; i < N; ++i) {
-        auto a = actions[i].item<int64_t>();
-        std::shared_ptr<const SingleStepResult> single_result = envs_[i]->Step(a);
-        ANET_ASSERT_DEVICE(single_result->next_state.obs, device_);
-
-        result->single_results[i] = single_result;
-
-        result->next_state.obs.CopyBatchItem(i, single_result->next_state.obs);
-        result->next_state.done[i].fill_(single_result->next_state.done);
-        result->next_state.truncated[i].fill_(single_result->next_state.truncated);
-        result->next_state.episode_start[i].fill_(single_result->next_state.episode_start);
-
-        result->reward.select(0, i).fill_(single_result->reward);
-
-        // Auto reset
-        if (single_result->next_state.done || single_result->next_state.truncated) {
-            auto reset_result = envs_[i]->Reset();
-            ANET_ASSERT_DEVICE(reset_result->state.obs, device_);
-
-            result->continue_state.obs.CopyBatchItem(i, reset_result->state.obs);
-            result->continue_state.done[i].fill_(reset_result->state.done);
-            result->continue_state.truncated[i].fill_(reset_result->state.truncated);
-            result->continue_state.episode_start[i].fill_(reset_result->state.episode_start);
-            result->n_episode_end++;
-        } else {
-            result->continue_state.obs.CopyBatchItem(i, single_result->next_state.obs);
-            result->continue_state.done[i].fill_(false);
-            result->continue_state.truncated[i].fill_(false);
-            result->continue_state.episode_start[i].fill_(single_result->next_state.episode_start);
-        }
-    }
-
-    result->n_transitions = N;
-
-    return result;
-}
-
-
 // ======================================================
 // ThreadPoolDiscreteEnv
 // ======================================================
@@ -824,146 +857,14 @@ ThreadPoolDiscreteEnv::ThreadPoolDiscreteEnv(
     std::optional<seed_t> seed,
     RunMode run_mode,
     const std::string& config_prefix)
-    : DiscreteBatchEnvBase(configData, factory, name, num_envs, device, seed, run_mode, config_prefix)
-    , pool_(std::move(pool))
+    : DiscreteBatchEnvBase(configData, factory, name, num_envs, device, seed, run_mode, config_prefix, std::move(pool))
 {
     ANET_ASSERT(pool_ != nullptr);
     ANET_LOG_DEBUG_PREFIXED("seed=" << this->GetSeed());
-    this->batch_spec_.num_threads = pool_->GetWorkerCount();
 }
-
-void ThreadPoolDiscreteEnv::Shutdown()
-{
-    if (pool_) {
-        pool_->Stop();
-        //pool = nullptr;
-    }
-}
-
-ThreadPoolDiscreteEnv::~ThreadPoolDiscreteEnv()
-{
-    if (pool_) {
-        pool_->Stop();
-    }
-}
-
-std::shared_ptr<const BatchResetResult>  ThreadPoolDiscreteEnv::Reset()
-{
-    ANET_PROFILE_FUNC();
-
-    ANET_ASSERT(pool_ != nullptr);
-    const int worker_count = pool_->GetWorkerCount();
-    ANET_ASSERT(worker_count > 0);
-
-    const int N = num_envs_;
-
-    // 戻りの枠生成
-    auto result = getResetResult();
-
-    // 全ENV分のResetタスクをキューに積む。例外もlaneごとに回収する。
-    EnvTaskBatch tasks(*pool_, N);
-    for (int i = 0; i < N; ++i) {
-        const int worker_id = i % worker_count;
-
-        tasks.Enqueue(i, worker_id, [this, &result, i]()
-            {
-                // ENV Reset 実行
-                auto single_result = envs_[i]->Reset();
-                ANET_ASSERT_DEVICE(single_result->state.obs, device_);
-
-                // 結果書き込み(i番目の行だけを書くので他 Worker と race しない)
-                result->state.obs.CopyBatchItem(i, single_result->state.obs);
-                result->state.done[i].fill_(single_result->state.done);
-                result->state.truncated[i].fill_(single_result->state.truncated);
-                result->state.episode_start[i].fill_(single_result->state.episode_start);
-
-                // GetAuxDataList()向けにsingle_resultを詰める
-                result->single_results[i] = single_result;
-            });
-    }
-
-    // 全タスク終了待ち
-    tasks.Wait();
-
-    return result;
-}
-
-std::shared_ptr<const BatchStepResult> ThreadPoolDiscreteEnv::Step(std::shared_ptr<BatchActionInfo> action_info)
-{
-    ANET_PROFILE_FUNC();
-
-    const int N = num_envs_;
-    ANET_LOG_DEBUG_PREFIXED("action=" << anet::ToString(action_info->GetAction()));
-    ANET_ASSERT_DTYPE_MSG(action_info->GetAction(), torch::kInt64,
-        "ThreadPoolDiscreteEnv supports discrete action only. actions should be kInt64.");
-    ANET_ASSERT_SHAPE(action_info->GetAction(), {N});
-    const int worker_count = pool_->GetWorkerCount();
-    ANET_ASSERT(worker_count > 0);
-
-    // --- 返却バッファ ---
-    auto result = getStepResult();
-
-    auto actions = action_info->GetAction(this->device_);
-
-    // --- 並列に Step + 結果書き込み ---
-    EnvTaskBatch tasks(*pool_, N);
-    for (int i = 0; i < N; ++i) {
-        const int worker_id = i % worker_count;
-        const int64_t action_i = actions[i].item<int64_t>();
-
-        tasks.Enqueue(i, worker_id,
-            [this, &result, i, action_i]()
-            {
-                // --- SingleEnv の Step 実行 ---
-                auto r = envs_[i]->Step(action_i);
-                ANET_ASSERT_DEVICE(r->next_state.obs, device_);
-
-                // --- single_result ---
-                result->single_results[i] = r;
-
-                // --- next_state ---
-                result->next_state.obs.CopyBatchItem(i, r->next_state.obs);
-                result->next_state.done[i].fill_(r->next_state.done);
-                result->next_state.truncated[i].fill_(r->next_state.truncated);
-                result->next_state.episode_start[i].fill_(r->next_state.episode_start);
-
-                // --- reward ---
-                result->reward.select(0, i).fill_(r->reward);
-
-                // --- continue_state ---
-                if (r->next_state.done || r->next_state.truncated) {
-                    // Reset_required
-                    auto reset_result = envs_[i]->Reset();
-                    ANET_ASSERT_DEVICE(reset_result->state.obs, device_);
-                    result->continue_state.obs.CopyBatchItem(i, reset_result->state.obs);
-                    result->continue_state.done[i].fill_(reset_result->state.done);
-                    result->continue_state.truncated[i].fill_(reset_result->state.truncated);
-                    result->continue_state.episode_start[i].fill_(reset_result->state.episode_start);
-                } else {
-                    // Continue as-is
-                    result->continue_state.obs.CopyBatchItem(i, r->next_state.obs);
-                    result->continue_state.done[i].fill_(false);
-                    result->continue_state.truncated[i].fill_(false);
-                    result->continue_state.episode_start[i].fill_(r->next_state.episode_start);
-                }
-            });
-
-    }
-
-    // --- すべてのタスク完了を待つ ---
-    tasks.Wait();
-
-    // カウント
-    result->n_episode_end = result->GetEpisodeEndMask().sum().item<int>();
-    result->n_transitions = N;
-
-    // 返す
-    return result;
-}
-
 
 // ======================================================
-// DiscreteBatchEnvBase
+// WorkerThreadResolver
 // ======================================================
 
 int WorkerThreadResolver::GetLogicalCores()
@@ -1080,6 +981,14 @@ std::shared_ptr<BatchEnv> BatchEnvBuilder::CreateBatchEnv(
             config_data_, device_, name, seed, num_envs, run_mode, config_prefix);
     }
 
+    if (auto continuous = EnvRepository::Instance().GetSingleContinuousEnvFactory(config_.class_id)) {
+        std::shared_ptr<ThreadPool> pool;
+        if (num_envs > 1 && config_.worker_type != WorkerType::SINGLE_THREAD) {
+            pool = CreatePool(std::max(1, ResolveWorkerThreads(num_envs)));
+        }
+        return std::make_shared<SingleBatchEnv>(config_data_, continuous, name, num_envs, device_, seed,
+            run_mode, config_prefix, std::move(pool));
+    }
     auto factory = GetSingleFactory();
     if (factory == nullptr) return nullptr;
 
@@ -1109,6 +1018,8 @@ void BatchEnvBuilder::ValidateConfig(RunMode run_mode, const std::string& config
     auto batch_factory = EnvRepository::Instance().GetBatchEnvFactory(config_.class_id);
     if (batch_factory != nullptr) {
         batch_factory->ValidateConfig(config_data_, run_mode, config_prefix);
+    } else if (const auto continuous = EnvRepository::Instance().GetSingleContinuousEnvFactory(config_.class_id)) {
+        continuous->ValidateConfig(config_data_, run_mode, config_prefix);
     } else if (const auto single_factory = GetSingleFactory()) {
         single_factory->ValidateConfig(config_data_, run_mode, config_prefix);
     }
@@ -1137,6 +1048,16 @@ void EnvRepository::Regist(std::shared_ptr<SingleDiscreteEnvFactory> factory)
     factories_.emplace(class_id, std::move(factory));
 }
 
+void EnvRepository::Regist(std::shared_ptr<SingleContinuousEnvFactory> factory)
+{
+    std::lock_guard<std::mutex> lock(mtx_);
+    auto class_id = factory->GetTargetEnvClassId();
+    if (factories_.contains(class_id)) {
+        ANET_SYSTEM_ERROR("Env factory is already registered. class_id='" << class_id << "'");
+    }
+    factories_.emplace(class_id, std::move(factory));
+}
+
 void EnvRepository::Regist(std::shared_ptr<BatchEnvFactory> factory)
 {
     std::lock_guard<std::mutex> lock(mtx_);
@@ -1153,6 +1074,15 @@ std::shared_ptr<SingleDiscreteEnvFactory> EnvRepository::GetSingleDiscreteEnvFac
     auto it = factories_.find(id);
     if (it == factories_.end()) return nullptr;
     const auto* factory = std::get_if<std::shared_ptr<SingleDiscreteEnvFactory>>(&it->second);
+    return factory == nullptr ? nullptr : *factory;
+}
+
+std::shared_ptr<SingleContinuousEnvFactory> EnvRepository::GetSingleContinuousEnvFactory(const std::string& id) const
+{
+    std::lock_guard<std::mutex> lock(mtx_);
+    auto it = factories_.find(id);
+    if (it == factories_.end()) return nullptr;
+    const auto* factory = std::get_if<std::shared_ptr<SingleContinuousEnvFactory>>(&it->second);
     return factory == nullptr ? nullptr : *factory;
 }
 

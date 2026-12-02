@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <type_traits>
 #include <string>
 #include <vector>
 #include <optional>
@@ -13,6 +14,9 @@
 #include "anet/env.hpp"
 
 namespace anet::rl::env {
+
+    inline constexpr char kLunarLanderClassId[] = "LunarLanderEnv";
+    inline constexpr char kContinuousLanderClassId[] = "LunarLanderContinuousEnv";
 
     constexpr float kMainEngineForce = 40.0f;   ///< メインエンジンの推力
     constexpr float kSideEngineForce = 10.0f;   ///< サイドエンジンの推力
@@ -58,7 +62,7 @@ namespace anet::rl::env {
         LunarLanderEnvConfig(
             const anet::ConfigData& config_data = anet::EmptyConfigData,
             const std::string& config_prefix = "")
-            : anet::Config(config_data, "LunarLanderEnv", config_prefix)
+            : anet::Config(config_data, kLunarLanderClassId, config_prefix)
         {
             ANET_READ_CONFIG(config_data, limit_step);
             ANET_READ_CONFIG(config_data, world_half_width);
@@ -98,25 +102,19 @@ namespace anet::rl::env {
         }
     };
 
-    /// LunarLander 単一環境クラス（離散アクション）
-    /// Box2D を用いて 2D 物理を簡易再現する。
-    class LunarLanderEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder {
+    /// 離散版と連続版が共有する Box2D の世界、観測、報酬。
+    class LunarLanderWorld : public anet::RandomHolder {
     public:
-        LunarLanderEnv(
-            const LunarLanderEnvConfig& config,
-            const torch::Device& device,
-            const std::string& name,
-            const std::optional<anet::seed_t> seed = std::nullopt,
-            anet::rl::RunMode run_mode = anet::rl::RunMode::Train);
-        ~LunarLanderEnv() override;
-        anet::rl::EnvSpec GetSpec() const override;
-    public:
-        std::shared_ptr<const anet::rl::SingleResetResult> Reset() override;
-        std::shared_ptr<const anet::rl::SingleStepResult> Step(int64_t action) override;
-    public:
-        std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
-        std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
-        std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override;
+        LunarLanderWorld(const LunarLanderEnvConfig& config, const torch::Device& device,
+            const std::string& name, std::optional<anet::seed_t> seed);
+        ~LunarLanderWorld();
+
+        EnvSpec GetSpec(bool continuous) const;
+        std::shared_ptr<const SingleResetResult> Reset();
+        std::shared_ptr<const SingleStepResult> Step(float main, float side, int64_t action);
+        std::optional<float> GetScalar(const std::string& key, int64_t index) const;
+        std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const;
+        std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const;
     private:
         class Result;
         class ResetResult;
@@ -133,12 +131,12 @@ namespace anet::rl::env {
         bool legTouchesGround(const b2Body* leg_body) const;
         bool legTouchesPad(const b2Body* leg_body) const;
     private:
-        void applyActionForce(int64_t action);
+        void applyActionForce(float main, float side);
     private:
         anet::rl::SingleState makeState() const;
         float computeShaping(const anet::rl::SingleState& state) const;
     private:
-        std::pair<float, float> calcReward(const anet::rl::SingleState& state, bool crashed, bool landed, int64_t action);
+        std::pair<float, float> calcReward(const anet::rl::SingleState& state, bool crashed, bool landed, float main, float side);
         bool checkCrash() const;
         bool checkLanded() const;
     private:
@@ -149,6 +147,7 @@ namespace anet::rl::env {
             float y = 0.0f;
         };
     private:
+        anet::log::Logger log;
         LunarLanderEnvConfig config_;
         torch::TensorOptions float_opt_;
         torch::TensorOptions bool_opt_;
@@ -183,14 +182,69 @@ namespace anet::rl::env {
         // ContactListener は脚の接地を検出するために使用
         class ContactListener : public b2ContactListener {
         public:
-            explicit ContactListener(LunarLanderEnv& env) : env_(env) {}
+            explicit ContactListener(LunarLanderWorld& env) : env_(env) {}
             void BeginContact(b2Contact* contact) override;
             void EndContact(b2Contact* contact) override;
         private:
-            LunarLanderEnv& env_;
+            LunarLanderWorld& env_;
         };
     private:
         std::unique_ptr<ContactListener> contact_listener_;
+    };
+
+    /// 単体環境の共通操作を物理シミュレーションに委譲する。
+    template<class Interface>
+    class LunarLanderBase : public Interface {
+    public:
+        LunarLanderBase(const LunarLanderEnvConfig& config, const torch::Device& device,
+            const std::string& name, std::optional<anet::seed_t> seed = std::nullopt,
+            RunMode run_mode = RunMode::Train)
+            : world_(config, device, name, seed), name_(name), run_mode_(run_mode), config_data_(config.GetScopedConfigData())
+        {
+            ANET_CHECK_MSG(!name.empty(), "Env name must not be empty.");
+            if constexpr (std::is_same_v<Interface, SingleContinuousEnv>) {
+                ANET_CHECK_MSG(!config.obs_include_action, "Continuous LunarLander requires " << config.GetFullKey("obs_include_action") << "=false.");
+            }
+        }
+
+        const std::string& GetName() const override { return name_; }
+        RunMode GetRunMode() const override { return run_mode_; }
+        EnvSpec GetSpec() const override { return world_.GetSpec(std::is_same_v<Interface, SingleContinuousEnv>); }
+        std::optional<ConfigData> GetConfigData() const override { return config_data_; }
+        std::shared_ptr<const SingleResetResult> Reset() override { return world_.Reset(); }
+        std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
+        { return world_.GetScalar(key, index); }
+        std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override
+        { return world_.GetTensor(key, index); }
+        std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override
+        { return world_.GetTensorVector(key, index); }
+    protected:
+        LunarLanderWorld world_;
+    private:
+        std::string name_;
+        RunMode run_mode_;
+        std::optional<ConfigData> config_data_;
+    };
+
+    class LunarLanderEnv : public LunarLanderBase<SingleDiscreteEnv> {
+    public:
+        using LunarLanderBase::LunarLanderBase;
+        std::shared_ptr<const SingleStepResult> Step(int64_t action) override;
+    };
+
+    class LunarLanderContinuousEnv : public LunarLanderBase<SingleContinuousEnv> {
+    public:
+        using LunarLanderBase::LunarLanderBase;
+        std::shared_ptr<const SingleStepResult> Step(std::span<const float> action) override;
+    };
+
+    class LunarLanderContinuousEnvFactory : public SingleContinuousEnvFactory {
+    public:
+        std::string GetTargetEnvClassId() const override { return kContinuousLanderClassId; }
+        std::string GetDefaultConfigPrefix() const override { return kLunarLanderClassId; }
+        void ValidateConfig(const ConfigData& data, RunMode, const std::string& prefix) const override;
+        std::shared_ptr<SingleContinuousEnv> CreateSingleEnv(const ConfigData& data, const torch::Device& device,
+            const std::string& name, std::optional<seed_t> seed, RunMode mode, const std::string& prefix) override;
     };
 
     class LunarLanderEnvFactory : public anet::rl::SingleDiscreteEnvFactory {
@@ -202,7 +256,7 @@ namespace anet::rl::env {
             (void)LunarLanderEnvConfig(data, prefix);
         }
 
-        std::string GetTargetEnvClassId() const override { return "LunarLanderEnv"; }
+        std::string GetTargetEnvClassId() const override { return kLunarLanderClassId; }
 
         std::shared_ptr<anet::rl::SingleDiscreteEnv> CreateSingleEnv(
             const anet::ConfigData& config_data,

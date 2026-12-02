@@ -24,6 +24,10 @@ using namespace anet::rl::ppo;
 // rollout の器の中の鍵。Network の入力は、Actor が付けた接頭辞つきの鍵のまま入れる。
 constexpr char kStoredActionKey[] = "action";
 
+constexpr std::array<const char*, 4> kContinuousStatPrefixes{ "action_mean_", "action_std_", "edge_fraction_", "log_std_" };
+
+constexpr char kEntropyEstimateKey[] = "entropy_estimate";
+
 constexpr char kStoredLogProbKey[] = "log_prob";
 constexpr char kStoredValueKey[] = "value";
 constexpr char kStoredSignalsKey[] = "signals";
@@ -111,6 +115,8 @@ const std::array<const char*, UpdateResult::kHostStatCount>& UpdateResult::GetHo
 
 bool UpdateResult::IsDeviceStatKey(const std::string& key)
 {
+    for (const auto* prefix : kContinuousStatPrefixes) if (ParseActionIndex(key, prefix)) return true;
+    if (key == kEntropyEstimateKey) return true;
     return FindKey(GetMinibatchStatKeys(), key) || FindKey(GetRolloutStatKeys(), key)
         || ParseActionIndex(key, kActionProbKeyPrefix) || ParseActionIndex(key, kActionFreqKeyPrefix);
 }
@@ -141,20 +147,37 @@ std::optional<float> UpdateResult::GetScalar(const std::string& key, int64_t ind
     if (const auto host = FindKey(GetHostStatKeys(), key)) return statistics_->host_values[*host];
 
     // device の統計の鍵を、行の中の位置に直す。知らない鍵は、値なしを返す。
-    const auto row_width = GetRowWidth(statistics_->action_count);
+    const auto row_width = GetRowWidth(statistics_->action_count, statistics_->continuous);
     std::optional<int64_t> position;
-    if (const auto stat = FindKey(GetMinibatchStatKeys(), key)) {
+    if (key == kEntropyEstimateKey) {
+        if (!statistics_->entropy_estimated) return GetNaN();
+        position = row_ * row_width + kEntropy;
+    } else if (const auto stat = FindKey(GetMinibatchStatKeys(), key)) {
+        if (*stat == kEntropy && statistics_->entropy_estimated) return GetNaN();
         position = row_ * row_width + static_cast<int64_t>(*stat);
     } else if (const auto stat = FindKey(GetRolloutStatKeys(), key)) {
         position = statistics_->row_count * row_width + static_cast<int64_t>(*stat);
     } else if (const auto action = ParseActionIndex(key, kActionProbKeyPrefix)) {
-        if (*action >= statistics_->action_count) return GetNaN();
+        if (statistics_->continuous || *action >= statistics_->action_count) return GetNaN();
         position = row_ * row_width + kMinibatchStatCount + *action;
     } else if (const auto action = ParseActionIndex(key, kActionFreqKeyPrefix)) {
-        if (*action >= statistics_->action_count) return GetNaN();
+        if (statistics_->continuous || *action >= statistics_->action_count) return GetNaN();
         position = row_ * row_width + kMinibatchStatCount + statistics_->action_count + *action;
     } else {
-        return std::nullopt;
+        for (size_t group = 0; group < kContinuousStatPrefixes.size(); ++group) {
+            if (const auto dim = ParseActionIndex(key, kContinuousStatPrefixes[group])) {
+                if (!statistics_->continuous || *dim >= statistics_->action_count) return GetNaN();
+                // log_std は更新中に変わる。実行値の平均・標準偏差・端の割合は rollout 共通。
+                if (group == kContinuousStatPrefixes.size() - 1) {
+                    position = row_ * row_width + kMinibatchStatCount + *dim;
+                } else {
+                    position = statistics_->row_count * row_width + kRolloutStatCount
+                        + group * statistics_->action_count + *dim;
+                }
+                break;
+            }
+        }
+        if (!position) return std::nullopt;
     }
     // 知っている鍵でも、統計を計算しなかった rollout では値が成立しない。
     if (!statistics_->device_values.defined()) return GetNaN();
@@ -293,20 +316,22 @@ void Learner::AppendIntake(const anet::rl::BatchExperience& experience)
         ANET_SYSTEM_ERROR("PPO Learner received action information without Network inputs (keys starting with '"
             << Actor::kInputKeyPrefix << "'); expected actions selected by a PPO Actor.");
     }
-    row.Set(kStoredActionKey, experience.action->GetAction(device_));
+    row.Set(kStoredActionKey, model_->IsContinuous() ? info.At(Actor::kSampleKey) : experience.action->GetAction(device_));
     row.Set(kStoredLogProbKey, *log_prob);
     row.Set(kStoredValueKey, *value);
     device_store_.Append(row);
 
-    // 報酬・終端・打ち切りは CPU の器へ 1 本にまとめてためる。device へは、rollout の終わりに 1 回で送る。
-    host_store_.Append({ { kStoredSignalsKey, torch::stack({ experience.reward.to(torch::kFloat32),
-        next.done.to(torch::kFloat32), next.truncated.to(torch::kFloat32) }, 1) } });
+    // CPU Env なら収集時は CPU に残す。直接バッチ Env の報酬が GPU 上にある場合も同じ並びでためる。
+    const auto signal_options = experience.reward.options().dtype(torch::kFloat32);
+    host_store_.Append({ { kStoredSignalsKey, torch::stack({ experience.reward.to(signal_options),
+        next.done.to(signal_options), next.truncated.to(signal_options) }, 1) } });
     policy_versions_.push_back(static_cast<uint64_t>(policy_version->item<int64_t>()));
 
     // 打ち切り（時間切れなど）で終わった lane は、本当は episode が続くはずだったので、
     // Reset の前の観測の value を「次の観測の value」として使う。終端と同じに 0 とすると、value の目標が低く偏る。
     // 印は CPU にあるので、ここで読んでも device の同期は起きない。
-    if (config_.truncation_mode == LearnerConfig::kTruncationBootstrap) {
+    // 末尾は全 lane の次観測を更新時に一度だけ評価する。
+    if (device_store_.GetTimeCount() < rollout_length_ && config_.truncation_mode == LearnerConfig::kTruncationBootstrap) {
         const auto bootstrap_mask = next.truncated.logical_and(next.done.logical_not());
         if (bootstrap_mask.any().item<bool>()) {
             if (!truncation_values_.defined()) {
@@ -376,15 +401,17 @@ anet::rl::BatchUpdateResultList Learner::UpdateFromRollout(const StepCounts& ste
     //   打ち切り       : bootstrap なら Reset の前の観測の value、terminal なら終端と同じ（0）。
     //   終端           : 0（ComputeGae が、終端の印で次の観測の value を落とす）。
     const auto last_value = ComputeValues(last_experience.next_state.obs);
-    auto next_values = torch::cat({ values.narrow(0, 1, time_count - 1), last_value.unsqueeze(0) }, 0);
+    auto interior_values = values.narrow(0, 1, time_count - 1);
     auto terminated = done;
     if (config_.truncation_mode == LearnerConfig::kTruncationBootstrap) {
         if (truncation_values_.defined()) {
-            next_values = torch::where(truncated.logical_and(done.logical_not()), truncation_values_, next_values);
+            const auto interior_mask = truncated.logical_and(done.logical_not()).narrow(0, 0, time_count - 1);
+            interior_values = torch::where(interior_mask, truncation_values_.narrow(0, 0, time_count - 1), interior_values);
         }
     } else {
         terminated = episode_end;
     }
+    const auto next_values = torch::cat({ interior_values, last_value.unsqueeze(0) }, 0);
     const auto gae = anet::rl::ComputeGae(rewards, values, next_values, terminated, episode_end,
         config_.gamma, config_.gae_lambda);
 
@@ -395,7 +422,7 @@ anet::rl::BatchUpdateResultList Learner::UpdateFromRollout(const StepCounts& ste
         if (!key.starts_with(Actor::kInputKeyPrefix)) continue;
         flat_input.Set(key.substr(std::string_view(Actor::kInputKeyPrefix).size()), tensor.flatten(0, 1));
     }
-    const auto flat_actions = stored.At(kStoredActionKey).flatten();
+    const auto flat_actions = stored.At(kStoredActionKey).flatten(0, 1);
     const auto flat_log_probs = stored.At(kStoredLogProbKey).flatten();
     const auto flat_values = values.flatten();
     const auto flat_advantages = gae.advantages.flatten();
@@ -454,6 +481,8 @@ anet::rl::BatchUpdateResultList Learner::UpdateFromRollout(const StepCounts& ste
     auto statistics = std::make_shared<UpdateResult::RolloutStatistics>();
     statistics->row_count = step_count;
     statistics->action_count = action_count_;
+    statistics->continuous = model_->IsContinuous();
+    statistics->entropy_estimated = model_->IsContinuous() && model_->UsesTanh();
     statistics->host_values[UpdateResult::kLearningRate] = static_cast<float>(learning_rate_.Value());
     statistics->host_values[UpdateResult::kRatioClipRange] = ratio_clip_range_.Value();
     statistics->host_values[UpdateResult::kEntropyCoef] = entropy_coef_.Value();
@@ -488,7 +517,21 @@ anet::rl::BatchUpdateResultList Learner::UpdateFromRollout(const StepCounts& ste
         rollout_values[UpdateResult::kEpisodeEndCount] = episode_end.to(torch::kFloat32).sum();
         std::vector<torch::Tensor> rollout_list;
         for (const auto& value : rollout_values) rollout_list.push_back(value.to(torch::kFloat32).reshape({}));
-        statistics->device_values = torch::cat({ torch::stack(rows).flatten(), torch::stack(rollout_list) });
+        std::vector<torch::Tensor> device_stats{torch::stack(rows).flatten(), torch::stack(rollout_list)};
+        if (model_->IsContinuous()) {
+            // 元標本から収集時の行動を再現し、各遷移を一度ずつ数える。
+            if (!bounds_.defined()) bounds_ = model_->MakeBounds(device_);
+            const auto normalized = model_->NormalizeSample(flat_actions);
+            const auto executed = model_->ToEnvAction(normalized, bounds_).to(torch::kFloat64);
+            const auto [stddev, mean] = torch::std_mean(executed, {0}, false);
+            device_stats.push_back(mean.to(torch::kFloat32));
+            device_stats.push_back(stddev.to(torch::kFloat32));
+            // Env が受け取った float32 の実行値を使い、丸めで端に達した行動も数える。
+            const auto bounds = bounds_.to(torch::kFloat64);
+            const auto position = (executed - bounds[0]) / (bounds[1] - bounds[0]);
+            device_stats.push_back((2.0 * position - 1.0).abs().ge(0.999).to(torch::kFloat32).mean(0));
+        }
+        statistics->device_values = torch::cat(device_stats);
     }
     anet::rl::BatchUpdateResultList results;
     results.reserve(static_cast<size_t>(step_count));
@@ -506,7 +549,7 @@ Learner::MinibatchOutcome Learner::UpdateMinibatch(const Minibatch& minibatch, f
     const bool needs_kl = statistics_enabled_ || config_.kl_stop.mode == LearnerConfig::kKlStopEpoch;
     MinibatchOutcome outcome;
     torch::Tensor loss, entropy, grad_norm, shared_norm, policy_norm, value_norm, max_prob, action_probs;
-    torch::Tensor normalized_advantages;
+    torch::Tensor normalized_advantages, mean_log_std;
     PolicyLoss policy;
     ValueLoss value;
     {
@@ -520,10 +563,35 @@ Learner::MinibatchOutcome Learner::UpdateMinibatch(const Minibatch& minibatch, f
         ANET_PROFILE_SCOPE_NEXT(forward);
         optimizer_->zero_grad();
         const auto outputs = network->Forward(minibatch.input);
-        const anet::rl::CategoricalDistribution distribution(outputs.At(NetworkModel::kLogitsKey));
-        const auto new_log_probs = distribution.ComputeLogProb(minibatch.actions);
+        torch::Tensor new_log_probs;
+        if (model_->IsContinuous()) {
+            const auto& mean = outputs.At(NetworkModel::kMeanKey);
+            const auto& log_std = outputs.At(NetworkModel::kLogStdKey);
+            if (model_->UsesTanh()) {
+                const TanhDiagGaussianDistribution distribution(mean, log_std);
+                new_log_probs = distribution.ComputeLogProb(minibatch.actions);
+                const auto sample = distribution.Sample(random_.GetTorchGenerator(device_));
+                entropy = -distribution.ComputeLogProb(sample).mean();
+            } else {
+                const DiagGaussianDistribution distribution(mean, log_std);
+                new_log_probs = distribution.ComputeLogProb(minibatch.actions);
+                entropy = distribution.ComputeEntropy().mean();
+            }
+            if (statistics_enabled_) {
+                torch::NoGradGuard no_grad;
+                mean_log_std = log_std.mean(0);
+            }
+        } else {
+            const CategoricalDistribution distribution(outputs.At(NetworkModel::kLogitsKey));
+            new_log_probs = distribution.ComputeLogProb(minibatch.actions);
+            entropy = distribution.ComputeEntropy().mean();
+            if (statistics_enabled_) {
+                torch::NoGradGuard no_grad;
+                max_prob = std::get<0>(distribution.GetProbs().max(1)).mean();
+                action_probs = distribution.GetProbs().mean(0);
+            }
+        }
         const auto new_values = outputs.At(NetworkModel::kValueKey).squeeze(1);
-        entropy = distribution.ComputeEntropy().mean();
 
         // 損失を作る。L = L_policy − c_entropy · H + c_value · L_value
         //   L_policy : clip した代理目的。収集時の方策から離れすぎない範囲で、advantage が正の行動の確率を上げる。
@@ -558,11 +626,6 @@ Learner::MinibatchOutcome Learner::UpdateMinibatch(const Minibatch& minibatch, f
         ANET_PROFILE_SCOPE_NEXT(optimizer_step);
         optimizer_->step();
 
-        if (statistics_enabled_) {
-            torch::NoGradGuard no_grad;
-            max_prob = std::get<0>(distribution.GetProbs().max(1)).mean();
-            action_probs = distribution.GetProbs().mean(0);
-        }
     }
 
     // ---- 統計（購読があるときだけ） ----
@@ -581,8 +644,8 @@ Learner::MinibatchOutcome Learner::UpdateMinibatch(const Minibatch& minibatch, f
     stats[UpdateResult::kLossPolicy] = policy.loss.detach();
     stats[UpdateResult::kLossValue] = value.loss.detach();
     stats[UpdateResult::kEntropy] = entropy.detach();
-    stats[UpdateResult::kEntropyRatio] = entropy.detach() / std::log(static_cast<double>(action_count_));
-    stats[UpdateResult::kMaxProbMean] = max_prob;
+    stats[UpdateResult::kEntropyRatio] = model_->IsContinuous() ? nan : entropy.detach() / std::log(static_cast<double>(action_count_));
+    stats[UpdateResult::kMaxProbMean] = or_nan(max_prob);
     stats[UpdateResult::kApproxKl] = outcome.approx_kl;
     stats[UpdateResult::kRatioClipFraction] = (deviation > ratio_clip_range).to(torch::kFloat32).mean();
     stats[UpdateResult::kValueClipFraction] = or_nan(value.clip_fraction);
@@ -599,6 +662,10 @@ Learner::MinibatchOutcome Learner::UpdateMinibatch(const Minibatch& minibatch, f
     std::vector<torch::Tensor> scalars;
     for (const auto& stat : stats) scalars.push_back(stat.to(torch::kFloat32).reshape({}));
     // 行動ごとの値: 新しい方策の確率の平均と、ミニバッチの行動の頻度。
+    if (model_->IsContinuous()) {
+        outcome.statistics = torch::cat({ torch::stack(scalars), mean_log_std });
+        return outcome;
+    }
     const auto action_freqs = torch::nn::functional::one_hot(minibatch.actions, action_count_)
         .to(torch::kFloat32).mean(0);
     outcome.statistics = torch::cat({ torch::stack(scalars), action_probs.to(torch::kFloat32), action_freqs });

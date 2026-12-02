@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include "ppo_actor.hpp"
+#include "anet/distribution.hpp"
 #include "ppo_fixture_test.hpp"
 
 using namespace anet::rl::ppo;
@@ -153,4 +154,35 @@ TEST_CASE("PPO agent rejects an undefined Actor key", "[ppo][ppo_actor][rfd0209]
     // 設定のカタログに無いキーは、定義済みのキーを添えて止まる。
     CHECK_THROWS_WITH(MakeActor(rig, kUndefinedActorKey, torch::Device(torch::kCPU)),
         Catch::Matchers::ContainsSubstring(kUndefinedActorKey) && Catch::Matchers::ContainsSubstring(kTrainActorKey));
+}
+
+TEST_CASE("Continuous Actor scores the stored sample before mapping it to the Env", "[ppo][continuous_action]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    const auto transform = GENERATE(std::string("clip"), std::string("tanh"));
+    constexpr int lanes = 64;
+    auto config = MakeConfigData();
+    config.Set("PPOAgent.policy.continuous.transform", transform);
+    config.Set("PPOAgent.policy.continuous.log_std_init", 3.0f);
+    auto spec = MakeEnvSpec(kObsSize, kActionCount);
+    spec.action_spec = {.is_discrete=false, .dims={{0, 1, "fraction"}}};
+    auto rig = MakeRig(config, spec, lanes, device);
+    const auto state = MakeState(torch::zeros({lanes, kObsSize}));
+    const auto info = rig.actor->MakeAction({}, state);
+    const auto sample = info->GetInfo().At(Actor::kSampleKey);
+    const auto mean = MakeActor(rig, "eval", device)->MakeAction({}, state)->GetInfo().At(Actor::kSampleKey);
+    const auto normalized = transform == "clip" ? sample.clamp(-1, 1) : sample.tanh();
+    CHECK(torch::allclose(info->GetAction(device), (normalized + 1) / 2));
+    const auto sigma = torch::full_like(mean, 3.0f);
+    const auto log_prob = transform == "clip"
+        ? anet::rl::DiagGaussianDistribution(mean, sigma).ComputeLogProb(sample)
+        : anet::rl::TanhDiagGaussianDistribution(mean, sigma).ComputeLogProb(sample);
+    CHECK(torch::allclose(info->GetInfo().At(Actor::kLogProbKey), log_prob, 0, 1e-5));
+    const auto saturated = sample.gt(10).squeeze(1);
+    REQUIRE(saturated.sum().item<int64_t>() >= 2);
+    CHECK(info->GetAction(device).squeeze(1).masked_select(saturated).eq(1).all().item<bool>());
+    const auto tails = log_prob.masked_select(saturated);
+    CHECK(tails.max().item<float>() > tails.min().item<float>());
+    CHECK(info->GetScalar("action.[0]", 0).value() == info->GetAction(torch::kCPU)[0][0].item<float>());
 }

@@ -26,11 +26,13 @@ PPOAgent::PPOAgent(const PPOAgentConfig& config, const anet::nn::NetworkConfig& 
 {
     ANET_PROFILE_FUNC();
 
-    // 行動は離散で、2 つ以上であることを確かめる。連続行動は、分布と行動の受け渡しが別に要る。
-    if (!env_spec.action_spec.is_discrete || n_actions_ < 2) {
-        ANET_SYSTEM_ERROR(kAgentClassId << " requires a discrete action space with at least 2 actions; got is_discrete="
+    // 離散の分類数と連続の各次元の範囲を Network の構築前に検査する。
+    if (env_spec.action_spec.is_discrete && n_actions_ < 2) {
+        ANET_SYSTEM_ERROR(kAgentClassId << " expects at least 2 actions for a discrete policy; got is_discrete="
             << env_spec.action_spec.is_discrete << " actions=" << n_actions_ << ".");
     }
+    const auto& spec = env_spec.action_spec;
+    if (!spec.is_discrete) spec.ValidateContinuousBounds();
     // lane 数と突き合わせる設定の検査を、Network を作る前に済ませる。
     config_.ValidateLaneCount(num_envs_);
 
@@ -44,7 +46,8 @@ PPOAgent::PPOAgent(const PPOAgentConfig& config, const anet::nn::NetworkConfig& 
 
     // Network（Agent の Resource）を作り、構造を記録する。
     model_ = std::make_shared<NetworkModel>(network_config, env_spec.state_spec.obs_spec, n_actions_,
-        config_.head.policy.init, config_.head.value.init, device_, network_seed);
+        config_.head.policy.init, config_.head.value.init, device_, network_seed, spec.is_discrete ? std::vector<ActionDimInfo>{} : spec.dims,
+        config_.policy.continuous.transform == "tanh", config_.policy.continuous.log_std_init);
     anet::MetricsLogger::Instance()->Log(kNetworkConfigTag, network_config.ToJson());
     const auto structure_view = model_->GetNetwork()->MakeGraphViz(anet::nn::NetworkGraphVizConfig{});
     anet::MetricsLogger::Instance()->Log(kNetworkStructureTag, *structure_view);
