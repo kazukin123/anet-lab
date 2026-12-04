@@ -2159,6 +2159,16 @@
 2026-12-02 writeback docs/memo/0217_sail_term_on_all_replay_rows_10rfd.md blob:1d975084cfeccd4ce89ff00495aa92703b983d96 → docs/wiki/summary/rfd/0217_sail_term_on_all_replay_rows_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
 2026-12-02 writeback docs/memo/0217_sail_term_on_all_replay_rows_10rfd.md blob:c43f9e84a18ef74ba5403d2aa09225d4bb742f88 → docs/wiki/summary/rfd/0217_sail_term_on_all_replay_rows_10rfd_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/montezuma_revenge.md, docs/wiki/concepts/framework/324_dqn.md（グリルを終えて暫定の印を外した版。概念のページには、段 102 の結果（§2.2）と、全行に掛ける形を採った旨（§6.1 の D1）を書いた）
 2026-12-02 fix RFD0217 のサマリを、レビューが OK になった最終の本文と照合し、前提の番号の範囲と欠けた前提、残る未決（U19）、設計文書の置き場、U13 の読み方を直した → docs/wiki/summary/rfd/0217_sail_term_on_all_replay_rows_10rfd_summary.md
+2026-12-03 query GPU を使う強化学習実験の待ち時間を、増設や時間貸しでどう減らせるか → reports/notes/rl_experiment_gpu_rental.md（判定: 答えの種がある。根拠: なし）
+2026-12-03 ingest reports/notes/rl_experiment_gpu_rental.md blob:c8ac0abe8ecb7ab132a01815abf7bf650b1d5727 → docs/wiki/summary/reports/notes/rl_experiment_gpu_rental_summary.md, docs/wiki/concepts/apps/110_runner_app.md
+2026-12-03 query Linux CLI で実験できる場合の GPU レンタル候補と円換算の料金はどうなるか → reports/notes/rl_experiment_gpu_rental.md（判定: 答えの種がある。根拠: なし）
+2026-12-03 ingest reports/notes/rl_experiment_gpu_rental.md blob:bca25bc88d973cdaed9beb8eb832473fa74e330f → docs/wiki/summary/reports/notes/rl_experiment_gpu_rental_summary.md, docs/wiki/concepts/apps/110_runner_app.md
+2026-12-03 query GPU の時間貸しとマシン増設は2年・3年でどちらが安いか → reports/notes/rl_experiment_gpu_rental.md（判定: 答えの種がある。根拠: なし）
+2026-12-03 ingest reports/notes/rl_experiment_gpu_rental.md blob:97172c81a90a739e716d2688afdfd2fbdcbd64c3 → docs/wiki/summary/reports/notes/rl_experiment_gpu_rental_summary.md, docs/wiki/concepts/apps/110_runner_app.md
+2026-12-03 query GPU を常時稼働した場合に購入と時間貸しの総費用はどうなるか → reports/notes/rl_experiment_gpu_rental.md（判定: 答えの種がある。根拠: なし）
+2026-12-03 ingest reports/notes/rl_experiment_gpu_rental.md blob:ca6d8fd3403806cae8cad5942be3cec85b19493d → docs/wiki/summary/reports/notes/rl_experiment_gpu_rental_summary.md, docs/wiki/concepts/apps/110_runner_app.md
 2026-12-04 query 深層 RL の記憶は RNN から Transformer へ移ったか、Montezuma の Greedy の止まりに履歴を持つ網と NGU のどちらを先にするか → docs/wiki/concepts/subjects/montezuma_revenge.md（判定: 答えの種がある。根拠: なし）
 2026-12-04 query 開発者: RNN 系は流れとして Transformer へ移っていて、本質的に複雑になるので避けてきた → docs/wiki/concepts/subjects/montezuma_revenge.md（判定: 発言。根拠: なし）
 2026-12-04 ingest docs/memo/0142_agent_prev_action_obs_10rfd.md blob:90bb33fdcf595090de06644c7c7437530647e18f → docs/wiki/summary/rfd/0142_agent_prev_action_obs_10rfd_summary.md（グリルの材料を足した。本文の仕様は変えていない）
+2026-12-04 query BF16中心の実験で RTX 3090 にどんな優位性が残るか → reports/notes/rl_experiment_gpu_rental.md（判定: 答えの種がある。根拠: なし）
+2026-12-04 ingest reports/notes/rl_experiment_gpu_rental.md blob:2dc443d3c3242535ba48b018e02a4a79dfd699da → docs/wiki/summary/reports/notes/rl_experiment_gpu_rental_summary.md, docs/wiki/concepts/apps/110_runner_app.md

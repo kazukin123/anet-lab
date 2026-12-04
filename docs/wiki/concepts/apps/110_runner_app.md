@@ -11,8 +11,9 @@ aliases:
   - 高DPI
   - gdiScaling
   - PerMonitorV2
+  - GPU レンタル
 description: RunnerFrame・TrainPanel・EvalPanel・QValuePanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
-updated: 2026-12-02
+updated: 2026-12-04
 ---
 # RunnerApp（110）
 
@@ -198,7 +199,11 @@ updated: 2026-12-02
 
 ## 外の事例
 
-記述なし
+- Windows の GPU クラウド PC では SkyRig が GeForce RTX 5090・4090 を提供し、Google Compute Engine の G4 は Windows Server 2022・2025 と RTX PRO 6000 Blackwell に対応する。Runpod の Pods は Docker イメージで起動する。各サービスでの RunnerApp の起動と速度は未確認（出典: [強化学習実験向けの GPU レンタル](../../../../reports/notes/rl_experiment_gpu_rental.md)、2026-12-03 の仕様と料金）。
+- Linux コンテナでは、Runpod が機種ごとの vCPU・RAM を公開し、RTX 3090 の掲載構成は 16 vCPU・RAM 125 GB。Vast.ai はホストの GPU 台数に対する利用台数の比で CPU と RAM の基準割り当てが決まる（出典: [強化学習実験向けの GPU レンタル](../../../../reports/notes/rl_experiment_gpu_rental.md)、2026-12-03 の Linux コンテナと円換算）。
+- Runpod は Community と Secure で RTX 3090・5090 の時間単価が異なる。掲載単価で買う場合と比べた試算では、3090を既存機に載せる場合と、別PCを買う場合で必要な利用時間が変わる（出典: [強化学習実験向けの GPU レンタル](../../../../reports/notes/rl_experiment_gpu_rental.md)、購入と時間貸しの2年・3年比較）。
+- CloudRift は RTX 5090 の1か月・3か月の予約単価を公開している。Runpod の Savings plans は新規購入を終了した（出典: [強化学習実験向けの GPU レンタル](../../../../reports/notes/rl_experiment_gpu_rental.md)、常時稼働の場合）。
+- RTX 3090 は Tensor Core で BF16 の行列演算に対応し、VRAM は24 GB。公開の PyTorch BF16 学習で RTX 5070 Ti 16 GB は3090に対し MobileNetV3 で約10%高いスループット、DistilGPT2 ではほぼ同じだった（出典: [強化学習実験向けの GPU レンタル](../../../../reports/notes/rl_experiment_gpu_rental.md)、BF16 学習で使う GPU の比較）。
 
 ## 関係
 
