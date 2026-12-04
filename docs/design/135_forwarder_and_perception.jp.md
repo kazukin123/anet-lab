@@ -287,13 +287,13 @@ Agent は `frame_stack.*` から枚数とキーを決め、ReplayBuffer と各 P
 
 | 部品 | 相対キー |
 |---|---|
-| `Normalize` | `mode` は `none`・`constant`・`running`。コードの既定は `running`、出荷の基準プロファイルは `none`。 |
+| `Normalize` | `mode = none` は正規化を省く。`constant` は指定した平均と標準偏差、`running` は観測から更新した統計で正規化する。コードの既定は `running`、出荷の基準プロファイルは `none`。 |
 | `Normalize` の定数 | `constant.mean`、`constant.std`、`constant.use_clipping`、`constant.clip_range`。平均と標準偏差を指定する場合、各キーの 1 枚分の要素数と一致させる。 |
-| `Normalize` の観測統計 | `running.use_clipping`、`running.clip_range`、`running.use_centering`、`running.epsilon`、`running.use_robust_update`、`running.robust_warmup_count`、`running.robust_std_threshold`、`running.post_process_type`、`running.post_process_threshold`。 |
+| `Normalize` の観測統計 | `running.use_clipping`、`running.clip_range`、`running.use_centering`、`running.epsilon`、`running.use_robust_update`、`running.robust_warmup_count`、`running.robust_std_threshold`、`running.post_process_threshold`。`running.post_process_type` は正規化後の変換を選ぶ。`0` はそのまま、`1` は符号を保って対数で圧縮（SymLog）、`2` は tanh、`3` は Softsign で大きな値を抑える。 |
 | `DropKeys`・`SetSpec` | `keys` は加工するキーの一覧。 |
-| `SetSpec` のスケール | `scale` は `keep`・`Scaled`・`Unscaled`。 |
-| `SetSpec` の範囲とラベル | `min_values.mode`、`max_values.mode`、`labels.mode` は `keep`・`set`。`set` の値は `min_values.set.values`、`max_values.set.values`、`labels.set.names` で指定する。 |
-| `SetSpec` の対象の種類 | `forward_kinds.mode` は `all`・`listed`。`listed` では `forward_kinds.listed.names` に適用する ForwardKind を指定する。 |
+| `SetSpec` のスケール | `scale` は入力のスケール属性を `keep` で引き継ぎ、`Scaled` で調整済み、`Unscaled` で正規化対象の連続値として宣言する。 |
+| `SetSpec` の範囲とラベル | `min_values.mode`、`max_values.mode`、`labels.mode` はそれぞれ `keep` で入力の属性を引き継ぎ、`set` で指定値に置き換える。置き換える値は `min_values.set.values`、`max_values.set.values`、`labels.set.names` で指定する。 |
+| `SetSpec` の対象の種類 | `forward_kinds.mode` は `all` で全 ForwardKind に適用する。`listed` では `forward_kinds.listed.names` に適用する ForwardKind を指定する。 |
 
 ### 7.2 所有と寿命
 

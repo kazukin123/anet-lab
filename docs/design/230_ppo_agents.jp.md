@@ -283,22 +283,22 @@ learn stepは、返した件数だけ進む。rolloutが埋まるまでのintake
 | `learner.learning_rate` | 時間の値、0以上 | 2.5e-4 | 学習率 |
 | `learner.adam_eps` | 実数、0より大きい | 1e-5 | optimizerのeps |
 | `learner.weight_decay` | 実数、0以上 | 0 | 重み減衰 |
-| `learner.use_fused_optimizer` | 真偽 | true | fusedのAdamWを使うか |
+| `learner.use_fused_optimizer` | 真偽 | true | `true` は fused AdamW、`false` は通常の AdamW で更新する |
 | `learner.ratio_clip_range` | 時間の値、0より大きい | 0.2 | 比のclipの幅 |
-| `learner.use_value_clip` | 真偽 | true | valueの損失でclipを使うか |
+| `learner.use_value_clip` | 真偽 | true | `true` は value の変化をクリップした場合も計算して大きい方の損失を使う。`false` はクリップなしの損失を使う |
 | `learner.value_clip_range` | 実数、0より大きい | 0.2 | valueの変化のclipの幅 |
 | `learner.entropy_coef` | 時間の値、0以上 | 0.01 | entropyの項の係数 |
 | `learner.value_coef` | 実数、0以上 | 0.5 | valueの損失の係数 |
-| `learner.use_grad_clip` | 真偽 | true | 勾配の全体のノルムをclipするか |
+| `learner.use_grad_clip` | 真偽 | true | `true` は更新前に勾配の全体ノルムを `learner.grad_clip_max_norm` 以下に抑え、`false` はそのまま使う |
 | `learner.grad_clip_max_norm` | 実数、0より大きい | 0.5 | 勾配のノルムの上限 |
-| `learner.advantage_norm_mode` | `none`・`minibatch` | `minibatch` | advantageの標準化 |
-| `learner.truncation_mode` | `bootstrap`・`terminal` | `bootstrap` | 打ち切りの扱い（§6.2） |
-| `learner.kl_stop.mode` | `none`・`epoch` | `none` | KLで残りのepochをやめるか |
+| `learner.advantage_norm_mode` | `none`・`minibatch` | `minibatch` | `none` は元の advantage を使い、`minibatch` は更新するミニバッチ内で標準化する |
+| `learner.truncation_mode` | `bootstrap`・`terminal` | `bootstrap` | `bootstrap` はリセット直前の観測の value を加え、`terminal` は続きの value を 0 とする。どちらも打ち切りで GAE の計算を区切る（§6.2） |
+| `learner.kl_stop.mode` | `none`・`epoch` | `none` | `none` は設定した全 epoch を実行する。`epoch` は各 epoch の最後のミニバッチで近似 KL が閾値を超えたら、残りの epoch をやめる |
 | `learner.kl_stop.epoch.threshold` | 実数、0より大きい | 0.015 | `epoch`のときの閾値 |
 | `head.policy.init.*` | 初期化の設定 | 直交、gain 0.01 | 方策のHeadの初期化 |
 | `head.value.init.*` | 初期化の設定 | 直交、gain 1.0 | 価値のHeadの初期化 |
-| `actor.[<Actorキー>].action_mode` | `sample`・`greedy` | `[train]`・`[eval_sample]`は`sample`、`[eval]`・`[eval_panel]`は`greedy` | 行動の選び方 |
-| `actor.[<Actorキー>].clone_model` | 真偽 | `[train]`はfalse、評価はtrue | Networkの写しを持つか |
+| `actor.[<Actorキー>].action_mode` | `sample`・`greedy` | `[train]`・`[eval_sample]`は`sample`、`[eval]`・`[eval_panel]`は`greedy` | `sample` は方策の確率に従って行動を引き、`greedy` は確率が最大の行動を選ぶ |
+| `actor.[<Actorキー>].clone_model` | 真偽 | `[train]`はfalse、評価はtrue | `true` は Actor が同期した Network の写しを使い、`false` は学習側と Network を共有する |
 | `net.*` | Networkの設定 | envの設定が書く | Bodyの配線。`body.output.[policy_feature]`と`[value_feature]`が要る |
 | `nn_viz.*` | 図の設定 | DQN系と同じ | Networkの図 |
 | `auto_load_file` | 文字列 | 空 | 起動時に読む保存ファイル |

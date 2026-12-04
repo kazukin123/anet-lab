@@ -85,20 +85,20 @@ y_int = R_int + gamma_int^n (1 - done_int) sum(pi_combined * Q_int,target)
 
 ### 4.1 分解と行動
 
-| キー（DefaultDQNAgent配下） | 値・既定 | 条件 |
+| キー（DefaultDQNAgent配下） | 値・既定 | 動作と条件 |
 |---|---|---|
-| `intrinsic.value_mode` | `combined`、`decomposed`。既定`combined` | 分解にはintrinsic有効、skip無効が必要 |
-| `learner.intrinsic.discount_mode` | `shared`、`separate`。既定`shared` | separateはgammaの明示が必要 |
+| `intrinsic.value_mode` | `combined`、`decomposed`。既定`combined` | `combined` は外的報酬と β 倍した内的報酬を足して保存し、1 つの価値を学ぶ。`decomposed` は両報酬を別々に保存し、2 つの価値を学ぶ。分解には intrinsic 有効、skip 無効が必要 |
+| `learner.intrinsic.discount_mode` | `shared`、`separate`。既定`shared` | `shared` は外的報酬と同じ割引率、`separate` は明示した `learner.intrinsic.gamma` を使う |
 | `learner.intrinsic.gamma` | 0より大きく1未満。既定なし | 定数またはschedule |
-| `learner.intrinsic.terminal_mode` | `episodic`、`non_episodic`。既定`episodic` | 内的のbootstrap |
+| `learner.intrinsic.terminal_mode` | `episodic`、`non_episodic`。既定`episodic` | `episodic` は終端で内的価値の加算を止める。`non_episodic` はリセット後の最初の観測から内的価値を加える。打ち切りと同時に終端した場合はどちらも加えない |
 | `learner.intrinsic.loss_weight` | 既定1、有限かつ正 | 損失の重み |
 | `learner.intrinsic.priority_lambda` | 既定1、有限かつ0以上 | 優先度の重み |
-| `learner.intrinsic.extrinsic_bootstrap_mode` | `combined`、`extrinsic`。既定`combined` | 外的のbootstrap方策 |
-| `learner.intrinsic.feature_gradient` | `merge`、`split`。既定`merge` | 最適化の分け方 |
-| `intrinsic.value.head.input_mode` | `shared`、`dedicated`。既定`shared` | Body出力の選択 |
-| `intrinsic.value.head.use_dueling` | 既定true | 内的HeadのDueling |
+| `learner.intrinsic.extrinsic_bootstrap_mode` | `combined`、`extrinsic`。既定`combined` | 外的 TD 目標の次の行動を、`combined` は外的 Q ＋ β × 内的 Q、`extrinsic` は外的 Q で選ぶ |
+| `learner.intrinsic.feature_gradient` | `merge`、`split`。既定`merge` | `merge` は外的・内的損失を足して 1 回更新する。`split` は損失ごとに勾配をクリップし、別々の Adam 状態で求めた更新量を足す |
+| `intrinsic.value.head.input_mode` | `shared`、`dedicated`。既定`shared` | `shared` は外的 Head と同じ Body 出力、`dedicated` は内的 Head 専用の Body 出力を読む（§2） |
+| `intrinsic.value.head.use_dueling` | 既定true | `true` は内的 Q を状態価値と行動ごとの advantage から組み立てる。`false` は内的 Q を直接予測する |
 | `intrinsic.value.head.init.*`、`projection.*` | 通常Headと同じ決まり | 内的Headの初期化と射影 |
-| `actor.[name].intrinsic.action_beta_mode` | `learner`、`fixed`。既定`learner` | 行動のβ |
+| `actor.[name].intrinsic.action_beta_mode` | `learner`、`fixed`。既定`learner` | `learner` は学習用の β を Actor の step で評価する。`fixed` は Actor に明示した `intrinsic.action_beta` を行動選択に使う |
 | `actor.[name].intrinsic.action_beta` | 有限かつ0以上。既定なし | fixedは明示が必要 |
 
 sharedで書いた内的gamma、learnerで書いたaction_beta、combinedで書いた分解専用値は使わない。認識する値は型・値域を検証し、休眠と未使用の診断は共通の設定方針に従う。不正な値や、分解を要求しながらHeadを構築できない構成をcombinedへ置き換えない。

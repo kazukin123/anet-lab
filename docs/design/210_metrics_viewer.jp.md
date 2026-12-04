@@ -626,14 +626,14 @@ Plotlyの再描画はgraph 1枚あたり数十msかかり（従来の実測で13
 | key | 設定値 | 意図 |
 |---|---|---|
 | `server.port` | `8082` | Metrics Viewerの既定port |
-| `server.compression.enabled` | `false` | 応答本体は既にBase64 binaryのため、圧縮を既定で無効にする |
+| `server.compression.enabled` | `false` | `false` は応答を圧縮しない。`true` は対象 MIME 型と最小サイズの条件を満たす応答を圧縮する |
 | `server.compression.mime-types` / `min-response-size` | JSON系 / `512` | 圧縮を有効化した場合の対象 |
 | `server.tomcat.connection-timeout` | `600000` | 大きなrange応答の生成待ちで切断させない |
 | `server.tomcat.keep-alive-timeout` | `600000` | 同上 |
 | `server.tomcat.max-keep-alive-requests` | `1000` | 連続pollでconnectionを再確立させない |
 | `spring.mvc.async.request-timeout` | `600000` | 同上 |
-| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | `"123"`のような型の緩い入力をfail-fastさせる |
-| `spring.jackson.deserialization.accept-float-as-int` | `false` | step等へ小数を渡した場合にfail-fastさせる |
+| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | `false` は数値欄に文字列 `"123"` が届くと拒否する。`true` は変換できる文字列を数値として受け付ける |
+| `spring.jackson.deserialization.accept-float-as-int` | `false` | `false` は step などの整数欄に小数が届くと拒否する。`true` は小数部を切り捨てて整数として読む |
 | `logging.file.path` | `../../../data/logs` | どちらの起動方法でも配置の根の `data/logs` にログを出す |
 
 request bodyは上記に加えて、`@JsonAnySetter`で未知fieldを捕捉し、1つでもあれば`invalid_request`にする。

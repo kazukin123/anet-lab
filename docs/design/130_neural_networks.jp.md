@@ -304,12 +304,12 @@ capture で `nn_trace/` を要求すると、branch の入力と描画できる 
 - bind積はfactor間のbatch sizeを検証する。複数termの連結は最大rankで`bind_concat_dim`を正規化し、範囲、batch次元でないこと、term間batch sizeを明示検証する。それ以外のbroadcast/concat shape不整合はlibtorchのエラーとして扱う。
 - input specと実入力TensorDictのshape/dtypeが一致しない場合はNetwork境界で検出する。
 - IQN Headはrank 3 `(B,K,D)`、IQN Dueling Headはvalue/advantageのB/K一致を局所入力契約としてdummy forward時に検証する。これは`taus`が最終出力へ意味的に寄与することの証明ではない。
-- 重み初期化の `mode` は `default`、`xavier`、`he`、`orthogonal`、`constant`、`trunc_normal`、`variance_scaling` を受け付ける。`variance_scaling` は目標分散を `variance_scale / fan_in` とする一様分布で重みを初期化し、bias を 0 にする。倍率の既定は `1.0`。Conv の `fan_in` はグループ当たりの入力チャネル数とカーネルの要素数の積である。
+- 重み初期化の `mode` は次のように選ぶ。`default` は層自身の初期値を使い、`constant` は全要素を `constant_val` にする。`xavier` は入出力数に応じた一様分布、`he` は出力数（fan-out）と `nonlinearity` に応じた正規分布、`trunc_normal` は指定範囲で打ち切った正規分布から引く。`orthogonal` は直交初期化した重みに gain を掛ける。`variance_scaling` は目標分散を `variance_scale / fan_in` とする一様分布で重みを初期化し、bias を 0 にする。倍率の既定は `1.0`。Conv の `fan_in` はグループ当たりの入力チャネル数とカーネルの要素数の積である。
 - `variance_scaling` で初期化できる重みは、出力軸と入力軸を持つ float16、bfloat16、float32、float64 のテンソル。空でない重みでは、一様分布の半幅が要素型の最小正値以上かつ最大値の半分以下に収まる必要がある。抽選には指定の半幅以下で要素型が表現できる最大の半幅を使う。実際の分散は要素型の精度によって目標値からずれることがある。条件を満たさない場合は初期化前に止め、指定倍率と適用できなかった条件を示す。
 - block は最初の forward で、`variance_scaling` を使う各層について、型と形状に応じた条件を登録前に検査する。条件違反の診断には `net.block.[res1].init1.variance_scale` のように値を与えた完全キーを出し、同じ block を呼び直したときもその初期化の失敗を返す。
 - `ConfigReader<WeightInitConfig>` は初期化設定の完全キーを欄ごとに記録する。`ValidateWeightInitConfig` は方式と `nonlinearity`（`relu`、`linear`、`tanh`、`leaky_relu`）を検査し、全方式で数値の有限性、`trunc_std > 0`、`trunc_a < trunc_b`、`variance_scale > 0` を要求する。直接指定した設定も `WeightInitializer` が適用前に検証し、読み取りの記録が無い欄は相対キーに ` (not read from config)` を添えて報告する。`orthogonal` の `manual_gain <= 0` は引き続き gain の自動選択を表す。
 - Linear射影の `noisy.enabled` と `noisy.sigma0` は `ValidateLinearProjectionConfig`（`nn.hpp`）でNetwork構築前にも検証できる。bool変換と有限・非負sigmaの検証は `nn_modules.cpp` の同じ読取り処理を使い、射影の通常構築と事前検証で重複しない。呼出元は診断用の論理キーを渡せる。無効な射影でも明示不正値を拒否し、事前検証ではNetwork・重み・乱数を作らない。NN実行設定のmode/hold/share/countは従来どおり利用側の準備で検証する。
-- `Linear`、`Conv1d`、`Conv2d`、`ResBlock`、`CNBlock`、`TransformerEncoder`の`weight_norm.mode`は`none`、`spectral`、`spectral_cap`だけを受け付ける。未知値はkey、指定値、許容値を含めてfail-fastする。
+- `Linear`、`Conv1d`、`Conv2d`、`ResBlock`、`CNBlock`、`TransformerEncoder`の`weight_norm.mode`は `none` で重みをそのまま使う。`spectral` は最大特異値の推定値で正規化し、`spectral_cap` は最大特異値の推定値の絶対値が 1 を超えるときだけ重みを縮小する。未知値はkey、指定値、許容値を含めてfail-fastする。
 - `spectral`はzero-init weightを構築時に拒否する。zero-initを維持する残差blockには`init2.mode=he`等を指定するか、`spectral_cap`を使う。
 - TransformerEncoderでSNを使う場合は`tf.use_sdpa=true`を要求する。
 - config profileはblockの出現順へ値を展開する。profile名や補間設定の誤りを暗黙に無視しない。

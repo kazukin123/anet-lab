@@ -128,20 +128,20 @@ class_id は `AtariEnv`。`AtariEnv : public SingleDiscreteEnvBase, public anet:
 | `game` | string | （必須） | ROM 名（snake_case、拡張子なし） |
 | `rom_dir` | string | `""` | 非空なら `ATARI_ROM_DIR` より優先 |
 | `screen_size` | int | 84 | 出力解像度 S（正方形） |
-| `resize_mode` | string | adaptive_average | adaptive_average（従来）/pixel_area（面積平均＋最後に偶数丸め）。pixel_areaはS=1〜160 |
+| `resize_mode` | string | adaptive_average | `adaptive_average` は入力の整数画素窓を等重みで平均する。`pixel_area` は出力画素に重なる面積で重み付けし、最後に偶数丸めする（S は 1〜160） |
 | `frame_skip` | int | 4 | 1 step のエミュレータフレーム数（自前 skip ループ） |
-| `max_pool` | bool | true | skip 窓の最後 2 フレームの pixel-wise max |
+| `max_pool` | bool | true | `true` は skip 窓の最後の 2 フレームの画素ごとの最大値、`false` は最後のフレームを使う |
 | `repeat_action_probability` | float | 0.25 | sticky actions（ALE 透過） |
 | `noop_max` | int | 0 | Reset 時 1..noop_max 回の NOOP 乱数挿入（0=無効） |
-| `fire_reset` | bool | false | Reset 直後に FIRE 1 回（FIRE を持たないゲームでは no-op） |
-| `episodic_life` | bool | false | ライフ減少を done として学習系へ見せる（§4.5） |
-| `reward_clip` | bool | true | Step reward の sign clip |
-| `full_action_space` | bool | false | true で legal 18 行動 |
-| `mode` / `difficulty` | int | -1 | -1=ALE 既定。それ以外は `setMode`/`setDifficulty`（flavor） |
+| `fire_reset` | bool | false | `true` は Reset 直後に FIRE を 1 回実行し、`false` は実行しない。FIRE がないゲームでは効果なし |
+| `episodic_life` | bool | false | `true` はライフ減少も学習上の終端にし、`false` はライフが減ってもゲームを続ける（§4.5） |
+| `reward_clip` | bool | true | `true` は step 報酬を符号に応じて −1・0・1 に変え、`false` は元の報酬を返す |
+| `full_action_space` | bool | false | `false` は ROM の最小行動集合、`true` は ALE の全 18 行動を使う |
+| `mode` / `difficulty` | int | -1 | `-1` は ROM の既定。非負の整数は `mode` でゲームのバリエーション、`difficulty` で難易度を選ぶ。有効な番号と意味は ROM ごとに異なり、未対応の番号を指定するとエラーの `available` に候補が出る |
 | `max_episode_frames` | int | 108000 | 自前カウントの truncation 閾（0=無効） |
-| `retain_rgb_frame` | bool | true | Step毎にRGBを保持し結果のauxへ参照を保存。現在画面は`GetTensor("rgb_frame")`（§5） |
-| `display_screen` | bool | false | SDL 観戦ウィンドウ（ALE 透過） |
-| `sound` | bool | false | SDL 音声（ALE 透過。display と独立） |
+| `retain_rgb_frame` | bool | true | `true` は各 step の RGB を保持して結果の aux に参照を載せ、`false` はこの記録を省く。現在画面は`GetTensor("rgb_frame")`（§5） |
+| `display_screen` | bool | false | `true` は観戦用の SDL ウィンドウを表示し、`false` は表示しない |
+| `sound` | bool | false | `true` は SDL の音声出力を有効にし、`false` は無効にする。画面表示とは独立 |
 | `ram_metric.[game].[label]` / `ram_metric.[game].metrics` | string | 定義なし | ゲーム別の RAM 定義と番号付け（§4.9） |
 
 プロトコルプリセット（`Atari.txt` に定義、`AtariEnv.$` の選択チェーンで指定。既定 = `v5_noop0`）:

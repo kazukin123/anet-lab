@@ -48,23 +48,23 @@ $include <DropMerge.txt>
 |---|---|
 | `app.run_name` | Run名。`{t}`は起動時刻へ展開される |
 | `app.runs_dir` | workspaceモードでは`<workspace>/runs`へRunnerが導出する。設定やCLIからの変更は禁止 |
-| `app.train_auto_start` | `true`ならGUI初期化後に学習を開始する |
-| `app.show_error_dialog` | error logに加えてモーダルダイアログを表示するか。未指定時は`true` |
+| `app.train_auto_start` | `true` は GUI 初期化後に学習を開始し、`false` は手動開始を待つ |
+| `app.show_error_dialog` | `true`（既定）はエラーをログとダイアログに表示し、`false` はログだけに記録する |
 | `app.save_agent_on_close` | 終了時に`agent_close.anet`を自動保存するか。未指定時は`true`。`false`でも手動のSave Checkpointは使える |
 | `app.drain_timeout_sec` | 終了時にbackground Observerの完走を待つ全体上限秒。未指定時は3600。正整数だけを受け付ける |
-| `app.eval_panel.auto_start` | 手動EvalPanelを起動直後から動かすか |
+| `app.eval_panel.auto_start` | `true` は起動直後に EvalPanel の評価を開始し、`false` は手動開始を待つ |
 | `run.seed` | Runの基準seed |
 | `run.train.num_envs` | Train用BatchEnvのlane数 |
 | `run.train.actor` | 学習Actorのカタログ名。省略時は`train` |
 | `run.eval.[tag].actor` | 評価Actorのカタログ名。省略時は評価タグ名 |
-| `agent.class_id` | 使用するAgent実装 |
+| `agent.class_id` | 登録済みの Agent クラス名を指定する。`DefaultDQNAgent` は DQN、`RainbowAgent` は Rainbow、`PPOAgent` は PPO、`ImageClsAgent` は画像分類、`MuZeroAgent` は MuZero の試作実装を選ぶ |
 | `agent.device` | Agentのdevice。既定`auto` |
-| `env.worker_type` / `env.worker_threads` | Env batchの実行方式とworker数 |
+| `env.worker_type` / `env.worker_threads` | 単一 Env をまとめて動かすときは `worker_type` に `0`（自動）、`1`（順次実行）、`2`（スレッドプール）を指定する。1 lane はどの値でも順次実行する。`worker_threads` の指定値は [Env の共通設定](120_environments.jp.md#71-共通設定) を参照 |
 | `env.device` | Envのdevice。既定`cpu` |
 | `run.eval_device` | configured evalのdevice。既定`auto` |
-| `backend.deterministic_algorithms` | 決定論的algorithmを要求するか |
+| `backend.deterministic_algorithms` | `true` は決定論的アルゴリズムを要求し、`false` はその制約を外す |
 
-device指定は`auto`、`cpu`、`cuda`、`cuda:N`を受け付ける。`auto`はCUDAが利用可能ならcurrent CUDA device、そうでなければCPUを選ぶ。指定値は`config/config_data.txt`、実効deviceは`json/agent.json`、`json/env.json`、`json/run.json`の`effective_device`/`effective_eval_device`に記録する。EnvをCPU、AgentとEvalをCUDAに置く構成では、device転送を含めて性能を判断する。
+device指定は`auto`、`cpu`、`cuda`、`cuda:N`を受け付ける。`auto` は CUDA が使えれば現在の GPU、それ以外は CPU を選ぶ。`cpu` は CPU、`cuda` は現在の GPU、`cuda:N` は番号 N の GPU を指定する。指定値は`config/config_data.txt`、実効deviceは`json/agent.json`、`json/env.json`、`json/run.json`の`effective_device`/`effective_eval_device`に記録する。EnvをCPU、AgentとEvalをCUDAに置く構成では、device転送を含めて性能を判断する。
 
 ### 2.4 評価スロットの方策を選ぶ
 

@@ -238,7 +238,7 @@ Double DQN、N-step、PER、勾配clip、AMPなどはLearner設定で組み合�
 
 `ActionPolicy`はNetwork forwardとAction選択を担当し、Action、Q値、quantileなどを`DQNActionInfo`へまとめる。現行の共通部品にはepsilon-greedy、UQE、Thompson Samplingがある。DefaultDQNとRainbowでは、`CreateActor`を呼ぶたびにカタログ項目の`policy`から方策を作り、そのActorが所有する。Agentが所有する方策は学習target用であり、Learnerが参照する。
 
-DefaultDQNのIQNでは、各Policyが`tau_rule`（`num_taus`と`random|fixed|stratified|systematic|antithetic`）に従ってtausを生成し、受領したObservationのshallow copyへ注入してからforwardする。`stratified`は各等幅層から独立に1点、`systematic`は行ごとに1つの位相を共有した等間隔点、`antithetic`は範囲中点に関する鏡映ペア（奇数本では末尾に独立点）を生成する。`fixed`は各等幅区間の中点へ固定配置する決定論的な方式で、RNGを消費しない。方策のコード上の既定はrandom×32である。target方策の既定を組み立てる際はfixed×32に戻す。evalのfixed×32は出荷設定`agent.txt`の`actor.@eval_base`で指定する。UQEは時間の値として評価した実効τを下限とし、`uqe.use_tail_mean=true`では下限から1までの平均、`false`では全点を下限へ固定した`Zτ`をaction scoreにする。非spatial Thompsonは`[0,1]`、spatial Thompsonはlaneごとの下限を使う。tau配置方式と時間の値 `uqe.tau` は別の設定概念である。Thompsonの`uqe_tau`指標は常にNaNとなる。
+DefaultDQNのIQNでは、各Policyが`tau_rule`（`num_taus`と`random|fixed|stratified|systematic|antithetic`）に従ってtausを生成し、受領したObservationのshallow copyへ注入してからforwardする。`random` は範囲全体から各点を独立に一様抽選する。`stratified`は各等幅層から独立に1点、`systematic`は行ごとに1つの位相を共有した等間隔点、`antithetic`は範囲中点に関する鏡映ペア（奇数本では末尾に独立点）を生成する。`fixed`は各等幅区間の中点へ固定配置する決定論的な方式で、RNGを消費しない。方策のコード上の既定はrandom×32である。target方策の既定を組み立てる際はfixed×32に戻す。evalのfixed×32は出荷設定`agent.txt`の`actor.@eval_base`で指定する。UQEは時間の値として評価した実効τを下限とし、`uqe.use_tail_mean=true`では下限から1までの平均、`false`では全点を下限へ固定した`Zτ`をaction scoreにする。非spatial Thompsonは`[0,1]`、spatial Thompsonはlaneごとの下限を使う。tau配置方式と時間の値 `uqe.tau` は別の設定概念である。Thompsonの`uqe_tau`指標は常にNaNとなる。
 
 IQN+UQEは任意の`full_distribution_query`を持つ。既定はdisabledで、enabled時はrisk tausとfull `[0,1]` tausを連結して1回だけforwardする。`q_values`/`uqe_values`/`q_quantiles`はrisk側、`full_q_values`/`full_q_quantiles`はfull側であり、Headが連結全体から返す平均`q`は使わない。point UQEのrisk側は同値なα 1本に縮約する。非IQN modeではenabled設定を休眠状態のまま保持して無視するため、quantile modeの切替時に同時変更する必要はない。IQNでenabledにしたままUQE以外のPolicyを選ぶ構成は設定エラーになる。
 
@@ -589,7 +589,7 @@ Actorは判断時の長さ別回数をdevice上で累積し、`Sync()`（定期s
 
 この項に α を掛け、Munchausen の項も含む n-step の収益に 1 回足してから目標を変換する。全分位点と同じ起点の skip 窓に同じ値を足す。本体の行と通常の TD を使う記憶の行（plain）に適用する。TD 無効の記憶の行は下限・margin 損失で学ぶ。内的の目標、診断評価、Actor の初期優先度は従来の定義を使う。
 
-`learner.sail` の 6 キーの既定は `enabled=false`、`alpha=0.9`（予定を指定可）、`clip_min=-1`、`clip_max=1`、`unknown_return_mode=advantage_only`（ほかに `zero`）、`truncation_mode=exclude`（ほかに `terminal`）。数値は有限、α ≥ 0、clip_min ≤ 0、clip_max > 0 とし、無効時も値域とモードを検査する。有効時は外的 γ と報酬のスケールを固定し、内的報酬があれば価値を分解する。記憶の行だけの SAIL との併用、および plain の記憶だけが打ち切りを採る組は構築時に止める。Munchausen 有効で clip_min が負なら 1 Run に 1 回警告する。
+`learner.sail` の 6 キーの既定は `enabled=false`、`alpha=0.9`（予定を指定可）、`clip_min=-1`、`clip_max=1`、`unknown_return_mode=advantage_only`、`truncation_mode=exclude`。G が未知の行では `advantage_only` は行動価値の差 q − V を使い、`zero` は SAIL 項を 0 にする。打ち切りでは `exclude` は G を未知として扱い、`terminal` は打ち切りまでの割引収益を G に使う。数値は有限、α ≥ 0、clip_min ≤ 0、clip_max > 0 とし、無効時も値域とモードを検査する。有効時は外的 γ と報酬のスケールを固定し、内的報酬があれば価値を分解する。記憶の行だけの SAIL との併用、および plain の記憶だけが打ち切りを採る組は構築時に止める。Munchausen 有効で clip_min が負なら 1 Run に 1 回警告する。
 
 任意の `metrics.scalar.@sail` が、Replay 本体から来た行で求めた 4 つの平均を `37_agent_qtd/` に出す。各組は生値と EMA である。
 
@@ -622,7 +622,7 @@ Actorは判断時の長さ別回数をdevice上で累積し、`Sync()`（定期s
 
 | グループ | 主な責務 |
 |---|---|
-| Network/Head | `quantile_mode=none|qr|iqn`、QR quantile数、Dueling、初期化、online/target同期 |
+| Network/Head | `quantile_mode` は `none` で行動ごとに単一の Q 値、`qr` で固定の分位水準ごとの価値、`iqn` で入力した分位水準に応じた価値を予測する。ほかに QR の分位点数、Dueling、初期化、online/target 同期を設定する |
 | ActionPolicy | Policy種類、epsilon、UQEのτの時間の値、IQN tau配置方式、Actorカタログ項目とtargetの方策 |
 | Train Actor | shared/clone、snapshot同期周期 |
 | Learner | 学習の有効化(`enabled`)、optimizer、update間隔・比率、AMP、Double DQN、N-step、PER、TBO |

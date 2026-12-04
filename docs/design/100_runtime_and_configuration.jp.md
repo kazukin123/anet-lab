@@ -79,8 +79,7 @@ DefaultDQN / ImageCls / Rainbow / PPOの各Agent Factoryは、`GetTargetAgentCla
 #### ProfiledValue の定数と時間の値
 
 定数は `epsilon = 0.05` のようにrootのbare値で指定する。`type` の既定は `constant`。
-`linear`・`cosine` は `start`・`end`・`steps`、`cosine_restart` はさらに `cycle_mult`、
-`exponential` は `start`・`end`・`time_constant` を使う。rootの指数は `end` に漸近し続ける。
+`linear` は `start` から `end` まで `steps` ステップで直線的に変え、`cosine` は同じ区間を余弦曲線で滑らかにつなぐ。`cosine_restart` は余弦曲線を繰り返し、次の周期の長さを `cycle_mult` 倍する。`exponential` は `start` から時定数 `time_constant` で `end` に近づく。root に指定した場合は `end` に漸近し続ける。
 `phased` は空白区切りの `phases` に列挙した `phase.[name]` を順に評価する。各phaseは正の `steps` で終了し、最後のphase以後はその終値を保持する。phaseの定数は `phase.[name].value` で指定する。
 
 設定の読み取りと記録は分離する。非constantの配下に継承されたbare値は保持されるが、評価と型付きdumpには使わない。dumpには実効typeが参照する欄だけを記録する。後でconstantに戻す場合は、意図するbare値も明示する。
@@ -335,9 +334,9 @@ sequenceDiagram
 |---|---|
 | `run.seed` | Runのmaster seed。0の実seedは実行時に確定・記録される |
 | `run.train.num_envs` | 主Train BatchEnvのlane数 |
-| `run.train.runner_type` | `serial`または`pipeline`（大文字小文字を区別しない）。ほかの値は構築時に停止 |
+| `run.train.runner_type` | `serial` は行動選択・Env の実行・学習更新を順に行う。`pipeline`（出荷時の既定）は前回の経験で学習しながら今回の行動選択と Env の処理を進める。大文字小文字を区別せず、ほかの値は構築時に停止 |
 | `run.train.actor` | Actorカタログ名。既定`train` |
-| `run.eval_device` | configured Evalのdevice指定。既定`auto`。実効deviceは`json/run.json`の`effective_eval_device` |
+| `run.eval_device` | `auto`（既定）は CUDA が使えれば現在の GPU、それ以外は CPU。`cpu` は CPU、`cuda` は現在の GPU、`cuda:N` は番号 N の GPU で評価する。実効deviceは`json/run.json`の`effective_eval_device` |
 | `run.eval.[tag].*` | configured EvalのRunMode、並列lane数`eval_batch_size`、採用本数`eval_episodes`（既定1）、Env override、Actor名参照 |
 | `run.eval_schedule.[tag].*` | configured Evalを定期駆動する必須`interval`、発火列を learn step 単位でずらす`offset`（既定`0`）、先頭の発火を抑止する回数`warmup_count`（既定`1`）、`use_background`、終了時の完走待ちを選ぶ`wait_on_exit`（既定`true`） |
 | `app.drain_timeout_sec` | background Observer排水全体のdeadline秒。既定3600、正整数必須 |

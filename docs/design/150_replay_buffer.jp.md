@@ -281,10 +281,10 @@ futureを起動する前の`Push`はinnerへ同期委譲する。prefetch中の`
 | replay capacity | 全laneを合わせた要求容量。実容量はlane数の倍数へ切り下げる |
 | `reward_component_count` / `needs_return_recompute` | 成分数（既定1）と、その数のboolフラグ。真の成分は`FinalizeReturns`で抽選・消費時のγから収益を作り直す。長さが成分数と違う構成はERROR。いずれかが真ならstep報酬snapshotを保持する |
 | `n_step` | target return の将来長。1 以上。0 以下は ReplayBuffer の構築時に拒否する |
-| sampler type | uniformまたはprioritized |
+| sampler type | DQN の `learner.use_per = false` は抽選可能な遷移から一様に引く。`true` は優先度に応じた確率で引く |
 | `per_alpha` | priorityをsample確率へ反映する強さ |
 | `per_initial_priority` | 新規transitionの初期priority |
-| `per_initial_priority_mode` | fixed、max、注入EstimatorによるActor近似の初期化方式 |
+| `per_initial_priority_mode` | `fixed` は `per_initial_priority` の値、`max` は最大優先度で新しい遷移を登録する。`actor_approx` は Actor の Q 値などを使って TD 誤差を近似し、初期優先度を決める |
 | stack count / keys | stackする過去frame数とObservation key |
 | MuZero unroll steps | sample時に前方へ取り出す追加step数 |
 | prefetch decorator | sampleとtarget device転送の1-deep先読み |

@@ -44,26 +44,26 @@ TBO が有効なら G を変換し、モデルが出した変換後の Q と比�
 
 ## 3. 設定と打ち切り
 
-以下は `learner.top_episode.` 配下の設計値である。
+各キーには `learner.top_episode.` を付ける。たとえば上位エピソードの TD に SAIL を使う設定は `learner.top_episode.td.mode = sail`。
 
-| キー | 既定値 | 役割 |
+| キー | 既定値 | 役割・指定値ごとの動作 |
 |---|---|---|
-| `enabled` | `false` | 上位エピソードを保存して学習に使う |
+| `enabled` | `false` | `false`：通常の Replay だけを使う。<br>`true`：上位エピソードを別に保存し、通常の Replay と混ぜて学習する。 |
 | `episodes` | `16` | 保持するエピソード数の上限 |
 | `max_episode_length` | `4096` | 1本からコピーする末尾の長さの上限 |
-| `truncation_mode` | `exclude` | 打ち切りで終わった経験を採用候補にするか |
+| `truncation_mode` | `exclude` | `exclude`：打ち切りで終わったエピソードを上位の採用候補から外す。<br>`terminal`：打ち切りで終わったエピソードも候補に含める。採用時の割引収益 G は打ち切りまでの報酬で計算する。 |
 | `batch_size` | `32` | 1回の更新で上位から引く遷移数 |
-| `td.mode` | `plain` | 記憶行の TD。none・plain・sail から選ぶ |
+| `td.mode` | `plain` | `none`：上位から引いた遷移には TD 損失を掛けない。記憶を有効にするには `lower_bound.enabled` と `margin.enabled` の少なくとも一方を `true` にする。<br>`plain`：上位の遷移にも通常の外的 TD 目標を使う。<br>`sail`：上位の遷移の n-step 収益に、第2章の SAIL 項を1回加えて外的 TD 目標を作る。 |
 | `td.sail.alpha` | `0.9` | クリップ後に掛ける係数（予定可） |
 | `td.sail.clip_min` | `0` | 非正の下端 |
 | `td.sail.clip_max` | `1` | 正の上端 |
-| `lower_bound.enabled` | `false` | 下限の損失を掛ける |
+| `lower_bound.enabled` | `false` | `false`：下限の損失を使わない。<br>`true`：上位の遷移で、記憶した行動の予測価値が割引収益 G を下回るときだけ、その差に損失を掛ける。 |
 | `lower_bound.loss_weight` | `1` | 下限の損失の重み（予定可） |
-| `margin.enabled` | `false` | margin 損失を掛ける |
+| `margin.enabled` | `false` | `false`：margin 損失を使わない。<br>`true`：上位の遷移で、記憶した行動の予測価値が他の行動を `margin.width` 以上上回るように損失を掛ける。 |
 | `margin.width` | `0.1` | 正の幅 |
 | `margin.loss_weight` | `1` | margin 損失の重み（予定可） |
 
-`exclude` は打ち切りを候補から外す。`terminal` は打ち切りまでの経験を候補にし、G の計算をそこで閉じる。通常の TD は元の打ち切りフラグと、最後の行動直後・リセット前の次観測を使って、続きの価値を足す。下限が実際に得た報酬だけに基づくことと、通常の TD が先の価値を使うことを両立させる。 打ち切り後に負の報酬が続くと、そこまでの G は、本来の続きまで含む収益を上回り得る。残りの割引収益が非負と見込めない用途では `exclude` を使う。
+`truncation_mode = terminal` で採用した場合も、通常の TD では元の打ち切りフラグを保ち、リセット直前の次観測から見積もった続きの価値を足す。一方、下限や SAIL に使う G は、打ち切り後の報酬を含まない。打ち切り後の割引収益が負なら G は最後まで続けた場合の収益を上回るため、残りの割引収益が非負と見込めない用途では `exclude` を使う。
 
 有効時は少なくとも1つの損失を選び、外的報酬のスケールを固定する。内的報酬を使うときは価値を分解する。下限と SAIL は保存時の割引収益を使うため、外的 γ を定数にする。margin 単独や通常 TD では γ を予定で変えられる。Munchausen はいずれとも併用できる。モード名と各値の範囲は無効時も検査し、重みと α は有限・非負、クリップの両端と幅も有限とする。
 

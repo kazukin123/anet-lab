@@ -213,9 +213,9 @@ episode終了groupのReset時期や`episode_start`の扱いはbatch wrapperとRu
 | キー | 意味 |
 |---|---|
 | `env.class_id` | 具象Env factoryのclass ID |
-| `env.worker_type` | `AUTO`、single-thread、thread-poolの選択 |
-| `env.worker_threads` | thread-poolのworker数。負値は定義済みの自動解決方式 |
-| `env.device` | Envが使用するdevice。`auto`、`cpu`、`cuda`、`cuda:N`を受け付け、既定は`cpu`。実効deviceは`json/env.json`に記録する |
+| `env.worker_type` | 単一 Env をまとめる場合、`0`（自動、既定）は 1 lane なら順次実行、複数ならスレッドプール。`1` は全 lane を順次実行。`2` はスレッドプールを選ぶが、1 lane は順次実行する |
+| `env.worker_threads` | プールのスレッド数。正の整数は指定本数。`-1`（既定）は lane 数と `max(1, 論理コア数 − 2)` の小さい方、`-2` は lane 数、`-3` は `max(1, 論理コア数 − 2)`、`-4` は論理コア数 |
+| `env.device` | Envが使用するdevice。`cpu`（既定）は CPU、`cuda` は現在の GPU、`cuda:N` は番号 N の GPU。`auto` は CUDA が使えれば現在の GPU、それ以外は CPU を選ぶ。実効deviceは`json/env.json`に記録する |
 | `run.train.num_envs` | 主Train Envのbatch size |
 
 Env固有設定は各factoryが同じConfigDataから読み取る。未知のclass ID、不正なworker設定、矛盾したspecは暗黙に補正せず失敗させる。

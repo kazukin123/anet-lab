@@ -32,7 +32,7 @@ flowchart LR
 | predictor | `rnd.predictor` | — | `warmup_steps` と predictor の `net.*` |
 | 補助学習 | `learn` | `mode = intake\|rollout` | intake の比率とバッチ。rollout の長さ、エポック、比率、バッチ、実行時機 |
 
-`observation` で `next_state` または `state` の生の観測を選ぶ。target の構造は `rnd.target.net.*`、両方の Head は `rnd.head.*`、predictor の optimizer は `rnd.learning_rate`、`rnd.weight_decay`、`rnd.adam_eps` で設定する。報酬の合成は `beta`、`use_done_mask`、`reward_scaler.*`、`value_mode` と `value.head.*` が決める。
+`observation = next_state` は行動直後、`state` は行動直前の生の観測を採点と補助学習に使う。target の構造は `rnd.target.net.*`、両方の Head は `rnd.head.*`、predictor の optimizer は `rnd.learning_rate`、`rnd.weight_decay`、`rnd.adam_eps` で設定する。報酬の合成は `beta`、`use_done_mask`、`reward_scaler.*`、`value_mode` と `value.head.*` が決める。
 
 ## 3. 観測、誤差と倍率
 
@@ -130,30 +130,30 @@ DefaultDQNAgent.learner.intrinsic.terminal_mode = non_episodic
 
 | キー | 型・値域 | 既定 | 変わるもの |
 | --- | --- | --- | --- |
-| `rnd.statistics.mode` | whiten / variance_feedback | whiten | 観測の統計と feedback の式 |
+| `rnd.statistics.mode` | whiten / variance_feedback | whiten | `whiten` は採点前の統計で観測を正規化し、誤差の扱いを `rnd.error_norm.mode` で選ぶ。`variance_feedback` は lane 順に統計を更新し、分散を使った専用の式で倍率を求める |
 | `rnd.statistics.whiten.obs_norm.*` | 観測正規化の設定。clip_range は有限で正 | clip_range は 5 | whiten の観測正規化 |
 | `rnd.statistics.variance_feedback.obs_norm.clip_range` | 有限で正 | 5 | feedback の正規化済み観測の上限 |
-| `rnd.statistics.variance_feedback.use_clipping` | 真偽 | 偽 | feedback の倍率 clip |
+| `rnd.statistics.variance_feedback.use_clipping` | 真偽 | 偽 | `true` は倍率を 1 から `multiplier_max` の範囲に収め、`false` は計算した倍率をそのまま使う |
 | `rnd.statistics.variance_feedback.multiplier_max` | 有限で 1 より大きい | 5 | feedback の倍率の上限 |
-| `rnd.error_norm.mode` | standardize / none | standardize | whiten での誤差の式 |
-| `rnd.error_norm.standardize.use_centering` | 真偽 | 真 | 誤差の平均を引くか |
-| `rnd.error_norm.standardize.average_mode` | cumulative / ema | cumulative | 誤差統計の計算法 |
+| `rnd.error_norm.mode` | standardize / none | standardize | `whiten` で使う。`standardize` は予測誤差を標準偏差で割り、中心化が有効なら先に平均を引く。`none` は生の予測誤差を使う。どちらも得た値に 1 を足して倍率を作る |
+| `rnd.error_norm.standardize.use_centering` | 真偽 | 真 | `true` は誤差から平均を引いて標準偏差で割る。`false` は標準偏差で割るだけ |
+| `rnd.error_norm.standardize.average_mode` | cumulative / ema | cumulative | `cumulative` は全件を等しく数え、`ema` は古い観測ほど重みを小さくする |
 | `rnd.error_norm.standardize.ema_steps` | 整数 ≥ 1 | 1,000,000 | EMA の重み |
 | `rnd.error_norm.standardize.warmup_steps` | 整数 ≥ 0 | 12,800 | 誤差の集計を待つ件数 |
-| `rnd.error_norm.standardize.use_clipping` | 真偽 | 真 | standardize の倍率 clip |
+| `rnd.error_norm.standardize.use_clipping` | 真偽 | 真 | `true` は倍率を 1 から `multiplier_max` の範囲に収め、`false` は計算した倍率をそのまま使う |
 | `rnd.error_norm.standardize.multiplier_max` | 有限で 1 より大きい | 5 | standardize の倍率の上限 |
 | `rnd.error_norm.none.warmup_steps` | 整数 ≥ 0 | 12,800 | スケーラを準備して報酬を 0 にする件数 |
-| `rnd.error_norm.none.use_clipping` | 真偽 | 偽 | none の倍率 clip |
+| `rnd.error_norm.none.use_clipping` | 真偽 | 偽 | `true` は倍率を 1 から `multiplier_max` の範囲に収め、`false` は計算した倍率をそのまま使う |
 | `rnd.error_norm.none.multiplier_max` | 有限で 1 より大きい | 5 | none の倍率の上限 |
 | `rnd.predictor.warmup_steps` | 整数 ≥ 0 | 0 | predictor の更新を待つ件数 |
-| `learn.mode` | intake / rollout | intake | 補助学習のデータの集め方 |
+| `learn.mode` | intake / rollout | intake | `intake` は今回受け取った lane から引いて学ぶ。`rollout` は複数回分の全 lane の観測をため、エポックごとにシャッフルして学ぶ |
 | `learn.intake.ratio` | 有限で $0 < r \le 1$ | 0.25 | 1 経験あたりの学習件数 |
 | `learn.intake.batch_size` | 整数 ≥ 1 | 32 | intake 学習の 1 step の件数 |
 | `learn.rollout.length` | 整数 ≥ 1 | 128 | ためる intake 数 |
 | `learn.rollout.epochs` | 整数 ≥ 1 | 4 | rollout のシャッフル回数 |
 | `learn.rollout.ratio` | 有限で $0 < r \le E$ | 1.0 | 1 経験あたりの学習件数 |
 | `learn.rollout.batch_size` | 整数 ≥ 1 | 1,024 | rollout 学習の 1 step の件数 |
-| `learn.rollout.use_spread` | 真偽 | 偽 | 一括実行か次の rollout への分散か |
+| `learn.rollout.use_spread` | 真偽 | 偽 | `false` は rollout がたまった時点でまとめて学ぶ。`true` は次の rollout を集めながら前回分の更新を分けて行う |
 
 ## 8. Network の構造図
 
