@@ -1,11 +1,12 @@
 # サーベイ・論文解説の索引
 
-`anet-survey-queue` と `anet-create-rfd` が読む索引。済みは実施したサーベイ・論文解説、キューは次に回すサーベイ。キューの行はすべて、優先の数が小さいものから回す。キューへの追加は人が行う。
+`anet-survey-queue` と `anet-create-rfd` が読む索引。済みは実施したサーベイ・論文解説で、新しい順に並べ、日付が不明な行は末尾に置く。キューは次に回すサーベイ。キューの行はすべて、優先の数が小さいものから回す。キューへの追加は人が行う。
 
 ## 済み
 
 | 日付 | ファイル | テーマ | 関連 |
 |---|---|---|---|
+| 2026-12-02 | [survey/rnn_family_rl_survey_2026-12-02.md](survey/rnn_family_rl_survey_2026-12-02.md) | RNN 系（LSTM をはじめとする再帰型のネットワーク）の歴代と最新の動向、深層 RL での使い方。Elman・LSTM・GRU が解いてきたこと、線形の再帰と SSM（S4・S5・LRU・Mamba・xLSTM・minGRU）の RL での評価、DRQN・R2D2 の stored state と burn-in、recurrent PPO、frame stack・Transformer の記憶・POPGym との比べ方、公開実装の隠れ状態と系列の扱い | 設計 135（Perception の FrameStack）、設計 150（ReplayBuffer）、設計 200（DQN）、設計 230（PPO） |
 | 2026-11-27 | [survey/rnd_dense_reward_reset_collapse_survey_2026-11-27.md](survey/rnd_dense_reward_reset_collapse_survey_2026-11-27.md) | RNDの効き方と崩れ。外的報酬が密なゲームでのゲーム別の結果、predictorを初期化し直す事例、内的報酬の崩れと可塑性を結ぶ研究 | RFD0202（過去の質問の外の調べもの） |
 | 2026-11-27 | [survey/rnd_predictor_data_munchausen_survey_2026-11-27.md](survey/rnd_predictor_data_munchausen_survey_2026-11-27.md) | RNDの学び方と組み合わせ。NGU系の倍率の統計の取り方、predictorが学ぶデータとPERの補正、Munchausenと内的報酬の組 | RFD0202（過去の質問の外の調べもの） |
 | 2026-11-27 | [survey/value_decomposition_head_nstep_survey_2026-11-27.md](survey/value_decomposition_head_nstep_survey_2026-11-27.md) | 外的と内的の価値の分け方。Headだけ分ける形とNetworkごと分ける形、内的のn-stepの和とエピソードの境の扱い | RFD0202（過去の質問の外の調べもの） |
@@ -26,41 +27,40 @@
 | 2026-11-07 | [survey/llm_rl_goals_and_reflection_2026-11-07.md](survey/llm_rl_goals_and_reflection_2026-11-07.md) | ELLM・SGRL・LLM-TALE・LAGEA。目標生成、行動の制約、失敗の振り返りと単一GPUの条件 | LLM/RL再サーベイ |
 | 2026-11-07 | [survey/llm_rl_language_grounding_2026-11-07.md](survey/llm_rl_language_grounding_2026-11-07.md) | ONI・RLang翻訳・DECKARDの3論文。非同期注釈、語彙とラベル解析、経験による依存関係の修正 | LLM/RL再サーベイ |
 | 2026-11-07 | [survey/llm_rl_algorithm_discovery_2026-11-07.md](survey/llm_rl_algorithm_discovery_2026-11-07.md) | LLMによるRL更新則発見の3論文と固定実装。独立探索・環境seed・評価先調整・候補学習費用を区別 | LLM/RL再サーベイ |
-| 2026-08-13 | [survey/action_query_papers_2026-08-13.md](survey/action_query_papers_2026-08-13.md) | Action Query 関連論文 | |
-| 2026-08-13 | [aqt_performance_and_visibility_2026-08-13.md](aqt_performance_and_visibility_2026-08-13.md) | AQT の性能と知名度の監査 | |
-| 2026-08-13 | [survey/atari_env_survey_2026-08-13.md](survey/atari_env_survey_2026-08-13.md) | Atari RL 環境(ALE、ゲーム、ラッパー) | PRD 051 |
-| 2026-08-14 | [survey/real_robot_offline_rl_candidates_2026-08-14.md](survey/real_robot_offline_rl_candidates_2026-08-14.md) | 実ロボットのサンプル効率・オフライン学習候補 | docs/StampFly.md |
-| 2026-08-26 | [survey/btr_hyperparams_survey_2026-08-26.md](survey/btr_hyperparams_survey_2026-08-26.md) | BTR のハイパーパラメータと Atari 評価プロトコル | Atari campaign |
-| 2026-08-31 | [survey/btr_code_reading_2026-08-31.md](survey/btr_code_reading_2026-08-31.md) | BTR 公開実装のコードリーディング | Atari campaign |
-| 2026-09-03 | [survey/target_network_update_rate_survey_2026-09-03.md](survey/target_network_update_rate_survey_2026-09-03.md) | target network 更新速度(hard C / soft τ) | Atari campaign |
-| 2026-09-09 | [survey/atari_walltime_frontier_survey_2026-09-09.md](survey/atari_walltime_frontier_survey_2026-09-09.md) | Atari の実時間効率フロンティア | Atari campaign |
-| 2026-09-17 | [survey/replay_lane_window_survey_2026-09-17.md](survey/replay_lane_window_survey_2026-09-17.md) | replay の 1 アクターあたりの履歴窓(容量 ÷ env 数)とエピソード長の比。容量と最古方策年齢の分解、n-step・replay ratio との相互作用、分散アクター構成の容量設計、エピソード単位 replay、評価 ε で順位が変わる現象 | Atari campaign(2026-09-15 replay-lane-window)、docs/wiki/concepts/methods/replay_ratio_lane_window.md |
-| 2026-09-23 | [survey/reward_scale_discount_survey_2026-09-23.md](survey/reward_scale_discount_survey_2026-09-23.md) | 報酬のスケール処理と割引率(クリップの代替となる価値の再スケーリング h(x)・Pop-Art、γ の設定と annealing) | Atari campaign(2026-09-23 kung_fu_master) |
-| 2026-09-24 | [survey/simple_model_based_atari_survey_2026-09-24.md](survey/simple_model_based_atari_survey_2026-09-24.md) | SimPLe(Model-Based RL for Atari、ICLR 2020)の受容・批判・後続研究(Atari 100k の起点、world model 系の比較表での扱い、企業の world model での参照) | |
-| 2026-10-03 | [paper/biedenkapp2021_temporl_paper_2026-10-03.md](paper/biedenkapp2021_temporl_paper_2026-10-03.md) | TempoRL: 行動と続ける長さを別々の Q で学ぶ(ICML 2021) | docs/memo/086_dropmerge_macro_actions_10prd.md、docs/memo/098_temporl_skip_policy_10prd.md |
-| 2026-10-03 | [paper/sharma2017_figar_paper_2026-10-03.md](paper/sharma2017_figar_paper_2026-10-03.md) | FiGAR: 行動と反復回数を別々の方策で選ぶ細粒度の行動反復(ICLR 2017) | docs/memo/086_dropmerge_macro_actions_10prd.md |
-| 2026-10-05 | [paper/dong2026_tql_paper_2026-10-05.md](paper/dong2026_tql_paper_2026-10-05.md) | TQL: Transformer 価値関数の attention 崩壊と、層ごとのエントロピー誘導(ICML 2026) | reports/survey/action_query_papers_2026-08-13.md、apps/runner/config/DropMerge.txt(net.branch.@SuikaImpala2_ViT128) |
-| 2026-10-15 | [survey/gradient_noise_observation_and_control_survey_2026-10-15.md](survey/gradient_noise_observation_and_control_survey_2026-10-15.md) | 勾配ノイズの観測と対処(GNS などの観測方法、batch size と学習率を変える事例と反証、momentum・Adam・importance sampling・SVRG・clipping の限界、RFD0092 への考察) | RFD0092、docs/wiki/concepts/phenomena/gradient_noise_batch.md |
-| 2026-10-18 | [survey/llm_prior_knowledge_rl_survey_2026-10-18.md](survey/llm_prior_knowledge_rl_survey_2026-10-18.md) | LLM の事前知識で RL の探索と報酬を補助する手法(説明書やゲーム知識からの補助報酬、LLM の好みを使った内的報酬、LLM による目標の提案) | Atari campaign(2026-09-23 kung_fu_master のボス、2026-09-24 qbert の 8 面) |
-| 2026-10-23 | [paper/tallec2019_time_discretization_paper_2026-10-03.md](paper/tallec2019_time_discretization_paper_2026-10-03.md) | Tallec et al. 2019: 時間離散化への頑健性と Deep Advantage Updating（arXiv v2 の本文・付録を原典照合） | docs/memo/167_smdp_transition_duration_10prd.md、docs/memo/086_dropmerge_macro_actions_10prd.md |
-| 2026-11-04 | [survey/few_seed_comparison_reporting_survey_2026-11-04.md](survey/few_seed_comparison_reporting_survey_2026-11-04.md) | 少数 seed での比較と報告(seed ブレ、max の偏り、公表値との比べ方、IQM・信頼区間) | Atari campaign、PRD 103 |
-| 2026-11-04 | [paper/bellemare2016_increasing_action_gap_paper_2026-10-03.md](paper/bellemare2016_increasing_action_gap_paper_2026-10-03.md) | Bellemare et al. 2016: 一貫ベルマン作用素と advantage learning | PRD 167 |
-| 2026-11-04 | [paper/white2017_unifying_task_specification_paper_2026-11-04.md](paper/white2017_unifying_task_specification_paper_2026-11-04.md) | White 2017: 遷移ごとの割引で episodic と continuing を統一 | PRD 167 |
-| 2026-11-04 | [paper/springenberg2024_offline_actor_critic_large_models_paper_2026-11-04.md](paper/springenberg2024_offline_actor_critic_large_models_paper_2026-11-04.md) | Springenberg et al. 2024: Perceiver-Actor-Critic | action_query_papers_2026-08-13.md、DropMerge の net.branch.@SuikaImpala2_ViT128 |
-| 2026-11-04 | [paper/lee2024_uncertainty_aware_temporally_extended_actions_paper_2026-11-04.md](paper/lee2024_uncertainty_aware_temporally_extended_actions_paper_2026-11-04.md) | Lee et al. 2024(UTE): skip 価値のアンサンブルと不確かさでの j 選択 | PRD 183 |
-| 2026-11-04 | [paper/jacq2022_lazy_mdps_learning_when_to_act_paper_2026-11-04.md](paper/jacq2022_lazy_mdps_learning_when_to_act_paper_2026-11-04.md) | Jacq et al. 2022(Lazy-MDP): 既定の方策に任せる行動と罰 η | PRD 183 |
 | 2026-11-07 | [survey/llm_assisted_rl_resurvey_2026-11-07.md](survey/llm_assisted_rl_resurvey_2026-11-07.md) | LLM・VLMで外部RLを補助する21論文。報酬・観測・探索・課題・更新則、比較条件と失敗例 | 2026-10-18のLLM事前知識サーベイ |
 | 2026-11-07 | [survey/llm_assisted_rl_reproducibility_2026-11-07.md](survey/llm_assisted_rl_reproducibility_2026-11-07.md) | LLM-Explorer・LIMEN・BIRD・Robo-Dopamineの固定commit調査とRoboRewardモデルカード | LLMとRLの再サーベイ |
 | 2026-11-07 | [survey/llm_reward_shaping_guarantees_2026-11-07.md](survey/llm_reward_shaping_guarantees_2026-11-07.md) | LLM報酬整形の保証と目標切り替え。2026年preprintの式に対する反例と有理数での検算 | LLMとRLの再サーベイ |
 | 2026-11-07 | [survey/llm_generated_control_and_environments_2026-11-07.md](survey/llm_generated_control_and_environments_2026-11-07.md) | 追加5論文。制御コード・世界モデル・探索prompt・学習環境、生成runと環境seedの違い | LLMとRLの再サーベイ |
 | 2026-11-07 | [survey/llm_rl_small_models_and_costs_2026-11-07.md](survey/llm_rl_small_models_and_costs_2026-11-07.md) | 追加4論文。小型VLM・軽い探索方策・経験なし報酬指定・0.5B提案器、総計算費用の境界 | LLMとRLの再サーベイ |
 | 2026-11-07 | [survey/llm_rl_exploration_information_2026-11-07.md](survey/llm_rl_exploration_information_2026-11-07.md) | 追加2論文。iLLMの4-bit・バッチ実行とAtari比較、IGEの復帰付き探索、前回記述の訂正 | LLMとRLの再サーベイ |
+| 2026-11-04 | [survey/few_seed_comparison_reporting_survey_2026-11-04.md](survey/few_seed_comparison_reporting_survey_2026-11-04.md) | 少数 seed での比較と報告(seed ブレ、max の偏り、公表値との比べ方、IQM・信頼区間) | Atari campaign、PRD 103 |
+| 2026-11-04 | [paper/bellemare2016_increasing_action_gap_paper_2026-10-03.md](paper/bellemare2016_increasing_action_gap_paper_2026-10-03.md) | Bellemare et al. 2016: 一貫ベルマン作用素と advantage learning | PRD 167 |
+| 2026-11-04 | [paper/white2017_unifying_task_specification_paper_2026-11-04.md](paper/white2017_unifying_task_specification_paper_2026-11-04.md) | White 2017: 遷移ごとの割引で episodic と continuing を統一 | PRD 167 |
+| 2026-11-04 | [paper/springenberg2024_offline_actor_critic_large_models_paper_2026-11-04.md](paper/springenberg2024_offline_actor_critic_large_models_paper_2026-11-04.md) | Springenberg et al. 2024: Perceiver-Actor-Critic | action_query_papers_2026-08-13.md、DropMerge の net.branch.@SuikaImpala2_ViT128 |
+| 2026-11-04 | [paper/lee2024_uncertainty_aware_temporally_extended_actions_paper_2026-11-04.md](paper/lee2024_uncertainty_aware_temporally_extended_actions_paper_2026-11-04.md) | Lee et al. 2024(UTE): skip 価値のアンサンブルと不確かさでの j 選択 | PRD 183 |
+| 2026-11-04 | [paper/jacq2022_lazy_mdps_learning_when_to_act_paper_2026-11-04.md](paper/jacq2022_lazy_mdps_learning_when_to_act_paper_2026-11-04.md) | Jacq et al. 2022(Lazy-MDP): 既定の方策に任せる行動と罰 η | PRD 183 |
+| 2026-10-23 | [paper/tallec2019_time_discretization_paper_2026-10-03.md](paper/tallec2019_time_discretization_paper_2026-10-03.md) | Tallec et al. 2019: 時間離散化への頑健性と Deep Advantage Updating（arXiv v2 の本文・付録を原典照合） | docs/memo/167_smdp_transition_duration_10prd.md、docs/memo/086_dropmerge_macro_actions_10prd.md |
+| 2026-10-18 | [survey/llm_prior_knowledge_rl_survey_2026-10-18.md](survey/llm_prior_knowledge_rl_survey_2026-10-18.md) | LLM の事前知識で RL の探索と報酬を補助する手法(説明書やゲーム知識からの補助報酬、LLM の好みを使った内的報酬、LLM による目標の提案) | Atari campaign(2026-09-23 kung_fu_master のボス、2026-09-24 qbert の 8 面) |
+| 2026-10-15 | [survey/gradient_noise_observation_and_control_survey_2026-10-15.md](survey/gradient_noise_observation_and_control_survey_2026-10-15.md) | 勾配ノイズの観測と対処(GNS などの観測方法、batch size と学習率を変える事例と反証、momentum・Adam・importance sampling・SVRG・clipping の限界、RFD0092 への考察) | RFD0092、docs/wiki/concepts/phenomena/gradient_noise_batch.md |
+| 2026-10-05 | [paper/dong2026_tql_paper_2026-10-05.md](paper/dong2026_tql_paper_2026-10-05.md) | TQL: Transformer 価値関数の attention 崩壊と、層ごとのエントロピー誘導(ICML 2026) | reports/survey/action_query_papers_2026-08-13.md、apps/runner/config/DropMerge.txt(net.branch.@SuikaImpala2_ViT128) |
+| 2026-10-03 | [paper/biedenkapp2021_temporl_paper_2026-10-03.md](paper/biedenkapp2021_temporl_paper_2026-10-03.md) | TempoRL: 行動と続ける長さを別々の Q で学ぶ(ICML 2021) | docs/memo/086_dropmerge_macro_actions_10prd.md、docs/memo/098_temporl_skip_policy_10prd.md |
+| 2026-10-03 | [paper/sharma2017_figar_paper_2026-10-03.md](paper/sharma2017_figar_paper_2026-10-03.md) | FiGAR: 行動と反復回数を別々の方策で選ぶ細粒度の行動反復(ICLR 2017) | docs/memo/086_dropmerge_macro_actions_10prd.md |
+| 2026-09-24 | [survey/simple_model_based_atari_survey_2026-09-24.md](survey/simple_model_based_atari_survey_2026-09-24.md) | SimPLe(Model-Based RL for Atari、ICLR 2020)の受容・批判・後続研究(Atari 100k の起点、world model 系の比較表での扱い、企業の world model での参照) | |
+| 2026-09-23 | [survey/reward_scale_discount_survey_2026-09-23.md](survey/reward_scale_discount_survey_2026-09-23.md) | 報酬のスケール処理と割引率(クリップの代替となる価値の再スケーリング h(x)・Pop-Art、γ の設定と annealing) | Atari campaign(2026-09-23 kung_fu_master) |
+| 2026-09-17 | [survey/replay_lane_window_survey_2026-09-17.md](survey/replay_lane_window_survey_2026-09-17.md) | replay の 1 アクターあたりの履歴窓(容量 ÷ env 数)とエピソード長の比。容量と最古方策年齢の分解、n-step・replay ratio との相互作用、分散アクター構成の容量設計、エピソード単位 replay、評価 ε で順位が変わる現象 | Atari campaign(2026-09-15 replay-lane-window)、docs/wiki/concepts/methods/replay_ratio_lane_window.md |
+| 2026-09-09 | [survey/atari_walltime_frontier_survey_2026-09-09.md](survey/atari_walltime_frontier_survey_2026-09-09.md) | Atari の実時間効率フロンティア | Atari campaign |
+| 2026-09-03 | [survey/target_network_update_rate_survey_2026-09-03.md](survey/target_network_update_rate_survey_2026-09-03.md) | target network 更新速度(hard C / soft τ) | Atari campaign |
+| 2026-08-31 | [survey/btr_code_reading_2026-08-31.md](survey/btr_code_reading_2026-08-31.md) | BTR 公開実装のコードリーディング | Atari campaign |
+| 2026-08-26 | [survey/btr_hyperparams_survey_2026-08-26.md](survey/btr_hyperparams_survey_2026-08-26.md) | BTR のハイパーパラメータと Atari 評価プロトコル | Atari campaign |
+| 2026-08-14 | [survey/real_robot_offline_rl_candidates_2026-08-14.md](survey/real_robot_offline_rl_candidates_2026-08-14.md) | 実ロボットのサンプル効率・オフライン学習候補 | docs/StampFly.md |
+| 2026-08-13 | [survey/action_query_papers_2026-08-13.md](survey/action_query_papers_2026-08-13.md) | Action Query 関連論文 | |
+| 2026-08-13 | [aqt_performance_and_visibility_2026-08-13.md](aqt_performance_and_visibility_2026-08-13.md) | AQT の性能と知名度の監査 | |
+| 2026-08-13 | [survey/atari_env_survey_2026-08-13.md](survey/atari_env_survey_2026-08-13.md) | Atari RL 環境(ALE、ゲーム、ラッパー) | PRD 051 |
 | 不明 | [survey/tau_sampling_modes_survey.md](survey/tau_sampling_modes_survey.md) | 分布強化学習の τ サンプリング/配置(統合版) | PRD 044 |
 | 不明 | [survey/_survey_tau_core_papers.md](survey/_survey_tau_core_papers.md) | τ の選び方・配置方式(主要論文) | PRD 044 |
 | 不明 | [survey/_survey_tau_implementations.md](survey/_survey_tau_implementations.md) | IQN / FQF / QR-DQN の τ 生成実装 | PRD 044 |
 | 不明 | [survey/_survey_tau_mc_theory.md](survey/_survey_tau_mc_theory.md) | モンテカルロ積分の分散低減と τ | PRD 044 |
 | 不明 | [survey/_survey_tau_risk_adaptive.md](survey/_survey_tau_risk_adaptive.md) | τ の非一様分布・distortion・risk | PRD 044 |
-| 2026-12-02 | [survey/rnn_family_rl_survey_2026-12-02.md](survey/rnn_family_rl_survey_2026-12-02.md) | RNN 系（LSTM をはじめとする再帰型のネットワーク）の歴代と最新の動向、深層 RL での使い方。Elman・LSTM・GRU が解いてきたこと、線形の再帰と SSM（S4・S5・LRU・Mamba・xLSTM・minGRU）の RL での評価、DRQN・R2D2 の stored state と burn-in、recurrent PPO、frame stack・Transformer の記憶・POPGym との比べ方、公開実装の隠れ状態と系列の扱い | 設計 135（Perception の FrameStack）、設計 150（ReplayBuffer）、設計 200（DQN）、設計 230（PPO） |
 
 ## キュー
 

@@ -9,7 +9,7 @@ description: Run the next item in anet-lab's survey queue (reports/INDEX.md) wit
 
 ## INDEX の形(`reports/INDEX.md`)
 
-- `## 済み`: 表。列は 日付 | ファイル | テーマ | 関連。
+- `## 済み`: 表。列は 日付 | ファイル | テーマ | 関連。新しい順に並べ、日付が不明な行は末尾に置く。
 - `## キュー`: 表。列は 優先 | 種別 | テーマ | 関連 | 論点メモ。
   - キューの行はすべて実行対象。優先の数が小さいものから回す。
   - 種別は `survey`(テーマ横断)か `paper`(1 論文)。
@@ -25,7 +25,7 @@ description: Run the next item in anet-lab's survey queue (reports/INDEX.md) wit
    ```
 
 3. そのスキルの契約(`documenting-with-sources`、`writing-quotation` を含む)に従って調査し、`reports/survey/<slug>_survey_<YYYY-MM-DD>.md`(paper は `reports/paper/<slug>_paper_<YYYY-MM-DD>.md`)に書く。既存サーベイの様式(`# Survey: ...`、Date、Scope、Table of Contents)に揃える。論点メモに書かれた問いに必ず答える。
-4. `reports/INDEX.md` を更新する。キューから行を消し、済みに 日付 | ファイル | テーマ | 関連 を追加する。ファイルは索引からの相対パスでリンクする。
+4. `reports/INDEX.md` を更新する。キューから行を消し、済みの表の先頭(いちばん新しい行の上)に 日付 | ファイル | テーマ | 関連 の行を足す。ファイルは索引からの相対パスでリンクする。
 5. 完了報告: テーマ、出力パス、主要な結論 3 行、関連 RFD へ反映すべき点(あれば。RFD 自体は変えない)。
 
 ## 禁止
