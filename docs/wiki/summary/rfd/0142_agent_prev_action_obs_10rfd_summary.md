@@ -7,13 +7,13 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-11-28
+updated: 2026-12-04
 ---
 # 直前に実行した行動を観測へ加える
 
 ## 元の材料
 
-[RFD0142　直前に実行した行動を観測へ加える](../../../memo/0142_agent_prev_action_obs_10rfd.md) blob:79ffc2db8a72bfa111eb34fb1259a4cc4377683c
+[RFD0142　直前に実行した行動を観測へ加える](../../../memo/0142_agent_prev_action_obs_10rfd.md) blob:90bb33fdcf595090de06644c7c7437530647e18f
 
 ## 要点
 
@@ -63,6 +63,13 @@ normalizer: dynamic 設定でも `prev_action` に normalizer が作られない
 ### 実装対象
 
 `core/anet-core/src/rl.cpp` — `ToUnifiedObservation` で `kVector` を先頭に置く。
+
+### グリルの材料
+
+決定ではなく、グリルで使う材料として書かれている。
+2026-11-24: 本文は RFD0161 の実装前の形で書かれ、RFD0200 の口を前提に書き直す。混ぜる場所を並びの部品にするか NN の `bind` にするか、直近の系列を貯めるバッファを並びの外に置く案と合わせて決める。
+2026-12-04: Montezuma の Trace で、押しっぱなしの FIRE で跳び直せない止まり方を見たことを起点に、画像だけの観測へ行動を入れる 3 案（畳み込みのあとで連結、行動を画像の平面にする、行動で特徴を変調する）を比べ、AI は前者を推した。決めることは、混ぜる場所、持つ行動の数、IQN での位置、RND の入力、設定を書く場所である。
+2026-12-04: 開発者は、範囲を実装と機能の確かめまでとし、実験での確かめをゴールの外にすると述べた。
 
 ### 検証
 

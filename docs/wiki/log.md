@@ -2148,6 +2148,9 @@
 2026-12-02 lint rev:1016c6b424cfa7a48ad700a2402bd8f6b324a9b2 承認された3資料の更新を照合。上位記憶の目標と損失を独立に選ぶ決定を反映 → docs/wiki/concepts/methods/self_imitation.md
 2026-12-02 fix 同じ観測履歴で記憶の行動が分かれる場合の margin 損失について未検証の見立てを追加 → docs/wiki/concepts/methods/self_imitation.md
 2026-12-02 writeback docs/memo/0216_top_episode_sail_form_10rfd.md blob:37980c1f1ec2fcee33b89ec9f0d26c80fb07c9b0 → docs/wiki/summary/rfd/0216_top_episode_sail_form_10rfd_summary.md, docs/wiki/concepts/framework/324_dqn.md（グリルを終えた最終本文と照合した。レビューの直しは受入の確かめ方と移行対象の割り振りで、サマリの中身は変わらない。324_dqn の案 B の再開条件を本文に合わせた）
+2026-12-02 query 昼休みの現状分析（RFD0216 の段 102、SAIL項だけ、9.4M を段 90・48 と比べる） → なし（実験記録は並びがそろってから書く）（判定: 無い。根拠: なし）
+2026-12-02 query 段 102 の SAIL項の効き具合を、実装の前提（足す値の式・比べる Q・物差し）と併せて詳しく → なし（実験記録は並びがそろってから書く）（判定: 答えの種がある。根拠: なし）
+2026-12-02 query 段 102（RFD0216、SAIL項だけ、seed 1）が完走したので分析 → なし（実験記録は並びがそろってから書く）（判定: 無い。根拠: なし）
 2026-12-02 ingest docs/design/200_dqn_agents.jp.md blob:1b647d6ec97277a0c7f51164727f4295ac6e48b9 → docs/wiki/summary/design/200_dqn_agents.jp_summary.md
 2026-12-02 ingest docs/design/README.jp.md blob:bc55d4f8e6b4e8a5fa1ad2b4b19c9fd8cab7bd44 → docs/wiki/summary/design/README.jp_summary.md
 2026-12-02 ingest docs/memo/0215_muzero_audit_fixes_10rfd.md blob:cf6e74c5a2d8e6ad7add85cd8d7c709f7f74f364 implemented:2026-12-02 → docs/wiki/summary/rfd/0215_muzero_audit_fixes_10rfd_summary.md, docs/wiki/concepts/framework/325_muzero.md
@@ -2156,3 +2159,6 @@
 2026-12-02 writeback docs/memo/0217_sail_term_on_all_replay_rows_10rfd.md blob:1d975084cfeccd4ce89ff00495aa92703b983d96 → docs/wiki/summary/rfd/0217_sail_term_on_all_replay_rows_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
 2026-12-02 writeback docs/memo/0217_sail_term_on_all_replay_rows_10rfd.md blob:c43f9e84a18ef74ba5403d2aa09225d4bb742f88 → docs/wiki/summary/rfd/0217_sail_term_on_all_replay_rows_10rfd_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/montezuma_revenge.md, docs/wiki/concepts/framework/324_dqn.md（グリルを終えて暫定の印を外した版。概念のページには、段 102 の結果（§2.2）と、全行に掛ける形を採った旨（§6.1 の D1）を書いた）
 2026-12-02 fix RFD0217 のサマリを、レビューが OK になった最終の本文と照合し、前提の番号の範囲と欠けた前提、残る未決（U19）、設計文書の置き場、U13 の読み方を直した → docs/wiki/summary/rfd/0217_sail_term_on_all_replay_rows_10rfd_summary.md
+2026-12-04 query 深層 RL の記憶は RNN から Transformer へ移ったか、Montezuma の Greedy の止まりに履歴を持つ網と NGU のどちらを先にするか → docs/wiki/concepts/subjects/montezuma_revenge.md（判定: 答えの種がある。根拠: なし）
+2026-12-04 query 開発者: RNN 系は流れとして Transformer へ移っていて、本質的に複雑になるので避けてきた → docs/wiki/concepts/subjects/montezuma_revenge.md（判定: 発言。根拠: なし）
+2026-12-04 ingest docs/memo/0142_agent_prev_action_obs_10rfd.md blob:90bb33fdcf595090de06644c7c7437530647e18f → docs/wiki/summary/rfd/0142_agent_prev_action_obs_10rfd_summary.md（グリルの材料を足した。本文の仕様は変えていない）

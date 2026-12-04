@@ -56,7 +56,7 @@ aliases:
   - tgln
   - "6600"
 description: n-step 10 の IQN＋RND の 30M では、Greedy が部屋 23 の道（6,115〜6,536 点）に乗る Run と骸骨の道などに留まる Run に分かれ、同じ設定でも seed で入れ替わった。全 Run の最高点は 6,600。
-updated: 2026-12-02
+updated: 2026-12-04
 ---
 # Montezuma's Revenge
 
@@ -194,6 +194,13 @@ n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M
   - 条件の違い: vd は割引率を共有し、内的の価値もゲームオーバーで切る形の 1 本（seed 1）で、30M の重みの評価だけで見た。開発者が見たのは n-step 10 の Run の EvalPanel（2026-11-22）で、骸骨のそばで内的報酬が高く、梯子を降りると下がる様子は記録に無い。同じ節の、外的の Q の行動間の差が小さいという見立てとは分けていない。
   - 確かめ方: n-step 10 の 2 本（n10・n10_s2）の重みを Evaluation Trace つきの Greedy で再生し、部屋 2 で骸骨のそばにいる step と梯子を降りた step で、外的と内的の V と内的報酬を並べる。骸骨のそばで内的の V だけが高く、外的の V は梯子の側で高ければ読みと合う（評価だけの新しい Run が要る）。
   - 出どころ: 開発者の発言（2026-11-22）
+
+- Montezuma の Greedy の止まりに履歴を持つ網を足すなら、RNN（LSTM・GRU）より Transformer の形が今の流れに合い、どちらの形でも実装が本質的に複雑になるのではないか。 状態: 未検証
+  - 支える事実: (1) GTrXL は DMLab-30（V-MPO、100 億 step）で人間正規化の平均 117.6 と、LSTM の 99.3 を上回った（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.7）。 (2) Passive T-Maze で、Transformer は記憶長 1500 まで解け、LSTM は 250 で崩れた（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.7）。 (3) replay で学ぶ再帰（R2D2 の型）は、固定長の系列と行動時の隠れ状態を保存し、burn-in で状態の古さを抑える。公開実装には、エピソードの境で隠れ状態を初期化する扱いの誤りの報告がある（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§1.1・§6.4）。
+  - 合わない事実: (1) POPGym（PPO、13 モデル）では GRU が最良で、線形注意は下位、S4D は最下位だった（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§3.2）。 (2) Memory Gym の終わりのない課題では、GRU が Transformer-XL を大差で上回った（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.8）。 (3) Transformer の記憶は長期の credit assignment を改善せず、短期の記憶の課題ではサンプル効率で LSTM に劣った（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.7）。 (4) Atari の価値ベースの系統の NGU・Agent57・MEME は LSTM を使った（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.4）。 (5) 線形の再帰と SSM（S5、Mamba など）は学習を系列方向に並列にした再帰で、RL での評価は割れている（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§3.2・§7）。
+  - 条件の違い: 比べた多くは PPO などの on-policy の学習器か、記憶だけを試す課題である。Atari で LSTM と FF を比べた DRQN と R2D2 は結論が分かれ、学習器・予算・系列の扱いも違う（出典: [rnn_family_rl_survey_2026-12-02.md](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§7）。Montezuma の Greedy の止まり方（押しっぱなしの FIRE、画面に映らない蛇など）は、まとめページの Trace の観察で、実験記録にはまだ無い。
+  - 確かめ方: 先に履歴が要る場面を特定する。直前の行動を観測に入れる部品（[RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)）を入れたあと、Greedy の止まりのうち残る型を Evaluation Trace で数え、残った型が何 step 前の情報を要るかで、窓の長さと形（窓の Transformer、GRU・LSTM、SSM）を比べる（新しい Run が要る）。
+  - 出どころ: 開発者の発言（2026-12-04）。合わない事実と確かめ方は、AI が RNN 系のサーベイから足した。
 
 ## 分かっていないこと
 
