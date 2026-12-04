@@ -7,7 +7,7 @@ aliases:
   - self-imitation learning
   - 自己模倣
 description: 過去に得た高い収益を使う方法には、良い軌跡を再利用できる利点と、偶然の高収益を繰り返し学ぶ偏りがある。
-updated: 2026-12-02
+updated: 2026-12-04
 ---
 # 自己模倣による価値学習
 
@@ -26,7 +26,7 @@ padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上�
 
 - 見積もり（Run では未確認）: RFD0201 の既定（更新のバッチ 256 行のうち 32 行を、上位エピソード記憶から一様に引く）を Montezuma の n-step 10 の構成（replay ratio 4、バッチ 256、Replay 2,097,152 遷移・128 lane）に当てると、Replay の遷移は Replay にいる間に平均 3.5 回（上位エピソード記憶なしなら 4 回）引かれる。上位エピソード記憶を 1 ゲームの平均の長さ（44・45 の 1,077・2,229 step）のエピソード 16 本（約 1.7 万〜3.6 万遷移）とすると、その遷移は Replay の遷移の 8〜17 倍の頻度で引かれ、18M exp step 残れば 1 遷移あたり約 250〜520 回になる。引く件数は、下限の損失が働いているか（G が Q を上回るか）に依らない（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§2.3・§6.1 の D3・D14；[44 の設定](../../../experiments/default-dqn/atari/config/run_20261121-211321_mz_g99ne_n10_rr4_s1.txt)、`DefaultDQNAgent.learner.replay_ratio`・`replay_batch_size`・`replay_capacity`）。
 
-- 上位エピソード記憶の採用を調べる設計では、Atari・DropMerge の終端行と Learner の採用行（ともに VERBOSE）を学習 lane・`episode_count` で照合する。採用行の全体と末尾の報酬和から分かるのはコピーで失った正味の報酬までであり、報酬が出た時刻や部屋は分からない。Breakout と DropMerge の検証では、採用行と終端行をこの組で照合した（出典: [216 上位エピソード記憶と SIL](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」・§5「実装と検証の記録」）。
+- 上位エピソード記憶の採用を調べる設計では、Atari・DropMerge の終端行と Learner の採用行（ともに VERBOSE）を学習 lane・`episode_count` で照合する。採用行の全体と末尾の報酬和から分かるのはコピーで失った正味の報酬までであり、報酬が出た時刻や部屋は分からない。Breakout と DropMerge の検証では、採用行と終端行をこの組で照合した。`tmp_rfd0201_verify1_atari_1`（終端 189 件・採用 33 件）と `tmp_rfd0201_verify1_dropmerge_1`（終端 256 件・採用 10 件）の全 43 件の採用に、同じ Run・lane・番号の終端行がちょうど 1 件あった。DropMerge では、その終端行から局の終了理由・得点・手数を読む（出典: [216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」・§5「実装と検証の記録」。Run: `tmp_rfd0201_verify1_atari_1` / `tmp_rfd0201_verify1_dropmerge_1`）。
 - LunarLander（起伏0.25・`contact_mode=pad`・`landing_detection_mode=contact`、IQN、TempoRL分離×合算、報酬のスケール0.015に固定、Munchausenなし・Double DQN有効、3 seed×2M）では、上位エピソード記憶を使う群のほうが使わない群（`none`）より立ち上がりが早かった。UQE fullのEMA（`21_eval/04_policy_reward_ema`）が180に届いたexp stepは、`lower_bound_td` 0.60〜0.71M、`lower_bound` 0.85〜0.94M、`td` 0.80〜1.05Mで、`none`の1.33〜1.75Mと範囲が重ならない。Munchausenありの`td`も0.93〜0.98Mだった。0.5〜1MのUQE full（`21_eval/02_policy_reward`）は`lower_bound_td` 184.5〜190.3に対し`none`は82.7〜105.6だった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ1・立ち上がりの時期。Run: `run_20261130-023721_silx_lbtd_s1` / `run_20261130-020021_silx_fix_s1`ほか同記録の21本）。
 - 同じ条件の2Mの水準では、上位エピソード記憶を使わない群と範囲が離れたのは一部だった。1.5〜2MのUQE fullは`none` 182.9〜206.4に対し、`lower_bound_td` 208.4〜213.2だけが離れ、`lower_bound` 197.2〜204.3と`td` 205.9〜207.1は重なった。Greedy（`21_eval/09_greedy_reward`）は`none` 183.3〜204.3に対し、`td` 207.9〜216.7だけが離れた（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ2・targetとGreedy）。
 - 同じ条件で、上位エピソード記憶の16本は0.047〜0.147M exp stepで埋まり、2Mまでに168〜241回入れ替わった。1.5〜2Mの行数は1,324〜1,498（1本あたり83〜94行）で、`td`・`lower_bound_td`の評価の局の長さ（81〜97 step）に近く、枠の収益（学習用のスケール後の割引なしの和）の最小と最大は3.585〜3.716に収まった。`16_rank_lost`は全本で0。下限が効いた行の割合（`38_agent_top_episode/03_lb_active`）は1.5〜2Mで`lower_bound` 0.40〜0.49、`lower_bound_td` 0.57〜0.61だった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ6・上位エピソード記憶）。
@@ -82,9 +82,9 @@ padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上�
   - 出どころ: AI（開発者の質問を起点、2026-11-29）
 
 - Montezuma では、上位エピソード記憶の行だけに負を出さない SAIL項を足す既定（`td.mode = sail`）は、下限の損失を掛けた sillb に比べて、部屋 22 で打ち切りまで続く Greedy の割合を大きくは下げないのではないか。 状態: 未検証
-  - 支える事実: SAIL項は `α × clip(max(G, Q⁻(s,a)) − max_j Q⁻(s,j), clip_min, clip_max)` で、`clip_min` の既定は 0、Replay 本体の行の SAIL項は 0 である（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§2・§3）。この既定の式は、SAIL の論文が劣ったと書く素直な移植版と同じになる（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§5）。論文は、素直な移植版（r + α(G − max_b Q⁻)₊）が劣った理由に、古い軌跡の収益が悲観側へずれることを挙げる（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、2.5 SAIL）。下限の損失を burda に足した sillb は、26〜30M の Greedy 64 本のうち 39 本が部屋 22・3,500 点で 27,000 step の打ち切りまで続いた（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 48）。`td.mode = sail` の段 102（seed 1、30M）は、Greedy の打ち切りの割合が 20〜30M に 67% で、下限だけの 3 seed の 99%・44%・80% の幅の中だった。効いた記憶の行の割合は 2M ごとの窓で 0.05〜0.13 だった（出典: [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md)、§2.2）。
+  - 支える事実: SAIL項は `α × clip(max(G, Q⁻(s,a)) − max_j Q⁻(s,j), clip_min, clip_max)` で、`clip_min` の既定は 0、記憶専用の `td.mode = sail` では Replay 本体の行の SAIL項は 0 である（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§2・§3）。この既定の式は、SAIL の論文が劣ったと書く素直な移植版と同じになる（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§5）。論文は、素直な移植版（r + α(G − max_b Q⁻)₊）が劣った理由に、古い軌跡の収益が悲観側へずれることを挙げる（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、2.5 SAIL）。下限の損失を burda に足した sillb は、26〜30M の Greedy 64 本のうち 39 本が部屋 22・3,500 点で 27,000 step の打ち切りまで続いた（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 48）。`td.mode = sail` の段 102（seed 1、30M）は、Greedy の打ち切りの割合が 20〜30M に 67% で、下限だけの 3 seed の 99%・44%・80% の幅の中だった。効いた記憶の行の割合は 2M ごとの窓で 0.05〜0.13 だった（出典: [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md)、§2.2）。
   - 合わない事実: 難探索ゲームでの SAIL の素直な移植版に対する相対改善は、IQN 系で平均 +16.0%・中央値 +22.3% と、DQN 系（+72.2%・+45.2%）より小さい（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、2.8）。Montezuma の Run は IQN である。
-  - 条件の違い: 論文は Replay の全行に掛け、記憶を別に持たない。anet は上位エピソード記憶の行（既定で 1 回の更新の 32 行）だけに掛け、記憶には収益の高いエピソードだけが残る。論文の Montezuma の値は SAIL-IQN 単独と、RND と n-step 3 を足した組の値である。
+  - 条件の違い: 論文は Replay の全行に掛け、記憶を別に持たない。anet は上位エピソード記憶の行（既定で 1 回の更新の 32 行）だけに掛け、記憶には収益の高いエピソードだけが残る。論文の Montezuma の値は SAIL-IQN 単独と、RND と n-step 3 を足した組の値である。anet にも Replay の全行に SAIL項を掛ける設定があり、`td.mode = sail` との併用は構築時に止まる（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§2）。
   - 確かめ方: 同じ構成と seed で、`td.mode = sail` だけの群と下限だけの群の Greedy を、打ち切りの割合と止まった部屋で比べる（[RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md) §7 の物差し）。あわせて記憶の行の `07_sail_active`（G が target の最大外的 Q を上回る割合）を数え、SAIL項が正になった行の割合と打ち切りの割合の変化を並べる。
   - 出どころ: AI、2026-12-02。
 
@@ -96,6 +96,7 @@ padへの接触で着陸とするLunarLanderの3 seed×2Mでは、RFD0201の上�
 
 ## 撤回・更新
 
+- 2026-12-04: 「Replay 本体の行の SAIL項は 0」→「記憶専用の `td.mode = sail` では本体の行の SAIL項は 0。全行の SAIL項を有効にすると、本体の行と `td.mode = plain` の記憶の行に同じ項が掛かる」（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§2）。
 - 2026-12-02: 設定例とログの照合が実装待ちという記述を更新した。設計216には検証で得たログの例と速度の再測定がある（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§5）。
 - 2026-11-29: 「RFD0201 の上位エピソードの記憶は、保存・復元も受け持つ」→「checkpoint には保存しない。延長の Run では空から始まる」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D15）。
 - 2026-11-29: 「順位と割引収益は外的報酬だけで計算し、価値の分解が無効なら構築時に止める」→「内的報酬の無い構成と、価値を分解した構成で使える。内的報酬を足して 1 本の Q で学ぶ構成では構築時に止める」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。

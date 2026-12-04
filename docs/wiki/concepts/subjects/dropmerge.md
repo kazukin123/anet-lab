@@ -7,7 +7,7 @@ aliases:
   - Suika
   - NEET
 description: IQNとQR51の順位はUQE評価とGreedy評価で逆転した。NoisyNetへの探索置換はNEETを抑えたが、batch増加の学習側の上乗せの大部分はノイズ感度の差だった。TempoRLのscratch（分離×合算、1本）はGreedyで無効の対照の下で、新ビルドの対照は旧ビルドより30M以降に低いが、決定的モードでは新旧のexeの学習系列が30Mまで一致した。
-updated: 2026-11-30
+updated: 2026-12-04
 ---
 # DropMerge
 
@@ -83,7 +83,7 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 - `dmfb_47b_scr_ctl`（2026-11-01。DropMerge の TempoRL（scratch 第 1 弾）と、対照の新旧の差の探索履歴）の実効設定では、DropMerge の batch size は 256、replay ratio は 1.0 だった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、メタデータ・参照 Run；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DefaultDQNAgent.learner.replay_batch_size = 256`・`DefaultDQNAgent.learner.replay_ratio = 1.0`）。
 - DropMerge の TempoRL の対照の実効設定では、main_feature の初期値に torch の既定を指定した block も、SN を指定した block も無かった → 詳しくは [重みの初期値](../methods/weight_init.md)（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、参照 Run）。
 
-- RFD0201 は設計段階で、DropMerge の局の得点・手数・終了理由を既存終端行に残し、学習 lane と `episode_count` で Learner の採用行と照合する予定である。両行とも VERBOSE を使う（出典: [上位エピソード記憶と SIL の設計](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」）。
+- 上位エピソード記憶の採用行（Learner の VERBOSE）は、DropMerge の Env の VERBOSE 終端行と学習 lane・`episode_count` で照合でき、局の得点・手数・終了理由は終端行から読む。検証の Run では採用ごとに終端行が対応した → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md)、§4「ログと検証」・§5「実装と検証の記録」）。
 
 ### 外の事例
 
@@ -98,7 +98,7 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 - DropMerge には、RND より SIL（RFD0201 の上位エピソード記憶と下限の損失）のほうが効きそうではないか。 状態: 未検証
   - 支える事実: (1) KFM では内的報酬の割合が大きい群ほど評価の点が低く、割合 0.12 の β 0.03 の群は RND なしの 8 本の範囲の中だった（出典: [kung_fu_master の RND の内的報酬の尺度](../../../experiments/default-dqn/atari/2026-11-11_kfm-rnd-error-scale.md)、現時点のまとめ 2・4）。 (2) RFD0201 の目的は、まれに出た上位のエピソードを Replay の上書きで失わずに学習に使い続けることである（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§1）。DropMerge の 47 系列の評価専用 Run 3 本では、ダブルスイカは 1 局だけだった（出典: [2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、探索ブロック 02 の探索結果）。
   - 合わない事実: 自己模倣の下限の理論は決定的な環境を前提にし、確率的な環境では 1 本の収益で偏りが入るという指摘があり、`dmfb_47b_scr_ctl` の実効設定では落とす位置にノイズ（`DropMergeEnv.drop_noise` 0.01）が入る → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md#見立て)（出典: [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md)、6.1；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DropMergeEnv.drop_noise`）。
-  - 条件の違い: RFD0201 は、内的報酬の無い構成でも上位エピソード記憶を使えると決めたので、SIL だけを RND なしで DropMerge に当てられる。内的報酬を足して 1 本の Q で学ぶ構成では構築時に止まる（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。RFD0201 は未実装である。DropMerge で RND を有効にした Run は `run_20261114-204650_dmfb_50a_rnd_grid`（`run.@rnd`、17.7M で止まった）の 1 本だけで、実験記録は無い。SIL は流していない。
+  - 条件の違い: RFD0201 は、内的報酬の無い構成でも上位エピソード記憶を使えると決めたので、SIL だけを RND なしで DropMerge に当てられる。内的報酬を足して 1 本の Q で学ぶ構成では構築時に止まる（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。RFD0201 は実装済みで、DropMerge では採用行と終端行の照合を検証した（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§5）。DropMerge で RND を有効にした Run は `run_20261114-204650_dmfb_50a_rnd_grid`（`run.@rnd`、17.7M で止まった）の 1 本だけで、実験記録は無い。SIL は流していない。
   - 確かめ方: 対照は流し直さず、同じレシピの既存の対照（`dmfb_21_nzrep`・`dmfb_47d_ctl_old`・`dmfb_47e_ctl_eps1e4`）と、`run.@rnd` と SIL を有効にした構成の Run を並べる。見る値は、Greedy の評価の平均点、NoDropTimeout で終わった局の割合、ダブルスイカの局数（新しい Run が要る）。
   - 出どころ: 開発者の発言（2026-11-29）
 
@@ -111,6 +111,7 @@ TempoRLのscratch（分離×合算、1本）はGreedyの評価で無効の対照
 
 ## 撤回・更新
 
+- 2026-12-04: 「RFD0201 は設計段階で、DropMerge の終端行と Learner の採用行を照合する予定」「RFD0201 は未実装」→「実装済みで、検証の Run では採用ごとに同じ Run・lane・番号の終端行が対応した」（出典: [設計216](../../../design/216_top_episode_memory.jp.md)、§4・§5）。
 - 2026-11-29: 「RFD0201 の暫定の既定は価値の分解が無効だと構築時に止まり、今の形では SIL だけを RND なしで DropMerge に当てられない」→「内的報酬の無い構成でも使えると決めたので、SIL だけを RND なしで当てられる」（出典: [上位エピソード記憶と SIL の RFD](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6.1 の D13）。
 - 2026-10-01: IQNがQR51より劣るという一般化 → UQEとGreedyで比較結果が異なり、評価方策との相互作用があった（出典: [Atariフィードバック](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、現時点のまとめ2）。
 - 2026-10-19: 成熟checkpointのB512/RR2の大幅優位 → 後続の長期比較で初期判断を弱めた（出典: [長期batch/replay](../../../experiments/default-dqn/dropmerge/2026-07-27_longrun-batch-replay.md)、現時点のまとめ11）。

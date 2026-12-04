@@ -2152,6 +2152,7 @@
 2026-12-02 query 段 102 の SAIL項の効き具合を、実装の前提（足す値の式・比べる Q・物差し）と併せて詳しく → なし（実験記録は並びがそろってから書く）（判定: 答えの種がある。根拠: なし）
 2026-12-02 query 段 102（RFD0216、SAIL項だけ、seed 1）が完走したので分析 → なし（実験記録は並びがそろってから書く）（判定: 無い。根拠: なし）
 2026-12-02 ingest docs/design/200_dqn_agents.jp.md blob:1b647d6ec97277a0c7f51164727f4295ac6e48b9 → docs/wiki/summary/design/200_dqn_agents.jp_summary.md
+2026-12-02 ingest docs/design/216_top_episode_memory.jp.md blob:22b1d64f2e2bf2f192b733eb485c85c76ca843a8 → docs/wiki/summary/design/216_top_episode_memory.jp_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/methods/munchausen.md（作業ツリーの版を照合した。関連の題と、下限と Munchausen を組めない制約の記述を改めた）
 2026-12-02 ingest docs/design/README.jp.md blob:bc55d4f8e6b4e8a5fa1ad2b4b19c9fd8cab7bd44 → docs/wiki/summary/design/README.jp_summary.md
 2026-12-02 ingest docs/memo/0215_muzero_audit_fixes_10rfd.md blob:cf6e74c5a2d8e6ad7add85cd8d7c709f7f74f364 implemented:2026-12-02 → docs/wiki/summary/rfd/0215_muzero_audit_fixes_10rfd_summary.md, docs/wiki/concepts/framework/325_muzero.md
 2026-12-02 ingest docs/memo/0216_top_episode_sail_form_10rfd.md blob:37980c1f1ec2fcee33b89ec9f0d26c80fb07c9b0 implemented:2026-12-02 → docs/wiki/summary/rfd/0216_top_episode_sail_form_10rfd_summary.md, docs/wiki/concepts/framework/321_agent_core.md, docs/wiki/concepts/framework/324_dqn.md（サマリは前の writeback と同じ blob で、中身は変わらない）
@@ -2172,3 +2173,4 @@
 2026-12-04 ingest docs/memo/0142_agent_prev_action_obs_10rfd.md blob:90bb33fdcf595090de06644c7c7437530647e18f → docs/wiki/summary/rfd/0142_agent_prev_action_obs_10rfd_summary.md（グリルの材料を足した。本文の仕様は変えていない）
 2026-12-04 query BF16中心の実験で RTX 3090 にどんな優位性が残るか → reports/notes/rl_experiment_gpu_rental.md（判定: 答えの種がある。根拠: なし）
 2026-12-04 ingest reports/notes/rl_experiment_gpu_rental.md blob:2dc443d3c3242535ba48b018e02a4a79dfd699da → docs/wiki/summary/reports/notes/rl_experiment_gpu_rental_summary.md, docs/wiki/concepts/apps/110_runner_app.md
+2026-12-04 ingest docs/design/216_top_episode_memory.jp.md blob:24dac6281683616f7881b39a8a0f7471e5d94c76 → docs/wiki/summary/design/216_top_episode_memory.jp_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/dropmerge.md（コミット済みの版で取り込み直した。12/02 の取り込みはコミット前の版で、全行の SAIL項の 2 行が無かった。DropMerge の照合が予定・未実装という古い記述を直した）
