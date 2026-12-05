@@ -92,6 +92,12 @@ TEST_CASE("Atari RAM catalog records reads for every game without creating an En
 // 検証対象の振る舞いは公開APIで読み、friendはALEの初期条件設定に限定する。
 class anet::rl::env::AtariEnvTestAccess {
 public:
+    void SetBreakoutScore(AtariEnv& env) const
+    {
+        // FIRE 前に得点を変え、次の ALE フレームで生の報酬として読ませる。
+        env.ale_->setRAM(77, 0x42);
+    }
+
     void PrepareLifeLossNoopCompletion(AtariEnv& env) const
     {
         const auto actions = env.ale_->getMinimalActionSet();
@@ -107,6 +113,11 @@ public:
 };
 
 constexpr char kAtariFrameFixture[] = "src/core/base/testdata/rfd0099/frames_210x160.u8";
+constexpr char kRamMetricKey[] = "ram_metric";
+constexpr char kGameScoreKey[] = "game_score";
+constexpr char kGameStepsKey[] = "game_steps";
+constexpr char kLastRewardStepsKey[] = "last_reward_steps";
+constexpr char kSinceRewardStepsKey[] = "since_reward_steps";
 
 namespace {
 
@@ -583,11 +594,13 @@ TEST_CASE("AtariEnv exposes Pong spec and reset observation through the public E
     CHECK_NOTHROW(spec.state_spec.AssertObservation(step->next_state.obs, false));
     const auto aux = step->GetAuxData();
     REQUIRE(aux.contains("game_score"));
-    REQUIRE(aux.contains("game_len"));
+    REQUIRE(aux.contains(kGameStepsKey));
     REQUIRE(aux.contains("game_frames"));
     REQUIRE(aux.contains("lives"));
+    CHECK_FALSE(aux.contains(kRamMetricKey));
+    CHECK(spec.aux_spec.empty());
     CHECK(aux.at("game_score").dtype() == torch::kFloat32);
-    CHECK(aux.at("game_len").dtype() == torch::kInt64);
+    CHECK(aux.at(kGameStepsKey).dtype() == torch::kInt64);
     CHECK(aux.at("game_frames").dtype() == torch::kInt64);
     CHECK(aux.at("lives").dtype() == torch::kInt64);
     CHECK(env->GetScalar("lives").has_value());
@@ -617,22 +630,29 @@ TEST_CASE("AtariEnv reports a configured RAM metric at game completion", "[atari
     REQUIRE(effective.has_value());
     CHECK(effective->Get("AtariEnv.ram_metric.[pong].[score_high]") == "0x8D max_seen");
     CHECK(effective->Get("AtariEnv.ram_metric.[pong].metrics") == "1:score_high");
+    const auto spec = env->GetSpec();
+    const auto& ram_spec = spec.aux_spec.at(kRamMetricKey);
+    CHECK(ram_spec.labels == std::vector<std::string>{"score_high"});
+    CHECK(ram_spec.shape == std::vector<int64_t>{1});
+    CHECK(ram_spec.dtype == torch::kFloat32);
 
     const auto reset = env->Reset();
-    REQUIRE(reset->GetAuxData().contains("ram_metric.score_high"));
-    CHECK(reset->GetAuxData().at("ram_metric.score_high").dtype() == torch::kInt64);
+    REQUIRE(reset->GetAuxData().contains(kRamMetricKey));
+    CHECK(reset->GetAuxData().at(kRamMetricKey).dtype() == torch::kFloat32);
+    CHECK(reset->GetAuxData().at(kRamMetricKey).sizes() == torch::IntArrayRef({1}));
+    CHECK_FALSE(reset->GetAuxData().contains("ram_metric.score_high"));
     CHECK_FALSE(env->GetScalar("ram_metric.[1]").has_value());
 
     const auto pending = env->Step(0);
     CHECK_FALSE(pending->next_state.truncated);
-    CHECK(pending->GetScalar("ram_metric.[1]") ==
-        static_cast<float>(pending->GetAuxData().at("ram_metric.score_high").item<int64_t>()));
+    CHECK(pending->GetScalar("ram_metric.[1]") == pending->GetAuxData().at(kRamMetricKey).item<float>());
+    CHECK_FALSE(pending->GetScalar(kRamMetricKey).has_value());
 
     const auto completed = env->Step(0);
     REQUIRE(completed->next_state.truncated);
-    REQUIRE(completed->GetAuxData().contains("ram_metric.score_high"));
+    REQUIRE(completed->GetAuxData().contains(kRamMetricKey));
     CHECK(*completed->GetScalar("ram_metric.[1]") ==
-        static_cast<float>(completed->GetAuxData().at("ram_metric.score_high").item<int64_t>()));
+        completed->GetAuxData().at(kRamMetricKey).item<float>());
 }
 
 constexpr char kAtariTestGame[] = "pong";
@@ -741,7 +761,124 @@ TEST_CASE("RAM reducer masks preserve accepted spellings and diagnose invalid va
     data.Set(key, "0xC1 unknown");
     CHECK_THROWS_WITH(anet::rl::env::AtariEnvConfig(data), Catch::Matchers::ContainsSubstring(
         key + " has invalid reducer 'unknown' in '0xC1 unknown'; expected max_seen, min_seen, "
-        "distinct_seen, inc_count, dec_count, reach_count:N, bit_rise_count:MASK, or bit_fall_count:MASK."));
+        "distinct_seen, inc_count, dec_count, reach_count:N, bit_rise_count:MASK, bit_fall_count:MASK, "
+        "last_seen, stay_steps:N, first_seen_steps:N, or change_count:A:B."));
+}
+
+TEST_CASE("RAM declarations diagnose the first invalid part before loading ROM", "[atari][ram_metric][config][rfd0220]")
+{
+    anet::test::LogCaptureGuard logs;
+    anet::ConfigData data;
+    const std::string key = "AtariEnv.ram_metric.[pong].[test]";
+    data.Set("AtariEnv.game", kAtariTestGame);
+    data.Set("AtariEnv.rom_dir", "missing-rfd0220-rom-directory");
+    data.Set("AtariEnv.ram_metric.[pong].metrics", "1:test");
+    const anet::rl::env::AtariEnvFactory factory;
+    const auto check = [&](const std::string& raw, const std::string& detail) {
+        CAPTURE(raw);
+        data.Set(key, raw);
+        CHECK_THROWS_WITH(factory.ValidateConfig(data, anet::rl::RunMode::Train, "AtariEnv"),
+            Catch::Matchers::ContainsSubstring(key + detail));
+    };
+    for (const std::string raw : {"", "0x83 last_seen extra", "83 last_seen",
+            "0x83 stay_steps:1 unless 0x83 == 1"}) {
+        check(raw, " must be '<0x80..0xFF> <reducer>' or "
+            "'<0x80..0xFF> <reducer> when <0x80..0xFF> <op> <0..255>', but was '" + raw + "'.");
+    }
+    check("0x7F last_seen", " has invalid address '0x7F' in '0x7F last_seen'; expected 0x80..0xFF.");
+    constexpr char choices[] = "max_seen, min_seen, distinct_seen, inc_count, dec_count, reach_count:N, "
+        "bit_rise_count:MASK, bit_fall_count:MASK, last_seen, stay_steps:N, first_seen_steps:N, or change_count:A:B.";
+    for (const std::string reducer : {"unknown", "stay_steps", "first_seen_steps", "change_count", "last_seen:3"}) {
+        check("0x83 " + reducer, " has invalid reducer '" + reducer + "' in '0x83 " + reducer + "'; expected " + choices);
+    }
+    for (const auto& [reducer, name] : {std::pair{"stay_steps:", "stay_steps"},
+            {"stay_steps:256", "stay_steps"}, {"first_seen_steps:x", "first_seen_steps"}, {"reach_count:256", "reach_count"}}) {
+        const std::string raw = std::string("0x83 ") + reducer;
+        check(raw, std::string(" has invalid reducer '") + reducer + "' in '" + raw
+            + "'; expected " + name + ":N with N in 0..255.");
+    }
+    for (const std::string reducer : {"change_count:21", "change_count:1:2:3", "change_count:21:256", "change_count:22:22"}) {
+        const auto raw = "0x83 " + reducer;
+        check(raw, " has invalid reducer '" + reducer + "' in '" + raw
+            + "'; expected change_count:A:B with A and B in 0..255 and A != B.");
+    }
+    for (const std::string reducer : {"max_seen", "min_seen", "distinct_seen", "last_seen", "first_seen_steps:1"}) {
+        const auto raw = "0x83 " + reducer + " when 0x83 == 1";
+        check(raw, " has condition on reducer '" + reducer + "' in '" + raw
+            + "'; expected a counting reducer: inc_count, dec_count, reach_count:N, bit_rise_count:MASK, "
+              "bit_fall_count:MASK, stay_steps:N, or change_count:A:B.");
+    }
+    check("0x83 dec_count when 0x7F == 1",
+        " has invalid condition address '0x7F' in '0x83 dec_count when 0x7F == 1'; expected 0x80..0xFF.");
+    check("0x83 dec_count when 0x83 = 1",
+        " has invalid condition operator '=' in '0x83 dec_count when 0x83 = 1'; expected ==, !=, <, <=, >, or >=.");
+    check("0x83 dec_count when 0x83 == 256",
+        " has invalid condition value '256' in '0x83 dec_count when 0x83 == 256'; expected 0..255.");
+    for (const std::string raw : {"0x83 last_seen", "0x83 stay_steps:22", "0x83 first_seen_steps:0",
+            "0x83 change_count:21:22", "0xBA dec_count when 0x83 == 22",
+            "0x83 reach_count:22 when 0xAA < 80", "0x83 stay_steps:2 when 0xC1 != 0",
+            "0x83 change_count:21:22 when 0xBA >= 1", "0x83 inc_count when 0x83 > 0",
+            "0x83 dec_count when 0x83 <= 255"}) {
+        CAPTURE(raw);
+        data.Set(key, raw);
+        CHECK_NOTHROW(factory.ValidateConfig(data, anet::rl::RunMode::Train, "AtariEnv"));
+    }
+}
+
+TEST_CASE("RAM first sightings and transitions keep their frame timing", "[atari][ram_metric][rfd0220]")
+{
+    using anet::rl::env::RamMetricDefinition;
+    using anet::rl::env::RamMetricReducer;
+    using anet::rl::env::RamMetricState;
+    RamMetricState last{.definition = RamMetricDefinition{.reducer = RamMetricReducer::LastSeen}};
+    last.Begin(5);
+    CHECK(last.Value() == 5);
+    last.Observe(5);
+    last.Observe(7);
+    last.Observe(3);
+    CHECK(last.Value() == 3);
+
+    RamMetricState stay1{.definition = RamMetricDefinition{.reducer = RamMetricReducer::StaySteps, .target = 1}};
+    RamMetricState stay2{.definition = RamMetricDefinition{.reducer = RamMetricReducer::StaySteps, .target = 2}};
+    stay1.Begin(1);
+    stay2.Begin(1);
+    for (const uint8_t value : {1, 2, 2, 1}) {
+        stay1.Observe(value, 1);
+        stay2.Observe(value, 1);
+    }
+    stay1.ObserveStepEnd(1, true);
+    stay2.ObserveStepEnd(1, true);
+    CHECK(stay1.Value() == 1);
+    CHECK(stay2.Value() == 0);
+
+    RamMetricState first{.definition = RamMetricDefinition{.reducer = RamMetricReducer::FirstSeenSteps, .target = 2}};
+    first.Begin(1);
+    CHECK_FALSE(first.HasValue());
+    first.Observe(2, 3);
+    first.Observe(1, 4);
+    first.Observe(2, 5);
+    CHECK(first.Value() == 3);
+    first.Begin(1);
+    // Step 3 の窓を出た後の補助フレームにも、終えた Step の数を渡す。
+    first.Observe(1, 3);
+    first.Observe(2, 3);
+    CHECK(first.Value() == 3);
+
+    RamMetricState to22{.definition = RamMetricDefinition{.reducer = RamMetricReducer::ChangeCount, .target = 22, .from = 21}};
+    RamMetricState to21{.definition = RamMetricDefinition{.reducer = RamMetricReducer::ChangeCount, .target = 21, .from = 22}};
+    to22.Begin(21);
+    to21.Begin(21);
+    for (const auto& [value, step] : {std::pair{21, 1}, {22, 2}, {22, 2}, {21, 2}, {22, 3}}) {
+        to22.Observe(static_cast<uint8_t>(value), step);
+        to21.Observe(static_cast<uint8_t>(value), step);
+    }
+    CHECK(to22.Value() == 2);
+    CHECK(to21.Value() == 1);
+    to22.Begin(22);
+    CHECK(to22.Value() == 0);
+    to22.Observe(21, 1, false);
+    to22.Observe(22, 1, true);
+    CHECK(to22.Value() == 1);
 }
 
 TEST_CASE("RAM metric reducers distinguish the initial value from transitions", "[atari][ram_metric]")
@@ -919,7 +1056,7 @@ TEST_CASE("AtariEnv distinguishes absent RAM numbers from malformed scalar keys"
     for (const std::string key : {"ram_metric.[]", "ram_metric.[0]", "ram_metric.[-1]",
             "ram_metric.[1x]", "ram_metric.[+1]", "ram_metric.[999999999999999999999]"}) {
         INFO(key);
-        CHECK_THROWS_WITH(step->GetScalar(key), Catch::Matchers::ContainsSubstring("ram_metric"));
+        CHECK_THROWS_WITH(step->GetScalar(key), Catch::Matchers::ContainsSubstring(kRamMetricKey));
     }
 }
 
@@ -936,12 +1073,23 @@ TEST_CASE("AtariEnv appends numbered RAM values to the game completion log", "[a
     data.Set("AtariEnv.max_episode_frames", 1);
     data.Set("AtariEnv.ram_metric.[pong].[later]", "0x8E max_seen");
     data.Set("AtariEnv.ram_metric.[pong].[first]", "0x8D max_seen");
-    data.Set("AtariEnv.ram_metric.[pong].metrics", "3:later 1:first");
+    data.Set("AtariEnv.ram_metric.[pong].[zero_count]", "0x8D inc_count");
+    data.Set("AtariEnv.ram_metric.[pong].[missing]", "0x8D first_seen_steps:255");
+    data.Set("AtariEnv.ram_metric.[pong].metrics", "3:later 1:first 4:zero_count 2:missing");
     anet::test::LogCaptureGuard logs(wxLOG_Info);
     anet::rl::env::AtariEnvFactory factory;
     const auto env = factory.CreateSingleEnv(data, torch::Device(torch::kCPU), "ram-log", 123);
     const auto step = env->Step(0);
     REQUIRE(step->next_state.truncated);
+    const auto spec = env->GetSpec();
+    CHECK(spec.aux_spec.at(kRamMetricKey).labels == std::vector<std::string>{"first", "missing", "later", "zero_count"});
+    const auto ram = step->GetAuxData().at(kRamMetricKey);
+    REQUIRE(ram.numel() == 4);
+    CHECK(ram[0].item<float>() == 0.0f);
+    CHECK(std::isnan(ram[1].item<float>()));
+    CHECK(ram[2].item<float>() == 0.0f);
+    CHECK(std::isnan(ram[3].item<float>()));
+    CHECK(step->GetScalar("ram_metric.[4]") == 0.0f);
     logs.Flush();
     const auto suffix = " ram_metric: first="
         + std::to_string(static_cast<int64_t>(*step->GetScalar("ram_metric.[1]")))
@@ -1005,7 +1153,152 @@ TEST_CASE("AtariEnv counts RAM transitions inside one frame skip window", "[atar
     const auto step = env->Step(0);
     REQUIRE(step->next_state.done);
     CHECK(*step->GetScalar("ram_metric.[1]") == 21.0f);
-    CHECK(step->GetAuxData().at("ram_metric.cpu_points").item<int64_t>() == 21);
+    CHECK(step->GetAuxData().at(kRamMetricKey).item<float>() == 21.0f);
+}
+
+TEST_CASE("AtariEnv returns the latest RAM score from the configured number", "[atari][rom][ram_metric][rfd0220]")
+{
+    const auto rom = FindRom("pong");
+    if (!rom) {
+        SKIP("pong.bin is unavailable; set ATARI_ROM_DIR to run ROM-dependent tests.");
+    }
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", "pong");
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.frame_skip", 100000);
+    data.Set("AtariEnv.repeat_action_probability", 0.0f);
+    data.Set("AtariEnv.ram_metric.[pong].[cpu_points]", "0x8D last_seen");
+    data.Set("AtariEnv.ram_metric.[pong].metrics", "1:cpu_points");
+    anet::rl::env::AtariEnvFactory factory;
+    const auto env = factory.CreateSingleEnv(data, torch::Device(torch::kCPU), "ram-last-score", 1357);
+    CHECK(env->Reset()->GetAuxData().at(kRamMetricKey).item<float>() == 0.0f);
+    const auto step = env->Step(0);
+    REQUIRE(step->next_state.done);
+    CHECK(step->GetScalar("ram_metric.[1]") == 21.0f);
+}
+
+TEST_CASE("AtariEnv counts only the last frame of a step for RAM stays", "[atari][rom][ram_metric][rfd0220]")
+{
+    const auto rom = FindRom("pong");
+    if (!rom) {
+        SKIP("pong.bin is unavailable; set ATARI_ROM_DIR to run ROM-dependent tests.");
+    }
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", "pong");
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.frame_skip", 100000);
+    data.Set("AtariEnv.repeat_action_probability", 0.0f);
+    data.Set("AtariEnv.ram_metric.[pong].[initial]", "0x8D stay_steps:0");
+    data.Set("AtariEnv.ram_metric.[pong].[final]", "0x8D stay_steps:21");
+    data.Set("AtariEnv.ram_metric.[pong].metrics", "1:initial 2:final");
+    anet::rl::env::AtariEnvFactory factory;
+    const auto env = factory.CreateSingleEnv(data, torch::Device(torch::kCPU), "ram-stay-score", 1357);
+    const auto step = env->Step(0);
+    REQUIRE(step->next_state.done);
+    CHECK(step->GetScalar("ram_metric.[1]") == 0.0f);
+    CHECK(step->GetScalar("ram_metric.[2]") == 1.0f);
+}
+
+TEST_CASE("AtariEnv reports initial, reached, and missing first RAM steps", "[atari][rom][ram_metric][rfd0220]")
+{
+    const auto rom = FindRom("pong");
+    if (!rom) {
+        SKIP("pong.bin is unavailable; set ATARI_ROM_DIR to run ROM-dependent tests.");
+    }
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", "pong");
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.frame_skip", 100000);
+    data.Set("AtariEnv.repeat_action_probability", 0.0f);
+    data.Set("AtariEnv.ram_metric.[pong].[initial]", "0x8D first_seen_steps:0");
+    data.Set("AtariEnv.ram_metric.[pong].[reached]", "0x8D first_seen_steps:1");
+    data.Set("AtariEnv.ram_metric.[pong].[missing]", "0x8D first_seen_steps:255");
+    data.Set("AtariEnv.ram_metric.[pong].metrics", "1:initial 2:reached 3:missing");
+    anet::rl::env::AtariEnvFactory factory;
+    const auto env = factory.CreateSingleEnv(data, torch::Device(torch::kCPU), "ram-first-score", 1357);
+    const auto step = env->Step(0);
+    REQUIRE(step->next_state.done);
+    CHECK(step->GetScalar("ram_metric.[1]") == 0.0f);
+    CHECK(step->GetScalar("ram_metric.[2]") == 1.0f);
+    REQUIRE(step->GetScalar("ram_metric.[3]").has_value());
+    CHECK(std::isnan(*step->GetScalar("ram_metric.[3]")));
+}
+
+TEST_CASE("AtariEnv applies RAM conditions on the frame that is counted", "[atari][rom][ram_metric][rfd0220]")
+{
+    const auto rom = FindRom("pong");
+    if (!rom) {
+        SKIP("pong.bin is unavailable; set ATARI_ROM_DIR to run ROM-dependent tests.");
+    }
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", "pong");
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.frame_skip", 100000);
+    data.Set("AtariEnv.repeat_action_probability", 0.0f);
+    data.Set("AtariEnv.ram_metric.[pong].[scored]", "0x8D change_count:0:1 when 0x8D == 1");
+    data.Set("AtariEnv.ram_metric.[pong].[excluded]", "0x8D change_count:0:1 when 0x8D != 1");
+    data.Set("AtariEnv.ram_metric.[pong].[stay]", "0x8D stay_steps:21 when 0x8D >= 21");
+    data.Set("AtariEnv.ram_metric.[pong].[not_stay]", "0x8D stay_steps:21 when 0x8D < 21");
+    data.Set("AtariEnv.ram_metric.[pong].[room_now]", "0x83 last_seen");
+    data.Set("AtariEnv.ram_metric.[pong].[room_stay]", "0x83 stay_steps:22");
+    data.Set("AtariEnv.ram_metric.[pong].[room_first]", "0x83 first_seen_steps:0");
+    data.Set("AtariEnv.ram_metric.[pong].[room_enter]", "0x83 change_count:21:22");
+    data.Set("AtariEnv.ram_metric.[pong].[room_loss]", "0xBA dec_count when 0x83 == 22");
+    data.Set("AtariEnv.ram_metric.[pong].[reach_left]", "0x83 reach_count:22 when 0xAA < 80");
+    data.Set("AtariEnv.ram_metric.[pong].[stay_carrying]", "0x83 stay_steps:2 when 0xC1 != 0");
+    data.Set("AtariEnv.ram_metric.[pong].[enter_alive]", "0x83 change_count:21:22 when 0xBA >= 1");
+    data.Set("AtariEnv.ram_metric.[pong].metrics",
+        "1:scored 2:excluded 3:stay 4:not_stay 5:room_now 6:room_stay 7:room_first 8:room_enter "
+        "9:room_loss 10:reach_left 11:stay_carrying 12:enter_alive");
+    anet::rl::env::AtariEnvFactory factory;
+    const auto env = factory.CreateSingleEnv(data, torch::Device(torch::kCPU), "ram-condition-score", 1357);
+    CHECK(env->GetSpec().aux_spec.at(kRamMetricKey).shape == std::vector<int64_t>{12});
+    const auto step = env->Step(0);
+    REQUIRE(step->next_state.done);
+    CHECK(step->GetScalar("ram_metric.[1]") == 1.0f);
+    CHECK(step->GetScalar("ram_metric.[2]") == 0.0f);
+    CHECK(step->GetScalar("ram_metric.[3]") == 1.0f);
+    CHECK(step->GetScalar("ram_metric.[4]") == 0.0f);
+}
+
+TEST_CASE("AtariEnv records the game step of the last raw reward", "[atari][rom][rfd0220]")
+{
+    const auto rom = FindRom("pong");
+    if (!rom) {
+        SKIP("pong.bin is unavailable; set ATARI_ROM_DIR to run ROM-dependent tests.");
+    }
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", "pong");
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.repeat_action_probability", 0.0f);
+    data.Set("AtariEnv.frame_skip", 1);
+    data.Set("AtariEnv.ram_metric.[pong].[first_point]", "0x8D first_seen_steps:1");
+    data.Set("AtariEnv.ram_metric.[pong].[point_transition]", "0x8D change_count:0:1");
+    data.Set("AtariEnv.ram_metric.[pong].metrics", "1:first_point 2:point_transition");
+    anet::rl::env::AtariEnvFactory factory;
+    const auto env = factory.CreateSingleEnv(data, torch::Device(torch::kCPU), "ram-reward-step", 1357);
+    int64_t last_reward = 0;
+    bool observed_reward = false;
+    for (int64_t number = 1; number <= 1000; ++number) {
+        const auto step = env->Step(0);
+        if (step->reward != 0.0f) last_reward = number;
+        REQUIRE(step->GetScalar(kGameStepsKey) == number);
+        REQUIRE(step->GetScalar(kLastRewardStepsKey) == last_reward);
+        REQUIRE(step->GetScalar(kSinceRewardStepsKey) == number - last_reward);
+        if (last_reward > 0) {
+            CHECK(step->GetScalar("ram_metric.[1]") == last_reward);
+            CHECK(step->GetScalar("ram_metric.[2]") == 1.0f);
+        }
+        if (last_reward > 0 && number > last_reward) {
+            observed_reward = true;
+            break;
+        }
+    }
+    CHECK(observed_reward);
+    env->Reset();
+    const auto first = env->Step(0);
+    CHECK(first->GetScalar(kLastRewardStepsKey) == 0.0f);
+    CHECK(first->GetScalar(kSinceRewardStepsKey) == 1.0f);
 }
 
 TEST_CASE("AtariEnv keeps RAM counts through life-loss reset and clears them on hard reset", "[atari][rom][ram_metric]")
@@ -1032,13 +1325,16 @@ TEST_CASE("AtariEnv keeps RAM counts through life-loss reset and clears them on 
     const auto life_done = env->Step(0);
     REQUIRE(life_done->next_state.done);
     CHECK(std::isnan(*life_done->GetScalar("ram_metric.[1]")));
-    const int64_t before = life_done->GetAuxData().at("ram_metric.life_loss").item<int64_t>();
+    CHECK(std::isnan(*life_done->GetScalar(kGameStepsKey)));
+    CHECK(std::isnan(*life_done->GetScalar(kLastRewardStepsKey)));
+    CHECK(std::isnan(*life_done->GetScalar(kSinceRewardStepsKey)));
+    const float before = life_done->GetAuxData().at(kRamMetricKey).item<float>();
     CHECK(before >= 1);
 
     const auto soft_reset = env->Reset();
-    CHECK(soft_reset->GetAuxData().at("ram_metric.life_loss").item<int64_t>() == before);
+    CHECK(soft_reset->GetAuxData().at(kRamMetricKey).item<float>() == before);
     const auto hard_reset = env->Reset();
-    CHECK(hard_reset->GetAuxData().at("ram_metric.life_loss").item<int64_t>() == 0);
+    CHECK(std::isnan(hard_reset->GetAuxData().at(kRamMetricKey).item<float>()));
 }
 
 TEST_CASE("AtariEnv full action space exposes all 18 player-A actions", "[atari][rom][actions]")
@@ -1237,7 +1533,7 @@ TEST_CASE("AtariEnv reports an ALE-frame limit as truncation with completion met
     REQUIRE(step->GetScalar("game_frames").has_value());
     CHECK(*step->GetScalar("game_frames") >= 1.0f);
     CHECK(std::isfinite(*step->GetScalar("game_score")));
-    CHECK(*step->GetScalar("game_len") == 2.0f);
+    CHECK(*step->GetScalar(kGameStepsKey) == 2.0f);
 
     env->Reset();
     CHECK_FALSE(env->GetScalar("game_score").has_value());
@@ -1289,9 +1585,11 @@ TEST_CASE("AtariEnv logs one verbose line per completed game with the completion
     const auto completion_line = [](const std::string& name, const std::string& head, const auto& result) {
         return name + ": " + head
             + " game_score=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_score")))
-            + " game_len=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_len")))
+            + " game_steps=" + std::to_string(static_cast<int64_t>(*result->GetScalar(kGameStepsKey)))
             + " game_frames=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_frames")))
-            + " episode_count=1";
+            + " episode_count=1 last_reward_steps="
+            + std::to_string(static_cast<int64_t>(*result->GetScalar(kLastRewardStepsKey)))
+            + " since_reward_steps=" + std::to_string(static_cast<int64_t>(*result->GetScalar(kSinceRewardStepsKey)));
     };
 
     truncated->Reset();
@@ -1299,6 +1597,8 @@ TEST_CASE("AtariEnv logs one verbose line per completed game with the completion
     CHECK(game_lines("atari-log-truncated").empty());
     const auto truncated_step = truncated->Step(0);
     REQUIRE(truncated_step->next_state.truncated);
+    CHECK(truncated_step->GetScalar(kLastRewardStepsKey) == 0.0f);
+    CHECK(truncated_step->GetScalar(kSinceRewardStepsKey) == 2.0f);
     const std::vector<std::string> expected_truncated{
         completion_line("atari-log-truncated", "Game truncated by max_episode_frames.", truncated_step) };
     CHECK(game_lines("atari-log-truncated") == expected_truncated);
@@ -1311,6 +1611,9 @@ TEST_CASE("AtariEnv logs one verbose line per completed game with the completion
     const auto game_over_step = game_over->Step(0);
     REQUIRE(game_over_step->next_state.done);
     REQUIRE_FALSE(game_over_step->next_state.truncated);
+    REQUIRE(game_over_step->reward != 0.0f);
+    CHECK(game_over_step->GetScalar(kLastRewardStepsKey) == 1.0f);
+    CHECK(game_over_step->GetScalar(kSinceRewardStepsKey) == 0.0f);
     CHECK(game_lines("atari-log-game-over") == std::vector<std::string>{
         completion_line("atari-log-game-over", "Game over.", game_over_step) });
 }
@@ -1616,11 +1919,8 @@ TEST_CASE("AtariEnv soft reset applies the fire sequence only when fire_reset is
         config_data.Set("AtariEnv.screen_size", 1);
         config_data.Set("AtariEnv.max_pool", false);
         config_data.Set("AtariEnv.retain_rgb_frame", false);
-        anet::rl::env::AtariEnvFactory factory;
-        return factory.CreateSingleEnv(
-            config_data, torch::Device(torch::kCPU),
-            fire_reset ? "atari-soft-fire-on" : "atari-soft-fire-off", 2468,
-            anet::rl::RunMode::Train);
+        return std::make_shared<anet::rl::env::AtariEnv>(anet::rl::env::AtariEnvConfig(config_data),
+            torch::Device(torch::kCPU), fire_reset ? "atari-soft-fire-on" : "atari-soft-fire-off", 2468);
     };
 
     for (const bool fire_reset : { false, true }) {
@@ -1635,10 +1935,21 @@ TEST_CASE("AtariEnv soft reset applies the fire sequence only when fire_reset is
 
             observed = true;
             const auto before = AuxInt64(step, "game_frames");
+            if (fire_reset) {
+                REQUIRE(AuxFloat(step, kGameScoreKey) == 0.0f);
+                anet::rl::env::AtariEnvTestAccess{}.SetBreakoutScore(*env);
+            }
             const auto reset_aux = env->Reset()->GetAuxData();
             const auto after = reset_aux.at("game_frames").item<int64_t>();
             INFO("fire_reset=" << fire_reset);
             CHECK(after == before + (fire_reset ? 3 : 1));
+            if (fire_reset) {
+                CHECK(reset_aux.at(kGameScoreKey).item<float>() == 42.0f);
+                const auto next = env->Step(0);
+                REQUIRE(next->reward == 0.0f);
+                CHECK(next->GetScalar(kLastRewardStepsKey) == window + 1);
+                CHECK(next->GetScalar(kSinceRewardStepsKey) == 1.0f);
+            }
         }
         REQUIRE(observed);
     }
@@ -1677,6 +1988,15 @@ TEST_CASE("Atari life-loss NOOP result retains final game values after automatic
     data.Set("AtariEnv.fire_reset", false);
     data.Set("AtariEnv.episodic_life", true);
     data.Set("AtariEnv.max_episode_frames", 0);
+    // Step の最後は 0xC7=2・0x87=47、補助 NOOP の後は 0xC7=1・0x87=48。
+    data.Set("AtariEnv.ram_metric.[asterix].[stay_step]", "0xC7 stay_steps:2 when 0x87 == 47");
+    data.Set("AtariEnv.ram_metric.[asterix].[stay_noop]", "0xC7 stay_steps:1 when 0x87 == 48");
+    data.Set("AtariEnv.ram_metric.[asterix].[first_noop]", "0xC7 first_seen_steps:1");
+    data.Set("AtariEnv.ram_metric.[asterix].[last]", "0xC7 last_seen");
+    data.Set("AtariEnv.ram_metric.[asterix].[dec_now]", "0xC7 dec_count when 0x87 == 48");
+    data.Set("AtariEnv.ram_metric.[asterix].[dec_before]", "0xC7 dec_count when 0x87 == 47");
+    data.Set("AtariEnv.ram_metric.[asterix].metrics",
+        "1:stay_step 2:stay_noop 3:first_noop 4:last 5:dec_now 6:dec_before");
     class FixtureFactory final : public anet::rl::SingleDiscreteEnvFactory {
     public:
         std::string GetTargetEnvClassId() const override { return "AtariEnv"; }
@@ -1705,7 +2025,15 @@ TEST_CASE("Atari life-loss NOOP result retains final game values after automatic
     CHECK(step->GetAuxDataList(0).at(0).at("game_frames").item<int64_t>() == 301);
     REQUIRE(step->GetScalar("game_score", 0).has_value());
     REQUIRE(std::isfinite(*step->GetScalar("game_score", 0)));
-    CHECK(step->GetScalar("game_len", 0) == 1.0f);
+    CHECK(step->GetScalar(kGameStepsKey, 0) == 1.0f);
+    CHECK(step->GetScalar(kLastRewardStepsKey, 0) == 0.0f);
+    CHECK(step->GetScalar(kSinceRewardStepsKey, 0) == 1.0f);
+    CHECK(step->GetScalar("ram_metric.[1]", 0) == 1.0f);
+    CHECK(step->GetScalar("ram_metric.[2]", 0) == 0.0f);
+    CHECK(step->GetScalar("ram_metric.[3]", 0) == 1.0f);
+    CHECK(step->GetScalar("ram_metric.[4]", 0) == 1.0f);
+    CHECK(step->GetScalar("ram_metric.[5]", 0) == 1.0f);
+    CHECK(step->GetScalar("ram_metric.[6]", 0) == 0.0f);
     CHECK(step->GetScalar("game_frames", 0) == 302.0f);
     CHECK(step->continue_state.episode_start.item<bool>());
     logs.Flush();
@@ -1720,6 +2048,10 @@ TEST_CASE("Atari life-loss NOOP result retains final game values after automatic
     CHECK(completion_count == 1);
     CHECK_FALSE(env.GetScalar("game_score", 0).has_value());
     const auto aux = step->GetAuxDataList(0).at(0);
+    const auto ram = aux.at(kRamMetricKey);
+    REQUIRE(ram.numel() == 6);
+    CHECK(std::isnan(ram[2].item<float>()));
+    CHECK(ram[3].item<float>() == 2.0f);
     REQUIRE(aux.contains("rgb_frame"));
     const auto rgb = aux.at("rgb_frame").clone();
     CHECK_FALSE(torch::equal(rgb, *env.GetTensor("rgb_frame", 0)));
@@ -1756,7 +2088,7 @@ TEST_CASE("Atari Step results answer provisional derived and numbered RAM scalar
     CHECK(first->GetScalar("game_score.ge.[-1000]") == 1.0f);
     CHECK(first->GetScalar("game_score.ge.[1000]") == 0.0f);
     CHECK(first->GetScalar("ram_metric.[1]") ==
-        static_cast<float>(first->GetAuxData().at("ram_metric.score_high").item<int64_t>()));
+        first->GetAuxData().at(kRamMetricKey).item<float>());
     REQUIRE(first->GetScalar("ram_metric.[2]").has_value());
     CHECK(std::isnan(*first->GetScalar("ram_metric.[02]")));
     CHECK_FALSE(first->GetScalar("ram_metric.[3]").has_value());

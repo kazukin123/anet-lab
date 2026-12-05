@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <memory>
-#include <map>
+#include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <torch/torch.h>
 #include <wx/glcanvas.h>
@@ -19,11 +21,11 @@ namespace anet::rl::env {
         torch::Tensor grid_hwc;
         float game_score = 0.0f;
         int64_t lives = 0;
-        int64_t game_len = 0;
+        int64_t game_steps = 0;
         int64_t game_frames = 0;
         std::string action_name = "-";
         float reward = 0.0f;
-        std::map<std::string, int64_t> ram_metrics;
+        std::vector<std::pair<std::string, float>> ram_metrics;
     };
 
     class AtariPanel final : public anet::rl::gui::Panel {
@@ -54,6 +56,10 @@ namespace anet::rl::env {
     public:
         explicit AtariView(wxWindow* parent);
         AtariViewData CreateViewData(const anet::rl::TrainEvent& event) const override;
+    private:
+        mutable std::once_flag labels_once_;
+        mutable std::vector<std::string> ram_labels_;
+        mutable std::vector<std::string> action_labels_;
     };
 
     class AtariViewCreator final : public anet::rl::gui::ViewCreator {

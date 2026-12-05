@@ -853,6 +853,23 @@ TEST_CASE("EnvSpec checks state and action contracts while ignoring reference in
     CHECK_THROWS(expected.CheckSameStateActionSpec(incompatible_action));
 }
 
+TEST_CASE("EnvSpec serializes auxiliary declarations apart from state and action", "[env][spec][rfd0220]")
+{
+    constexpr char kAuxSpecField[] = "aux_spec";
+    constexpr char kSampleKey[] = "sample";
+    const auto expected = MakeNameTestEnvSpec();
+    const auto empty = expected.ToJson().at(kAuxSpecField);
+    CHECK(empty.is_object());
+    CHECK(empty.empty());
+
+    auto declared = expected;
+    declared.aux_spec.emplace(kSampleKey, anet::TensorSpec{.shape = {2}, .labels = {"a", "b"}});
+    const auto serialized = declared.ToJson().at(kAuxSpecField).at(kSampleKey);
+    CHECK(serialized.at("shape") == anet::json::array({2}));
+    CHECK(serialized.at("labels") == anet::json::array({"a", "b"}));
+    CHECK_NOTHROW(expected.CheckSameStateActionSpec(declared));
+}
+
 TEST_CASE("EnvRepository dispatches a per-class native batch factory variant", "[env][factory_variant]")
 {
     rl::EnvRepository::Instance().Regist(std::make_shared<RecordingBatchEnvFactory>());

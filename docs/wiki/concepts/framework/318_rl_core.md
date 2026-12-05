@@ -330,6 +330,7 @@ updated: 2026-12-02
 - [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) — RFD0212: DQN の Actor・Learner・Replay・RND の、挙動を変えない整理（UQE の問い合わせと探索、行動側の診断の読み出し、Actor の設定の分け方、RND の方式の分岐、合わせた Q、分解の目標値、窓の規則と PER の鍵）
 - [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md) — SAIL項を Replay の全行に掛ける（各遷移の割引収益と、負の部分を含む形） RFD
 - [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) — 上位エピソード記憶で、同じ点なら短いエピソードを残す RFD
+- [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md) — Atari のメトリクスに、最後の報酬からの長さと、RAM の滞在・条件・今の値・初めての時点の畳み方を足す RFD
 
 ## 課題
 

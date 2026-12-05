@@ -345,6 +345,7 @@ void EnvSpec::CheckSameStateActionSpec(const EnvSpec& actual) const
 
 anet::json EnvSpec::ToJson() const
 {
+    constexpr char kAuxSpecField[] = "aux_spec";
     anet::json j;
 
     j["state_spec"] = state_spec.ToJson();
@@ -358,6 +359,11 @@ anet::json EnvSpec::ToJson() const
     j["info"] = anet::json::object();
     for (const auto& kv : info) {
         j["info"][kv.first] = kv.second;
+    }
+
+    auto& aux = j[kAuxSpecField] = anet::json::object();
+    for (const auto& [key, spec] : aux_spec) {
+        aux[key] = spec.ToJson();
     }
 
     return j;

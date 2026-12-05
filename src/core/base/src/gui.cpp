@@ -721,12 +721,31 @@ void AppendTraceTensorSummary(std::ostream& output, const torch::Tensor& value)
 }
 
 template<class Dictionary>
-void AppendTraceTensorFields(std::ostream& output, const char* prefix, const Dictionary& values)
+void AppendTraceTensorFields(std::ostream& output, const char* prefix, const Dictionary& values,
+    const anet::TensorSpecMap* specs = nullptr)
 {
     // mapの実装によらず、同じ通知の項目は同じ順で読めるようにする。
     std::vector<std::pair<std::string, torch::Tensor>> ordered(values.begin(), values.end());
     std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& [key, value] : ordered) {
+        if (specs && value.defined()) {
+            const auto spec = specs->find(key);
+            if (spec != specs->end() && !spec->second.labels.empty()) {
+                const auto& labels = spec->second.labels;
+                ANET_CHECK_MSG(value.numel() == static_cast<int64_t>(labels.size()),
+                    "Trace dump: " << prefix << key << " has " << value.numel()
+                    << " elements, expected " << labels.size() << " labels.");
+                // ダンプを求められたときだけ、Tensor をまとめて CPU で読める形にする。
+                const auto flat = TraceDumpCpuTensor(value).flatten().to(torch::kFloat64).contiguous();
+                const auto* scalars = flat.data_ptr<double>();
+                for (size_t i = 0; i < labels.size(); ++i) {
+                    if (!std::isnan(scalars[i])) {
+                        output << ' ' << prefix << key << '.' << labels[i] << '=' << scalars[i];
+                    }
+                }
+                continue;
+            }
+        }
         output << ' ' << prefix << key << '=';
         AppendTraceTensorSummary(output, value);
     }
@@ -736,7 +755,7 @@ void AppendTraceTensorFields(std::ostream& output, const char* prefix, const Dic
 
 std::string TraceDumpFormatter::FormatInfo(const Data& data, const anet::rl::StepTrace& trace,
     std::span<const anet::rl::StepTraceColumnSpec> columns, std::span<const float> displayed_values,
-    const anet::rl::ActionSpec& actions)
+    const anet::rl::EnvSpec& env_spec)
 {
     ANET_PROFILE_FUNC();
     ANET_CHECK_MSG(data.action_info && data.step_result,
@@ -747,6 +766,7 @@ std::string TraceDumpFormatter::FormatInfo(const Data& data, const anet::rl::Ste
     std::ostringstream output;
     output.precision(4);
     output << TraceDumpPrefix(trace);
+    const auto& actions = env_spec.action_spec;
     // 列の構成によらない通知項目は、列のあとへ必ず付ける。
     for (size_t i = 0; i < columns.size(); ++i) {
         output << ' ' << columns[i].label << '=';
@@ -769,7 +789,7 @@ std::string TraceDumpFormatter::FormatInfo(const Data& data, const anet::rl::Ste
     AppendTraceTensorFields(output, "action_info.info.", data.action_info->GetInfo());
     AppendTraceTensorFields(output, "action_info.aux.", data.action_info->GetAuxData());
     for (const auto& aux : data.step_result->GetAuxDataList(static_cast<int>(trace.lane))) {
-        AppendTraceTensorFields(output, "step_result.aux.", aux);
+        AppendTraceTensorFields(output, "step_result.aux.", aux, &env_spec.aux_spec);
     }
     auto text = output.str();
     std::replace(text.begin(), text.end(), '\r', ' ');

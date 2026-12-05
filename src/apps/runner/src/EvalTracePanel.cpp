@@ -519,7 +519,7 @@ void EvalTracePanel::DumpRow(int index)
     const auto data = rows_[index].dump_data;
     const auto values = GetDisplayedValues(rows_[index]);
     SelectIndex(index);
-    anet::log::info() << gui::TraceDumpFormatter::FormatInfo(data, *trace, columns_, values, env_spec_.action_spec);
+    anet::log::info() << gui::TraceDumpFormatter::FormatInfo(data, *trace, columns_, values, env_spec_);
     anet::log::verbose() << gui::TraceDumpFormatter::FormatVerbose(data, *trace);
 }
 

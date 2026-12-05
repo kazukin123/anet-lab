@@ -139,7 +139,11 @@ paneを閉じた間は`StepTraceBuilder::Suspend`でstep診断を休ませる。
 
 TraceモードはTracePlayerの選択の有無で判定する。RunnerFrameはanetのPanelから転送された↑↓をEvalTracePanelの行移動へ回し、←→は消費する。移動の通知は出さない。表・ログ欄・スライダーが自分で使う矢印は奪わない。Liveの転送矢印と、モードによらないテンキー・QValueのクリック・Ctrl・Spaceの進み方は維持する。EvalPanelは有効な強制stepの成功後、status field 0へ`Forced action: 番号:名前`を出す。行動指定なしのStepでは出さず、Runログにも出さない。EvalRunnerのlane指定の`forced`は初期値0、強制stepは1、通常stepは0で、通知前に確定する。
 
-行のダブルクリックは行選択と通知内容のダンプを行う。`TraceDumpFormatter`はGUIに依らず、`Trace dump step=... lane=...:`で始まるINFOの1行とVERBOSEの複数行1件を作る。INFOには全列（表の書式、未確定はpending）と、名前・countsの全欄・実行行動・forced・報酬・終端・action_infoのinfo/aux・step_resultのauxを出す。通知項目は列の構成によらず出す。単一要素Tensorは値、複数要素と空Tensorは形・型・元deviceのみ、未定義はundefinedとする。VERBOSEは状態・行動情報・Step結果の既存の文字列化にinfoと不透明なReplay初期優先度ヒントを加える。転送と文字列化はダンプ時だけ行い、GPUの内容はCPUへ写して書く。追従paneのsnapshotは出さない。ログ欄の既存のlevel処理を維持する。
+行のダブルクリックは行選択と通知内容のダンプを行う。`TraceDumpFormatter`はGUIに依らず、`Trace dump step=... lane=...:`で始まるINFOの1行とVERBOSEの複数行1件を作る。INFOには全列（表の書式、未確定はpending）と、名前・countsの全欄・実行行動・forced・報酬・終端・action_infoのinfo/aux・step_resultのauxを出す。通知項目は列の構成によらず出す。単一要素Tensorは値、複数要素と空Tensorは形・型・元deviceのみ、未定義はundefinedとする。
+
+Step 結果の補助データの鍵に `EnvSpec.aux_spec` で要素のラベルが宣言されている場合、INFO は定義済みの Tensor を平らに並べ、`step_result.aux.<鍵>.<ラベル>=値` をラベルの順に出す。要素数とラベル数の不一致はエラーになり、NaN の要素は省く。補助データに鍵が無い場合は項目を省き、鍵があって Tensor が未定義の場合は `undefined` を出す。
+
+VERBOSEは状態・行動情報・Step結果の既存の文字列化にinfoと不透明なReplay初期優先度ヒントを加える。転送と文字列化はダンプ時だけ行い、GPUの内容はCPUへ写して書く。追従paneのsnapshotは出さない。ログ欄の既存のlevel処理を維持する。
 
 [RFD0094検証資材](../../src/core/base/testdata/rfd0094/README.md)に、pane同期・プレイヤー・速度とメモリの受入手順を置く。[RFD0105検証資材](../../src/core/base/testdata/rfd0105/README.md)に、矢印・forced・並べ替え・再生順・ダンプと4環境の学習値比較の手順を置く。
 

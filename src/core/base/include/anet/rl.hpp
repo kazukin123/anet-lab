@@ -297,6 +297,9 @@ namespace anet::rl {
         std::pair<float, float> reward_range;
         std::map<std::string, std::string> info;
 
+        /// Env が任意に宣言する補助データの仕様。ラベルは平らに並べた要素に対応する。
+        anet::TensorSpecMap aux_spec;
+
         /// @todo RewardSpec
 
         void CheckSameStateActionSpec(const EnvSpec& actual) const;

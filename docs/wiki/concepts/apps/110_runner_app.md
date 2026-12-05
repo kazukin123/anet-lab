@@ -318,6 +318,7 @@ updated: 2026-12-04
 - [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md) — 上位エピソード記憶を、行動の差を作る形（SAIL の形と margin 損失）でも学べるようにする RFD
 - [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md) — SAIL項を Replay の全行に掛ける（各遷移の割引収益と、負の部分を含む形） RFD
 - [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) — 上位エピソード記憶で、同じ点なら短いエピソードを残す RFD
+- [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md) — Atari のメトリクスに、最後の報酬からの長さと、RAM の滞在・条件・今の値・初めての時点の畳み方を足す RFD
 
 ## 課題
 

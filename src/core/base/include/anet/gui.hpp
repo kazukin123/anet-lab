@@ -493,7 +493,7 @@ namespace anet::rl::gui {
     public:
         static std::string FormatInfo(const Data& data, const StepTrace& trace,
             std::span<const StepTraceColumnSpec> columns, std::span<const float> displayed_values,
-            const ActionSpec& actions);
+            const EnvSpec& env_spec);
         static std::string FormatVerbose(const Data& data, const StepTrace& trace);
     };
 

@@ -348,7 +348,7 @@ scalar・trace・graphは`metrics.<channel>.[tag] = 宣言`の1値を読むカ�
 ### 6.2 trace チャネル
 
 ```text
-metrics.trace.[51_eval1/episode] = $eval.[eval1] @episode_end $env_step game_score game_len game_frames hns57
+metrics.trace.[51_eval1/episode] = $eval.[eval1] @episode_end $env_step game_score game_steps game_frames hns57
 ```
 
 trace は統計を集約せず、完了した採用 episode を1行で保存する。宣言がなければ observer も行も生成しない。event と target は明示必須で、event は `@episode_end` / `event:episode_end` のみ、target は `$env_step` / `$env` / `$runner` / `$agent` / `$actor`（属性形も可）。scope の既定は `$train`、step 軸は `exp_step` とする。
@@ -356,7 +356,7 @@ trace は統計を集約せず、完了した採用 episode を1行で保存す�
 裸トークンは1個以上のキーで、取得順と定義の `keys` 配列は宣言順。キー重複、集約 prefix、EMA、clip、interval、`key:`、未知・不正な制御指定を読み込み時に拒否する。event・target・scope・step軸の重複は同値・異値・別表記を問わず拒否し、後続指定による上書きで不正指定を隠せない。scalarも未知のevent・step軸・target・属性は構築時に停止する。
 
 ```json
-{"type":"trace","tag":"51_eval1/episode","step":456,"lane":3,"data":{"game_score":422,"game_len":1242,"game_frames":4968,"hns57":31.2}}
+{"type":"trace","tag":"51_eval1/episode","step":456,"lane":3,"data":{"game_score":422,"game_steps":1242,"game_frames":4968,"hns57":31.2}}
 ```
 
 系列は `(type, tag)` で区別し、scalar と trace の同名 tag を許可する。`lane` はイベントの `env_index`（PER_LANE は lane、SHARED は -1）。`step` は scalar と同じ整数座標で、同一 step・同一 lane に複数 episode が並ぶことも許容する。行の固定属性は `tag`・`step`・`lane` で、時刻や top-level `value` は持たない。`data` のキー順は保証しない。未知キーの `nullopt` は tag/key/lane/target 付きで fail-fast、NaN / ±Inf はキーを残して `null` とする。

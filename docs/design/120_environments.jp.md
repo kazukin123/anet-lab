@@ -29,6 +29,7 @@ RunnerとAgentが環境固有実装へ依存せず、同じState、Action、Rese
 - `ActionSpec`: 離散Actionのラベル、または連続Actionの各次元
 - `reward_range`: Envが返すRewardの想定範囲
 - `info`: Env固有の追加メタデータ
+- `aux_spec`: Env が任意に宣言する補助データの仕様。鍵ごとに `TensorSpec` で形・型・要素のラベルを表す。JSON には宣言が空でも出す。観測・行動の一致判定には含めない。
 
 標準Observationキーは`vector`、`grid`、`action_mask`である。`action_mask`は合法手を表すメタデータであり、通常のNetwork入力とは分けて扱う。
 

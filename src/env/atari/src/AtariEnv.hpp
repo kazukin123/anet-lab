@@ -56,7 +56,20 @@ namespace anet::rl::env {
     // ======================================================
 
     enum class RamMetricReducer {
-        MaxSeen, MinSeen, DistinctSeen, IncCount, DecCount, ReachCount, BitRiseCount, BitFallCount
+        MaxSeen, MinSeen, DistinctSeen, IncCount, DecCount, ReachCount, BitRiseCount, BitFallCount,
+        LastSeen, StaySteps, FirstSeenSteps, ChangeCount
+    };
+
+    enum class RamMetricComparison {
+        Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual
+    };
+
+    struct RamMetricCondition {
+        uint8_t address;
+        RamMetricComparison comparison;
+        uint8_t value;
+
+        bool IsMet(uint8_t actual) const;
     };
 
     struct RamMetricDefinition {
@@ -65,6 +78,8 @@ namespace anet::rl::env {
         RamMetricReducer reducer = RamMetricReducer::MaxSeen;
         uint8_t target = 0;
         uint8_t mask = 0;
+        uint8_t from = 0;
+        std::optional<RamMetricCondition> condition;
     };
 
     struct RamMetricState {
@@ -74,8 +89,11 @@ namespace anet::rl::env {
         std::bitset<256> seen;
 
         void Begin(uint8_t initial);
-        void Observe(uint8_t current);
+        void Observe(uint8_t current, int64_t game_steps = 0, bool condition_matches = true);
+        void ObserveStepEnd(uint8_t current, bool condition_matches);
+        bool HasValue() const { return value >= 0; }
         int64_t Value() const { return value; }
+        bool ShouldDisplay() const;
     };
 
 
@@ -119,6 +137,9 @@ namespace anet::rl::env {
 
     class AtariEnv final : public SingleDiscreteEnvBase, public anet::RandomHolder {
     public:
+        static constexpr char kGameSteps[] = "game_steps";
+        static constexpr char kRamMetric[] = "ram_metric";
+    public:
         AtariEnv(
             const AtariEnvConfig& config,
             const torch::Device& device,
@@ -150,10 +171,12 @@ namespace anet::rl::env {
         SingleState MakeState(torch::Tensor grid, bool done, bool truncated, bool episode_start) const;
     private:
         void RecordGameCompletion(bool truncated);  ///< 実ゲーム完了値を確定し、同じ値を verbose ログへ 1 行出す
+        void AddGameReward(float reward);
     private:
         void BeginRamMetrics();
-        void ObserveRamMetrics();
-        float ActAndObserve(int action);
+        void ObserveRamMetrics(int64_t game_steps);
+        void ObserveRamStepEnd();
+        float ActAndObserve(int action, int64_t game_steps);
         void ResetAleGame();
     private:
         AtariEnvConfig config_;
@@ -165,12 +188,13 @@ namespace anet::rl::env {
         std::vector<std::string> action_labels_;
 
         float game_score_ = 0.0f;
-        int64_t game_len_ = 0;
+        int64_t game_steps_ = 0;
+        int64_t last_reward_steps_ = 0;
         int64_t episode_count_ = 0; ///< この lane が Step で返した学習エピソードの終了数。
         int current_lives_ = 0;
         bool life_loss_pending_ = false;
 
-        std::map<int64_t, RamMetricState> ram_metrics_;
+        std::vector<RamMetricState> ram_metrics_;
 
         std::vector<uint8_t> pooled_frame_;
         torch::Tensor rgb_frame_;
