@@ -15,13 +15,12 @@
 namespace anet::rl::env {
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageClsEnvConfig
-// -------------------------------------------------------------
+// ======================================================
 
 struct ImageClsEnvConfig : public anet::Config {
     int max_steps = 100;
-
     ImageClsEnvConfig(
         const anet::ConfigData& config_data = anet::EmptyConfigData,
         const std::string& config_prefix = "")
@@ -36,9 +35,9 @@ struct ImageClsEnvConfig : public anet::Config {
 };
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageClsEnv
-// -------------------------------------------------------------
+// ======================================================
 
 class ImageClsEnv final : public anet::rl::BatchEnvBase {
 public:
@@ -53,17 +52,17 @@ public:
     anet::rl::EnvSpec GetSpec() const override { return spec_; }
     anet::rl::BatchEnvSpec GetBatchSpec() const override { return batch_spec_; }
     torch::Device GetDevice() const override { return torch::Device(torch::kCPU); }
+public:
     std::shared_ptr<const anet::rl::BatchResetResult> Reset() override;
     std::shared_ptr<const anet::rl::BatchStepResult> Step(
         std::shared_ptr<anet::rl::BatchActionInfo> action_info) override;
     void Shutdown() override;
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
         const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(
         const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     anet::rl::BatchState MakeState(
         const anet::img::ImageBatch& batch,
@@ -71,8 +70,9 @@ private:
         const torch::Tensor& truncated,
         const torch::Tensor& episode_start) const;
     std::vector<anet::rl::AuxData> MakeAuxDataList(const anet::img::ImageBatch& batch) const;
+private:
     void UpdateMetrics(const torch::Tensor& reward);
-
+private:
     ImageClsEnvConfig config_;
     anet::rl::EnvSpec spec_;
     anet::rl::BatchEnvSpec batch_spec_;
@@ -89,9 +89,9 @@ private:
 };
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageClsEnvFactory
-// -------------------------------------------------------------
+// ======================================================
 
 class ImageClsEnvFactory final : public anet::rl::BatchEnvFactory {
 public:

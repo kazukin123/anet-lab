@@ -28,6 +28,7 @@
 #include "anet/algo/dqn.hpp"
 #include "anet/algo/muzero.hpp"
 #include "anet/algo/imagecls.hpp"
+#include "anet/algo/ppo.hpp"
 #ifdef ANET_HAS_ATARI
 #include "anet/env/Atari.hpp"
 #endif
@@ -40,6 +41,10 @@
 namespace LOG = anet::log;
 
 namespace runner_app_detail {
+
+// ======================================================
+// Runner の起動とログ
+// ======================================================
 
 constexpr int kTextLogFlushTimerId = wxID_HIGHEST + 100;
 constexpr char kRunInitThreadName[] = "RunInitThread";
@@ -54,6 +59,11 @@ std::string PathToUtf8(const std::filesystem::path& path)
 }  // namespace runner_app_detail
 
 namespace {
+
+    // ======================================================
+    // エラーの表示
+    // ======================================================
+
     class NonModalLogTarget final : public wxLogStderr {
     protected:
         void DoLogRecord(wxLogLevel level, const wxString& message, const wxLogRecordInfo& info) override
@@ -71,6 +81,10 @@ using namespace runner_app_detail;
 wxDEFINE_EVENT(wxEVT_TRAINER_EXIT, wxCommandEvent);
 wxDEFINE_EVENT(wxEVT_APP_TRAINER_SHUTDOWN, wxThreadEvent);
 
+
+// ======================================================
+// RunnerApp
+// ======================================================
 
 struct RunnerApp::Config : public anet::Config {
     std::string run_name = "run_{t}";
@@ -148,7 +162,6 @@ struct RunnerApp::Config : public anet::Config {
         ANET_SYSTEM_ERROR("Invalid " << GetValidationKey("main_view") << ": value=" << main_view << " (expected: train, eval, both)");
         return RunnerFrame::MainView::Eval; // ANET_SYSTEM_ERROR が送出するため到達しない。
     }
-
 private:
     std::string GetValidationKey(const std::string& key) const
     {
@@ -404,6 +417,7 @@ bool RunnerApp::OnInit()
     anet::rl::algo::InitDqn();
     anet::rl::algo::InitMuZero();
     anet::rl::algo::InitImageCls();
+    anet::rl::algo::InitPpo();
 #ifdef ANET_HAS_ATARI
     anet::rl::env::InitAtari();
 #endif
@@ -442,7 +456,8 @@ bool RunnerApp::OnInit()
         try {
             anet::ProfileThreadName thread_name(kRunInitThreadName);
             ANET_PROFILE_SCOPE_FULL(construction, "RunnerApp::ConstructRunManager");
-            constructed_run_manager_ = std::make_shared<anet::rl::RunManager>(config_data);
+            constructed_run_manager_ = std::make_shared<anet::rl::RunManager>(
+                config_data, std::vector<std::string>{RunnerFrame::kEvalPanelRunnerName});
         } catch (...) {
             StoreCurrentException();
             run_construction_failed_ = true;

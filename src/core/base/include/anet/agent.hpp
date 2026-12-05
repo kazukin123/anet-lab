@@ -19,9 +19,9 @@ namespace anet::nn {
 namespace anet::rl {
 
 
-    // ----------------------------------------------------------------------
+    // ======================================================
     // AgentBase
-    // ----------------------------------------------------------------------
+    // ======================================================
 
     // 環境のステップに同期して更新する Agent 基底クラス
     class AgentBase : public Agent, public ModuleBase, public anet::RandomHolder {
@@ -30,7 +30,6 @@ namespace anet::rl {
             const BatchEnvSpec& batch_env_spec,
             const EnvSpec& env_spec,
             std::optional<seed_t> seed = std::nullopt);
-
         torch::Device GetDevice() const override { return device_; }
         virtual ~AgentBase() = default;
     protected:
@@ -60,14 +59,9 @@ namespace anet::rl {
     };
 
 
-    // =============================================================
-    // DQN
-    // =============================================================
-
-
-    // =============================================================
+    // ======================================================
     // AgentRepository
-    // =============================================================
+    // ======================================================
 
     class AgentRepository {
     public:
@@ -83,7 +77,7 @@ namespace anet::rl {
         void MarkUnusedConfigInventory(const ConfigData& data, const std::string& active_class_id) const;
     private:
         AgentRepository() = default;
-
+    private:
         mutable std::mutex mtx_;
         std::unordered_map<std::string, std::shared_ptr<AgentFactory>> factories_;
     };
@@ -96,9 +90,9 @@ namespace anet::rl {
     }
 
 
-    // =============================================================
+    // ======================================================
     // DefaultAgentFactory
-    // =============================================================
+    // ======================================================
 
     struct DefaultAgentFactoryConfig : public anet::Config
     {
@@ -123,7 +117,6 @@ namespace anet::rl {
             const BatchEnvSpec& batch_env_spec,
             const anet::ConfigData& config_data = anet::EmptyConfigData,
             std::optional<seed_t> seed = std::nullopt);
-
         std::shared_ptr<Agent> CreateAgent(std::shared_ptr<anet::rl::Notifier> notifier = nullptr) const;
         torch::Device GetDevice() const { return device_; }
     private:

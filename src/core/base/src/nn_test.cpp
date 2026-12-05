@@ -1,4 +1,5 @@
 #include "anet/test/catch.hpp"
+#include "anet/test/rfd0211_characterization.hpp"
 
 #include <algorithm>
 
@@ -27,6 +28,11 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
+
+constexpr char kObservationKey[] = "obs";
+constexpr char kFeaturesOutput[] = "features";
+constexpr char kStackMergeType[] = "StackMerge";
+constexpr char kLinearType[] = "Linear";
 
 constexpr char kRfd0170TraceFeature[] = "feature";
 
@@ -533,12 +539,10 @@ public:
     {
         weight_ = register_parameter("weight", torch::ones({ 2, 3 }));
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return input;
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -547,7 +551,6 @@ public:
         cd.Set("mode", "test");
         return cd;
     }
-
 private:
     torch::Tensor weight_;
 };
@@ -565,12 +568,10 @@ public:
         float_buffer_ = register_buffer("float_buffer", torch::tensor({ base + 6.0f, base + 7.0f }, float_options));
         int_buffer_ = register_buffer("int_buffer", torch::tensor({ counter }, torch::TensorOptions().dtype(torch::kInt64)));
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return input;
     }
-
 private:
     torch::Tensor param0_;
     torch::Tensor param1_;
@@ -584,7 +585,6 @@ public:
     {
         return input + 1.0f;
     }
-
     bool IsConv2dVisualizable() const override { return true; }
 };
 
@@ -605,13 +605,11 @@ public:
     {
         parameter_ = register_parameter("parameter", parameter.clone());
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         if (forward_count_) ++*forward_count_;
         return input;
     }
-
 private:
     torch::Tensor parameter_;
     std::shared_ptr<int> forward_count_;
@@ -623,12 +621,10 @@ public:
     {
         parameter_ = register_parameter("parameter", parameter.clone());
     }
-
     anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override
     {
         return feature_dict;
     }
-
 private:
     torch::Tensor parameter_;
 };
@@ -646,12 +642,10 @@ public:
         norm_->weight.copy_(torch::tensor({ 6.0f, 8.0f }));
         norm_->bias.copy_(torch::tensor({ 12.0f, 0.0f }));
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return norm_->forward(input);
     }
-
 private:
     torch::Tensor weight_;
     torch::Tensor bias_;
@@ -677,7 +671,7 @@ std::shared_ptr<anet::nn::Network> MakeParameterNormTestNetwork(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
         return std::make_shared<anet::nn::NetworkBranch>(
             name,
-            std::vector<std::vector<std::string>>{ { bind } },
+            anet::nn::NetworkBindTerms{ { { .key = bind, .from_input = bind == kObservationKey } } },
             1,
             structure);
     };
@@ -718,7 +712,7 @@ std::shared_ptr<anet::nn::Network> MakeDotTestNetwork(
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -763,7 +757,7 @@ std::shared_ptr<anet::nn::Network> MakeSoftCopyTestNetwork(float base, int64_t c
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -801,7 +795,7 @@ std::shared_ptr<anet::nn::Network> MakeBodyOnlyDotTestNetwork()
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -822,6 +816,10 @@ std::shared_ptr<anet::nn::Network> MakeBodyOnlyDotTestNetwork()
         nullptr);
 }
 
+
+// ======================================================
+// Head と特徴量の結合
+// ======================================================
 
 TEST_CASE("LinearHeadFactory emits configurable output key", "[nn][head]")
 {
@@ -1047,14 +1045,14 @@ TEST_CASE("Network bind concat honors non-batch dimensions", "[nn][bind]")
     auto network_struct = std::make_shared<anet::nn::NetworkStruct>();
     anet::nn::NetworkBranch branch(
         "concat",
-        std::vector<std::vector<std::string>>{ { "a" }, { "b" } },
+        anet::nn::NetworkBindTerms{ { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } },
         -1,
         network_struct);
 
     anet::TensorDict state;
     state.Set("a", torch::tensor({ { 1.0f, 2.0f }, { 3.0f, 4.0f } }));
     state.Set("b", torch::tensor({ { 5.0f }, { 6.0f } }));
-    branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault());
+    branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault());
 
     CHECK(torch::equal(
         state.At("concat"),
@@ -1068,12 +1066,12 @@ TEST_CASE("Network bind enforces product and concat batch contracts", "[nn][bind
     SECTION("product factors must have matching batches")
     {
         anet::nn::NetworkBranch branch(
-            "fusion", { { "a", "b" } }, 1, network_struct);
+            "fusion", { { { .key = "a", .from_input = true }, { .key = "b", .from_input = true } } }, 1, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3 }));
         state.Set("b", torch::ones({ 3, 1, 3 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'fusion'")
             && Catch::Matchers::ContainsSubstring("factor 'a'")
             && Catch::Matchers::ContainsSubstring("factor 'b'")
@@ -1083,12 +1081,12 @@ TEST_CASE("Network bind enforces product and concat batch contracts", "[nn][bind
     SECTION("concat terms must have matching batches")
     {
         anet::nn::NetworkBranch branch(
-            "concat", { { "a" }, { "b" } }, 1, network_struct);
+            "concat", { { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } }, 1, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3 }));
         state.Set("b", torch::ones({ 3, 4 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'concat'")
             && Catch::Matchers::ContainsSubstring("batch size mismatch")
             && Catch::Matchers::ContainsSubstring("term_shapes="));
@@ -1101,12 +1099,12 @@ TEST_CASE("Network bind rejects batch and out-of-range concat dimensions", "[nn]
     for (const int64_t concat_dim : { int64_t{ 0 }, int64_t{ -2 }, int64_t{ 2 } }) {
         INFO("bind_concat_dim=" << concat_dim);
         anet::nn::NetworkBranch branch(
-            "concat", { { "a" }, { "b" } }, concat_dim, network_struct);
+            "concat", { { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } }, concat_dim, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3 }));
         state.Set("b", torch::ones({ 2, 4 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'concat'")
             && Catch::Matchers::ContainsSubstring("value=" + std::to_string(concat_dim))
             && Catch::Matchers::ContainsSubstring("rank=2")
@@ -1116,12 +1114,12 @@ TEST_CASE("Network bind rejects batch and out-of-range concat dimensions", "[nn]
     SECTION("feature concat requires a feature axis in every term")
     {
         anet::nn::NetworkBranch branch(
-            "concat", { { "a" }, { "b" } }, 2, network_struct);
+            "concat", { { { .key = "a", .from_input = true } }, { { .key = "b", .from_input = true } } }, 2, network_struct);
         anet::TensorDict state;
         state.Set("a", torch::ones({ 2, 3, 4 }));
         state.Set("b", torch::ones({ 2 }));
         CHECK_THROWS_WITH(
-            branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+            branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
             Catch::Matchers::ContainsSubstring("NetworkBranch 'concat'")
             && Catch::Matchers::ContainsSubstring("value=2")
             && Catch::Matchers::ContainsSubstring("term_rank=1")
@@ -1168,6 +1166,11 @@ TEST_CASE("Network bind product factors participate in DAG validation", "[nn][bi
             Catch::Matchers::ContainsSubstring("Cycle detected"));
     }
 }
+
+
+// ======================================================
+// 正規化と演算精度
+// ======================================================
 
 TEST_CASE("BatchNorm2d runs in FP32 after BF16 autocast convolution", "[nn][batchnorm][bf16]")
 {
@@ -1471,7 +1474,7 @@ std::shared_ptr<anet::nn::Network> MakeTraceTestNetwork()
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         network_struct);
 
@@ -1497,7 +1500,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -1508,6 +1511,11 @@ std::string ReadTextFile(const std::filesystem::path& path)
 }
 
 } // namespace
+
+
+// ======================================================
+// Graphviz のラベル
+// ======================================================
 
 TEST_CASE("LabelData AddAttr uses default and explicit float precision", "[graphviz][label]")
 {
@@ -1531,6 +1539,11 @@ TEST_CASE("LabelData SetText emits plain quoted label", "[graphviz][label]")
     CHECK_FALSE(Contains(dot_label, "TABLE"));
     CHECK_FALSE(Contains(dot_label, "TD"));
 }
+
+
+// ======================================================
+// 空間プーリング
+// ======================================================
 
 TEST_CASE("GAP2D averages spatial dimensions", "[nn]")
 {
@@ -1609,6 +1622,11 @@ TEST_CASE("NetworkBuilder builds MaxPool2d and GAP2D pipeline", "[nn][pool]")
     auto expected = torch::tensor({ 10.0f }).reshape({ 1, 1 });
     CHECK(torch::equal(output.At("feature"), expected));
 }
+
+
+// ======================================================
+// Network の設定とカタログ
+// ======================================================
 
 TEST_CASE("Network config profile expands linear markers by branch order", "[nn][config_profile]")
 {
@@ -1950,6 +1968,51 @@ TEST_CASE("Branch config profile diagnostics identify the profile's full locatio
     }
 }
 
+
+// ======================================================
+// Network のコピーと出力
+// ======================================================
+
+TEST_CASE("Network copies preceding tensors before a missing target key", "[nn][soft-copy][rfd0211]")
+{
+    constexpr char kFirstTensor[] = "first_tensor";
+    constexpr char kMissingTensor[] = "missing_tensor";
+    constexpr char kOtherTensor[] = "other_tensor";
+
+    auto source = MakeSoftCopyTestNetwork(10.0f, 42);
+    auto target = MakeSoftCopyTestNetwork(2.0f, 7);
+    const auto missing_key = Catch::Matchers::ContainsSubstring(kMissingTensor);
+
+    SECTION("hard update copies preceding parameters") {
+        source->register_parameter(kFirstTensor, torch::tensor({10.0f, 11.0f}));
+        source->register_parameter(kMissingTensor, torch::tensor(20.0f));
+        const auto copied = target->register_parameter(kFirstTensor, torch::zeros({2}));
+        const auto other = target->register_parameter(kOtherTensor, torch::tensor(7.0f));
+
+        CHECK_THROWS_WITH(source->CopyTo(*target), missing_key);
+        CHECK(torch::equal(copied, torch::tensor({10.0f, 11.0f})));
+        CHECK(other.item<float>() == 7.0f);
+    }
+    SECTION("hard update reports an earlier shape mismatch first") {
+        source->register_parameter(kFirstTensor, torch::zeros({2}));
+        source->register_parameter(kMissingTensor, torch::tensor(20.0f));
+        target->register_parameter(kFirstTensor, torch::zeros({3}));
+        target->register_parameter(kOtherTensor, torch::tensor(7.0f));
+
+        CHECK_THROWS_WITH(source->CopyTo(*target), Catch::Matchers::ContainsSubstring("size of tensor"));
+    }
+    SECTION("soft update copies preceding integer buffers") {
+        source->register_buffer(kFirstTensor, torch::tensor(int64_t{42}));
+        source->register_buffer(kMissingTensor, torch::tensor(int64_t{20}));
+        const auto copied = target->register_buffer(kFirstTensor, torch::tensor(int64_t{2}));
+        const auto other = target->register_buffer(kOtherTensor, torch::tensor(int64_t{7}));
+
+        CHECK_THROWS_WITH(source->SoftCopyTo(*target, 0.001), missing_key);
+        CHECK(copied.item<int64_t>() == 42);
+        CHECK(other.item<int64_t>() == 7);
+    }
+}
+
 TEST_CASE("Network SoftCopyTo blends parameters and floating buffers", "[nn][soft-copy]")
 {
     auto source = MakeSoftCopyTestNetwork(/*base=*/10.0f, /*counter=*/42);
@@ -1997,7 +2060,7 @@ TEST_CASE("Network forward trace captures branch-prefixed visual layers", "[nn][
     auto network = MakeTraceTestNetwork();
     auto input_tensor = torch::arange(8, torch::kFloat32).view({ 2, 1, 2, 2 });
     anet::TensorDict input{ { "obs", input_tensor } };
-    anet::nn::NetworkForwardCapture capture({std::string(anet::nn::kNnTracePrefix)});
+    anet::ForwardCapture capture({std::string(anet::nn::kNnTracePrefix)});
     auto out = network->Forward(input, &capture);
     anet::TensorDict trace;
     for (const auto& [key, value] : capture.GetAll(anet::nn::kNnTracePrefix)) {
@@ -2031,6 +2094,11 @@ TEST_CASE("Body-only Network exposes forward TensorDictFunction", "[nn][function
 
 static constexpr char kLinearWeightParameter[] = "linear.weight";
 static constexpr char kConv2dWeightParameter[] = "conv2d.weight";
+
+
+// ======================================================
+// 重みの初期化
+// ======================================================
 
 TEST_CASE("Linear and Conv2d blocks apply variance scaling from their configuration", "[nn][init][rfd0193]")
 {
@@ -2454,6 +2522,11 @@ TEST_CASE("WeightInitializer trunc_normal clamps range and zeros bias", "[nn][in
     CHECK_THROWS(anet::nn::WeightInitializer::Initialize(layer, config));
 }
 
+
+// ======================================================
+// LayerNorm と CNBlock
+// ======================================================
+
 TEST_CASE("LayerNorm exposes backward-compatible eps config", "[nn][layernorm]")
 {
     auto default_module = MakeLayerNormTestModule(4);
@@ -2634,6 +2707,11 @@ TEST_CASE("CNBlock supports disabling norm and validates invalid settings", "[nn
     CHECK_THROWS(channel_mismatch->Forward(torch::randn({ 2, 4, 5, 5 }, torch::kFloat32), anet::nn::NetworkForwardContext::GetDefault()));
 }
 
+
+// ======================================================
+// Network の構造表示と部分実行
+// ======================================================
+
 TEST_CASE("Network dot view emits structure by default and configurable details", "[nn][dot]")
 {
     auto network = MakeDotTestNetwork();
@@ -2760,6 +2838,11 @@ TEST_CASE("Network partial forward executes only the target dependency closure",
     CHECK(std::set<std::string>(branch_names.begin(), branch_names.end())
         == std::set<std::string>{ "base", "target", "unrelated" });
 }
+
+
+// ======================================================
+// Spectral Normalization
+// ======================================================
 
 TEST_CASE("Linear spectral normalization is constructed from config", "[nn][spectral_norm]")
 {
@@ -3310,6 +3393,11 @@ TEST_CASE("Spectral normalization soft copy validates tau before mutation and re
     }
 }
 
+
+// ======================================================
+// パラメータノルム
+// ======================================================
+
 TEST_CASE("Network splits parameter norm at the feature dependency closure", "[nn][plasticity][weight_norm]")
 {
     auto network = MakeParameterNormTestNetwork();
@@ -3341,7 +3429,7 @@ TEST_CASE("Network parameter norm includes weight bias and normalization affine 
         std::make_shared<ParameterNormAffineTestModule>());
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "main_feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         std::make_shared<anet::nn::NetworkStruct>(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ block }));
@@ -3374,7 +3462,7 @@ TEST_CASE("Network parameter norm returns CPU zeros when the network has no tens
     };
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
         "main_feature",
-        std::vector<std::vector<std::string>>{ { "obs" } },
+        anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } },
         1,
         std::make_shared<anet::nn::NetworkStruct>(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{}));
@@ -3447,7 +3535,7 @@ TEST_CASE("Network keeps IQN tau fusion and readout branches outside the feature
     };
     const auto make_parameter_branch = [](
         const std::string& name,
-        std::vector<std::vector<std::string>> bind_terms,
+        anet::nn::NetworkBindTerms bind_terms,
         const torch::Tensor& parameter) {
         auto block = std::make_shared<anet::nn::NetworkBlock>(
             name + "_block",
@@ -3458,17 +3546,17 @@ TEST_CASE("Network keeps IQN tau fusion and readout branches outside the feature
             name, std::move(bind_terms), 1, structure);
     };
     auto main_feature = make_parameter_branch(
-        "main_feature", { { "obs" } }, torch::tensor({ 3.0f, 4.0f }));
+        "main_feature", { { { .key = kObservationKey, .from_input = true } } }, torch::tensor({ 3.0f, 4.0f }));
     auto tau_embedding = make_parameter_branch(
-        "tau_embedding", { { "taus" } }, torch::tensor({ 6.0f, 8.0f }));
+        "tau_embedding", { { { .key = "taus", .from_input = true } } }, torch::tensor({ 6.0f, 8.0f }));
     auto fusion = std::make_shared<anet::nn::NetworkBranch>(
         "fusion",
-        std::vector<std::vector<std::string>>{ { "main_feature", "tau_embedding" } },
+        anet::nn::NetworkBindTerms{ { { .key = "main_feature", .from_input = false }, { .key = "tau_embedding", .from_input = false } } },
         1,
         std::make_shared<anet::nn::NetworkStruct>(
             std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{}));
     auto value_stream = make_parameter_branch(
-        "value_stream", { { "fusion" } }, torch::tensor({ 12.0f }));
+        "value_stream", { { { .key = "fusion", .from_input = false } } }, torch::tensor({ 12.0f }));
     anet::nn::NetworkConfig config;
     config.output_keys["features"] = "value_stream";
     auto body = std::make_shared<anet::nn::NetworkBody>(
@@ -3507,6 +3595,11 @@ TEST_CASE("Network parameter norm does not run forward or consume RNG", "[nn][pl
     CHECK(*forward_count == 0);
     CHECK(torch::equal(actual_random, expected_random));
 }
+
+
+// ======================================================
+// 部分実行と特徴量の取得
+// ======================================================
 
 TEST_CASE("Network partial forward stops before IQN tau fusion without taus input", "[nn][partial_forward][plasticity][iqn]")
 {
@@ -3549,16 +3642,40 @@ TEST_CASE("Network partial forward stops before IQN tau fusion without taus inpu
     CHECK_FALSE(state.Contains("fusion"));
 }
 
-TEST_CASE("Network partial forward gives input keys precedence over same-named branches", "[nn][partial_forward][plasticity]")
+TEST_CASE("Network branch without a bind keeps the device of the first state key", "[rfd0214][nn]")
+{
+    constexpr char kMetaInput[] = "z";
+    constexpr char kUnboundBranch[] = "unbound";
+    constexpr char kResultOutput[] = "result";
+    // 辞書順で先頭のキーが移る前後を、転送を伴わない Meta Tensor と CPU で区別する。
+    const auto source = std::make_shared<anet::nn::NetworkStruct>(
+        std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{});
+    const auto empty = std::make_shared<anet::nn::NetworkStruct>(
+        std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{});
+    const auto earlier = std::make_shared<anet::nn::NetworkBranch>(
+        "a", anet::nn::NetworkBindTerms{{{ .key = kMetaInput, .from_input = true }}}, 1, source);
+    const auto unbound = std::make_shared<anet::nn::NetworkBranch>(
+        kUnboundBranch, anet::nn::NetworkBindTerms{}, 1, empty);
+    anet::nn::NetworkBody body({earlier, unbound}, {}, {}, {{kResultOutput, kUnboundBranch}});
+    anet::TensorDict inputs;
+    inputs.Set("m", torch::zeros({1, 1}));
+    inputs.Set(kMetaInput, torch::empty({1, 1}, torch::TensorOptions().device(torch::kMeta)));
+    const auto result = body.Forward(inputs, anet::nn::NetworkForwardContext::GetDefault());
+    CHECK(result.At(kResultOutput).device().type() == torch::kMeta);
+}
+
+TEST_CASE("Network partial forward gives input keys precedence over same-named branches", "[rfd0214][nn][partial_forward][plasticity]")
 {
     EnsureNNInitialized();
+    constexpr char kAuxInput[] = "aux";
+    constexpr char kTargetBranch[] = "target";
 
     anet::ConfigData config_data;
-    config_data.Set("net.branch.[obs].bind", "aux");
+    config_data.Set("net.branch.[obs].bind", kAuxInput);
     config_data.Set("net.branch.[obs].structure", "");
-    config_data.Set("net.branch.[target].bind", "obs");
+    config_data.Set("net.branch.[target].bind", kObservationKey);
     config_data.Set("net.branch.[target].structure", "");
-    config_data.Set("net.body.output.[features]", "target");
+    config_data.Set("net.body.output.[features]", kTargetBranch);
     const anet::TensorSpec spec{
         .type = anet::SpaceType::Vector,
         .shape = { 2 },
@@ -3566,17 +3683,25 @@ TEST_CASE("Network partial forward gives input keys precedence over same-named b
     };
     auto network = anet::nn::NetworkBuilder::BuildNetwork(
         anet::nn::NetworkConfig(config_data),
-        anet::TensorSpecMap{ { "obs", spec }, { "aux", spec } },
+        anet::TensorSpecMap{ { kObservationKey, spec }, { kAuxInput, spec } },
         nullptr,
         0,
         torch::Device(torch::kCPU));
 
     anet::TensorDict input;
-    input.Set("obs", torch::tensor({ { 1.0f, 2.0f } }));
-    input.Set("aux", torch::tensor({ { 9.0f, 9.0f } }));
-    const auto state = network->ForwardUpTo(input, "target");
+    input.Set(kObservationKey, torch::tensor({ { 1.0f, 2.0f } }));
+    input.Set(kAuxInput, torch::tensor({ { 9.0f, 9.0f } }));
+    const auto state = network->ForwardUpTo(input, kTargetBranch);
 
-    CHECK(torch::equal(state.At("target"), input.At("obs")));
+    CHECK(torch::equal(state.At(kTargetBranch), input.At(kObservationKey)));
+    anet::ForwardCapture capture({std::string(anet::nn::kNnTracePrefix)});
+    const auto output = network->Forward(input, &capture);
+    CHECK(torch::equal(output.At(kFeaturesOutput), input.At(kObservationKey)));
+    CHECK(torch::equal(capture.Get("nn_trace/target/00_Input"), input.At(kObservationKey)));
+    const auto dot = network->MakeGraphViz(anet::nn::NetworkGraphVizConfig{})->ToDotString();
+    CHECK(dot.find(R"("input_obs" -> "branch_target")") != std::string::npos);
+    CHECK(dot.find(R"("input_aux" -> "branch_obs")") != std::string::npos);
+    CHECK(dot.find(R"("branch_obs" -> "branch_target")") == std::string::npos);
     CHECK_THROWS_WITH(network->ForwardUpTo(input, "missing"),
         Catch::Matchers::ContainsSubstring("available_branches"));
 }
@@ -3603,10 +3728,10 @@ TEST_CASE("Network branch capture returns the actual forward feature without cha
 
     anet::TensorDict input;
     input.Set("obs", torch::tensor({ { 1.0f, 2.0f }, { 3.0f, 4.0f } }));
-    anet::nn::NetworkForwardCapture expected_capture({std::string(anet::nn::kNnTracePrefix)});
+    anet::ForwardCapture expected_capture({std::string(anet::nn::kNnTracePrefix)});
     const auto expected = network->Forward(input, &expected_capture);
     const auto expected_trace = expected_capture.GetAll(anet::nn::kNnTracePrefix);
-    anet::nn::NetworkForwardCapture capture({kRfd0170TraceFeature, std::string(anet::nn::kNnTracePrefix)});
+    anet::ForwardCapture capture({kRfd0170TraceFeature, std::string(anet::nn::kNnTracePrefix)});
     const auto actual = network->Forward(input, &capture);
     const auto actual_trace = capture.GetAll(anet::nn::kNnTracePrefix);
 
@@ -3620,6 +3745,11 @@ TEST_CASE("Network branch capture returns the actual forward feature without cha
     CHECK(torch::equal(capture.Get("feature"), expected.At("features")));
     CHECK_FALSE(capture.Get("feature").requires_grad());
 }
+
+
+// ======================================================
+// 可塑性指標
+// ======================================================
 
 TEST_CASE("Plasticity metrics describe a full-rank feature matrix", "[nn][plasticity_metrics]")
 {
@@ -3731,6 +3861,10 @@ TEST_CASE("Plasticity metrics empty request performs no tensor statistics", "[nn
     CHECK_FALSE(metrics.srank[0].has_value());
 }
 
+
+// ======================================================
+// DropPath と Dropout
+// ======================================================
 
 TEST_CASE("DropPath applies sample-wise stochastic depth", "[nn][droppath]")
 {
@@ -3914,6 +4048,11 @@ TEST_CASE("TransformerEncoder dropout changes train output", "[nn][transformer][
     }
 }
 
+
+// ======================================================
+// SDPA と Attention
+// ======================================================
+
 TEST_CASE("SdpaSelfAttention matches legacy MHA and manual reference", "[nn][transformer][sdpa]")
 {
     torch::manual_seed(1201);
@@ -3984,6 +4123,11 @@ TEST_CASE("TransformerEncoder SDPA preserves self_attn checkpoint names", "[nn][
     CHECK(HasKey(loaded_params, "layer_0.self_attn.out_proj.weight"));
     CHECK(HasKey(loaded_params, "layer_0.self_attn.out_proj.bias"));
 }
+
+
+// ======================================================
+// Optimizer と勾配処理
+// ======================================================
 
 TEST_CASE("FusedAdamW matches AdamW on deterministic gradients", "[nn][optimizer]")
 {
@@ -4114,6 +4258,11 @@ TEST_CASE("Foreach gradient helpers match manual norm and clipping", "[nn][optim
     CHECK(torch::allclose(grads[1], grad1 * scale));
 }
 
+
+// ======================================================
+// Graphviz のログ出力
+// ======================================================
+
 TEST_CASE("MetricsLogger writes step-less GraphViz dot file", "[metrics][dot]")
 {
     const auto root = std::filesystem::current_path() / "out" / "test-tmp" / "anet-core-nn-dot-test";
@@ -4136,6 +4285,11 @@ TEST_CASE("MetricsLogger writes step-less GraphViz dot file", "[metrics][dot]")
     anet::MetricsLogger::Reset();
     std::filesystem::remove_all(root);
 }
+
+
+// ======================================================
+// Forward の実行コンテキスト
+// ======================================================
 
 TEST_CASE("Explicit forward contexts preserve a configured ordinary network", "[nn][noisynet][context]")
 {
@@ -4234,7 +4388,7 @@ TEST_CASE("Concrete modules consume independent forward settings through existin
     auto structure = std::make_shared<anet::nn::NetworkStruct>(
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{ ordinary, configured });
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
-        "feature", std::vector<std::vector<std::string>>{ { "obs" } }, 1, structure);
+        "feature", anet::nn::NetworkBindTerms{ { { .key = kObservationKey, .from_input = true } } }, 1, structure);
     const anet::TensorSpec spec{ .type = anet::SpaceType::Vector, .shape = { 2 }, .dtype = torch::kFloat32 };
     const anet::TensorSpecMap specs{ { "obs", spec } };
     anet::nn::NetworkConfig network_config;
@@ -4291,6 +4445,11 @@ TEST_CASE("Default forward context is an explicit module-neutral request", "[nn]
     const anet::nn::NetworkForwardConfig named("nn_forward.[empty]", SelectForwardConfigData(anet::EmptyConfigData, "nn_forward.[empty]"));
     CHECK_FALSE(named.IsDefault());
 }
+
+
+// ======================================================
+// Noisy Linear
+// ======================================================
 
 TEST_CASE("Noisy Linear registers sigma without changing the mean-only computation", "[nn][noisynet][initialization]")
 {
@@ -4702,6 +4861,11 @@ TEST_CASE("Noisy spectral Linear normalizes only the mean and preserves spectral
     }
 }
 
+
+// ======================================================
+// Forward の設定と実行準備
+// ======================================================
+
 TEST_CASE("Named forward catalogs reject unknown fields independently of previous reads", "[rfd0117][nn][forward_catalog]")
 {
     EnsureNNInitialized();
@@ -5075,6 +5239,7 @@ TEST_CASE("Prepared forward interprets concrete settings once and owns network l
         private:
             const float scale_;
         };
+    private:
         const std::shared_ptr<int> preparations_;
     };
     const auto preparations = std::make_shared<int>(0);
@@ -5083,7 +5248,7 @@ TEST_CASE("Prepared forward interprets concrete settings once and owns network l
     auto structure = std::make_shared<anet::nn::NetworkStruct>(
         std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{block});
     auto branch = std::make_shared<anet::nn::NetworkBranch>(
-        "feature", std::vector<std::vector<std::string>>{{"obs"}}, 1, structure);
+        "feature", anet::nn::NetworkBindTerms{{{ .key = kObservationKey, .from_input = true }}}, 1, structure);
     const anet::TensorSpecMap specs{{"obs", {.type=anet::SpaceType::Vector, .shape={2}, .dtype=torch::kFloat32}}};
     anet::nn::NetworkConfig structure_config;
     structure_config.output_keys["features"] = "feature";
@@ -5156,6 +5321,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
             ++interpretations;
             return std::make_unique<Execution>(*this, config.GetConfigData().Get<float>("independent.scale"));
         }
+    public:
         torch::Tensor weight;
         int interpretations = 0;
     private:
@@ -5174,6 +5340,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
         OrdinaryModule() : weight(register_parameter("weight", torch::tensor(3.0f))) {}
         torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext&) override
         { return input * weight; }
+    public:
         torch::Tensor weight;
     };
     class SumHead final : public anet::nn::NetworkHead {
@@ -5181,6 +5348,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
         SumHead()
             : configured(register_module("configured", std::make_shared<ScalingModule>(2.0f))),
               ordinary(register_module("ordinary", std::make_shared<OrdinaryModule>())) {}
+
         anet::TensorDict Combine(const anet::TensorDict& input,
             const anet::nn::NetworkForwardContext& context,
             anet::nn::NetworkModuleExecutor& first, anet::nn::NetworkModuleExecutor& second)
@@ -5189,6 +5357,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
             return {{"output", first.Forward(input.At("input"), context)
                 + second.Forward(input.At("input"), context)}};
         }
+
         anet::TensorDict Forward(const anet::TensorDict& input,
             const anet::nn::NetworkForwardContext& context) override
         { return Combine(input, context, *configured, *ordinary); }
@@ -5198,6 +5367,7 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
             return anet::nn::MakePreparedHeadExecutor<SumHead, &SumHead::Combine>(*this,
                 std::array<anet::nn::NetworkModule*, 2>{configured.get(), ordinary.get()}, config, clock);
         }
+    public:
         const std::shared_ptr<ScalingModule> configured;
         const std::shared_ptr<OrdinaryModule> ordinary;
     };
@@ -5232,6 +5402,7 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
     class CountingModule final : public anet::nn::NetworkModule {
     public:
         int preparations = 0;
+    public:
         torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext&) override { return input * 2; }
         std::unique_ptr<anet::nn::NetworkModuleExecutor> CreateExecutor(
             const anet::nn::NetworkForwardConfig&, anet::nn::NetworkForwardClock) override
@@ -5240,6 +5411,7 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
     class CountingHead final : public anet::nn::NetworkHead {
     public:
         int preparations = 0;
+    public:
         anet::TensorDict Forward(const anet::TensorDict& input, const anet::nn::NetworkForwardContext&) override
         { return {{"result", input.At("features") * 3}}; }
         std::unique_ptr<anet::nn::NetworkHeadExecutor> CreateExecutor(
@@ -5250,7 +5422,7 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
     auto head = std::make_shared<CountingHead>();
     auto block = std::make_shared<anet::nn::NetworkBlock>("count", module);
     auto structure = std::make_shared<anet::nn::NetworkStruct>(std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{block});
-    auto branch = std::make_shared<anet::nn::NetworkBranch>("feature", std::vector<std::vector<std::string>>{{"obs"}}, 1, structure);
+    auto branch = std::make_shared<anet::nn::NetworkBranch>("feature", anet::nn::NetworkBindTerms{{{ .key = kObservationKey, .from_input = true }}}, 1, structure);
     const anet::TensorSpecMap specs{{"obs", {.type=anet::SpaceType::Vector, .shape={2}, .dtype=torch::kFloat32}}};
     anet::nn::NetworkConfig config;
     config.output_keys["features"] = "feature";
@@ -5275,10 +5447,13 @@ TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][sim
 }
 
 
+// ======================================================
+// Forward の観測と Perception
+// ======================================================
 
 TEST_CASE("Forward capture enforces requested unique keys and preserves write order", "[nn][capture][rfd0093]")
 {
-    anet::nn::NetworkForwardCapture capture({ "X/", "branch" });
+    anet::ForwardCapture capture({ "X/", "branch" });
     const auto value = torch::ones({ 2 });
     CHECK(capture.Wants("X/z"));
     CHECK_FALSE(capture.Wants("X"));
@@ -5303,6 +5478,85 @@ TEST_CASE("Forward capture enforces requested unique keys and preserves write or
     CHECK(capture.Unfulfilled().size() == 2);
 }
 
+TEST_CASE("StackMerge requires batch, stack, channel, height and width", "[nn][perception]")
+{
+    EnsureNNInitialized();
+    const auto module = anet::nn::NetworkModuleRepository::Instance().GetFactory(kStackMergeType)
+        ->CreateModule(anet::ConfigData{}, anet::nn::ModuleContext{});
+    const auto context = anet::nn::NetworkForwardContext::GetDefault();
+    const auto input = torch::arange(48, torch::kFloat32).reshape({ 2, 2, 3, 2, 2 });
+    CHECK(torch::equal(module->Forward(input, context), input.reshape({ 2, 6, 2, 2 })));
+    CHECK_THROWS_WITH(module->Forward(input.reshape({ 2, 6, 2, 2 }), context),
+        Catch::Matchers::ContainsSubstring(kStackMergeType));
+}
+
+TEST_CASE("Discrete grid boundary uses the declared stack axis", "[nn][perception]")
+{
+    constexpr char kGrid[] = "grid";
+    const anet::TensorSpec frame_spec{
+        .type = anet::SpaceType::Grid, .shape = { 1, 2, 2 }, .dtype = torch::kInt64, .num_classes = 3,
+    };
+    auto stack_spec = frame_spec;
+    stack_spec.shape.insert(stack_spec.shape.begin(), 1);
+    stack_spec.has_stack_axis = true;
+    const anet::nn::NetworkBoundaryPreprocessor frame({{ kGrid, frame_spec }}, {});
+    const anet::nn::NetworkBoundaryPreprocessor stack({{ kGrid, stack_spec }}, {});
+    const auto value = torch::arange(4, torch::kInt64).remainder(3).reshape({ 1, 1, 2, 2 });
+    const anet::TensorDict raw_frame{ { kGrid, value } };
+    const anet::TensorDict raw_stack{ { kGrid, value.unsqueeze(1) } };
+    CHECK(torch::equal(frame.Format(raw_frame).At(kGrid), stack.Format(raw_stack).At(kGrid)));
+    CHECK_THROWS(frame.Format(raw_stack));
+    CHECK_THROWS(stack.Format(raw_frame));
+}
+
+TEST_CASE("Stacked branch diagnoses an undeclared first module and still constructs the Network", "[nn][perception]")
+{
+    EnsureNNInitialized();
+    const bool handles_stack = GENERATE(false, true);
+    anet::ConfigData data;
+    data.Set("net.block.[Linear].type", kLinearType);
+    data.Set("net.block.[Linear].linear.out_features", 2);
+    data.Set("net.block.[Flatten].type", "Flatten");
+    data.Set("net.branch.[feature].bind", kObservationKey);
+    data.Set("net.branch.[feature].structure", handles_stack ? "Flatten > Linear" : "Linear > Flatten");
+    data.Set("net.body.output.[features]", kRfd0170TraceFeature);
+    const anet::TensorSpec spec{ .shape = { 1, 2 }, .has_stack_axis = true };
+    anet::test::LogCaptureGuard logs;
+    const auto network = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+        anet::TensorSpecMap{ { kObservationKey, spec } }, nullptr, 0, torch::kCPU);
+    REQUIRE(network);
+    logs.Flush();
+    const auto warnings = std::ranges::count_if(logs.Records(), [](const auto& record) {
+        return record.level == wxLOG_Warning && record.message.find("stack axis") != std::string::npos
+            && record.message.find(kRfd0170TraceFeature) != std::string::npos && record.message.find(kLinearType) != std::string::npos;
+    });
+    CHECK(warnings == (handles_stack ? 0 : 1));
+}
+
+TEST_CASE("Network preserves output and capture through the Forwarder interface", "[nn][forwarder]")
+{
+    EnsureNNInitialized();
+    anet::ConfigData data;
+    data.Set("net.branch.[feature].bind", kObservationKey);
+    data.Set("net.branch.[feature].structure", "");
+    data.Set("net.body.output.[features]", kRfd0170TraceFeature);
+    const anet::TensorSpec spec{ .type = anet::SpaceType::Vector, .shape = { 2 }, .dtype = torch::kFloat32 };
+    auto network = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+        anet::TensorSpecMap{ { kObservationKey, spec } }, nullptr, 0, torch::kCPU);
+    const anet::TensorDict input{ { kObservationKey, torch::ones({ 2, 2 }) } };
+    const auto forward = [&input](anet::Forwarder& forwarder, anet::ForwardCapture* capture = nullptr) {
+        return forwarder.Forward(input, capture);
+    };
+
+    const auto expected = network->Forward(input);
+    CHECK(torch::equal(forward(*network).At(kFeaturesOutput), expected.At(kFeaturesOutput)));
+    anet::ForwardCapture expected_capture({ kRfd0170TraceFeature });
+    anet::ForwardCapture actual_capture({ kRfd0170TraceFeature });
+    network->Forward(input, &expected_capture);
+    CHECK(torch::equal(forward(*network, &actual_capture).At(kFeaturesOutput), expected.At(kFeaturesOutput)));
+    CHECK(torch::equal(actual_capture.Get(kRfd0170TraceFeature), expected_capture.Get(kRfd0170TraceFeature)));
+}
+
 TEST_CASE("Network partial and prepared forwards reset capture and reject unmet requests", "[nn][capture][rfd0093]")
 {
     EnsureNNInitialized();
@@ -5314,7 +5568,7 @@ TEST_CASE("Network partial and prepared forwards reset capture and reject unmet 
     auto network = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
         anet::TensorSpecMap{ { "obs", spec } }, nullptr, 0, torch::kCPU);
     anet::TensorDict input{ { "obs", torch::ones({ 2, 2 }, torch::TensorOptions().requires_grad(true)) } };
-    anet::nn::NetworkForwardCapture capture({ "feature" });
+    anet::ForwardCapture capture({ kRfd0170TraceFeature });
     network->ForwardUpTo(input, "feature", &capture);
     CHECK_FALSE(capture.Get("feature").requires_grad());
     input.Set("obs", torch::zeros({ 2, 2 }));
@@ -5324,7 +5578,7 @@ TEST_CASE("Network partial and prepared forwards reset capture and reject unmet 
     executor->Forward(input, info, &capture);
     CHECK(torch::equal(capture.Get("feature"), input.At("obs")));
     for (const auto& request : { "missing", "TransformerEncoder/attention_entropy/" }) {
-        anet::nn::NetworkForwardCapture missing({ request });
+        anet::ForwardCapture missing({ request });
         CHECK_THROWS_WITH(network->Forward(input, &missing), Catch::Matchers::ContainsSubstring(request));
         CHECK_THROWS_WITH(network->Forward(input, &missing), Catch::Matchers::ContainsSubstring("reached_branch='feature'"));
         CHECK_THROWS_WITH(network->ForwardUpTo(input, "feature", &missing), Catch::Matchers::ContainsSubstring("reached_branch='feature'"));
@@ -5334,6 +5588,11 @@ TEST_CASE("Network partial and prepared forwards reset capture and reject unmet 
     CHECK_THROWS_WITH(anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
         anet::TensorSpecMap{ { "obs", spec } }, nullptr, 0, torch::kCPU), Catch::Matchers::ContainsSubstring("must not contain '/'") );
 }
+
+
+// ======================================================
+// Attention エントロピー
+// ======================================================
 
 TEST_CASE("Attention entropy normalizes uniform concentration and singleton sequences", "[nn][attention][rfd0093]")
 {
@@ -5372,7 +5631,7 @@ TEST_CASE("Transformer entropy matches independent per-head MHA probabilities", 
     std::map<std::string, torch::Tensor> buffers;
     for (const auto& item : module->named_buffers()) buffers.emplace(item.key(), item.value().clone());
     const auto key = std::string(anet::nn::kTransformerEncoderAttentionEntropyCaptureKey);
-    anet::nn::NetworkForwardCapture capture({ key });
+    anet::ForwardCapture capture({ key });
     const auto context = anet::nn::NetworkForwardContext::GetDefault().WithCapture(&capture);
     torch::Tensor actual_output, ordinary_output;
     {
@@ -5435,7 +5694,7 @@ TEST_CASE("Repeated Transformer captures have stable positions and execution-ord
     network->eval();
     anet::TensorDict input{ { "obs", torch::randn({ 2, 3, 4 }).requires_grad_(true) } };
     const auto prefix = std::string(anet::nn::kTransformerEncoderAttentionEntropyCaptureKey) + "/";
-    anet::nn::NetworkForwardCapture capture({ prefix, "feature" });
+    anet::ForwardCapture capture({ prefix, kRfd0170TraceFeature });
     const auto ordinary = network->Forward(input);
     const auto partial = network->ForwardUpTo(input, "feature", &capture);
     const auto entries = capture.GetAll(prefix);
@@ -5459,6 +5718,11 @@ TEST_CASE("Repeated Transformer captures have stable positions and execution-ord
     CHECK(torch::equal(torch::cat({ prepared[0].second, prepared[1].second }), layers));
 }
 
+
+// ======================================================
+// Network の結合と設定検証
+// ======================================================
+
 TEST_CASE("Network feature-last concat broadcasts missing intermediate axes", "[nn][bind][rfd0098][rfd0098-r2-bind]")
 {
     const int64_t count = GENERATE(1, 3);
@@ -5466,12 +5730,12 @@ TEST_CASE("Network feature-last concat broadcasts missing intermediate axes", "[
     const auto high = torch::arange(2 * count * 4, torch::kFloat32).reshape({2, count, 4});
     auto low = torch::arange(10, torch::kFloat32).reshape({2, 5}).clone();
     low.set_requires_grad(true);
-    std::vector<std::vector<std::string>> terms{{"high"}, {"low"}};
+    anet::nn::NetworkBindTerms terms{{{ .key = "high", .from_input = true }}, {{ .key = "low", .from_input = true }}};
     if (reverse) std::reverse(terms.begin(), terms.end());
     anet::nn::NetworkBranch branch("joined", terms, -1, std::make_shared<anet::nn::NetworkStruct>());
     anet::TensorDict state{{"high", high}, {"low", low}};
     // どちらの項順でもfeature以外の軸とbatchを保つ。
-    branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault());
+    branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault());
     const auto repeated = low.unsqueeze(1).expand({2, count, 5});
     const auto expected = reverse ? torch::cat({repeated, high}, -1) : torch::cat({high, repeated}, -1);
     CHECK(torch::equal(state.At("joined"), expected));
@@ -5479,7 +5743,7 @@ TEST_CASE("Network feature-last concat broadcasts missing intermediate axes", "[
     CHECK(torch::equal(low.grad(), torch::full_like(low, static_cast<double>(count))));
     // rank補完でbatchの食い違いを隠さない。
     state.Set("low", torch::ones({3, 5}));
-    CHECK_THROWS_WITH(branch.Execute(state, anet::nn::NetworkForwardContext::GetDefault()),
+    CHECK_THROWS_WITH(branch.Execute(state, state, anet::nn::NetworkForwardContext::GetDefault()),
         Catch::Matchers::ContainsSubstring("batch size mismatch"));
 }
 
@@ -5654,13 +5918,18 @@ TEST_CASE("Block schema rejects file defaults and type-only Run overrides", "[nn
     }
 }
 
+
+// ======================================================
+// nn_trace の取得
+// ======================================================
+
 TEST_CASE("nn_trace capture respects exact and prefix requests", "[rfd0170][nn][capture]")
 {
     const auto request = GENERATE(std::string("nn_trace/feature/00_Input"),
         std::string("nn_trace/feature/01_Conv2d_0"), std::string("nn_trace/feature/"), std::string("nn_trace/"));
     auto network = MakeTraceTestNetwork();
     const anet::TensorDict input{{"obs", torch::arange(8, torch::kFloat32).reshape({2, 1, 2, 2})}};
-    anet::nn::NetworkForwardCapture capture({request});
+    anet::ForwardCapture capture({request});
     const auto actual = network->Forward(input, &capture);
     const auto entries = capture.GetAll(anet::nn::kNnTracePrefix);
     CHECK(entries.size() == (request.ends_with('/') ? 2 : 1));
@@ -5669,8 +5938,239 @@ TEST_CASE("nn_trace capture respects exact and prefix requests", "[rfd0170][nn][
         CHECK(value.sizes().vec() == std::vector<int64_t>{2, 1, 2, 2});
     }
     // branch の診断だけを要求したときは nn_trace を混ぜず、同じ出力を返す。
-    anet::nn::NetworkForwardCapture branch({kRfd0170TraceFeature});
+    anet::ForwardCapture branch({kRfd0170TraceFeature});
     const auto without_trace = network->Forward(input, &branch);
     CHECK(branch.GetAll(anet::nn::kNnTracePrefix).empty());
     CHECK(torch::equal(actual.At(kRfd0170TraceFeature), without_trace.At(kRfd0170TraceFeature)));
+}
+
+
+// ======================================================
+// CompositeHeadFactory と Tanh（RFD0209）
+// ======================================================
+
+// 合成の Head のテストで使う名前。Network の入力、branch、Body の出力のキー、Head の出力のキー。
+constexpr char kLeftInput[] = "left_input";
+
+constexpr char kRightInput[] = "right_input";
+constexpr char kSingleInput[] = "input";
+constexpr char kSingleBody[] = "body";
+constexpr char kLeftFeature[] = "left_feature";
+constexpr char kRightFeature[] = "right_feature";
+constexpr char kLogitsOutput[] = "logits";
+constexpr char kValueOutput[] = "value";
+constexpr char kSameOutput[] = "same";
+constexpr char kEntryName[] = "a";
+constexpr char kEntryFeature[] = "f";
+constexpr char kTanhType[] = "Tanh";
+constexpr int64_t kLeftInputSize = 4;
+constexpr int64_t kRightInputSize = 2;
+constexpr int64_t kLeftOutputSize = 3;
+
+static std::shared_ptr<anet::nn::CompositeHeadFactory> MakeTwoPartHeadFactory(
+    const std::string& first_output, const std::string& second_output)
+{
+    const anet::nn::WeightInitConfig init_config{ .mode = "xavier" };
+    return std::make_shared<anet::nn::CompositeHeadFactory>(std::vector<anet::nn::CompositeHeadEntry>{
+        { .name = "left", .feature_key = kLeftFeature,
+          .factory = std::make_shared<anet::nn::LinearHeadFactory>(kLeftOutputSize, first_output, init_config) },
+        { .name = "right", .feature_key = kRightFeature,
+          .factory = std::make_shared<anet::nn::LinearHeadFactory>(1, second_output, init_config) } });
+}
+
+TEST_CASE("CompositeHeadFactory merges the outputs of named heads fed by their own feature keys",
+    "[nn][head][composite_head][rfd0209]")
+{
+    EnsureNNInitialized();
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+
+    // 2 つの入力を、そのまま 2 つの branch として Head へ渡す。Head ごとに、受け取るキーの値だけが届く。
+    anet::ConfigData config_data;
+    config_data.Set("net.branch.[left_body].bind", kLeftInput);
+    config_data.Set("net.branch.[left_body].structure", "");
+    config_data.Set("net.branch.[right_body].bind", kRightInput);
+    config_data.Set("net.branch.[right_body].structure", "");
+    config_data.Set("net.body.output.[left_feature]", "left_body");
+    config_data.Set("net.body.output.[right_feature]", "right_body");
+    anet::TensorSpecMap input_specs;
+    input_specs[kLeftInput] = anet::TensorSpec{
+        .type = anet::SpaceType::Vector, .shape = { kLeftInputSize }, .dtype = torch::kFloat32 };
+    input_specs[kRightInput] = anet::TensorSpec{
+        .type = anet::SpaceType::Vector, .shape = { kRightInputSize }, .dtype = torch::kFloat32 };
+    auto network = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(config_data), input_specs,
+        MakeTwoPartHeadFactory(kLogitsOutput, kValueOutput), 0, device);
+
+    // 出力は 1 つにまとまり、形は中の Head ごとに決まる。Body の出力が CUDA にあっても、中の Head が同じ device で作られる。
+    constexpr int64_t kRows = 5;
+    anet::TensorDict input{ { kLeftInput, torch::rand({ kRows, kLeftInputSize }).to(device) },
+        { kRightInput, torch::rand({ kRows, kRightInputSize }).to(device) } };
+    const auto output = network->Forward(input);
+    REQUIRE(output.Contains(kLogitsOutput));
+    REQUIRE(output.Contains(kValueOutput));
+    CHECK(output.At(kLogitsOutput).sizes() == torch::IntArrayRef({ kRows, kLeftOutputSize }));
+    CHECK(output.At(kValueOutput).sizes() == torch::IntArrayRef({ kRows, 1 }));
+
+    // 片方の入力だけを変えると、その入力を受け取る Head の出力だけが変わる。
+    anet::TensorDict changed = input;
+    changed.Set(kRightInput, input.At(kRightInput) + 1.0f);
+    const auto changed_output = network->Forward(changed);
+    CHECK(torch::equal(output.At(kLogitsOutput), changed_output.At(kLogitsOutput)));
+    CHECK_FALSE(torch::equal(output.At(kValueOutput), changed_output.At(kValueOutput)));
+
+    // 中の Head は名前つきで登録され、parameter の名前で分けられる。
+    const auto parameters = network->named_parameters(true);
+    CHECK(HasKey(parameters, "head.left.linear.weight"));
+    CHECK(HasKey(parameters, "head.right.linear.weight"));
+
+    // 図の情報には、中の Head の出力が並ぶ。
+    auto head = MakeTwoPartHeadFactory(kLogitsOutput, kValueOutput)->CreateHead(anet::TensorDict{
+        { kLeftFeature, torch::ones({ 1, kLeftInputSize }) }, { kRightFeature, torch::ones({ 1, kRightInputSize }) } });
+    const auto graph_info = head->GetGraphVizInfo();
+    CHECK(graph_info.type == "CompositeHead");
+    REQUIRE(graph_info.outputs.size() == 2);
+    CHECK(graph_info.outputs[0].name == kLogitsOutput);
+    CHECK(graph_info.outputs[1].name == kValueOutput);
+}
+
+TEST_CASE("CompositeHeadFactory shares one body between heads when their feature keys name the same branch",
+    "[nn][head][composite_head][rfd0209]")
+{
+    EnsureNNInitialized();
+    anet::ConfigData config_data;
+    config_data.Set("net.block.[Linear].type", kLinearType);
+    config_data.Set("net.block.[Linear].linear.out_features", 6);
+    config_data.Set("net.branch.[body].bind", kSingleInput);
+    config_data.Set("net.branch.[body].structure", kLinearType);
+    config_data.Set("net.body.output.[left_feature]", kSingleBody);
+    config_data.Set("net.body.output.[right_feature]", kSingleBody);
+    anet::TensorSpecMap input_specs;
+    input_specs[kSingleInput] = anet::TensorSpec{
+        .type = anet::SpaceType::Vector, .shape = { kLeftInputSize }, .dtype = torch::kFloat32 };
+    auto network = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(config_data), input_specs,
+        MakeTwoPartHeadFactory(kLogitsOutput, kValueOutput), 0, torch::Device(torch::kCPU));
+
+    // 片方の Head の出力だけから勾配を作っても、共有の Body の parameter に勾配が届く。
+    const auto output = network->Forward(anet::TensorDict{ { kSingleInput, torch::rand({ 3, kLeftInputSize }) } });
+    output.At(kValueOutput).sum().backward();
+    int64_t body_parameters_with_grad = 0;
+    for (const auto& item : network->named_parameters(true)) {
+        if (item.key().starts_with("body.") && item.value().grad().defined()) ++body_parameters_with_grad;
+    }
+    CHECK(body_parameters_with_grad > 0);
+}
+
+TEST_CASE("CompositeHeadFactory rejects invalid entries, missing feature keys and duplicate outputs",
+    "[nn][head][composite_head][rfd0209]")
+{
+    EnsureNNInitialized();
+    const auto linear = std::make_shared<anet::nn::LinearHeadFactory>(2, "out", anet::nn::WeightInitConfig{});
+    using Entries = std::vector<anet::nn::CompositeHeadEntry>;
+
+    // 組の一覧だけで決まる条件は、factory を作るときに止まる。
+    CHECK_THROWS(anet::nn::CompositeHeadFactory(Entries{}));
+    CHECK_THROWS(anet::nn::CompositeHeadFactory(
+        Entries{ { .name = "", .feature_key = kEntryFeature, .factory = linear } }));
+    CHECK_THROWS(anet::nn::CompositeHeadFactory(
+        Entries{ { .name = "a.b", .feature_key = kEntryFeature, .factory = linear } }));
+    CHECK_THROWS(anet::nn::CompositeHeadFactory(Entries{ { .name = kEntryName, .feature_key = "", .factory = linear } }));
+    CHECK_THROWS(anet::nn::CompositeHeadFactory(
+        Entries{ { .name = kEntryName, .feature_key = kEntryFeature, .factory = nullptr } }));
+    CHECK_THROWS(anet::nn::CompositeHeadFactory(Entries{
+        { .name = kEntryName, .feature_key = kEntryFeature, .factory = linear },
+        { .name = kEntryName, .feature_key = "g", .factory = linear } }));
+
+    // Body の出力に無いキーと、出力のキーの重複は、Head を作るときに止まる。
+    const anet::TensorDict features{ { kLeftFeature, torch::ones({ 1, kLeftInputSize }) },
+        { kRightFeature, torch::ones({ 1, kRightInputSize }) } };
+    CHECK_THROWS(anet::nn::CompositeHeadFactory(
+        Entries{ { .name = kEntryName, .feature_key = "missing", .factory = linear } }).CreateHead(features));
+    CHECK_THROWS(MakeTwoPartHeadFactory(kSameOutput, kSameOutput)->CreateHead(features));
+    CHECK_NOTHROW(MakeTwoPartHeadFactory(kLogitsOutput, kValueOutput)->CreateHead(features));
+}
+
+TEST_CASE("Tanh module applies the hyperbolic tangent in a configured network", "[nn][tanh][rfd0209]")
+{
+    EnsureNNInitialized();
+    anet::ConfigData config_data;
+    config_data.Set("net.block.[Tanh].type", kTanhType);
+    config_data.Set("net.branch.[body].bind", kSingleInput);
+    config_data.Set("net.branch.[body].structure", kTanhType);
+    config_data.Set("net.body.output.[features]", kSingleBody);
+    anet::TensorSpecMap input_specs;
+    input_specs[kSingleInput] = anet::TensorSpec{ .type = anet::SpaceType::Vector, .shape = { 3 }, .dtype = torch::kFloat32 };
+    // Head を付けない Network は、Body の出力をそのまま返す。
+    auto network = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(config_data), input_specs,
+        nullptr, 0, torch::Device(torch::kCPU));
+
+    const auto input = torch::tensor({ { -2.0f, 0.0f, 0.5f }, { 3.0f, -0.1f, 10.0f } });
+    const auto output = network->Forward(anet::TensorDict{ { kSingleInput, input } });
+    CHECK(torch::allclose(output.At(anet::nn::kKey_DefaultOutput), input.tanh()));
+}
+
+TEST_CASE("Network traversal diagnostics and target copies match recorded values", "[rfd0211][nn]")
+{
+    // 同じ初期値から train forward、診断、target 更新をこの順で観測する。
+    EnsureNNInitialized();
+    constexpr char kSpectralMode[] = "spectral";
+    constexpr char kLinear[] = "Linear";
+    constexpr char kObservation[] = "obs";
+    constexpr char kFeature[] = "feature";
+    const std::string mode = GENERATE_COPY(std::string(kSpectralMode), std::string("spectral_cap"));
+    const auto build = [&](int seed) {
+        torch::manual_seed(seed);
+        anet::ConfigData data;
+        data.Set("net.block.[Linear].type", kLinear);
+        data.Set("net.block.[Linear].linear.out_features", 3);
+        data.Set("net.block.[Linear].weight_norm.mode", mode);
+        data.Set("net.block.[Linear].noisy.enabled", true);
+        data.Set("net.branch.[feature].bind", kObservation);
+        data.Set("net.branch.[feature].structure", kLinear);
+        data.Set("net.branch.[readout].bind", kFeature);
+        data.Set("net.branch.[readout].structure", kLinear);
+        data.Set("net.body.output.[values]", "readout");
+        const anet::TensorSpec spec{.type = anet::SpaceType::Vector, .shape = {2}, .dtype = torch::kFloat32};
+        auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+            anet::TensorSpecMap{{kObservation, spec}}, nullptr, seed, torch::Device(torch::kCPU));
+        net->register_buffer("integer_counter", torch::tensor({seed}, torch::kInt64));
+        return net;
+    };
+    torch::NoGradGuard no_grad;
+    const auto source = build(9123);
+    const auto target = build(817);
+    anet::json actual;
+    actual["dot"] = source->MakeGraphViz(anet::nn::NetworkGraphVizConfig{})->ToDotString();
+    const auto spectral = source->GetSpectralNormEntries();
+    REQUIRE(spectral.size() == 2);
+    for (const auto& entry : spectral) actual["spectral"].push_back(entry.name);
+    const auto noisy = source->GetNoisyParameterEntries();
+    REQUIRE_FALSE(noisy.empty());
+    for (const auto& entry : noisy) {
+        actual["noisy"].push_back({entry.branch, entry.is_bias, anet::test::RecordTensor(entry.mean),
+            anet::test::RecordTensor(entry.sigma)});
+    }
+    const anet::TensorDict inputs(kObservation, torch::tensor({{0.125f, -2.0f}, {-1.5f, 0.75f}}));
+    source->train();
+    actual["forward"] = anet::test::RecordTensor(source->Forward(inputs).At("values"));
+    if (mode == kSpectralMode) spectral.front().weight.zero_();
+    const auto norm = source->ComputeParameterNormSplit(kFeature);
+    for (const auto& value : {norm.feature, norm.readout, norm.feature_effective, norm.readout_effective,
+             norm.sigma_feature_max, norm.sigma_readout_max, norm.invalid_count}) {
+        actual["norms"].push_back(anet::test::RecordTensor(value));
+    }
+    actual["validity"] = anet::test::RecordTensor(source->ComputeSpectralNormValidity());
+    actual["statistics"] = anet::test::RecordTensor(source->ComputeNoisyParameterStatistics(kFeature));
+    const auto record_target = [&] (const std::string& phase) {
+        for (const auto& item : target->named_parameters()) {
+            actual[phase]["parameters"][item.key()] = anet::test::RecordTensor(item.value());
+        }
+        for (const auto& item : target->named_buffers()) {
+            actual[phase]["buffers"][item.key()] = anet::test::RecordTensor(item.value());
+        }
+    };
+    source->SoftCopyTo(*target, 0.001);
+    record_target("soft");
+    source->CopyTo(*target);
+    record_target("hard");
+    anet::test::CheckRecordedValues("network-" + mode, actual);
 }

@@ -38,7 +38,9 @@ Agentは、そのNetworkへの入力として使うspecを選ぶ。ImageClsAgent
 
 ### 2.2 frame stack入力の軸contract
 
-`DefaultDQNAgent`で`stucker.use_stacker=true`かつ`stucker.stack_count=S>1`の場合、stack対象キーのNetwork入力specは、EnvSpecの`original_shape`に先頭のstack軸を加えた`[S, *original_shape]`になる。Network構築時のdummy inputとActor／Learnerの実入力は、いずれもbatch軸を加えた`[B, S, *original_shape]`を使う。`stucker.stack_keys`対象外のキーにはstack軸を追加しない。GraphVizのinput spec表示もこのcontractを反映する。
+spec の尺度と stack 軸の属性は、観測を作る側が宣言する。 [Forwarder と Perception](135_forwarder_and_perception.jp.md#22-観測の-spec)
+
+`DefaultDQNAgent` は可視化用の Forwarder の出力 spec を Network の入力に使い、行動選択用と Sample 用をその spec と構築時に照合する。stack 対象キーには枚数が1のときも先頭に stack 軸があり、`stack_axis` は真になる。構築時の dummy input、Actor、Learner は batch 軸を加えた `[B, S, *original_shape]` を使う。
 
 Network構成では、stack軸を暗黙に復元せず、目的に応じて次のmoduleを明示する。
 
@@ -50,12 +52,15 @@ Network構成では、stack軸を暗黙に復元せず、目的に応じて次�
 
 `Reshape`は任意shape変換の汎用moduleとして利用できるが、stack軸contractを復元するための必須処理ではない。
 
-離散GridはNetworkへのraw specでは`[S,1,H,W]`を保持する一方、`NetworkBoundaryPreprocessor`がone-hot化するときにstackとclassをchannelへ統合する。したがってbranch入口は従来どおり`[B,S*C,H,W]`となり、`StackMerge`を追加せずConv2dへ接続する。連続Gridはこのone-hot境界を通らないため、branch入口でも`[B,S,C,H,W]`を保持する。
+`StackMerge` は `[B, S, C, H, W]` を受け付ける。離散 Grid を整形する `NetworkBoundaryPreprocessor` は spec の `stack_axis` を参照し、one-hot 化したクラスと stack を channel へまとめる。この経路の branch は `[B, S*C, H, W]` を受け取る。連続 Grid や整形を無効にした Grid は stack 軸を保つ。
+
+stack 軸を持つ入力が branch に届く場合、先頭 module が軸を扱う宣言を持たなければ、構築時に branch・module・キー・形を WARN に出す。`Flatten`・`StackMerge`・`Permute`・`Reshape` と、DropMerge の2つの Embedder は stack 軸を扱う。
 
 ### 2.3 BodyとHead
 
 - Network Bodyは設定で定義されたbranch DAGを実行し、特徴量TensorDictを生成する。
-- Network HeadはAgent固有の出力へ変換する。DQNのQ値、分位数、ImageClsのclass logitsなどが該当する。
+- Network HeadはAgent固有の出力へ変換する。DQNのQ値、分位数、ImageClsのclass logits、PPOの方策のlogitsとvalueなどが該当する。
+- 1つのNetworkから複数の出力を取るときは、`CompositeHeadFactory`で複数のHeadを並べる。中のHeadごとに、受け取るBodyの出力のキーを決める（[Headの合成](115_on_policy_learning.jp.md#4-headの合成)）。
 - `Network`はBodyとHeadをまとめ、単一の`Forward(TensorDict)`を公開する。
 
 `Network::Forward`と準備済み実行器は、Headの出力に`net.body.output`の公開特徴量を合わせて返す。Headの公開鍵を優先し、まだ無い鍵へBodyのTensorを浅く追加する。追加した特徴量はBodyのdtypeと勾配接続を維持し、Headに渡す際のFP32変換から独立している。既存の`q`・`q_dist`・logitsの精度は変えない。特徴量を別の学習経路へ渡す際のdetachは利用側が行う。
@@ -116,6 +121,7 @@ net.branch.[merged].bind_concat_dim = -1
 | `NetworkModuleRepository` | type名からNetworkModuleFactoryを解決するprocess registry |
 | `NetworkHeadFactory` | dummy featureからAgent固有Headを構築する |
 | `NetworkHead` | Body featureをAgent固有出力へ変換する |
+| `CompositeHeadFactory` | 名前・受け取るキー・factoryの組から、複数のHeadを1つのHeadにまとめる |
 | `Network` | BodyとHeadを所有し、forward、clone、hard/soft copy、GraphVizを公開する |
 | `NetworkForwardExecutor` | 対象Networkの寿命と用途別の準備済み処理を保持する公開実行器 |
 | `NetworkModuleExecutor`／`NetworkHeadExecutor` | 内部のModule／Head作者が満たす実行interface。CreateExecutorで生成し、不要なら本体を直接呼ぶ |
@@ -141,11 +147,13 @@ net.branch.[merged].bind_concat_dim = -1
 | 分類 | type例 |
 |---|---|
 | 形状・routing | `Flatten`、`Permute`、`Reshape`、`StackMerge`、`Dropout` |
-| 活性化 | `ReLU`、`GELU`、`SiLU`、`Mish`、`LeakyReLU` |
+| 活性化 | `ReLU`、`GELU`、`SiLU`、`Mish`、`LeakyReLU`、`Tanh` |
 | 正規化・pooling | `GroupNorm`、`LayerNorm`、`LayerNorm2d`、`BatchNorm2d`、`GAP1D`、`GAP2D`、`MaxPool2d` |
 | embedding | `CosineEmbedding`、`HybridSpatialEmbedder`、`SpatialEmbedder`、`SpatialPositionalEmbedding2D` |
 | layer | `Linear`、`Conv1d`、`Conv2d`、`ResBlock`、`CNBlock`、`TransformerEncoder` |
 | token | `ClsAppend`、`ClsExtract` |
+
+出力の大きさで指定するmax pooling（PyTorchの`AdaptiveMaxPool2d`）は登録していない。Atariの`AtariPool6`は、`MaxPool2d`（kernel 2・stride 2・padding 1）で代える。
 
 この表はConfigのコメントではなく、現行の`InitNN()`登録内容を基準としている。
 
@@ -296,12 +304,12 @@ capture で `nn_trace/` を要求すると、branch の入力と描画できる 
 - bind積はfactor間のbatch sizeを検証する。複数termの連結は最大rankで`bind_concat_dim`を正規化し、範囲、batch次元でないこと、term間batch sizeを明示検証する。それ以外のbroadcast/concat shape不整合はlibtorchのエラーとして扱う。
 - input specと実入力TensorDictのshape/dtypeが一致しない場合はNetwork境界で検出する。
 - IQN Headはrank 3 `(B,K,D)`、IQN Dueling Headはvalue/advantageのB/K一致を局所入力契約としてdummy forward時に検証する。これは`taus`が最終出力へ意味的に寄与することの証明ではない。
-- 重み初期化の `mode` は `default`、`xavier`、`he`、`orthogonal`、`constant`、`trunc_normal`、`variance_scaling` を受け付ける。`variance_scaling` は目標分散を `variance_scale / fan_in` とする一様分布で重みを初期化し、bias を 0 にする。倍率の既定は `1.0`。Conv の `fan_in` はグループ当たりの入力チャネル数とカーネルの要素数の積である。
+- 重み初期化の `mode` は次のように選ぶ。`default` は層自身の初期値を使い、`constant` は全要素を `constant_val` にする。`xavier` は入出力数に応じた一様分布、`he` は出力数（fan-out）と `nonlinearity` に応じた正規分布、`trunc_normal` は指定範囲で打ち切った正規分布から引く。`orthogonal` は直交初期化した重みに gain を掛ける。`variance_scaling` は目標分散を `variance_scale / fan_in` とする一様分布で重みを初期化し、bias を 0 にする。倍率の既定は `1.0`。Conv の `fan_in` はグループ当たりの入力チャネル数とカーネルの要素数の積である。
 - `variance_scaling` で初期化できる重みは、出力軸と入力軸を持つ float16、bfloat16、float32、float64 のテンソル。空でない重みでは、一様分布の半幅が要素型の最小正値以上かつ最大値の半分以下に収まる必要がある。抽選には指定の半幅以下で要素型が表現できる最大の半幅を使う。実際の分散は要素型の精度によって目標値からずれることがある。条件を満たさない場合は初期化前に止め、指定倍率と適用できなかった条件を示す。
 - block は最初の forward で、`variance_scaling` を使う各層について、型と形状に応じた条件を登録前に検査する。条件違反の診断には `net.block.[res1].init1.variance_scale` のように値を与えた完全キーを出し、同じ block を呼び直したときもその初期化の失敗を返す。
 - `ConfigReader<WeightInitConfig>` は初期化設定の完全キーを欄ごとに記録する。`ValidateWeightInitConfig` は方式と `nonlinearity`（`relu`、`linear`、`tanh`、`leaky_relu`）を検査し、全方式で数値の有限性、`trunc_std > 0`、`trunc_a < trunc_b`、`variance_scale > 0` を要求する。直接指定した設定も `WeightInitializer` が適用前に検証し、読み取りの記録が無い欄は相対キーに ` (not read from config)` を添えて報告する。`orthogonal` の `manual_gain <= 0` は引き続き gain の自動選択を表す。
 - Linear射影の `noisy.enabled` と `noisy.sigma0` は `ValidateLinearProjectionConfig`（`nn.hpp`）でNetwork構築前にも検証できる。bool変換と有限・非負sigmaの検証は `nn_modules.cpp` の同じ読取り処理を使い、射影の通常構築と事前検証で重複しない。呼出元は診断用の論理キーを渡せる。無効な射影でも明示不正値を拒否し、事前検証ではNetwork・重み・乱数を作らない。NN実行設定のmode/hold/share/countは従来どおり利用側の準備で検証する。
-- `Linear`、`Conv1d`、`Conv2d`、`ResBlock`、`CNBlock`、`TransformerEncoder`の`weight_norm.mode`は`none`、`spectral`、`spectral_cap`だけを受け付ける。未知値はkey、指定値、許容値を含めてfail-fastする。
+- `Linear`、`Conv1d`、`Conv2d`、`ResBlock`、`CNBlock`、`TransformerEncoder`の`weight_norm.mode`は `none` で重みをそのまま使う。`spectral` は最大特異値の推定値で正規化し、`spectral_cap` は最大特異値の推定値の絶対値が 1 を超えるときだけ重みを縮小する。未知値はkey、指定値、許容値を含めてfail-fastする。
 - `spectral`はzero-init weightを構築時に拒否する。zero-initを維持する残差blockには`init2.mode=he`等を指定するか、`spectral_cap`を使う。
 - TransformerEncoderでSNを使う場合は`tf.use_sdpa=true`を要求する。
 - config profileはblockの出現順へ値を展開する。profile名や補間設定の誤りを暗黙に無視しない。
@@ -338,13 +346,15 @@ u/vはnamed bufferで、専用RNGによる初期化後に15回power iterationす
 
 ### 7.6 forward captureと部分forward
 
-`Network::Forward`、`NetworkForwardExecutor::Forward`、`Network::ForwardUpTo`はoptionalな`NetworkForwardCapture`を受け取る。呼出側が完全一致の鍵、または末尾`/`の接頭辞を要求し、`Wants`・`WantsAny`・`Add`・`Get`・`GetAll`・`Unfulfilled`・`Reset`で扱う。鍵1つにTensor1つを保持し、未要求鍵や同じ鍵への2回目の`Add`はfail-fastする。`Get`は完全一致の値（未記入はundefined Tensor）、`GetAll`は接頭辞に一致した鍵とTensorを記入順に返す。接頭辞`X/`は`X`自体に一致しない。
+`Network` は `anet/forwarder.hpp` の `Forwarder` を実装する。共通の `Forward` に `TensorDict` と任意の `ForwardCapture` を渡すと、直接 `Network::Forward` を呼んだときと同じ出力と capture が得られる。入力の spec は Network の構築時に渡す。
+
+`Network::Forward`、`NetworkForwardExecutor::Forward`、`Network::ForwardUpTo` は任意の `ForwardCapture` を受け取る。呼び出し側が完全一致の鍵、または末尾 `/` の接頭辞を要求し、`Wants`・`WantsAny`・`Add`・`Get`・`GetAll`・`Unfulfilled`・`Reset` で扱う。鍵1つに Tensor 1つを保持し、要求していない鍵や同じ鍵への2回目の `Add` は fail-fast する。`Get` は完全一致の値（未記入は undefined Tensor）、`GetAll` は接頭辞に一致した鍵と Tensor を記入順に返す。接頭辞 `X/` は `X` 自体に一致しない。
 
 書き手は三つある。Bodyは各branch実行後に要求されたbranch名の出力をdetachして書く。moduleは`NetworkForwardContext`経由で素鍵の要求を確認し、診断値を書く。NetworkStructが与えた`<branch>/<block インスタンス名>`をmoduleの素鍵の後ろへ付けるため、`(*2)`の繰返しでも鍵は衝突しない。インスタンス名はcheckpointと同じ`<定義名>_<連番>`であり、nn_traceの描画番号は使わない。moduleの直接呼出しでは位置が付かない。branch名の`/`は構築時に禁止する。NetworkStruct は要求された `nn_trace/<branch>/00_Input` と `nn_trace/<branch>/<2 桁の描画番号>_<block>` を forward 順に書く。入力の rank は問わず、番号は描画可能な出力だけを数える。`WantsAny(prefix)` は、その配下へ一致しうる完全一致・接頭辞要求の有無を、鍵を組み立てる前に確認する。
 
 capture は公開の forward の入口で Context に入り、Body の入口で結果だけを Reset し、要求を保持する。出口では完全一致要求が書かれていない場合、または接頭辞要求に1件も一致しない場合に、要求・到達branch・記入済み鍵・利用可能branch一覧を添えてfail-fastする。Head へ渡す Context には capture を入れない。capture を渡さない forward は位置文字列を生成せず、Actor の数値経路も維持する。
 
-`Network::ForwardUpTo(input, branch_key, capture)`は既定ContextでFormat済み入力と対象branchのancestor closureだけを既存のトポロジカル順で実行し、そのstateを返す。閉包は`ComputeDependencyClosure`で一元化する。bind factorがinput specにも同名branchにも存在する場合は、builderと同じくinput keyを優先して依存探索を終了する。未知branchは指定名と`GetBranchNames()`の一覧を含めてfail-fastする。
+`Network::ForwardUpTo(input, branch_key, capture)`は既定ContextでFormat済み入力と対象branchのancestor closureだけを既存のトポロジカル順で実行し、そのstateを返す。閉包は`ComputeDependencyClosure`で一元化する。bind factorがinput specにも同名branchにも存在する場合は、構築時に入力を参照元として記録する。通常のForward、部分Forwardの依存探索と実行、構造図はこの参照元を使う。未知branchは指定名と`GetBranchNames()`の一覧を含めてfail-fastする。
 
 TransformerEncoderは公開定数`kTransformerEncoderAttentionEntropyCaptureKey`（`TransformerEncoder/attention_entropy`）を使い、要求時だけ各層のattention入力と実効Q/K重みを`nn_util`の純関数`ComputeAttentionEntropy`へ渡す。関数内はautocast無効・NoGrad・FP32で射影、softmax、エントロピー、head・query・sample平均、`ln n`による正規化まで完結する。系列長2未満はNaN。Encoderは層数長のFP32 Tensorを1回書き、確率行列は搬送しない。SDPAの学習forwardは変更しない。
 
@@ -369,6 +379,8 @@ clone・hard/soft copy・保存読込は μ/σ を含む parameter と既存 buf
 `ComputeNoisyParameterStatistics(feature_key)` は feature の依存閉包と readout に分類し、weight/bias 別の σ mean-abs と L2 ratio を返す。ratio の μ 分母は σ を持つ射影だけを集計し、SN は実効 μ を使う。対象なしは NaN、分母ゼロは ratio だけ NaN。既存 weight norm は σ を除外する。
 
 ## 8. テストと拡張時の確認事項
+
+Network の走査・正規化・重みのコピーは [RFD0211 の検証資材](../../src/core/base/testdata/rfd0211/README.md)で確かめる。
 
 公開の拡張点は[フレームワーク全体概要の拡張点の表](010_framework_overview.jp.md#43-拡張点)を参照。
 
@@ -395,9 +407,11 @@ Networkを変更する場合は次を確認する。
 
 - [フレームワーク全体概要](010_framework_overview.jp.md)
 - [Agentと学習](110_agents_and_learning.jp.md)
+- [方策ベースの学習の共通部品](115_on_policy_learning.jp.md)
 - [可観測性](140_observability.jp.md)
 - [ReplayBuffer](150_replay_buffer.jp.md)
 - [DQN系Agent](200_dqn_agents.jp.md)
+- [PPO系Agent](230_ppo_agents.jp.md)
 - [設定例: nn.txt](../../apps/runner/config/nn.txt)
 - [TensorDict統一ADR](../adr/0002-tensordict-function-unify.md)
 - [SDPA ADR](../adr/0004-sdpa-attention-via-aten.md)

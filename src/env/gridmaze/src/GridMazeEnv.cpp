@@ -12,6 +12,10 @@
 using namespace anet::rl::env;
 namespace {
 
+// ======================================================
+// マップ生成のシード
+// ======================================================
+
 // RFD0102の限定例外。共有するのは採番済み入力seedと初期化結果だけ。
 class GridMazeProcessSeedState {
 public:
@@ -31,7 +35,6 @@ public:
         }
         return seed_;
     }
-
 private:
     void Initialize(const anet::log::Logger& logger)
     {
@@ -43,7 +46,7 @@ private:
         }
         logger.info() << "GridMaze process seed initialized: seed=" << seed_;
     }
-
+private:
     std::once_flag once_;
     anet::seed_t seed_ = 0;
     std::exception_ptr failure_;
@@ -53,10 +56,15 @@ GridMazeProcessSeedState process_seed_state;
 
 // RFD0100で許容した限定例外。共有するのは通知済みseedだけで、生成状態は個体が持つ。
 std::mutex regeneration_notice_mutex;
+
 std::unordered_set<anet::seed_t> regeneration_notice_seeds;
 
 } // namespace
 
+
+// ======================================================
+// GridMazeEnv
+// ======================================================
 
 void GridMazeEnvConfig::ValidateSeedMode() const
 {
@@ -67,9 +75,10 @@ void GridMazeEnvConfig::ValidateSeedMode() const
     }
 }
 
-// ----------------------------------------------------
+
+// ======================================================
 // GridMazeEnv Results
-// ----------------------------------------------------
+// ======================================================
 
 // AuxData を保持するための拡張 Result クラス
 class GridMazeResetResult : public anet::rl::SingleResetResult {
@@ -85,7 +94,7 @@ public:
         : anet::rl::SingleEnvResult(std::move(aux)), anet::rl::SingleStepResult(reward, std::move(state)),
           reward_sum_(reward_sum), wall_collisions_(wall_collisions),
           success_(reward == reward_goal), hole_(reward == reward_hole) {}
-
+public:
     std::optional<float> GetScalar(const std::string& key) const override
     {
         // 累積量は途中でも速報値を返し、結果の成否は終端のstepだけで確定させる。
@@ -105,9 +114,9 @@ private:
 };
 
 
-// ----------------------------------------------------
+// ======================================================
 // GridMazeEnv
-// ----------------------------------------------------
+// ======================================================
 
 GridMazeEnv::GridMazeEnv(const GridMazeEnvConfig& config, const torch::Device& device,
     const std::string& name, std::optional<anet::seed_t> seed, anet::rl::RunMode run_mode)
@@ -416,9 +425,9 @@ std::optional<float> GridMazeEnv::GetScalar(const std::string& key, int64_t inde
 }
 
 
-// ----------------------------------------------------
+// ======================================================
 // GridMazeEnvFactory
-// ----------------------------------------------------
+// ======================================================
 
 std::shared_ptr<anet::rl::SingleDiscreteEnv> GridMazeEnvFactory::CreateSingleEnv(
     const anet::ConfigData& config_data,

@@ -21,6 +21,11 @@
 namespace LOG = anet::log;
 
 namespace {
+
+    // ======================================================
+    // ログの配色と表示
+    // ======================================================
+
     // 行の種類ごとの色。本文として読める明るさの差（コントラスト比 4.5 以上）を背景ごとに満たす。
     // 時刻は本文より一段薄く、灰色の VERBOSE とは色相で見分けられる青みの灰色にする。
     struct TonePalette {
@@ -142,7 +147,6 @@ public:
         const size_t separator = timestamp.empty() ? 0 : kTimestampSeparator.length();
         return timestamp.length() + separator + body_formatter_.Format(wxLOG_Message, wxString(), wxLogRecordInfo()).length();
     }
-
 protected:
     void DoLogRecord(wxLogLevel level, const wxString& msg, const wxLogRecordInfo& info) override {
         if (!notification_filter_.Accept(info)) return;
@@ -164,7 +168,7 @@ private:
         const wxString& format = wxLog::GetTimestamp();
         return format.empty() ? wxString() : wxDateTime(wxLongLong(msec)).Format(format);
     }
-
+private:
     LogPanel& panel_;   ///< 所有者の LogPanel から借りる（LogPanel が作り、破棄の前に受け口を戻す）
     wxLogLevel level_ = wxLOG_Message;
     LOG::NotificationFilter notification_filter_;

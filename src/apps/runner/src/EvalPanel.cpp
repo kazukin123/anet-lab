@@ -18,6 +18,10 @@ namespace LOG = anet::log;
 
 namespace eval_panel_detail {
 
+// ======================================================
+// 再生速度の設定
+// ======================================================
+
 void ValidateEvalFps(float fps, const char* key)
 {
 	if (!std::isfinite(fps) || fps < 0.0f || fps > 1000.0f) {
@@ -73,6 +77,11 @@ void EvalPanelConfig::Validate() const
 	ValidateStepsPerFrame(step_per_frame, "app.eval_panel.step_per_frame");
 	model_sync.Validate();
 }
+
+
+// ======================================================
+// EvalPanel
+// ======================================================
 
 EvalPanel::EvalPanel(wxWindow* parent, const EvalPanelConfig& config, std::function<void()> before_live_action,
     std::function<anet::rl::MakeActionOptions()> make_action_options)
@@ -208,7 +217,7 @@ void EvalPanel::DoStep()
 void EvalPanel::DoStep(int64_t action)
 {
     // 範囲外入力では、Live復帰やモデル同期も行わず表示履歴を維持する。
-    if (action >= 0 && action_spec_.is_discrete && action >= action_spec_.GetNumActions()) {
+    if (action_spec_.is_discrete && (action < 0 || action >= action_spec_.GetNumActions())) {
         wxGetApp().GetMainFrame()->SetStatusText(wxString::Format(
             "Action %lld is unavailable; valid range: 0-%d.",
             static_cast<long long>(action), action_spec_.GetNumActions() - 1), 0);
@@ -216,15 +225,16 @@ void EvalPanel::DoStep(int64_t action)
     }
     if (before_live_action_) before_live_action_();
 	SyncBeforeManualStep();
-	runner_->DoStep(action, runner_->GetCounts(), GetMakeActionOptions());
+    auto options = GetMakeActionOptions();
+    options.forced_actions = anet::rl::ForcedActions::ByLane(0, action);
+	runner_->DoStep(runner_->GetCounts(), options);
 	SyncAfterStep(runner_->GetCounts());
 	view_->CaptureViewData();
 	Refresh();
     // 実行できた強制行動だけを、Traceの行動列と同じ表示名で知らせる。
-    if (action >= 0 && action_spec_.is_discrete) {
-        constexpr const char* kActionInfoTarget = "$action_info";
+    if (action_spec_.is_discrete) {
         constexpr const char* kActionKey = "action";
-        const anet::rl::StepTraceColumnSpec column{.target=kActionInfoTarget, .key=kActionKey, .display="value_name"};
+        const anet::rl::StepTraceColumnSpec column{.target=anet::rl::EventField::ACTION_INFO, .key=kActionKey, .display=anet::rl::StepTraceDisplay::VALUE_NAME};
         const auto name = anet::rl::gui::FormatTraceValue(column, static_cast<float>(action), action_spec_);
         wxGetApp().GetMainFrame()->SetStatusText(wxString::FromUTF8("Forced action: " + name), 0);
     }

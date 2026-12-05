@@ -24,7 +24,7 @@ public:
         std::vector<anet::rl::AuxData> aux, float accuracy, float epoch_count)
         : BatchStepResult(std::move(reward), std::move(next_state), std::move(continue_state), transitions, ended),
           aux_(std::move(aux)), accuracy_(accuracy), epoch_count_(epoch_count) {}
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const override
     {
         // 採点とepochはlaneに属さないため、SHAREDのbatch値として問い合わせる。
@@ -41,6 +41,7 @@ public:
         }
         return BatchStepResult::GetScalar(key, lane);
     }
+public:
     std::vector<anet::rl::AuxData> GetAuxDataList(int lane = -1) const override
     {
         if (lane < 0) return aux_;

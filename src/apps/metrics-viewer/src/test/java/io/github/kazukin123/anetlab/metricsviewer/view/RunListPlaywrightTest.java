@@ -43,6 +43,41 @@ class RunListPlaywrightTest extends MetricsViewerPlaywrightTestSupport {
 	private static final String GREEN = "rgb(0, 179, 107)"; // #00B36B [14]
 
 	@Test
+	void insecureContextCopiesTheSelectedNameWithoutCallingClipboardApi() {
+		checkSelectionCopy(false);
+	}
+
+	@Test
+	void rejectedClipboardApiIsTriedOnlyOnce() {
+		checkSelectionCopy(true);
+	}
+
+	private void checkSelectionCopy(boolean secure) {
+		context.addInitScript("""
+				Object.defineProperty(window, 'isSecureContext', {configurable:true, value:%s});
+				window.testCopyCalls = 0;
+				window.testSelections = [];
+				Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{
+					writeText:async () => { window.testCopyCalls++; throw Error('denied'); }
+				}});
+				document.execCommand = command => {
+					const el = document.activeElement;
+					if (command !== 'copy' || el.tagName !== 'TEXTAREA') return false;
+					window.testSelections.push(el.value.slice(el.selectionStart, el.selectionEnd));
+					return true;
+				};
+				""".formatted(secure));
+		openColorFixture("selectionCopy", 3);
+		page.hover("#run-list .run-row[data-run-id='run_02']");
+		for (int count = 1; count <= 2; count++) {
+			page.click("#run-info-panel .run-info-copy");
+			page.waitForFunction("window.testSelections.length === " + count);
+		}
+		assertEquals(List.of("run_02", "run_02"), page.evaluate("window.testSelections"));
+		assertEquals(secure ? 1 : 0, page.evaluate("window.testCopyCalls"));
+	}
+
+	@Test
 	void metricsRequestsKeepOneChannelAndIncreaseTheirSequence() throws Exception {
 		final List<Map<String, String>> headers = new CopyOnWriteArrayList<>();
 		final CountDownLatch twoRequests = new CountDownLatch(2);

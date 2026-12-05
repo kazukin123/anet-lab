@@ -159,6 +159,10 @@ static bool HasWindowsDrivePrefix(const std::string& input)
 
 namespace anet {
 
+// ======================================================
+// 実行ファイルとデータの場所
+// ======================================================
+
 std::filesystem::path GetExecutablePath()
 {
 #ifdef _WIN32
@@ -292,6 +296,11 @@ AppConfigMode DetermineAppConfigMode(
     }
     return AppConfigMode::WorkspaceFlow;
 }
+
+
+// ======================================================
+// Workspace
+// ======================================================
 
 WorkspaceService::WorkspaceService(
     std::filesystem::path data_root,
@@ -559,6 +568,11 @@ void ValidateWorkspaceRunsDir(
     }
 }
 
+
+// ======================================================
+// StandardStreamLogger
+// ======================================================
+
 struct StandardStreamLogger::Impl {
     ~Impl()
     {
@@ -585,13 +599,13 @@ struct StandardStreamLogger::Impl {
         if (stdout_redirected_) {
             LOG::info() << "stdout redirected to " << stdout_log_path_.string();
         } else {
-            LOG::warn_once(stdout_log_path_.string()) << "Failed to redirect stdout to " << stdout_log_path_.string();
+            LOG::warn_once(PathToUtf8(stdout_log_path_)) << "Failed to redirect stdout to " << PathToUtf8(stdout_log_path_);
         }
 
         if (stderr_redirected_) {
             LOG::info() << "stderr redirected to " << stderr_log_path_.string();
         } else {
-            LOG::warn_once(stderr_log_path_.string()) << "Failed to redirect stderr to " << stderr_log_path_.string();
+            LOG::warn_once(PathToUtf8(stderr_log_path_)) << "Failed to redirect stderr to " << PathToUtf8(stderr_log_path_);
         }
     }
 
@@ -612,7 +626,6 @@ struct StandardStreamLogger::Impl {
         stdout_capture.Stop();
         stderr_capture.Stop();
     }
-
 private:
     bool StartStdout(const std::filesystem::path& path)
     {
@@ -622,7 +635,6 @@ private:
         return stdout_capture.Start(stdout, 1, 0, path);
 #endif
     }
-
     bool StartStderr(const std::filesystem::path& path)
     {
 #ifdef _WIN32
@@ -631,7 +643,7 @@ private:
         return stderr_capture.Start(stderr, 2, 0, path);
 #endif
     }
-
+private:
     struct StreamCapture {
 #ifdef _WIN32
         ~StreamCapture()
@@ -888,7 +900,7 @@ private:
         bool redirected_ = false;
 #endif
     };
-
+private:
     StreamCapture stdout_capture;
     StreamCapture stderr_capture;
     std::filesystem::path stdout_log_path_;

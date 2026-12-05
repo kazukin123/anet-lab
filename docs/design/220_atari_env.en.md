@@ -1,4 +1,4 @@
-<!-- translated-from: 220_atari_env.jp.md blob:8164e4afe4229447696d07e93c5c16ec5c054e30 date:2026-11-23 progress:done -->
+<!-- translated-from: 220_atari_env.jp.md blob:0b4015ae3e36c59acc53fbb094525b28d02bf9ba date:2026-11-29 progress:done -->
 # Atari Env (ALE Integration)
 
 > Primary perspective: concrete implementation specification (AtariEnv, including external ALE contracts, configuration keys, and View)
@@ -19,7 +19,7 @@ See ADR 0025 (external-reference builds and licensing) and ADR 0026 (Single seam
 
 ### 1.3 Scope
 
-AtariEnv / AtariEnvFactory / AtariView / preprocessing functions, ALE v0.12.0 configuration-key contracts, and build gating. Section 3 gives the established ALE build configuration; `reports/atari_env_survey_2026-08-13.md` covers experimental protocol background.
+AtariEnv / AtariEnvFactory / AtariView / preprocessing functions, ALE v0.12.0 configuration-key contracts, and build gating. Section 3 gives the established ALE build configuration; `reports/survey/atari_env_survey_2026-08-13.md` covers experimental protocol background.
 
 ## 2. Overview
 
@@ -31,7 +31,7 @@ BatchEnvBuilder (env.class_id = AtariEnv)
             └─ 前処理: 自前 skip ループ → grayscale 2フレーム max-pool → selected resize → uint8 [1,S,S]
 ```
 
-- Does not produce frame stacks. The existing Actor-side stacker and ReplayBuffer-side stack_count jointly handle stacking.
+- Env returns one frame at a time. DefaultDQN's `frame_stack.*` specifies the number of frames and the target keys. `FrameStack` in the action-selection Forwarder stacks the Actor's history, and ReplayBuffer reconstructs samples with the same number of frames and keys. [Forwarder and Perception](135_forwarder_and_perception.en.md)
 - RB stores individual uint8 frames; stacks are expanded during sampling (ADR 0026).
 - Responsibility: **AtariEnv drives one ALE instance and performs standard preprocessing**. Existing framework mechanisms handle parallelism, stacking, automatic reset of terminal lanes inside Step, and seed distribution.
 
@@ -251,6 +251,10 @@ Batch aggregation (prefixes such as `mean.`) and NaN handling follow common wrap
 
 `game_score.ge.[N]` is a 0/1 metric sharing this denominator with `game_score`. Its `mean.` is the fraction of envs finishing at that step whose scores were at least N. Window averaging yields a **per-game proportion**, rather than a per-firing-event proportion, avoiding both the flattening of `mean.` and saturation of `max.` when inspecting threshold-crossing frequency: `mean.` flattens the ends of a bimodal distribution, while `max.` saturates as evaluation-session episode count increases. Game-dependent thresholds, such as one Breakout screen = 432, are key parameters rather than entries in the HNS tables of §4.8. This allows multiple simultaneous thresholds in one Run and reflects that thresholds are analytical criteria, not physical game constants.
 
+#### Episode numbers and life-loss logs
+
+Each lane counts every returned termination or truncation once. In VERBOSE logs, the first completion has `episode_count=1`. With `episodic_life=true`, a life loss followed by continued play records `Life lost.`. Game over, including during the extra NOOP, records one game completion. Truncation records the frame limit. Match the training Env name and this count to the Learner's `source_lane` and `episode_count`. RAM metrics follow the episode number.
+
 ### 4.8 Human-Normalized Score (HNS)
 
 This metric normalizes raw score relative to human players. It makes achievement intuitive even for one game (100 = human) and supports aggregation across games. The formula matches reference implementations (DeepMind `dqn_zoo`, Dopamine, IQN, Agent57); **the denominator is not made absolute**:
@@ -298,13 +302,17 @@ The Step result's `ram_metric.[n]` returns an ordinary-Step snapshot or a finali
 | breakout | `1:wall_clear` = `0x9E inc_count` | `score_ge600` = `0xCC reach_count:6` |
 | beam_rider | `1:sector_clear` = `0x80 inc_count`, `2:boss_kill` = `0x94 reach_count:141`, `4:torpedo_fired` = `0xD3 dec_count` | None |
 | freeway | `4:car_hit` = `0xEA reach_count:91` | None |
-| montezuma_revenge | `1:room_max` = `0x83 max_seen`, `2:rooms_visited` = `0x83 distinct_seen`, `3:key_get` = `0xC1 bit_rise_count:30`, `4:sword_kill` = `0xC1 bit_fall_count:32`, `5:sword_get` = `0xC1 bit_rise_count:32`, `6:door_open` = `0xC1 bit_fall_count:30`, `7:lives_lost` = `0xBA dec_count` | `x_min` = `0xAA min_seen`, `room_up` = `0x83 inc_count` |
+| montezuma_revenge | `1:room_max` = `0x83 max_seen`, `2:rooms_visited` = `0x83 distinct_seen`, `3:key_get` = `0xC1 bit_rise_count:30`, `4:sword_kill` = `0xC1 bit_fall_count:32`, `5:sword_get` = `0xC1 bit_rise_count:32`, `6:door_open` = `0xC1 bit_fall_count:30`, `7:lives_lost` = `0xBA dec_count`, `8:torch_get` = `0xC1 bit_rise_count:128`, `9:amulet_get` = `0xC1 bit_rise_count:1`, `10:sword2_get` = `0xC1 bit_rise_count:64`, `11:sword2_kill` = `0xC1 bit_fall_count:64`, `12:lives_gain` = `0xBA inc_count`, `13:level_max` = `0xB9 max_seen`, `100:room00_in` to `123:room23_in` = `0x83 reach_count:0` to `0x83 reach_count:23` | `x_min` = `0xAA min_seen`, `room_up` = `0x83 inc_count` |
 
 kung_fu_master's number 4, `player_hp_dec`, is the number of frames in which the player's health (`0xCB`, 39 when full) decreased, used as a rough measure of damage taken. While remaining health is converted into points at a floor exit, it also decreases by one unit every four frames, so games with `floor_clear` of 1 or more include that conversion. To compare damage alone, compare games with `floor_clear` of 0.
 
 montezuma_revenge has no stage boundaries, so number 1 uses the highest room number reached. It is a room number, not a count, and the starting room is 1, so a game that went nowhere also gives 1. Room numbers tend to grow as play advances, but the room left of the start is 0, so read progress only from increases of the maximum. There is no boss, so 2 and 3 also leave the common meanings. Number 2, `rooms_visited`, is the number of rooms visited, including the starting room, so a game that went nowhere gives 1. Moving back and forth between rooms does not increase it, but a game that entered room 0 through the left door and a game that entered room 2 through the right door both give 2. `room_up` is the number of times the room number increased; it also increases when moving back and forth, so it has no number. `x_min` is the minimum x coordinate: the start is 77 and the key in room 1 is near x=12. Entering another room switches to that room's coordinates, so it can be read as progress toward the key only while in room 1.
 
 Numbers 3 to 6 track inventory. `0xC1` holds inventory bits: the key is 2 and the sword in room 6 is 32 (OC_Atari's annotations list keys as 2, 4, 8, 16 and swords as 32, 64). Number 3, `key_get`, is the number of key bits (mask 30) that went 0→1, that is, the number of keys picked up. Number 6, `door_open`, is the number of the same bits that went 1→0, that is, the number of times a key was used at a door. Number 5, `sword_get`, is the number of times sword bit 32 went 0→1, that is, the number of swords picked up. Number 4, `sword_kill`, is the number of times the same bit went 1→0, that is, the number of enemies defeated with the sword. Defeating an enemy with the sword makes the sword disappear and awards points (2,000 or 3,000 depending on the enemy). Points earned up to room 14 (key 100, door 300, sword 100, and defeated enemies) can be explained by the counts of `key_get`, `door_open`, `sword_get`, and `sword_kill`. Bits are counted separately, so holding a key and a sword at once counts both. Sword bit 64 is not counted. Number 7, `lives_lost`, is the number of times the remaining lives (`0xBA`, starting at 5) decreased; a game that ended in game over gives 5 (lives do not decrease when the last life is lost). Remaining lives also appear in graphs as `30_lives_mean`, so read 7, like 5 and 6, from the trace and the log line.
+
+Numbers 8 to 13 are placed ahead of situations not yet reached. Number 8, `torch_get`, is the number of times the torch (inventory bit 128) was picked up; with the torch, the walls, floors, ladders and enemies of dark rooms are drawn (setting the bit was confirmed to change the drawing; picking it up in play has not been checked). Number 9, `amulet_get` (bit 1), and numbers 10 and 11, `sword2_get` and `sword2_kill` (bit 64 going 0→1 and 1→0), follow OC_Atari's annotations and have not been checked. Number 12, `lives_gain`, is the number of times the remaining lives increased; it was 0 over 60 games of random play (300 lives lost). Number 13, `level_max`, is the maximum of `0xB9`, which stayed 0 during the first level; whether `0xB9` represents the level has not been checked. All of them are read from the trace and the log line.
+
+Numbers 100 to 123 are the number of times room N (0 to 23) was entered; the number is 100 plus the room number, so read 114 for room 14. `reach_count` does not count the starting value, so the starting room 1 is counted only when it is re-entered from another room. Losing a life and returning inside the same room does not change the room number and is not counted, while moving back and forth between rooms counts each entry. The same room numbers recur across levels, so rooms with the same number on different levels are counted together. These counts also show room 0, which never appears in number 1's `room_max`, and moves back to earlier rooms. The bundled `Atari.txt` places 100 to 123 only as trace columns and has no scalar tags for them.
 
 In-progress values of numbered definitions are carried in AuxData as int64 `ram_metric.<label>`. The Step result's numbered keys query the same snapshot. These label keys also serve AtariView spectating. See [RFD0082](../memo/done/0082_atari_ram_progress_metrics_10rfd.md) and [ADR 0046](../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md) for the detailed investigation and known limits.
 
@@ -347,7 +355,7 @@ When changing RAM definition numbers or reducers, check the ROM-independent and 
 - [Environments](120_environments.en.md) — Common Env contract and extension checklist (§8)
 - ADR 0025 / ADR 0026 — Adoption decisions
 - `docs/memo/0051_atari_ale_env_10rfd.md` — Implementation plan (PH1 scope and acceptance criteria)
-- `reports/atari_env_survey_2026-08-13.md` — ALE survey (protocols and benchmark trends)
+- `reports/survey/atari_env_survey_2026-08-13.md` — ALE survey (protocols and benchmark trends)
 - `CONTEXT.md` — Terminology (sticky actions / flavor / raw score / protocol preset)
 
 Transition observations, RGB, and aux are created before the auxiliary NOOP after life loss. If the NOOP ends the game, the Step result's finalized game values include its score and frames, but the returned reward/next_state/RGB/lives are not replaced. AtariView displays the result's rgb_frame, avoiding a shift to the screen after automatic Reset. Results are independent of later Steps and Resets, and the env carries no completion values forward. See [RFD0097 validation](../../src/core/base/testdata/rfd0097/README.md) for Asterix RAM acceptance conditions and public-API tests.

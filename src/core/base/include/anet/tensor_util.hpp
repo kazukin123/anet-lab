@@ -56,9 +56,10 @@ namespace anet {
         return t.cpu().item<bool>();
     }
 
-    // =========================
+
+    // ======================================================
     // テンソル生成ヘルパ
-    // =========================
+    // ======================================================
 
     inline torch::Tensor FullLike(const torch::Tensor& ref, float val, const TensorContext& ctx) {
         return torch::full(ref.sizes(), val, ctx.FloatOpt());
@@ -74,9 +75,9 @@ namespace anet {
     }
 
 
-    // =========================
+    // ======================================================
     // デバッグ用：テンソルを文字列化
-    // =========================
+    // ======================================================
 
     void printTensorAsNestedBrackets(const torch::Tensor& t, std::ostream& os);
     void printTensorAsRows(const torch::Tensor& t, std::ostream& os);
@@ -84,9 +85,9 @@ namespace anet {
     std::string ToString(const torch::Tensor& t, int precision = 4);
 
 
-    // =========================
+    // ======================================================
     // ツール小物
-    // =========================
+    // ======================================================
 
     inline float ItemF(const at::Tensor& t)
     {
@@ -122,13 +123,12 @@ namespace anet {
     //}
 
 
-    // =========================
+    // ======================================================
     // TensorDict
-    // =========================
+    // ======================================================
 
     class TensorDict {
     public:
-
         // ---------------------------------------------------------
         // コンストラクタ
         // ---------------------------------------------------------
@@ -162,6 +162,7 @@ namespace anet {
 
         auto begin() { return dict_.begin(); }
         auto end() { return dict_.end(); }
+    public:
         auto begin() const { return dict_.begin(); }
         auto end() const { return dict_.end(); }
         bool empty() const { return dict_.empty(); }
@@ -212,7 +213,7 @@ namespace anet {
             }
             return true;
         }
-
+    public:
         std::string ToString() const
         {
             std::stringstream ss;
@@ -224,7 +225,6 @@ namespace anet {
             ss << "------------\n";
             return ss.str();
         }
-
         std::string ToDefString() const
         {
             std::stringstream ss;
@@ -251,7 +251,7 @@ namespace anet {
             }
             return result;
         }
-
+    public:
         /// 定義済みテンソルを可変訪問する
         template <class F>
         void ForEachTensor(F&& fn)
@@ -262,7 +262,7 @@ namespace anet {
                 }
             }
         }
-
+    public:
         /// 全テンソルを一括で型変換して新しいTensorDictを返す
         TensorDict To(torch::ScalarType dtype) const
         {
@@ -309,7 +309,7 @@ namespace anet {
             }
             return result;
         }
-
+    public:
         /// 全テンソルを一括でCloneして新しいTensorDictを返す
         TensorDict Clone() const
         {
@@ -319,7 +319,7 @@ namespace anet {
             }
             return result;
         }
-
+    public:
          /// 指定した次元のサイズを返す
         int64_t Size(int64_t dim) const
         {
@@ -458,7 +458,6 @@ namespace anet {
             }
             return result;
         }
-
     private:
         // ソート順を保証して描画順序を安定させるため std::map を採用
         std::map<std::string, torch::Tensor> dict_;

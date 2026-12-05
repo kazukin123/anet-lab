@@ -17,23 +17,6 @@ namespace LOG = anet::log;
 // 評価 session の途中経過を残す間隔。これより短い session は開始行と終了行だけになる。
 constexpr std::chrono::seconds kSessionProgressInterval{30};
 
-static std::string SanitizeEnvConfigFilename(std::string filename)
-{
-    // MetricsLogger と同じ置換規則で、書き込み前に異なる Env 名の衝突を検出する。
-    for (char& c : filename) {
-        switch (c) {
-        case '/': case '\\': case ':': case '*': case '?':
-        case '"': case '<': case '>': case '|':
-            c = '-';
-            break;
-        default:
-            break;
-        }
-    }
-    return filename;
-}
-
-
 // ======================================================
 // RunnerBase
 // ======================================================
@@ -100,8 +83,7 @@ bool RunnerBase::AccumulateAndNotifyEpisodeEnd(
     for (const auto& episode : completed) {
         completed_episode_returns_.Add(episode.episode_return);
         completed_episode_steps_.Add(static_cast<float>(episode.episode_steps));
-        const int env_index = batch_env_spec.episode_scope == EpisodeScope::PER_LANE
-            ? static_cast<int>(episode.group_index) : -1;
+        const int env_index = static_cast<int>(batch_env_spec.EnvIndexOfGroup(episode.group_index));
         EpisodeEndEvent event{ self, event_counts, agent_, env_, env_index, result };
         notifier_->Notify(event);
     }
@@ -184,7 +166,7 @@ std::optional<float> RunnerBase::GetScalar(const std::string& key, int64_t index
     if (key == "step_in_episode") {
         // 終端では完了結果の長さ、それ以外では既存accumulatorの現在値を返す。
         const auto spec = env_->GetBatchSpec();
-        const int64_t group = spec.episode_scope == EpisodeScope::SHARED ? 0 : index;
+        const int64_t group = spec.GroupOfLane(index);
         if (group < 0) return std::numeric_limits<float>::quiet_NaN();
         for (const auto& completed : last_completed_episodes_) {
             if (completed.group_index == group) return static_cast<float>(completed.episode_steps);
@@ -228,11 +210,9 @@ EvalRunner::EvalRunner(
     std::shared_ptr<anet::rl::Notifier> notifier,
     const ActorRequest& request,
     std::string name)
-    : RunnerBase(env, agent, notifier, request, std::move(name))
-    , action_spec_(env_->GetSpec().action_spec)
-    , last_forced_(static_cast<size_t>(env_->GetBatchSpec().num_envs), false)
-    , session_env_(std::move(env))
+    : EvalRunner(std::static_pointer_cast<BatchEnv>(env), std::move(agent), std::move(notifier), request, std::move(name))
 {
+    session_env_ = std::move(env);
 }
 
 std::optional<float> EvalRunner::GetScalar(const std::string& key, int64_t index) const
@@ -254,22 +234,17 @@ void EvalRunner::Sync(const StepCounts& source_counts)
     source_counts_ = source_counts;
 }
 
-StepCounts EvalRunner::DoStep(int64_t action, const StepCounts& event_counts, const MakeActionOptions& options)
-{
-    DoStepInternal(action, event_counts, true, options);
-    return step_counts_;
-}
+struct EvalRunner::Transition {
+    BatchExperience experience;
+    StepCounts counts;
+    std::shared_ptr<const BatchStepResult> result;
+};
 
-std::shared_ptr<const BatchStepResult> EvalRunner::DoStepInternal(
-    int64_t action, const StepCounts& event_counts, bool notify_episode_end, const MakeActionOptions& options)
+EvalRunner::Transition EvalRunner::Advance(const MakeActionOptions& options)
 {
     ANET_PROFILE_FUNC();
     // 強制行動の不正値は、Reset・Actor実行・環境更新より前に拒否する。
-    if (action >= 0 && action_spec_.is_discrete && action >= action_spec_.GetNumActions()) {
-        ANET_SYSTEM_ERROR("EvalRunner '" << name_ << "' forced action=" << action
-            << " is out of range. expected=[0, " << action_spec_.GetNumActions() - 1 << "].");
-    }
-    torch::NoGradGuard grad_guard;
+    if (options.forced_actions) options.forced_actions->Validate(action_spec_, last_forced_.size());
 
     if (!env_initialized_) {
         // 環境初期化
@@ -285,16 +260,7 @@ std::shared_ptr<const BatchStepResult> EvalRunner::DoStepInternal(
     ANET_LOG_DEBUG("step=" << train_step << " state=" << state_.ToString());
 
     // 行動選択
-    auto action_info_raw = actor_->MakeAction(source_counts_, state_, options);
-    ANET_LOG_DEBUG("step=" << train_step << " action_info_raw=" << action_info_raw->ToString());
-
-    // action_infoを生成
-    std::shared_ptr<anet::rl::BatchActionInfo> action_info = action_info_raw;
-    if (action >= 0) {
-        action_info = action_info_raw->WithAction(torch::tensor(
-            { action },
-            torch::TensorOptions().dtype(torch::kInt64))); // 指定のactionがあれば強制
-    }
+    const auto action_info = actor_->MakeAction(source_counts_, state_, options);
 
     // 環境ステップ実行
     auto result = env_->Step(action_info);    // next_state, reward, done, truncated
@@ -311,7 +277,12 @@ std::shared_ptr<const BatchStepResult> EvalRunner::DoStepInternal(
     ANET_ASSERT_DEVICE(result->continue_state.truncated, torch::kCPU);
 
     // 同じ遷移の強制の有無と報酬を、読み手へ通知する前に確定する。
-    std::fill(last_forced_.begin(), last_forced_.end(), action >= 0);
+    if (options.forced_actions) {
+        const auto mask = options.forced_actions->MakeMask(last_forced_.size(), torch::kCPU).contiguous();
+        std::copy_n(mask.const_data_ptr<bool>(), last_forced_.size(), last_forced_.begin());
+    } else {
+        std::fill(last_forced_.begin(), last_forced_.end(), false);
+    }
     UpdateMetrics(result);
 
     // カウント更新
@@ -319,36 +290,41 @@ std::shared_ptr<const BatchStepResult> EvalRunner::DoStepInternal(
     step_counts_.exp_step += result->n_transitions;
     step_counts_.episode_count += result->n_episode_end;
 
-    anet::rl::BatchExperience exp({ state_, action_info, result->reward, result->next_state });
-
-    // 更新後処理
-    auto self = this->shared_from_this();
-    anet::rl::TrainEvent event{ exp, self, step_counts_, agent_, BatchUpdateResultList(), env_, result, action_info };
-    // 通常評価の完了集計を先に確定し、Trainの読み手へ同じ遷移を公開する。
-    if (notify_episode_end) {
-        AccumulateAndNotifyEpisodeEnd(self, result, event_counts);
-    } else {
-        last_step_had_episode_end_ = false;
-    }
-    notifier_->Notify(event);
-    state_ = result->continue_state;
-
-    return result;
+    return {.experience = BatchExperience(state_, action_info, result->reward, result->next_state),
+        .counts = step_counts_, .result = result};
 }
 
-StepCounts EvalRunner::DoStep(int64_t action)
+void EvalRunner::NotifyTransition(const Transition& step)
 {
-    return DoStep(action, step_counts_);
+    ANET_PROFILE_FUNC();
+    TrainEvent event{{.experience = step.experience, .runner = shared_from_this(), .counts = step.counts,
+        .agent = agent_}, env_, step.result, step.experience.action};
+    notifier_->Notify(event);
+    state_ = step.result->continue_state;
+}
+
+StepCounts EvalRunner::DoStep(const StepCounts& event_counts, const MakeActionOptions& options)
+{
+    torch::NoGradGuard grad_guard;
+    const auto step = Advance(options);
+    // 終了値を先に確定し、Train の購読側から同じ遷移の集計を読めるようにする。
+    AccumulateAndNotifyEpisodeEnd(shared_from_this(), step.result, event_counts);
+    NotifyTransition(step);
+    return step_counts_;
 }
 
 StepCounts EvalRunner::DoStep(const StepCounts& event_counts)
 {
-    return DoStep(-1, event_counts);
+    return DoStep(event_counts, {});
 }
 
 StepCounts EvalRunner::DoStep(const MakeActionOptions& options)
 {
-    return DoStep(-1, step_counts_, options);
+    torch::NoGradGuard grad_guard;
+    const auto step = Advance(options);
+    AccumulateAndNotifyEpisodeEnd(shared_from_this(), step.result, step.counts);
+    NotifyTransition(step);
+    return step_counts_;
 }
 
 void EvalRunner::RunSession(const StepCounts& event_counts, std::stop_token stop)
@@ -365,17 +341,23 @@ void EvalRunner::RunSession(const StepCounts& event_counts, std::stop_token stop
 
     Sync(event_counts);
     const auto reset_result = session_env_->Reset();
-    ValidateEpisodeStructure(env_->GetName(), env_->GetBatchSpec(), *reset_result);
+    ValidateEpisodeStructure(session_env_->GetName(), session_env_->GetBatchSpec(), *reset_result);
     state_ = reset_result->state;
     env_initialized_ = true;
 
     // 通常の完了通知を抑制し、採用 episode の確定値が有効な Step 直後にだけ通知する。
     size_t completed = 0;
     while (!stop.stop_requested() && !session_env_->GetSessionResult().has_value()) {
-        const auto step = DoStepInternal(-1, event_counts, false, {});
+        std::shared_ptr<const BatchStepResult> step;
+        {
+            torch::NoGradGuard grad_guard;
+            const auto transition = Advance({});
+            last_step_had_episode_end_ = false;
+            NotifyTransition(transition);
+            step = transition.result;
+        }
         for (const int64_t group : session_env_->LastAdoptedGroups()) {
-            const int env_index = session_env_->GetBatchSpec().episode_scope == EpisodeScope::PER_LANE
-                ? static_cast<int>(group) : -1;
+            const int env_index = static_cast<int>(session_env_->GetBatchSpec().EnvIndexOfGroup(group));
             notifier_->Notify(EpisodeEndEvent{
                 .runner = shared_from_this(), .counts = event_counts,
                 .agent = agent_, .env = session_env_, .env_index = env_index, .step_result = step });
@@ -414,7 +396,7 @@ void EvalRunner::RunSession(const StepCounts& event_counts, std::stop_token stop
     	.runner = shared_from_this(),
     	.counts = event_counts,
         .agent = agent_,
-        .env = env_ };
+        .env = session_env_ };
     notifier_->Notify(event);
 
     // 正常な通知完了後に、metrics と同じ確定値で所要時間を記録する。
@@ -517,9 +499,9 @@ void TrainRunner::CalcPerformanceMetrics()
 }
 
 
-// ------------------------------------------------------
+// ======================================================
 // SerialTrainRunner
-// ------------------------------------------------------
+// ======================================================
 
 SerialTrainRunner::SerialTrainRunner(
     std::shared_ptr<anet::rl::BatchEnv> env, std::shared_ptr<anet::rl::Agent> agent, std::shared_ptr<anet::rl::Notifier> notifier, const ActorRequest& request)
@@ -548,7 +530,9 @@ StepCounts SerialTrainRunner::DoStep(const MakeActionOptions& options)
         env_initialized_ = true;
         ANET_LOG_DEBUG("env_->Reset() done. state=" << state_.ToString());
         ANET_ASSERT_DEVICE_CPU_MSG(state_.obs, "Initial state");
-        ANET_ASSERT(env_spec.state_spec.ValidateObservation(state_.obs));
+#if ANET_ENABLE_ASSERT
+        env_spec.state_spec.AssertObservation(state_.obs);
+#endif
 
         // 時間計測開始
         start_time_ = std::chrono::high_resolution_clock::now();
@@ -645,9 +629,9 @@ StepCounts SerialTrainRunner::DoStep(const MakeActionOptions& options)
 }
 
 
-// ------------------------------------------------------
+// ======================================================
 // PipelineTrainRunner
-// ------------------------------------------------------
+// ======================================================
 
 PipelineTrainRunner::PipelineTrainRunner(
     std::shared_ptr<anet::rl::BatchEnv> env, std::shared_ptr<anet::rl::Agent> agent, std::shared_ptr<anet::rl::Notifier> notifier, const ActorRequest& request)
@@ -689,7 +673,9 @@ StepCounts PipelineTrainRunner::DoStep(const MakeActionOptions& options)
         env_initialized_ = true;
         //ANET_LOG_DEBUG("env_->Reset() done. state=" << state_.ToString());
         ANET_ASSERT_DEVICE_CPU_MSG(state_.obs, "Initial state");
-        ANET_ASSERT(env_spec.state_spec.ValidateObservation(state_.obs));
+#if ANET_ENABLE_ASSERT
+        env_spec.state_spec.AssertObservation(state_.obs);
+#endif
 
         // 時間計測開始
         start_time_ = std::chrono::high_resolution_clock::now();
@@ -779,9 +765,10 @@ StepCounts PipelineTrainRunner::DoStep(const MakeActionOptions& options)
 }
 
 
-// ------------------------------------------------------
+// ======================================================
 // RunnerFactory
-// ------------------------------------------------------
+// ======================================================
+
 static void ValidateMainRunnerType(const std::string& type)
 {
     const auto normalized = anet::ToLower(type);
@@ -840,139 +827,55 @@ struct RunManager::Config : public anet::Config
     }
 };
 
-class RunManager::MetricsWiring {
-public:
-    MetricsWiring(ObserverFactory& factory, std::shared_ptr<TrainRunner> train_runner,
-        const std::unordered_map<std::string, std::shared_ptr<EvalRunner>>& eval_runners,
-        const std::unordered_set<std::string>& dormant_eval_tags,
-        const std::unordered_map<std::string, int>& eval_episode_counts,
-        std::shared_ptr<Notifier> notifier, std::shared_ptr<Agent> agent)
-    {
-        // 同じ構築境界で既存の順序のまま配線し、通知開始前に定義を確定する。
-        const auto resolve_runner = [&](RunnerScope scope, const std::string& eval_name) {
-            return ResolveRunner(scope, eval_name, train_runner, eval_runners, dormant_eval_tags);
-        };
-        const auto train_obs = factory.GetUpdateObservers();
-        const auto learn_obs = factory.GetLearnObservers();
-        const auto episode_end_obs = factory.GetEpisodeEndObservers();
-        AttachObservers<RunnerScopedTrainObserver>(train_obs, *notifier, resolve_runner);
-        AttachObservers<RunnerScopedLearnObserver>(learn_obs, *notifier, resolve_runner);
-        AttachObservers<RunnerScopedEpisodeEndObserver>(episode_end_obs, *notifier, resolve_runner);
-        AttachObservers<RunnerScopedSessionEndObserver>(factory.GetSessionEndObservers(), *notifier, resolve_runner);
-        const auto attached_defs = CompleteDefinitions(factory.GetScalarMetricDefs(), eval_episode_counts, resolve_runner);
-        WriteDefinitions("metrics.scalar.defs", ScalarMetricDefsToJson(attached_defs));
-        const auto attached_trace_defs = CompleteDefinitions(factory.GetTraceMetricDefs(), eval_episode_counts, resolve_runner);
-        WriteDefinitions("metrics.trace.defs", TraceMetricDefsToJson(attached_trace_defs));
-        ConfigureSubscriptions(*agent, attached_defs);
+static void CheckEnvName(const std::unordered_map<std::string, std::string>& owners,
+    const std::string& name, const std::string& requested_owner)
+{
+    if (name.empty()) {
+        ANET_SYSTEM_ERROR("Env name must not be empty. requested_owner='" << requested_owner
+            << "'. Env names must be unique within a Run.");
     }
-private:
-    std::shared_ptr<const Runner> ResolveRunner(RunnerScope scope, const std::string& eval_name,
-        const std::shared_ptr<TrainRunner>& train_runner,
-        const std::unordered_map<std::string, std::shared_ptr<EvalRunner>>& eval_runners,
-        const std::unordered_set<std::string>& dormant_eval_tags)
-    {
-        // 定義済みの休止tagは一度だけ通知し、未知tagは構築時に止める。
-        if (scope == RunnerScope::TRAIN) return train_runner;
-        auto it = eval_runners.find(eval_name);
-        if (it == eval_runners.end()) {
-            if (dormant_eval_tags.contains(eval_name)) {
-                LOG::info_once(eval_name) << "Skipping metrics for unscheduled eval tag. tag='" << eval_name
-                    << "'. The tag is defined in run.eval but has no active "
-                    << "run.eval_schedule entry.";
-                return nullptr;
-            }
-            ANET_SYSTEM_ERROR("Unknown eval name '" << eval_name << "' in metrics config.");
-        }
-        return it->second;
+    const auto it = owners.find(name);
+    if (it != owners.end()) {
+        ANET_SYSTEM_ERROR("Duplicate Env name '" << name << "' within Run: existing_owner='"
+            << it->second << "', requested_owner='" << requested_owner
+            << "'. Env names must be unique within a Run.");
     }
+}
 
-    template<class ScopedObserver, class Definitions, class Resolve>
-    static void AttachObservers(const Definitions& definitions, Notifier& notifier, const Resolve& resolve)
-    {
-        // eventごとのwrapperで同じ順序を保ち、休止tagの購読は作らない。
-        for (const auto& definition : definitions) {
-            auto runner = resolve(definition.scope, definition.eval_name);
-            if (!runner) continue;
-            notifier.Attach(std::make_shared<ScopedObserver>(definition.obs, runner));
-        }
-    }
+using EvalConfigs = std::unordered_map<std::string, anet::ConfigData>;
 
-    template<class Definition, class Resolve>
-    static std::vector<Definition> CompleteDefinitions(const std::vector<Definition>& definitions,
-        const std::unordered_map<std::string, int>& eval_episode_counts, const Resolve& resolve)
-    {
-        // dormant evalは除外し、実際の購読先からeval条件を確定する。
-        std::vector<Definition> attached;
-        for (auto definition : definitions) {
-            const auto runner = resolve(definition.scope, definition.eval_name);
-            if (!runner) continue;
-            if (definition.scope == RunnerScope::EVAL) {
-                definition.eval_episodes = eval_episode_counts.at(definition.eval_name);
-                definition.num_envs = runner->GetBatchEnv()->GetBatchSpec().num_envs;
-            }
-            attached.push_back(std::move(definition));
-        }
-        return attached;
-    }
+struct RunManager::EvalScheduleConfig {
+    static std::unordered_map<std::string, EvalScheduleConfig> Read(
+        const EvalConfigs& eval_configs, const EvalConfigs& schedule_configs);
 
-    static void WriteDefinitions(const std::string& tag, const anet::json& definitions)
-    {
-        // 解決済み定義を1レコードに残す正本(ADR 0029)。既存json recordの契約を保つ。
-        // traceはscalarと別チャネルであり、scalar購読ヒントにも混ぜない。
-        if (!definitions.empty()) anet::MetricsLogger::Instance()->Log(tag, definitions);
-    }
-
-    static void ConfigureSubscriptions(Agent& agent, const std::vector<ObserverFactory::ScalarMetricDef>& definitions)
-    {
-        // 実際にattachしたscalar定義だけを、学習開始前の静的な購読情報として渡す。
-        std::vector<ScalarMetricSubscription> subscriptions;
-        subscriptions.reserve(definitions.size());
-        for (const auto& definition : definitions) subscriptions.push_back(definition.subscription);
-        agent.ConfigureScalarMetricSubscriptions(subscriptions);
-    }
-private:
+    int interval;
+    int offset;
+    int warmup_count;
+    bool use_background;
+    bool wait_on_exit;
 };
 
-RunManager::RunManager(const ConfigData& source_config_data)
+static void ValidatePlannedNames(const EvalConfigs& eval_configs, const std::vector<std::string>& reserved_env_names)
 {
-    // 部品を複製しても通知は Run ごとに数え、次の Run では記録を持ち越さない。
-    LOG::ResetNotifications();
-    const auto config_data = source_config_data.CreateReadScope();
-    // Config
-    config_ = std::make_unique<Config>(config_data);
-    LOG::info() << "RunManager effective_eval_device=" << config_->GetEvalDevice();
-
-    // BatchEnvを1つも構築する前に、設定から決まるnameを一括検証する。
-    auto eval_configs = config_data.MakeSubConfigData("run.eval");
-    auto eval_schedule_configs = config_data.MakeSubConfigData("run.eval_schedule");
-    struct EvalScheduleConfig {
-        int interval;
-        int offset;
-        int warmup_count;
-        bool use_background;
-        bool wait_on_exit;
-    };
-    std::unordered_map<std::string, EvalScheduleConfig> resolved_eval_schedules;
     std::unordered_map<std::string, std::string> planned_name_owners;
-    const auto validate_planned_name = [&planned_name_owners](
-        const std::string& name, const std::string& requested_owner) {
-        if (name.empty()) {
-            ANET_SYSTEM_ERROR("Env name must not be empty. requested_owner='" << requested_owner
-                << "'. Env names must be unique within a Run.");
-        }
-        const auto [it, inserted] = planned_name_owners.emplace(name, requested_owner);
-        if (!inserted) {
-            ANET_SYSTEM_ERROR("Duplicate Env name '" << name << "' within Run: existing_owner='"
-                << it->second << "', requested_owner='" << requested_owner
-                << "'. Env names must be unique within a Run.");
-        }
+    const auto validate_planned_name = [&](const std::string& name, const std::string& owner) {
+        CheckEnvName(planned_name_owners, name, owner);
+        planned_name_owners.emplace(name, owner);
     };
     validate_planned_name("train", "main Train");
-    validate_planned_name("EvalPanel", "EvalPanel");
+    for (const auto& name : reserved_env_names) {
+        validate_planned_name(name, name);
+    }
     for (const auto& [tag, eval_config] : eval_configs) {
         (void)eval_config;
         validate_planned_name(tag, "configured Eval tag '" + tag + "'");
     }
+}
+
+std::unordered_map<std::string, RunManager::EvalScheduleConfig> RunManager::EvalScheduleConfig::Read(
+    const EvalConfigs& eval_configs, const EvalConfigs& eval_schedule_configs)
+{
+    std::unordered_map<std::string, EvalScheduleConfig> resolved_eval_schedules;
     for (const auto& [tag, schedule_config] : eval_schedule_configs) {
         if (!eval_configs.contains(tag)) {
             ANET_SYSTEM_ERROR("Unknown run.eval_schedule tag '" << tag
@@ -1014,7 +917,130 @@ RunManager::RunManager(const ConfigData& source_config_data)
             .wait_on_exit = wait_on_exit,
         });
     }
+    return resolved_eval_schedules;
+}
 
+static std::shared_ptr<const Runner> ResolveRunner(RunnerScope scope, const std::string& eval_name,
+    const std::shared_ptr<TrainRunner>& train_runner,
+    const std::unordered_map<std::string, std::shared_ptr<EvalRunner>>& eval_runners,
+    const std::unordered_set<std::string>& dormant_eval_tags)
+{
+    // 定義済みの休止tagは一度だけ通知し、未知tagは構築時に止める。
+    if (scope == RunnerScope::TRAIN) return train_runner;
+    auto it = eval_runners.find(eval_name);
+    if (it == eval_runners.end()) {
+        if (dormant_eval_tags.contains(eval_name)) {
+            LOG::info_once(eval_name) << "Skipping metrics for unscheduled eval tag. tag='" << eval_name
+                << "'. The tag is defined in run.eval but has no active "
+                << "run.eval_schedule entry.";
+            return nullptr;
+        }
+        ANET_SYSTEM_ERROR("Unknown eval name '" << eval_name << "' in metrics config.");
+    }
+    return it->second;
+}
+
+template<class ScopedObserver, class Definitions, class Resolve>
+static void AttachObservers(const Definitions& definitions, Notifier& notifier, const Resolve& resolve)
+{
+    // eventごとのwrapperで同じ順序を保ち、休止tagの購読は作らない。
+    for (const auto& definition : definitions) {
+        auto runner = resolve(definition.scope, definition.eval_name);
+        if (!runner) continue;
+        notifier.Attach(std::make_shared<ScopedObserver>(definition.obs, runner));
+    }
+}
+
+template<class Definition, class Resolve>
+static std::vector<Definition> CompleteDefinitions(const std::vector<Definition>& definitions,
+    const std::unordered_map<std::string, int>& eval_episode_counts, const Resolve& resolve)
+{
+    // dormant evalは除外し、実際の購読先からeval条件を確定する。
+    std::vector<Definition> attached;
+    for (auto definition : definitions) {
+        const auto runner = resolve(definition.scope, definition.eval_name);
+        if (!runner) continue;
+        if (definition.scope == RunnerScope::EVAL) {
+            definition.eval_episodes = eval_episode_counts.at(definition.eval_name);
+            definition.num_envs = runner->GetBatchEnv()->GetBatchSpec().num_envs;
+        }
+        attached.push_back(std::move(definition));
+    }
+    return attached;
+}
+
+static void WriteDefinitions(const std::string& tag, const anet::json& definitions)
+{
+    // 解決済み定義を1レコードに残す正本(ADR 0029)。既存json recordの契約を保つ。
+    // traceはscalarと別チャネルであり、scalar購読ヒントにも混ぜない。
+    if (!definitions.empty()) anet::MetricsLogger::Instance()->Log(tag, definitions);
+}
+
+static void ConfigureSubscriptions(Agent& agent, const std::vector<ObserverFactory::ScalarMetricDef>& definitions)
+{
+    // 実際にattachしたscalar定義だけを、学習開始前の静的な購読情報として渡す。
+    std::vector<ScalarMetricSubscription> subscriptions;
+    subscriptions.reserve(definitions.size());
+    for (const auto& definition : definitions) subscriptions.push_back(definition.ToSubscription());
+    agent.ConfigureScalarMetricSubscriptions(subscriptions);
+}
+
+static void WireMetrics(ObserverFactory& factory, std::shared_ptr<TrainRunner> train_runner,
+    const std::unordered_map<std::string, std::shared_ptr<EvalRunner>>& eval_runners,
+    const std::unordered_set<std::string>& dormant_eval_tags,
+    const std::unordered_map<std::string, int>& eval_episode_counts,
+    std::shared_ptr<Notifier> notifier, std::shared_ptr<Agent> agent)
+{
+    // 同じ構築境界で既存の順序のまま配線し、通知開始前に定義を確定する。
+    const auto resolve_runner = [&](RunnerScope scope, const std::string& eval_name) {
+        return ResolveRunner(scope, eval_name, train_runner, eval_runners, dormant_eval_tags);
+    };
+    const auto train_obs = factory.GetUpdateObservers();
+    const auto learn_obs = factory.GetLearnObservers();
+    const auto episode_end_obs = factory.GetEpisodeEndObservers();
+    AttachObservers<RunnerScopedTrainObserver>(train_obs, *notifier, resolve_runner);
+    AttachObservers<RunnerScopedLearnObserver>(learn_obs, *notifier, resolve_runner);
+    AttachObservers<RunnerScopedEpisodeEndObserver>(episode_end_obs, *notifier, resolve_runner);
+    AttachObservers<RunnerScopedSessionEndObserver>(factory.GetSessionEndObservers(), *notifier, resolve_runner);
+    const auto attached_defs = CompleteDefinitions(factory.GetScalarMetricDefs(), eval_episode_counts, resolve_runner);
+    WriteDefinitions("metrics.scalar.defs", ScalarMetricDefsToJson(attached_defs));
+    const auto attached_trace_defs = CompleteDefinitions(factory.GetTraceMetricDefs(), eval_episode_counts, resolve_runner);
+    WriteDefinitions("metrics.trace.defs", TraceMetricDefsToJson(attached_trace_defs));
+    ConfigureSubscriptions(*agent, attached_defs);
+}
+
+RunManager::RunManager(const ConfigData& source_config_data, std::vector<std::string> reserved_env_names)
+{
+    // 部品を複製しても通知は Run ごとに数え、次の Run では記録を持ち越さない。
+    LOG::ResetNotifications();
+    const auto config_data = source_config_data.CreateReadScope();
+    // Config
+    config_ = std::make_unique<Config>(config_data);
+    LOG::info() << "RunManager effective_eval_device=" << config_->GetEvalDevice();
+
+    const auto eval_configs = config_data.MakeSubConfigData("run.eval");
+    const auto eval_schedule_configs = config_data.MakeSubConfigData("run.eval_schedule");
+    ValidatePlannedNames(eval_configs, reserved_env_names);
+    const auto schedules = EvalScheduleConfig::Read(eval_configs, eval_schedule_configs);
+    if (!TryCreateTrainRunner(config_data)) return;
+
+    ObserverFactory factory(config_data);
+    std::unordered_set<std::string> dormant_eval_tags;
+    std::unordered_map<std::string, int> eval_episode_counts;
+    for (const auto& [tag, data] : eval_configs) {
+        const auto found = schedules.find(tag);
+        const auto scheduled = found != schedules.end() && found->second.interval > 0;
+        const auto episodes = ConfigureEval(tag, data, scheduled ? &eval_schedule_configs.at(tag) : nullptr,
+            scheduled ? &found->second : nullptr, factory);
+        if (episodes) eval_episode_counts.emplace(tag, *episodes);
+        else dormant_eval_tags.insert(tag);
+    }
+    WireMetrics(factory, train_runner_, eval_runners, dormant_eval_tags, eval_episode_counts, notifier_, agent_);
+    status_ = anet::rl::RunnerStatus::RUNNING;
+}
+
+bool RunManager::TryCreateTrainRunner(const ConfigData& config_data)
+{
     // Env種別を解決し、以後の生成は共通builder/factory契約だけで扱う。
     anet::rl::BatchEnvBuilderConfig env_config(config_data);
 
@@ -1045,13 +1071,12 @@ RunManager::RunManager(const ConfigData& source_config_data)
     LOG::info() << "env_config=" << env_config.ToString();
     env_factory_ = std::make_unique<anet::rl::BatchEnvBuilder>(env_config, config_data, config_->num_envs);
     env_class_id_ = env_config.class_id;
-    auto env_device = env_factory_->GetDevice();
     EnsureEnvNameAvailable("train", "main Train");
     env_ = env_factory_->CreateBatchEnv("train", train_env_seed, -1, anet::rl::RunMode::Train);
     if (env_ == nullptr) {
         LOG::error() << "Failed to create env. " << env_config.GetFullKey("class_id") << "=\"" << env_class_id_
             << "\". Check that the selected workspace config includes an environment config.";
-        return;
+        return false;
     }
     LogEnvConfig(*env_);
 
@@ -1072,7 +1097,7 @@ RunManager::RunManager(const ConfigData& source_config_data)
     agent_ = agent_factory.CreateAgent(notifier_);
     if (agent_ == nullptr) {
         LOG::error() << "Failed to create agent.";
-        return;
+        return false;
     }
 
     // TrainRunner生成
@@ -1082,143 +1107,85 @@ RunManager::RunManager(const ConfigData& source_config_data)
         .device = agent_device, .seed = master_seed_->GetGroupSeed("actor/train"), .actor_key = config_->actor};
     train_runner_ = anet::rl::RunnerFactory::CreateMainRunner(config_->main_runner_type, env_, agent_, notifier_, train_request);
     RegisterEnvName("train", "main Train");
+    return true;
+}
 
-    // 設定からObserverを生成して登録
-    anet::rl::ObserverFactory factory(config_data);
+std::optional<int> RunManager::ConfigureEval(const std::string& tag, const ConfigData& eval_config_data,
+    const ConfigData* schedule_data, const EvalScheduleConfig* schedule, const ObserverFactory& factory)
+{
+    std::string config_prefix = "run.eval.[" + tag + "].env";
 
-    // 構築した eval の採用予定数を、後段で attach 済み metric 定義へ付与する。
-    std::unordered_map<std::string, int> eval_episode_counts;
-    // EpisodeEvalObserver
-    for (const auto& kv : eval_configs) {
-        // Eval設定取得
-        const auto& tag = kv.first;
-        const auto& eval_config_data = kv.second;
-        std::string config_prefix = "run.eval.[" + tag + "].env";
+    // Eval設定ログ
+    anet::MetricsLogger::Instance()->Log(config_prefix, eval_config_data.ToJson());
 
-        // Eval設定ログ
-        anet::MetricsLogger::Instance()->Log(config_prefix, eval_config_data.ToJson());
+    // RunMode取得
+    std::string run_mode_str = "eval";
+    eval_config_data.Read("run_mode", run_mode_str, run_mode_str);
+    anet::rl::RunMode run_mode = anet::rl::RunModeFromString(run_mode_str);
+    configured_eval_run_modes_.emplace(tag, run_mode);
+    std::string actor_key = tag;
+    eval_config_data.Read("actor", actor_key, actor_key);
+    configured_actor_keys_.emplace(tag, actor_key);
 
-        // RunMode取得
-        std::string run_mode_str = "eval";
-        eval_config_data.Read("run_mode", run_mode_str, run_mode_str);
-        anet::rl::RunMode run_mode = anet::rl::RunModeFromString(run_mode_str);
-        configured_eval_run_modes_.emplace(tag, run_mode);
-        std::string actor_key = tag;
-        eval_config_data.Read("actor", actor_key, actor_key);
-        configured_actor_keys_.emplace(tag, actor_key);
+    int eval_batch_size = 1;
+    eval_config_data.Read("eval_batch_size", eval_batch_size, eval_batch_size);
+    if (eval_batch_size <= 0) {
+        ANET_SYSTEM_ERROR("Invalid " << eval_config_data.GetFullKey("eval_batch_size") << "="
+            << eval_batch_size << ". Expected a positive value.");
+    }
 
-        int eval_batch_size = 1;
-        eval_config_data.Read("eval_batch_size", eval_batch_size, eval_batch_size);
-        if (eval_batch_size <= 0) {
-            ANET_SYSTEM_ERROR("Invalid " << eval_config_data.GetFullKey("eval_batch_size") << "="
-                << eval_batch_size << ". Expected a positive value.");
-        }
-
-        int eval_episodes = 1;
-        eval_config_data.Read("eval_episodes", eval_episodes, eval_episodes);
-        if (eval_episodes <= 0) {
-            ANET_SYSTEM_ERROR("Invalid run.eval.[" << tag << "].eval_episodes="
-                << eval_episodes << ". Expected a positive value.");
-        }
+    int eval_episodes = 1;
+    eval_config_data.Read("eval_episodes", eval_episodes, eval_episodes);
+    if (eval_episodes <= 0) {
+        ANET_SYSTEM_ERROR("Invalid run.eval.[" << tag << "].eval_episodes="
+            << eval_episodes << ". Expected a positive value.");
+    }
 
 
-        // definition-only tagも宣言時schemaだけは検証し、Env/manifest/actorは生成しない。
-        env_factory_->ValidateConfig(run_mode, config_prefix);
-        eval_config_data.RequireAllKeysRead();
-        const auto schedule_it = resolved_eval_schedules.find(tag);
-        if (schedule_it == resolved_eval_schedules.end()) {
-            LOG::info() << "run.eval.[" << tag << "]: definition-only";
-            dormant_eval_tags_.insert(tag);
-            RegisterEnvName(tag, "dormant configured Eval tag '" + tag + "'");
+    // 休止する評価も宣言時schemaだけは検証し、Env/manifest/actorは生成しない。
+    env_factory_->ValidateConfig(run_mode, config_prefix);
+    eval_config_data.RequireAllKeysRead();
+    if (!schedule) {
+        LOG::info() << "run.eval.[" << tag << "]: definition-only";
+        RegisterEnvName(tag, "dormant configured Eval tag '" + tag + "'");
+        return std::nullopt;
+    }
+    LOG::info() << "run.eval.[" << tag << "]: scheduled (" << schedule_data->GetFullKey("interval") << '=' << schedule->interval
+        << ", " << schedule_data->GetFullKey("offset") << '=' << schedule->offset
+        << ", " << schedule_data->GetFullKey("warmup_count") << '=' << schedule->warmup_count
+        << ", " << schedule_data->GetFullKey("use_background") << '=' << (schedule->use_background ? "true" : "false")
+        << ", " << schedule_data->GetFullKey("wait_on_exit") << '=' << (schedule->wait_on_exit ? "true" : "false")
+        << ", " << eval_config_data.GetFullKey("eval_episodes") << '=' << eval_episodes
+        << ", " << eval_config_data.GetFullKey("eval_batch_size") << '=' << eval_batch_size << ")";
+
+    // この active Eval の session-end ENV metrics だけを decorator の購読対象にする。
+    std::vector<std::string> subscribed_env_keys;
+    std::unordered_set<std::string> subscribed_env_key_set;
+    for (const auto& def : factory.GetScalarMetricDefs()) {
+        const auto subscription = def.ToSubscription();
+        if (def.scope != RunnerScope::EVAL || def.eval_name != tag
+            || subscription.event != EventType::SESSION_END
+            || subscription.target != EventField::ENV) {
             continue;
         }
-
-        const auto& schedule_config = schedule_it->second;
-        const int interval = schedule_config.interval;
-        const int offset = schedule_config.offset;
-        const int warmup_count = schedule_config.warmup_count;
-        const bool use_background = schedule_config.use_background;
-        const bool wait_on_exit = schedule_config.wait_on_exit;
-
-        if (interval == 0) {
-            LOG::info() << "run.eval.[" << tag << "]: definition-only";
-            dormant_eval_tags_.insert(tag);
-            RegisterEnvName(tag, "dormant configured Eval tag '" + tag + "'");
-            continue;
+        if (eval_episodes > 1 && !anet::ParseScalarAggregationKey(def.source_key).has_value()) {
+            ANET_SYSTEM_ERROR("Multi-episode Eval ENV scalar requires an aggregation prefix. "
+                "eval_tag='" << tag << "' eval_episodes=" << eval_episodes
+                << " source_key='" << def.source_key << "' expected=mean|max|min|std.");
         }
-
-        const auto& schedule_data = eval_schedule_configs.at(tag);
-        LOG::info() << "run.eval.[" << tag << "]: scheduled (" << schedule_data.GetFullKey("interval") << '=' << interval
-            << ", " << schedule_data.GetFullKey("offset") << '=' << offset
-            << ", " << schedule_data.GetFullKey("warmup_count") << '=' << warmup_count
-            << ", " << schedule_data.GetFullKey("use_background") << '=' << (use_background ? "true" : "false")
-            << ", " << schedule_data.GetFullKey("wait_on_exit") << '=' << (wait_on_exit ? "true" : "false")
-            << ", " << eval_config_data.GetFullKey("eval_episodes") << '=' << eval_episodes
-            << ", " << eval_config_data.GetFullKey("eval_batch_size") << '=' << eval_batch_size << ")";
-
-        // この active Eval の session-end ENV metrics だけを decorator の購読対象にする。
-        std::vector<std::string> subscribed_env_keys;
-        std::unordered_set<std::string> subscribed_env_key_set;
-        for (const auto& def : factory.GetScalarMetricDefs()) {
-            const auto& subscription = def.subscription;
-            if (def.scope != RunnerScope::EVAL || def.eval_name != tag
-                || subscription.event != EventType::SESSION_END
-                || subscription.target != EventField::ENV) {
-                continue;
-            }
-            if (eval_episodes > 1 && !anet::ParseScalarAggregationKey(def.source_key).has_value()) {
-                ANET_SYSTEM_ERROR("Multi-episode Eval ENV scalar requires an aggregation prefix. "
-                    "eval_tag='" << tag << "' eval_episodes=" << eval_episodes
-                    << " source_key='" << def.source_key << "' expected=mean|max|min|std.");
-            }
-            if (subscribed_env_key_set.insert(def.source_key).second) {
-                subscribed_env_keys.push_back(def.source_key);
-            }
+        if (subscribed_env_key_set.insert(def.source_key).second) {
+            subscribed_env_keys.push_back(def.source_key);
         }
+    }
 
-        // EvalRunner生成&登録
-        auto actor_device = config_->GetEvalDevice();
-        const auto owner = "configured Eval tag '" + tag + "'";
-        EnsureEnvNameAvailable(tag, owner);
-        const auto eval_seed_domain = "eval_env/" + tag;
-        const auto eval_seed = master_seed_->GetGroupSeed(eval_seed_domain.c_str());
-        auto eval_env = env_factory_->CreateBatchEnv(
-            tag, eval_seed, eval_batch_size, run_mode, config_prefix);
-        const auto batch_spec = eval_env->GetBatchSpec();
-        const int64_t group_count = batch_spec.episode_scope == EpisodeScope::PER_LANE
-            ? batch_spec.num_envs : 1;
-        if (eval_episodes < group_count) {
-            LOG::warn_once(tag) << "Eval session has fewer adopted episodes than episode groups. "
-                << "eval_tag='" << tag << "' eval_episodes=" << eval_episodes
-                << " group_count=" << group_count << ".";
-        }
-        auto session_env = std::make_shared<EvalSessionEnv>(
-            eval_env, eval_episodes, std::move(subscribed_env_keys));
-        LogEnvConfig(*session_env);
-        const ActorRequest request{.batch_env_spec = session_env->GetBatchSpec(), .env_spec = session_env->GetSpec(),
-            .device = actor_device, .seed = master_seed_->GetGroupSeed(("actor/" + tag).c_str()), .actor_key = actor_key};
-        auto eval_runner = std::make_shared<EvalRunner>(session_env, agent_, notifier_, request, tag);
-        eval_runners.emplace(tag, eval_runner);
-        eval_episode_counts.emplace(tag, eval_episodes);
-        RegisterEnvName(tag, owner);
-
-        // EvalObserver生成&登録
-        notifier_->AttachScoped<anet::rl::EpisodeEvalObserver>(
-            train_runner_,
-            eval_runner,
-            interval,
-            offset,
-            warmup_count,
-            use_background,
-            wait_on_exit
-        );
-    };
-
-    metrics_wiring_ = std::make_unique<MetricsWiring>(factory, train_runner_, eval_runners,
-        dormant_eval_tags_, eval_episode_counts, notifier_, agent_);
-
-    // 成功！
-    status_ = anet::rl::RunnerStatus::RUNNING;
+    // EvalRunner生成&登録
+    const auto owner = "configured Eval tag '" + tag + "'";
+    EnsureEnvNameAvailable(tag, owner);
+    auto eval_runner = BuildEvalRunner(tag, tag, owner, "eval_env/" + tag, eval_batch_size, eval_episodes,
+        std::move(subscribed_env_keys));
+    notifier_->AttachScoped<anet::rl::EpisodeEvalObserver>(train_runner_, eval_runner,
+        schedule->interval, schedule->offset, schedule->warmup_count, schedule->use_background, schedule->wait_on_exit);
+    return eval_episodes;
 }
 
 RunManager::~RunManager()
@@ -1227,18 +1194,9 @@ RunManager::~RunManager()
     this->agent_.reset();
 }
 
-void RunManager::EnsureEnvNameAvailable(const std::string& name, const std::string& requested_owner) const
+void RunManager::EnsureEnvNameAvailable(const std::string& name, const std::string& owner) const
 {
-    if (name.empty()) {
-        ANET_SYSTEM_ERROR("Env name must not be empty. requested_owner='" << requested_owner
-            << "'. Env names must be unique within a Run.");
-    }
-    const auto it = env_name_owners_.find(name);
-    if (it != env_name_owners_.end()) {
-        ANET_SYSTEM_ERROR("Duplicate Env name '" << name << "' within Run: existing_owner='"
-            << it->second << "', requested_owner='" << requested_owner
-            << "'. Env names must be unique within a Run.");
-    }
+    CheckEnvName(env_name_owners_, name, owner);
 }
 
 void RunManager::RegisterEnvName(const std::string& name, const std::string& owner)
@@ -1257,7 +1215,7 @@ void RunManager::LogEnvConfig(const BatchEnv& env)
     }
 
     // 実際のファイル名で所有者を管理し、sanitize 後に同じパスへ上書きされることを防ぐ。
-    const auto filename = SanitizeEnvConfigFilename("env." + env.GetName()) + ".txt";
+    const auto filename = anet::MetricsLogger::ConfigDumpFileName("env." + env.GetName());
     const auto [it, inserted] = env_config_file_owners_.emplace(filename, env.GetName());
     ANET_CHECK_MSG(inserted || it->second == env.GetName(),
         "Env config filename collision. filename='" << filename
@@ -1278,17 +1236,40 @@ std::shared_ptr<EvalRunner> RunManager::CreateEvalRunner(
     if (it == configured_eval_run_modes_.end()) {
         ANET_SYSTEM_ERROR("Unknown Eval config tag='" << selected_tag << "'. Expected a declared run.eval.[tag].");
     }
-    const auto seed = master_seed_->GetGroupSeed(("eval_panel/" + selected_tag).c_str());
-    auto env = env_factory_->CreateBatchEnv(name, seed, 1, it->second, "run.eval.[" + selected_tag + "].env");
+    return BuildEvalRunner(name, selected_tag, owner, "eval_panel/" + selected_tag, 1, std::nullopt, {});
+}
+
+std::shared_ptr<EvalRunner> RunManager::BuildEvalRunner(const std::string& name, const std::string& tag,
+    const std::string& owner, const std::string& seed_group, int lanes, std::optional<int> eval_episodes,
+    std::vector<std::string> subscribed_env_keys)
+{
+    const auto seed = master_seed_->GetGroupSeed(seed_group.c_str());
+    auto eval_env = env_factory_->CreateBatchEnv(name, seed, lanes, configured_eval_run_modes_.at(tag),
+        "run.eval.[" + tag + "].env");
+    std::shared_ptr<EvalSessionEnv> session;
+    if (eval_episodes) {
+        const auto batch_spec = eval_env->GetBatchSpec();
+        const int64_t group_count = batch_spec.GroupCount();
+        if (*eval_episodes < group_count) {
+            LOG::warn_once(name) << "Eval session has fewer adopted episodes than episode groups. "
+                << "eval_tag='" << name << "' eval_episodes=" << *eval_episodes
+                << " group_count=" << group_count << ".";
+        }
+        session = std::make_shared<EvalSessionEnv>(
+            eval_env, *eval_episodes, std::move(subscribed_env_keys));
+    }
+    std::shared_ptr<BatchEnv> env = session ? session : eval_env;
     LogEnvConfig(*env);
     const ActorRequest request{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
         .device = config_->GetEvalDevice(), .seed = master_seed_->GetGroupSeed(("actor/" + name).c_str()),
-        .actor_key = configured_actor_keys_.at(selected_tag)};
-    auto runner = std::make_shared<EvalRunner>(env, agent_, notifier_, request, name);
+        .actor_key = configured_actor_keys_.at(tag)};
+    auto runner = session ? std::make_shared<EvalRunner>(session, agent_, notifier_, request, name)
+        : std::make_shared<EvalRunner>(env, agent_, notifier_, request, name);
     eval_runners.emplace(name, runner);
     RegisterEnvName(name, owner);
     return runner;
 }
+
 
 // ======================================================
 // RunnerThread

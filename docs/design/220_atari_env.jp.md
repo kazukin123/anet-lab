@@ -18,7 +18,7 @@
 
 ### 1.3 記載範囲
 
-AtariEnv / AtariEnvFactory / AtariView / 前処理関数群、ALE v0.12.0 の設定キー契約、ビルド gating。ALE 自体のビルド手順の確定値は §3、実験プロトコルの背景は `reports/atari_env_survey_2026-08-13.md`。
+AtariEnv / AtariEnvFactory / AtariView / 前処理関数群、ALE v0.12.0 の設定キー契約、ビルド gating。ALE 自体のビルド手順の確定値は §3、実験プロトコルの背景は `reports/survey/atari_env_survey_2026-08-13.md`。
 
 ## 2. 全体像
 
@@ -30,7 +30,7 @@ BatchEnvBuilder (env.class_id = AtariEnv)
             └─ 前処理: 自前 skip ループ → grayscale 2フレーム max-pool → selected resize → uint8 [1,S,S]
 ```
 
-- frame stack は出さない。Actor 側 stucker と ReplayBuffer 側 stack_count の既存両輪が担う。
+- Env は1枚ずつ返す。DefaultDQN の `frame_stack.*` で枚数と対象キーを指定する。行動選択用 Forwarder の `FrameStack` は Actor の履歴を重ね、ReplayBuffer は同じ枚数とキーで Sample を再構成する。 [Forwarder と Perception](135_forwarder_and_perception.jp.md)
 - RB には単フレーム uint8 が保存され、stack はサンプル時に展開される（ADR 0026）。
 - 責務分担: **AtariEnv = 1 ALE の駆動と標準前処理**。並列・stack・Step内の終端lane自動リセット・seed 配布はフレームワーク既存機構。
 
@@ -128,20 +128,20 @@ class_id は `AtariEnv`。`AtariEnv : public SingleDiscreteEnvBase, public anet:
 | `game` | string | （必須） | ROM 名（snake_case、拡張子なし） |
 | `rom_dir` | string | `""` | 非空なら `ATARI_ROM_DIR` より優先 |
 | `screen_size` | int | 84 | 出力解像度 S（正方形） |
-| `resize_mode` | string | adaptive_average | adaptive_average（従来）/pixel_area（面積平均＋最後に偶数丸め）。pixel_areaはS=1〜160 |
+| `resize_mode` | string | adaptive_average | `adaptive_average` は入力の整数画素窓を等重みで平均する。`pixel_area` は出力画素に重なる面積で重み付けし、最後に偶数丸めする（S は 1〜160） |
 | `frame_skip` | int | 4 | 1 step のエミュレータフレーム数（自前 skip ループ） |
-| `max_pool` | bool | true | skip 窓の最後 2 フレームの pixel-wise max |
+| `max_pool` | bool | true | `true` は skip 窓の最後の 2 フレームの画素ごとの最大値、`false` は最後のフレームを使う |
 | `repeat_action_probability` | float | 0.25 | sticky actions（ALE 透過） |
 | `noop_max` | int | 0 | Reset 時 1..noop_max 回の NOOP 乱数挿入（0=無効） |
-| `fire_reset` | bool | false | Reset 直後に FIRE 1 回（FIRE を持たないゲームでは no-op） |
-| `episodic_life` | bool | false | ライフ減少を done として学習系へ見せる（§4.5） |
-| `reward_clip` | bool | true | Step reward の sign clip |
-| `full_action_space` | bool | false | true で legal 18 行動 |
-| `mode` / `difficulty` | int | -1 | -1=ALE 既定。それ以外は `setMode`/`setDifficulty`（flavor） |
+| `fire_reset` | bool | false | `true` は Reset 直後に FIRE を 1 回実行し、`false` は実行しない。FIRE がないゲームでは効果なし |
+| `episodic_life` | bool | false | `true` はライフ減少も学習上の終端にし、`false` はライフが減ってもゲームを続ける（§4.5） |
+| `reward_clip` | bool | true | `true` は step 報酬を符号に応じて −1・0・1 に変え、`false` は元の報酬を返す |
+| `full_action_space` | bool | false | `false` は ROM の最小行動集合、`true` は ALE の全 18 行動を使う |
+| `mode` / `difficulty` | int | -1 | `-1` は ROM の既定。非負の整数は `mode` でゲームのバリエーション、`difficulty` で難易度を選ぶ。有効な番号と意味は ROM ごとに異なり、未対応の番号を指定するとエラーの `available` に候補が出る |
 | `max_episode_frames` | int | 108000 | 自前カウントの truncation 閾（0=無効） |
-| `retain_rgb_frame` | bool | true | Step毎にRGBを保持し結果のauxへ参照を保存。現在画面は`GetTensor("rgb_frame")`（§5） |
-| `display_screen` | bool | false | SDL 観戦ウィンドウ（ALE 透過） |
-| `sound` | bool | false | SDL 音声（ALE 透過。display と独立） |
+| `retain_rgb_frame` | bool | true | `true` は各 step の RGB を保持して結果の aux に参照を載せ、`false` はこの記録を省く。現在画面は`GetTensor("rgb_frame")`（§5） |
+| `display_screen` | bool | false | `true` は観戦用の SDL ウィンドウを表示し、`false` は表示しない |
+| `sound` | bool | false | `true` は SDL の音声出力を有効にし、`false` は無効にする。画面表示とは独立 |
 | `ram_metric.[game].[label]` / `ram_metric.[game].metrics` | string | 定義なし | ゲーム別の RAM 定義と番号付け（§4.9） |
 
 プロトコルプリセット（`Atari.txt` に定義、`AtariEnv.$` の選択チェーンで指定。既定 = `v5_noop0`）:
@@ -201,7 +201,7 @@ Step(action_index):
 - `reward_clip=true`（既定）のとき Step の reward は `sign(reward_raw)`（学習報酬）。生スコアは env 内部で累積し、実 game over / truncation で `game_score` として確定する（生スコア／学習報酬の区別は `CONTEXT.md`）。キー名が `episode_` ではなく `game_` なのは、`episodic_life=true` のとき RL のエピソード境界（life 単位）と確定境界（ゲーム 1 回）が一致しないため。
 - `done = ale.game_over(false)`（ALE 側 truncation は無効化済みなので純粋な terminal）。real game overだけが skip 窓の早期終了理由になる。
 - `truncated` = `ale.getEpisodeFrameNumber()` が `max_episode_frames` に到達（done 優先）。自前 frame counter は持たず、Reset中のNOOP/FIREもALE frameへ含める。
-- `episodic_life=true` の場合: skip 窓完走後に lives を1回だけ比較し、**ライフ減少かつ残 lives > 0** なら done=true を返す。`lives > 0` ガードは baselines 由来（SB3 / CleanRL / rlpyt と同一の条件式）。Qbert 系は game over の数フレーム前から lives=0 を報告するため、ガードが無いと実終端の直前に偽の life-loss done が 1 回出る（Gymnasium `AtariPreprocessing` はガード無しだが、あちらは `terminal_on_life_loss=False` 既定で分岐が実質使われない。episodic_life を実際に true で運用する系統は全てガード有り）。life loss後の残り反復と報酬も同じStepに含める。Stepは学習用観測・RGB・auxを確定した後、NOOPを1フレーム進める。この報酬はgame_scoreだけに加算し、返す遷移を変えない。このNOOPで実game overになった場合も同じStep内で完了値を確定する。同じBatch Step内の `Reset()` は実 game over でなければ **soft-reset**（`ale.reset_game()`せず、game_score・ALE episode frameは継続）。**`fire_reset=true` のときは続けて FIRE 系列（§4.5.1）を打つ**（FIRE系列は2フレーム。報酬は game_score へ加算）。Breakout 系はライフ喪失でボールが消え FIRE を押すまで再投入されないため、これが無いとエージェントが自力で FIRE を選ぶまで無報酬 step が流れる。標準の wrapper 構成が `FireResetEnv` を `EpisodicLifeEnv` の外側に置き life-loss 後の reset でも FIRE を入れるのに合わせた契約。`noop_max` は soft-reset では打たない（`NoopResetEnv` 相当は実 reset のみに効く）。BatchEnvがStep内で終端laneをResetする契約とこの soft-reset で「学習上の episode = life 単位、メトリクス上の単位 = 実ゲーム 1 回」を両立する。`game_score` / `game_len` / `game_frames` の確定は実 game over / truncation 時のみ。configured `eval1` / `eval2` とEvalPanel用`eval_panel`は`env.episodic_life=false`を明示し、評価セッションのepisode境界を実game over / truncationへ揃える。
+- `episodic_life=true` の場合: skip 窓完走後に lives を1回だけ比較し、**ライフ減少かつ残 lives > 0** なら done=true を返す。`lives > 0` ガードは baselines 由来（SB3 / CleanRL / rlpyt と同一の条件式）。Qbert 系は game over の数フレーム前から lives=0 を報告するため、ガードが無いと実終端の直前に偽の life-loss done が 1 回出る（Gymnasium `AtariPreprocessing` はガード無しだが、あちらは `terminal_on_life_loss=False` 既定で分岐が実質使われない。episodic_life を実際に true で運用する系統は全てガード有り）。life loss後の残り反復と報酬も同じStepに含める。Stepは学習用観測・RGB・auxを確定した後、NOOPを1フレーム進める。この報酬は game_score に加算し、0 でなければ last_reward_steps を更新する。Step が返す学習用の遷移は補助 NOOP より前に確定する。このNOOPで実game overになった場合も同じStep内で完了値を確定する。同じBatch Step内の `Reset()` は実 game over でなければ **soft-reset**（`ale.reset_game()`せず、game_score・ALE episode frameは継続）。**`fire_reset=true` のときは続けて FIRE 系列（§4.5.1）を打つ**（FIRE 系列は 2 フレーム。報酬は game_score へ加算し、0 でなければ last_reward_steps を更新する）。Breakout 系はライフ喪失でボールが消え FIRE を押すまで再投入されないため、これが無いとエージェントが自力で FIRE を選ぶまで無報酬 step が流れる。標準の wrapper 構成が `FireResetEnv` を `EpisodicLifeEnv` の外側に置き life-loss 後の reset でも FIRE を入れるのに合わせた契約。`noop_max` は soft-reset では打たない（`NoopResetEnv` 相当は実 reset のみに効く）。BatchEnvがStep内で終端laneをResetする契約とこの soft-reset で「学習上の episode = life 単位、メトリクス上の単位 = 実ゲーム 1 回」を両立する。`game_score` / `game_steps` / `game_frames` の確定は実 game over / truncation 時のみ。configured `eval1` / `eval2` とEvalPanel用`eval_panel`は`env.episodic_life=false`を明示し、評価セッションのepisode境界を実game over / truncationへ揃える。
 
 #### 4.5.1 FIRE 系列（`fire_reset`）
 
@@ -233,9 +233,10 @@ ALE の action set は `Action` enum 順（NOOP=0, FIRE=1, UP=2, RIGHT=3, ...）
 
 | API | キー | 確定タイミング | 値 |
 |---|---|---|---|
-| Step結果.GetScalar | `game_score` / `game_len` / `game_frames` | 通常StepはNOOP前速報値、life-only終端はNaN、実game over/truncationは確定値 | scoreは生報酬合計、lenはagent step、framesはALE frame |
+| Step結果.GetScalar | `game_score` / `game_steps` / `game_frames` | 通常Stepは途中の値、life-only終端はNaN、実game over/truncationは確定値 | 生報酬の合計、Env の Step の回数、ALE のフレーム番号 |
+| Step結果.GetScalar | `last_reward_steps` / `since_reward_steps` | `game_steps` と同じ成立条件。実ゲームの終端では補助 NOOP の報酬を含む | 最後に生報酬が 0 でなかった時点の step 数と、そこからの step 数 |
 | Step結果.GetScalar | `game_score.ge.[N]` / `hns57` / `hns49` | game_scoreと同じ成立条件 | 閾値判定・HNS基準表から計算。Nは負値を含むfloat |
-| Step結果.GetScalar | `ram_metric.[n]` | 通常Stepはsnapshot、life-only終端/現在ゲームに番号なしはNaN、実終端は確定値 | 全ゲームに番号がなければ未知 |
+| Step結果.GetScalar | `ram_metric.[n]` | 通常Stepは途中の値、実終端は確定値 | life-only 終端、現在ゲームに番号なし、初回到達前は NaN。全ゲームに番号がなければ未知 |
 | Step結果.GetScalar | `lives` | 毎Step、補助NOOP前 | 返す遷移に対応する残機 |
 | Env.GetScalar | `lives` | 常時 | 現在ALEの残機。上記ゲーム統計キーは未知 |
 | Env.GetTensor | `rgb_frame` | 常時 | 現在画面。ViewはStep結果のaux.rgb_frameを使用 |
@@ -244,11 +245,17 @@ Step結果は生成時の値を保持し、Resetや通知後も変わらない�
 
 バッチ集約（`mean.` 等の prefix）と NaN 慣行は wrapper の共通規約に従う。`GetConfigData()` は実効 config を返す（Run の `config/env.*.txt` ダンプ対象）。
 
-**ゲーム完了の verbose ログ。** 上表の確定と同じ時点・同じ値で 1 行出す（`Game over.` または `Game truncated by max_episode_frames.` に `game_score` / `game_len` / `game_frames` が続く）。番号付き RAM 定義がある場合は末尾へ ` ram_metric: floor_clear=0 boss_kill=0` を番号順で足す。prefix は lane 名（`env.[train].[0]:` / `env.[EvalPanel].[0]:` など）。Run のログファイルには常に残り、`app.log_panel.level` は LogPanel の表示だけを絞る。metrics / trace を持たない EvalPanel のゲームも、ここからミリ秒の時刻付きで追える。
+`last_reward_steps` は、Step の窓の生報酬の合計が 0 でなければ、その Step を数えたあとの番号に更新する。命を失ったあとの NOOP と soft reset の FIRE 系列は、その時点までに終えた Step の数を使う。hard reset のあとの NOOP と FIRE 系列は集計から除く。報酬が一度も出なければ `last_reward_steps` は 0 で、`since_reward_steps = game_steps - last_reward_steps` はゲームの長さと等しい。ゲームごとの記録には両方を、グラフと Evaluation Trace には `since_reward_steps` を出す。
+
+**ゲーム完了の verbose ログ。** `Game over.` または `Game truncated by max_episode_frames.` に `game_score=...`、`game_steps=...`、`game_frames=...`、`episode_count=...`、`last_reward_steps=...`、`since_reward_steps=...` が続く。表示する RAM の値があれば末尾に ` ram_metric: room_last=1 ...` を番号順で足す。数える語の 0 と初回到達前の値は省き、到達値は 0 でも出す。prefix は lane 名（`env.[train].[0]:` / `env.[EvalPanel].[0]:` など）。Run のログファイルには常に残り、`app.log_panel.level` は LogPanel の表示だけを絞る。metrics / trace を持たない EvalPanel のゲームも、ここからミリ秒の時刻付きで追える。
 
 **集約の分母に注意。** ゲーム単位のキーはlife-only終端でNaNを返し、episode_endでは実game over/truncationだけが集約に入るため、バッチ集約は NaN を分母から除外する（`src/core/base/src/util.cpp`。全 env が NaN なら結果も NaN）。したがって `mean.game_score` の分母は num_envs ではなく **その step で実際にゲームを終えた env の数**であり、複数 env が同時に終えたときだけ複数ゲームの平均になる。同時完了率は λ = num_envs / 平均ゲーム長 で決まり、Breakout（128 env / 約 1,900 step、λ ≈ 0.07）では実測 97% が単独完了なので、`mean.` の系列は事実上「ゲーム 1 回の素点の列」である。ゲーム長が短い題材ほど平均化が効いてピークが潰れるため、ゲーム横断の比較では `max.` を併置して読む。`lives` だけは常時確定なので分母は num_envs であり、これは本物のバッチ平均になる。
 
 `game_score.ge.[N]` はこの分母を `game_score` と共有する 0/1 指標で、`mean.` を取ると「その step でゲームを終えた env のうち N 点以上だった割合」になる。窓平均すれば発火イベント単位ではなく**ゲーム 1 回単位の割合**が得られるため、閾値越えの頻度を見る用途では `mean.` の潰れと `max.` の飽和の両方を避けられる（`mean.` は二山分布の両端を潰し、`max.` は評価セッションの episode 数を増やすほど飽和する）。Breakout の 1 画面 = 432 のようにゲーム依存の閾値は §4.8 の HNS 表と違いキー側のパラメータで持つ。1 Run で複数の閾値を同時に測るためと、閾値がゲームの物理定数ではなく解析上の判定基準だからである。
+
+#### エピソード番号とライフ終了ログ
+
+各 lane は Step が返す終端または打ち切りを1回ずつ数え、最初の終了を VERBOSE に `episode_count=1` と記録する。`episodic_life=true` でライフを失ってゲームが続くと `Life lost.` が出る。補助 NOOP を含めてゲームが終了すればゲーム終了行が1行出る。打ち切りではフレーム上限を記す。学習側 Env の lane とこの番号で Learner の `source_lane`・`episode_count` を照合する。RAM 指標は番号の後ろに並ぶ。
 
 ### 4.8 人間正規化スコア（HNS）
 
@@ -283,7 +290,20 @@ CHNS（capped HNS、Agent57）と human gap（IQN Table 1、`gap = min(max(1 - H
 ゲーム名は小文字 snake_case に限定し、空の `.metrics` 行は fail-fast する。受理した定義と `.metrics` 行は、番号のない定義も含めて Module Config の実効設定へ記録する。
 eval env の設定ダンプ（`config/env.eval.txt` など）には `run.eval.[tag].env.ram_metric.*` の形で出る。これは実効値の記録であり、同じ形を入力に書いても上書きは読まない。書いた行は Run の起動時に読まれない設定キーとして止まる。
 
-畳み方は `max_seen` / `min_seen`（`reset_game()` 直後の値を含む最大・最小）、`distinct_seen`（同じ初期値を含む、観測した値の種類数）、`inc_count` / `dec_count`（前フレームからの増加・減少回数）、`reach_count:N`（0～255 の N へ入った回数）、`bit_rise_count:MASK` / `bit_fall_count:MASK`（マスク内で 0→1 / 1→0 になったビットの数）の 8 種。比較するのは生の 1 バイトで、毎 `act()` 後に観測する。集計は実ゲーム 1 回を単位とし、episodic-life の soft reset をまたいで継続、`reset_game()` ごとに仕切り直す。
+畳み方は次の 12 種。集計は実ゲーム 1 回を単位とし、episodic-life の soft reset をまたいで継続し、`reset_game()` ごとに仕切り直す。
+
+| 畳み方 | 値 |
+|---|---|
+| `max_seen` / `min_seen` / `distinct_seen` / `last_seen` | 最初の値を含む最大値、最小値、値の種類数、最後に読んだ値 |
+| `inc_count` / `dec_count` / `reach_count:N` | 前フレームから増えた回数、減った回数、値 N へ入った回数 |
+| `bit_rise_count:MASK` / `bit_fall_count:MASK` | マスク内で 0→1、1→0 になったビットの数 |
+| `change_count:A:B` | 前フレームの A から B に変わった回数。A と B は異なる値を指定する |
+| `stay_steps:N` | Step の最後のフレームで値が N だった Step の数 |
+| `first_seen_steps:N` | N を初めて読んだ時点の step 数。初期値が N なら 0、一度も読まなければ NaN |
+
+N、A、B は 10 進の 0〜255。遷移の回数は毎フレームの前後を比べる。初回到達は Step 内ならその Step の番号、Step 外の NOOP や FIRE なら直前までに終えた Step の数を返す。滞在は Step 外のフレームを数えない。
+
+回数と滞在を数える語には `when <0x80..0xFF> <比較> <0..255>` を 1 つだけ付けられる。比較は `==`、`!=`、`<`、`<=`、`>`、`>=`。回数は遷移を読んだフレームで、滞在は Step の最後のフレームで条件を確かめる。
 
 `distinct_seen` は 1〜256 で、開始の値から動かなかったゲームは 1 になる。ビットの 2 語は 0 から始め、開始時にすでに 1 のビットは数えず、同じフレームで 2 つのビットが変われば 2 を足す。マスクは 1〜255 の数字だけの 10 進（先頭の 0 を許す）か、`0x` と 16 進 2 桁（`0x01`〜`0xFF`、英字の大小は問わない）で指定し、0・範囲外・それ以外の形は設定読み取り時に fail-fast する。ビットの意味は利用側の RAM 定義が持つ。Montezuma の部屋番号に `distinct_seen` を使う場合、レベルをまたぐと同じ部屋番号が重なるため、別のレベルの部屋を区別しない。
 
@@ -297,15 +317,33 @@ Step結果の`ram_metric.[n]`は通常Stepのsnapshotまたは実ゲーム完了
 | breakout | `1:wall_clear` = `0x9E inc_count` | `score_ge600` = `0xCC reach_count:6` |
 | beam_rider | `1:sector_clear` = `0x80 inc_count`、`2:boss_kill` = `0x94 reach_count:141`、`4:torpedo_fired` = `0xD3 dec_count` | なし |
 | freeway | `4:car_hit` = `0xEA reach_count:91` | なし |
-| montezuma_revenge | `1:room_max` = `0x83 max_seen`、`2:rooms_visited` = `0x83 distinct_seen`、`3:key_get` = `0xC1 bit_rise_count:30`、`4:sword_kill` = `0xC1 bit_fall_count:32`、`5:sword_get` = `0xC1 bit_rise_count:32`、`6:door_open` = `0xC1 bit_fall_count:30`、`7:lives_lost` = `0xBA dec_count` | `x_min` = `0xAA min_seen`、`room_up` = `0x83 inc_count` |
+| montezuma_revenge | `1:room_max` = `0x83 max_seen`、`2:rooms_visited` = `0x83 distinct_seen`、`3:key_get` = `0xC1 bit_rise_count:30`、`4:sword_kill` = `0xC1 bit_fall_count:32`、`5:sword_get` = `0xC1 bit_rise_count:32`、`6:door_open` = `0xC1 bit_fall_count:30`、`7:lives_lost` = `0xBA dec_count`、`8:torch_get` = `0xC1 bit_rise_count:128`、`9:amulet_get` = `0xC1 bit_rise_count:1`、`10:sword2_get` = `0xC1 bit_rise_count:64`、`11:sword2_kill` = `0xC1 bit_fall_count:64`、`12:lives_gain` = `0xBA inc_count`、`13:level_max` = `0xB9 max_seen`、`100:room00_in`〜`123:room23_in` = `0x83 reach_count:0`〜`0x83 reach_count:23` | `x_min` = `0xAA min_seen`、`room_up` = `0x83 inc_count` |
 
 kung_fu_master の 4 の `player_hp_dec` は、自機の体力（`0xCB`、満タン 39）が減ったフレームの数で、被弾の量の目安に使う。面の出口で残りの体力を点に換算する間も 4 フレームに 1 単位ずつ減るので、`floor_clear` が 1 以上のゲームは換算の分を含む。被弾だけを比べるときは `floor_clear` が 0 のゲームで比べる。
+
+Montezuma の滞在と出来事は次の番号で読む。N は部屋番号 0〜23。
+
+| 番号 | ラベルと値 |
+|---|---|
+| 14・15 | `room_last` と `x_last`。最後に読んだ部屋と x 座標 |
+| 200＋N | `roomNN_stay`。その部屋で終えた Step の数 |
+| 300＋N | `roomNN_lost`。その部屋で残機が減った回数 |
+| 400＋N | `roomNN_kill`。その部屋で剣のビット 32 が落ちた回数 |
+| 500＋N | `roomNN_first`。その部屋を初めて読んだ時点の step 数 |
+
+ゲームオーバーで終わったゲームの最後の命は、残機の番地が減らないため `room_last` で場所を読む。`run.@montezuma_columns` を Run プロファイルの末尾に足すと、Evaluation Trace に現在の `room` と `x` の列が出る。
+
+番号つきの定義があるゲームでは、Reset と Step の補助データに `ram_metric` という float32 の Tensor を 1 本載せ、要素のラベルを `EnvSpec.aux_spec` に番号順で宣言する。完了ログと同じ規則で表示から省く要素は NaN にする。Evaluation Trace の INFO ダンプでは `step_result.aux.ram_metric.<ラベル>=値` として NaN 以外を出す。完全な集計値は `ram_metric.[n]` から読む。
 
 montezuma_revenge には面の区切りが無いので、1 には到達した最大の部屋番号を使う。回数ではなく部屋番号で、開始の部屋が 1 なので、どこにも進まなかったゲームも 1 になる。部屋番号は先へ進むほど大きくなる傾向だが、開始の左の部屋は 0 なので、最大値の増加だけで進みを読む。ボスがいないので 2 と 3 も共通の意味から外す。2 の `rooms_visited` は訪れた部屋の数で、開始の部屋を含むので、どこにも進まなかったゲームは 1 になる。部屋の行き来では増えないが、左の扉から部屋 0 へ入ったゲームも、右の扉から部屋 2 へ入ったゲームも 2 になる。`room_up` は部屋番号が増えた回数で、部屋の行き来でも増えるので番号を付けない。`x_min` は x 座標の最小で、開始は 77、鍵は部屋 1 の x=12 付近にある。別の部屋に入るとその部屋の座標になるので、鍵までの進みとして読めるのは部屋 1 にいる間だけである。
 
 3〜6 は持ち物を追う。`0xC1` は持ち物のビットで、鍵は 2、部屋 6 の剣は 32 である（OC_Atari の注釈では、鍵は 2・4・8・16、剣は 32・64）。3 の `key_get` は鍵のビット（マスク 30）が 0→1 になった数で、鍵を拾った回数である。6 の `door_open` は同じビットが 1→0 になった数で、扉で鍵を使った回数である。5 の `sword_get` は剣のビット 32 が 0→1 になった数で、剣を拾った回数である。4 の `sword_kill` は同じビットが 1→0 になった数で、剣で敵を倒した回数である。剣で敵を倒すと剣が消えて得点が入る（敵によって 2,000 点か 3,000 点）。部屋 14 までに入る得点（鍵 100・扉 300・剣 100・倒した敵）は、`key_get`・`door_open`・`sword_get`・`sword_kill` の数で説明できる。ビットごとに数えるので、鍵と剣を同時に持っていても両方を数える。剣のビット 64 は数えない。7 の `lives_lost` は残機（`0xBA`、開始 5）が減った回数で、ゲームオーバーで終わったゲームは 5 になる（最後の命を失うときは減らない）。残機は `30_lives_mean` でもグラフに出るので、7 は 5・6 と同じく trace とログ行で読む。
 
-番号付き定義の進行中の値は AuxData の `ram_metric.<label>` に int64 で載せる。Step結果の番号キーは同じsnapshotへ問い合わせる。こちらのラベルキーはAtariViewの観戦表示にも使う。詳細な調査根拠と既知の限界は [RFD0082](../memo/done/0082_atari_ram_progress_metrics_10rfd.md) と [ADR 0046](../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md) を参照する。
+8〜13 は、まだ届いていない場面に備えて置く。8 の `torch_get` はたいまつ（持ち物のビット 128）を拾った回数で、たいまつがあると暗い部屋の壁・床・梯子・敵が描かれる（ビットを立てて描画が変わることは確かめた。ゲームの中で拾ったときは確かめていない）。9 の `amulet_get`（ビット 1）と、10・11 の `sword2_get`・`sword2_kill`（ビット 64 の 0→1・1→0）は OC_Atari の注釈によるもので、確かめていない。12 の `lives_gain` は残機が増えた回数で、ランダムな動きの 60 ゲーム（命を失うこと 300 回）では 0 だった。13 の `level_max` は `0xB9` の最大で、1 面のあいだは 0 だった。`0xB9` がレベルを表すかは確かめていない。どれも trace とログ行で読む。
+
+100〜123 は、部屋 N（0〜23）に入った回数で、番号は 100＋部屋番号である。部屋 14 なら 114 を読む。`reach_count` は開始の値を数えないので、開始の部屋 1 は、ほかの部屋から入り直したときだけ数える。命を失って同じ部屋の中に戻るときは部屋番号が変わらないので数えず、部屋の行き来は入るたびに数える。レベルをまたぐと同じ部屋番号が重なるので、別のレベルの同じ番号の部屋は合わせて数える。1 の `room_max` に出ない部屋 0 と、手前の部屋へ戻る動きも、この回数で読める。同梱の `Atari.txt` は 100〜123 を trace の列にだけ置き、scalar の tag は置かない。
+
+RAM の定義と集計の背景は [RFD0082](../memo/done/0082_atari_ram_progress_metrics_10rfd.md)、[ADR 0046](../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md)、[ADR 0104](../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md) を参照。補助データの宣言は [ADR 0105](../adr/0105-aux-data-element-labels-are-declared-in-envspec.md) による。
 
 ## 5. AtariView
 
@@ -318,7 +356,7 @@ montezuma_revenge には面の区切りが無いので、1 には到達した最
 - **既定は生 RGB 画面（カラー）のみ**。中クリックで「元画像のみ → Agent画像（前処理後 obs）のみ → 両方 → 元画像のみ」と循環する。描画面・テキストオーバーレイ・Panel のどこでも1クリックで1段階進み、停止中も即座に再描画する。
 - 単独表示はキャンバス全体を使って中央配置し、両方表示は RGB を左 2/3、前処理後 obs を右 1/3 の領域に並べる。既存の余白と整数倍拡大（ドット絵の視認性優先、GL_NEAREST）を維持する。画像未取得の領域は背景色のままとする。
 - 表示モードは Panel ごとに保持し、データ更新・episode 切り替えでは変えない。Panel 再作成時は既定へ戻る。
-- **オーバーレイ（テキスト行）**: game_score（生・累積中の暫定値）/ lives / ゲーム内 step・frame / 直前 action 名（value_label）/ 直前 reward（clip 後）。RAM 定義があるゲームでは末尾へ `RAM: boss_hit=0 boss_kill=0 floor_clear=0` のようにラベル順で進行中の値を加える。
+- **オーバーレイ（テキスト行）**: game_score（生・累積中の暫定値）/ lives / ゲーム内 step・frame / 直前 action 名（value_label）/ 直前 reward（clip 後）。補助データに表示する RAM の値があれば、末尾の `RAM:` に番号順で並べる。数える語の 0 と初回到達前の値は省く。
 
 ### 5.2 データ経路と制約
 
@@ -346,7 +384,7 @@ RAM 定義の番号や畳み方を変更するときは [RFD0082 検証手順](.
 - [環境](120_environments.jp.md) — Env 共通 contract と追加チェックリスト（§8）
 - ADR 0025 / ADR 0026 — 導入判断
 - `docs/memo/0051_atari_ale_env_10rfd.md` — 実装計画（PH1 スコープ・受入基準）
-- `reports/atari_env_survey_2026-08-13.md` — ALE サーベイ（プロトコル・ベンチマーク動向）
+- `reports/survey/atari_env_survey_2026-08-13.md` — ALE サーベイ（プロトコル・ベンチマーク動向）
 - `CONTEXT.md` — 用語（sticky actions / flavor / 生スコア / プロトコルプリセット）
 
 遷移の観測・RGB・auxは残機喪失時の補助NOOPより前に作る。NOOPでゲームが終わったとき、Step結果のゲーム確定値にはNOOPの得点とframeを含めるが、返すreward/next_state/RGB/livesは置き換えない。AtariViewは結果のrgb_frameを表示するため、自動Reset後の画面へずれない。結果は後続StepやResetから独立し、envへ完了値を持ち越さない。受入AsterixのRAM条件と公開API試験は[RFD0097検証手順](../../src/core/base/testdata/rfd0097/README.md)を参照する。

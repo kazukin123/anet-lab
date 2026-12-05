@@ -270,6 +270,8 @@ HTTP応答とbrowser DataCacheはこの世代を突き合わせ、古い世代�
 | `MetricsService` | LoadingThreadのlifecycle、metrics body/header検証、coordinator実行、snapshot lease取得、HTTP error変換を担う |
 | `MetricsViewerController` | Run、metrics、priority、設定、範囲統計のREST APIを公開する |
 | `RunConfigService` / `ConfigTextReader` | 作業セットを固定してRunの設定TXTを開き、フレームワークの行規則で読み取ってRunごとの結果を返す |
+| `ScalarStatsAccumulator` | 取り込みと範囲集計で、件数・平均・偏差の平方和・最小値・最大値・最後の値を同じ順序で更新する |
+| `LodExtremeOrder` | LOD の保存と表示範囲の集約で、同じ極値が複数あるときは序数が最も小さい点を選ぶ |
 | `RangeStatsQuery` | 同じread snapshot内のL0の序数区間を走査し、範囲統計を計算する |
 | `WorkspaceController` | workspace一覧・切替APIを公開し、同Controllerの不正JSONだけを400 `invalid_request`へ変換する |
 | `TagSetStore` | タグセットの起動時検証・初期値の複製・メモリ上の一覧・直列化したファイル更新を所有する |
@@ -624,14 +626,14 @@ Plotlyの再描画はgraph 1枚あたり数十msかかり（従来の実測で13
 | key | 設定値 | 意図 |
 |---|---|---|
 | `server.port` | `8082` | Metrics Viewerの既定port |
-| `server.compression.enabled` | `false` | 応答本体は既にBase64 binaryのため、圧縮を既定で無効にする |
+| `server.compression.enabled` | `false` | `false` は応答を圧縮しない。`true` は対象 MIME 型と最小サイズの条件を満たす応答を圧縮する |
 | `server.compression.mime-types` / `min-response-size` | JSON系 / `512` | 圧縮を有効化した場合の対象 |
 | `server.tomcat.connection-timeout` | `600000` | 大きなrange応答の生成待ちで切断させない |
 | `server.tomcat.keep-alive-timeout` | `600000` | 同上 |
 | `server.tomcat.max-keep-alive-requests` | `1000` | 連続pollでconnectionを再確立させない |
 | `spring.mvc.async.request-timeout` | `600000` | 同上 |
-| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | `"123"`のような型の緩い入力をfail-fastさせる |
-| `spring.jackson.deserialization.accept-float-as-int` | `false` | step等へ小数を渡した場合にfail-fastさせる |
+| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | `false` は数値欄に文字列 `"123"` が届くと拒否する。`true` は変換できる文字列を数値として受け付ける |
+| `spring.jackson.deserialization.accept-float-as-int` | `false` | `false` は step などの整数欄に小数が届くと拒否する。`true` は小数部を切り捨てて整数として読む |
 | `logging.file.path` | `../../../data/logs` | どちらの起動方法でも配置の根の `data/logs` にログを出す |
 
 request bodyは上記に加えて、`@JsonAnySetter`で未知fieldを捕捉し、1つでもあれば`invalid_request`にする。
@@ -1118,6 +1120,7 @@ Plotlyはjarに含むWebJarから配信するため、ブラウザが外部へ�
 |---|---|
 | cache DBの様式・破棄再構築 | `MetricsCacheDatabaseIntegrationTest`、`MetricsCacheIntegrationTest` |
 | 取り込み（block、gzip、error、隔離） | `MetricsIngestorIntegrationTest` |
+| 数列を分割した Base64 への符号化 | `MetricTraceEncoderTest` |
 | LODの構築と射影 | `MetricsLodIntegrationTest`、`LodPageCacheTest` |
 | scheduling / workspace lifetime | `IngestSchedulerTest`、`LoadingThreadTest`、`WorkspaceManagerTest`、`WorkspaceSnapshotIntegrationTest` |
 | query計画とsnapshot | `MetricsQueryPlannerTest`、`MetricsRepositorySnapshotIntegrationTest`、`MetricsRepositoryStepRangeIntegrationTest`、`MetricsQueryConcurrencyTest` |

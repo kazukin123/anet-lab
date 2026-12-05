@@ -751,14 +751,14 @@ DefaultDQNAgent.@iqn1024 : net.$ = net.@iqn1024
 DefaultDQNAgent.@iqn7744 : quantile_mode = iqn
 DefaultDQNAgent.@iqn7744 : net.$ = net.@iqn7744
 DefaultDQNAgent.@nature : head.use_dueling = false
-DefaultDQNAgent.@nature.learner.use_per = false
-DefaultDQNAgent.@nature.learner.use_double_dqn = false
-DefaultDQNAgent.@nature.learner.n_step = 1
-DefaultDQNAgent.@nature.learner.gamma = 0.99                    # discount factor
-DefaultDQNAgent.@nature.learner.replay_capacity = 1,000,000     # replay memory size
-DefaultDQNAgent.@nature.learner.update_warmup_steps = 50,000    # replay start size
-DefaultDQNAgent.@nature.model.soft_update_tau = 0               # soft を切って hard update へ
-DefaultDQNAgent.@nature.model.hard_update_interval = 10,000     # target network update frequency(更新回数単位)
+DefaultDQNAgent.@nature : learner.use_per = false
+DefaultDQNAgent.@nature : learner.use_double_dqn = false
+DefaultDQNAgent.@nature : learner.n_step = 1
+DefaultDQNAgent.@nature : learner.gamma = 0.99                    # discount factor
+DefaultDQNAgent.@nature : learner.replay_capacity = 1,000,000     # replay memory size
+DefaultDQNAgent.@nature : learner.update_warmup_steps = 50,000    # replay start size
+DefaultDQNAgent.@nature : model.soft_update_tau = 0               # soft を切って hard update へ
+DefaultDQNAgent.@nature : model.hard_update_interval = 10,000     # target network update frequency(更新回数単位)
 DefaultDQNAgent.@nature : actor.[train].policy.epsilon.start = 1.00 # initial exploration
 DefaultDQNAgent.@nature : actor.[train].policy.epsilon.end = 0.1 # final exploration(現行ベースラインの 0.01 と違う)
 DefaultDQNAgent.@nature : actor.[train].policy.epsilon.type = linear # final exploration frame 1M frames / frame_skip 4
@@ -943,8 +943,8 @@ net.block.[AtariImpalaRes64GN].res.norm_type = group
 net.block.[AtariImpalaRes64GN].res.group_norm_groups = 4
 net.block.[AtariImpalaRes64GN].res.droppath_rate = 0.0
 
-net.branch.@AtariImpalaX2GN.bind = grid
-net.branch.@AtariImpalaX2GN.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32GN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64GN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64GN(*2) > ReLU > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariImpalaX2GN : bind = grid
+net.branch.@AtariImpalaX2GN : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32GN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64GN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64GN(*2) > ReLU > Flatten > AtariLinear512 > ReLU
 
 # --- config のみの screening の群(可塑性)。素の X2 から 1 点だけ変えた 3 branch ---
 
@@ -966,8 +966,8 @@ net.block.[AtariImpalaRes64He].res.norm_type = none
 net.block.[AtariImpalaRes64He].res.droppath_rate = 0.0
 net.block.[AtariImpalaRes64He].init2.mode = he
 
-net.branch.@AtariImpalaX2He.bind = grid
-net.branch.@AtariImpalaX2He.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32He(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64He(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64He(*2) > ReLU > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariImpalaX2He : bind = grid
+net.branch.@AtariImpalaX2He : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32He(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64He(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64He(*2) > ReLU > Flatten > AtariLinear512 > ReLU
 
 net.block.[AtariImpalaRes32S].type = ResBlock
 net.block.[AtariImpalaRes32S].res.channels = 32
@@ -987,17 +987,17 @@ net.block.[AtariImpalaRes64S].res.droppath_rate = 0.0
 
 net.block.[AtariSiLU].type = SiLU
 
-net.branch.@AtariImpalaX2SiLU.bind = grid
-net.branch.@AtariImpalaX2SiLU.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32S(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64S(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64S(*2) > AtariSiLU > Flatten > AtariLinear512 > AtariSiLU
+net.branch.@AtariImpalaX2SiLU : bind = grid
+net.branch.@AtariImpalaX2SiLU : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32S(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64S(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64S(*2) > AtariSiLU > Flatten > AtariLinear512 > AtariSiLU
 
 net.block.[AtariLN512].type = LayerNorm
 net.block.[AtariLN512].normalized_shape = 512
 
-net.branch.@AtariImpalaX2LN.bind = grid
-net.branch.@AtariImpalaX2LN.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2LN : bind = grid
+net.branch.@AtariImpalaX2LN : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
-net.branch.@AtariImpalaX2ViT64LN.bind = grid
-net.branch.@AtariImpalaX2ViT64LN.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > PosEmbed2D > AtariImpalaTrans64 > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2ViT64LN : bind = grid
+net.branch.@AtariImpalaX2ViT64LN : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > PosEmbed2D > AtariImpalaTrans64 > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
 # --- SN screening(RFD0065)。全層適用: standalone Conv2d 3 + ResBlock 全部 + Linear512。
 # C 群は spectral + init2=he(zero-init は W/sigma と非互換で fail-fast)。D 群は cap + zero-init 維持。
@@ -1044,8 +1044,8 @@ net.block.[AtariLinear512SN].linear.out_features = 512
 net.block.[AtariLinear512SN].init.mode = xavier
 net.block.[AtariLinear512SN].weight_norm.mode = spectral
 
-net.branch.@AtariImpalaX2SN.bind = grid
-net.branch.@AtariImpalaX2SN.structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > Flatten > AtariLinear512SN > ReLU
+net.branch.@AtariImpalaX2SN : bind = grid
+net.branch.@AtariImpalaX2SN : structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > Flatten > AtariLinear512SN > ReLU
 
 # D 群: weight_norm.mode = spectral_cap
 net.block.[AtariImpalaConv32CAP].type = Conv2d
@@ -1087,11 +1087,11 @@ net.block.[AtariLinear512CAP].linear.out_features = 512
 net.block.[AtariLinear512CAP].init.mode = xavier
 net.block.[AtariLinear512CAP].weight_norm.mode = spectral_cap
 
-net.branch.@AtariImpalaX2CAP.bind = grid
-net.branch.@AtariImpalaX2CAP.structure = StackMerge > AtariImpalaConv32CAP > AtariImpalaPool > AtariImpalaRes32CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > ReLU > Flatten > AtariLinear512CAP > ReLU
+net.branch.@AtariImpalaX2CAP : bind = grid
+net.branch.@AtariImpalaX2CAP : structure = StackMerge > AtariImpalaConv32CAP > AtariImpalaPool > AtariImpalaRes32CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > ReLU > Flatten > AtariLinear512CAP > ReLU
 
-net.branch.@AtariImpalaX2LNCAP.bind = grid
-net.branch.@AtariImpalaX2LNCAP.structure = StackMerge > AtariImpalaConv32CAP > AtariImpalaPool > AtariImpalaRes32CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > ReLU > Flatten > AtariLinear512CAP > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2LNCAP : bind = grid
+net.branch.@AtariImpalaX2LNCAP : structure = StackMerge > AtariImpalaConv32CAP > AtariImpalaPool > AtariImpalaRes32CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > AtariImpalaConv64CAP > AtariImpalaPool > AtariImpalaRes64CAP(*2) > ReLU > Flatten > AtariLinear512CAP > AtariLN512 > ReLU
 
 # --- BTR 忠実版 SN: residual conv のみ(BTR networks.py 実装と同範囲)。
 
@@ -1115,11 +1115,11 @@ net.block.[AtariImpalaRes64SNR].res.droppath_rate = 0.0
 net.block.[AtariImpalaRes64SNR].weight_norm.mode = spectral
 net.block.[AtariImpalaRes64SNR].init2.mode = he
 
-net.branch.@AtariImpalaX2SNR.bind = grid
-net.branch.@AtariImpalaX2SNR.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > ReLU > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariImpalaX2SNR : bind = grid
+net.branch.@AtariImpalaX2SNR : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > ReLU > Flatten > AtariLinear512 > ReLU
 
-net.branch.@AtariImpalaX2LNSNR.bind = grid
-net.branch.@AtariImpalaX2LNSNR.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > ReLU > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2LNSNR : bind = grid
+net.branch.@AtariImpalaX2LNSNR : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SNR(*2) > ReLU > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
 net.block.[AtariImpalaRes32CAPR].type = ResBlock
 net.block.[AtariImpalaRes32CAPR].res.channels = 32
@@ -1159,8 +1159,8 @@ net.block.[AtariIQNTauProj7744].type = Linear
 net.block.[AtariIQNTauProj7744].linear.out_features = 7744
 net.block.[AtariIQNTauProj7744].init.mode = xavier
 
-net.branch.@AtariImpalaX2CAPR.bind = grid
-net.branch.@AtariImpalaX2CAPR.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32CAPR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64CAPR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64CAPR(*2) > ReLU > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariImpalaX2CAPR : bind = grid
+net.branch.@AtariImpalaX2CAPR : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32CAPR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64CAPR(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64CAPR(*2) > ReLU > Flatten > AtariLinear512 > ReLU
 
 # --- Atari IMPALA + ViT ハイブリッド ---
 
@@ -1225,14 +1225,14 @@ net.block.[AtariIQNTauProj7744].type = Linear
 net.block.[AtariIQNTauProj7744].linear.out_features = 7744
 net.block.[AtariIQNTauProj7744].init.mode = xavier
 
-net.branch.@AtariImpalaX2SNPool6Flat.bind = grid
-net.branch.@AtariImpalaX2SNPool6Flat.structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > Flatten
+net.branch.@AtariImpalaX2SNPool6Flat : bind = grid
+net.branch.@AtariImpalaX2SNPool6Flat : structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > Flatten
 
-net.branch.@AtariImpalaX2SNPool6Trunk.bind = grid
-net.branch.@AtariImpalaX2SNPool6Trunk.structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2SNPool6Trunk : bind = grid
+net.branch.@AtariImpalaX2SNPool6Trunk : structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
-net.branch.@AtariImpalaX2SNTrunk.bind = grid
-net.branch.@AtariImpalaX2SNTrunk.structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2SNTrunk : bind = grid
+net.branch.@AtariImpalaX2SNTrunk : structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
 net.block.[AtariPool4].type = MaxPool2d
 net.block.[AtariPool4].pool.kernel_size = 3
@@ -1244,57 +1244,57 @@ net.block.[AtariPool3].pool.kernel_size = 3
 net.block.[AtariPool3].pool.stride = 3
 net.block.[AtariPool3].pool.padding = 0
 
-net.branch.@AtariImpalaX2SNPool4Trunk.bind = grid
-net.branch.@AtariImpalaX2SNPool4Trunk.structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool4 > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2SNPool4Trunk : bind = grid
+net.branch.@AtariImpalaX2SNPool4Trunk : structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool4 > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
-net.branch.@AtariImpalaX2SNPool3Trunk.bind = grid
-net.branch.@AtariImpalaX2SNPool3Trunk.structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool3 > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2SNPool3Trunk : bind = grid
+net.branch.@AtariImpalaX2SNPool3Trunk : structure = StackMerge > AtariImpalaConv32SN > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64SN > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool3 > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
-net.branch.@AtariImpalaX2SN12Pool6Flat.bind = grid
-net.branch.@AtariImpalaX2SN12Pool6Flat.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > Flatten
+net.branch.@AtariImpalaX2SN12Pool6Flat : bind = grid
+net.branch.@AtariImpalaX2SN12Pool6Flat : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > Flatten
 
-net.branch.@AtariImpalaX2SN12ViT64Pool6Flat.bind = grid
-net.branch.@AtariImpalaX2SN12ViT64Pool6Flat.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > PosEmbed2D > AtariImpalaTrans64 > Flatten
+net.branch.@AtariImpalaX2SN12ViT64Pool6Flat : bind = grid
+net.branch.@AtariImpalaX2SN12ViT64Pool6Flat : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool6 > PosEmbed2D > AtariImpalaTrans64 > Flatten
 
-net.branch.@AtariImpalaX2SN12Pool4Flat.bind = grid
-net.branch.@AtariImpalaX2SN12Pool4Flat.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool4 > Flatten
+net.branch.@AtariImpalaX2SN12Pool4Flat : bind = grid
+net.branch.@AtariImpalaX2SN12Pool4Flat : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64SN(*2) > ReLU > AtariPool4 > Flatten
 
-net.branch.@AtariImpalaX2Pool6Flat.bind = grid
-net.branch.@AtariImpalaX2Pool6Flat.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > AtariPool6 > Flatten
+net.branch.@AtariImpalaX2Pool6Flat : bind = grid
+net.branch.@AtariImpalaX2Pool6Flat : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > AtariPool6 > Flatten
 
-net.branch.@AtariImpalaX2LNPool6.bind = grid
-net.branch.@AtariImpalaX2LNPool6.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > AtariPool6 > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2LNPool6 : bind = grid
+net.branch.@AtariImpalaX2LNPool6 : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > AtariPool6 > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
 # @AtariImpalaX2LN に AtariPool4 を 1 個挟むだけ。Flatten 入力が 11x11x64=7,744 から
 # 4x4x64=1,024 になり AtariLinear512 が 3.96M -> 0.52M param。融合次元は trunk 出力の
 # 512 のままなので @iqn の差し替えは要らない。
-net.branch.@AtariImpalaX2LNPool4.bind = grid
-net.branch.@AtariImpalaX2LNPool4.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > AtariPool4 > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaX2LNPool4 : bind = grid
+net.branch.@AtariImpalaX2LNPool4 : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > AtariPool4 > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
-net.branch.@AtariImpalaX2Flat.bind = grid
-net.branch.@AtariImpalaX2Flat.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > Flatten
+net.branch.@AtariImpalaX2Flat : bind = grid
+net.branch.@AtariImpalaX2Flat : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > Flatten
 
 # --- ブランチプロファイル ---
 
-net.branch.@AtariNature.bind = grid
-net.branch.@AtariNature.structure = StackMerge > AtariConv32 > ReLU > AtariConv64 > ReLU > AtariConv64Final > ReLU > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariNature : bind = grid
+net.branch.@AtariNature : structure = StackMerge > AtariConv32 > ReLU > AtariConv64 > ReLU > AtariConv64Final > ReLU > Flatten > AtariLinear512 > ReLU
 
 # Flatten で止める Nature（Dopamine の IQN と同じく τ を flatten のすぐあとで混ぜる @iqn7744 と組む）。padding 2/2/1 で 11×11×64＝7744、padding 0 なら 7×7×64＝3136。
-net.branch.@AtariNatureFlat.bind = grid
-net.branch.@AtariNatureFlat.structure = StackMerge > AtariConv32 > ReLU > AtariConv64 > ReLU > AtariConv64Final > ReLU > Flatten
+net.branch.@AtariNatureFlat : bind = grid
+net.branch.@AtariNatureFlat : structure = StackMerge > AtariConv32 > ReLU > AtariConv64 > ReLU > AtariConv64Final > ReLU > Flatten
 
-net.branch.@AtariImpala.bind = grid
-net.branch.@AtariImpala.structure = StackMerge > AtariImpalaConv16 > AtariImpalaPool > AtariImpalaRes16(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > ReLU > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariImpala : bind = grid
+net.branch.@AtariImpala : structure = StackMerge > AtariImpalaConv16 > AtariImpalaPool > AtariImpalaRes16(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > ReLU > Flatten > AtariLinear512 > ReLU
 
 # Scale=2。84 -> pool -> 42 -> pool -> 21 -> pool -> 11。Flatten 64*11*11=7744。
-net.branch.@AtariImpalaX2.bind = grid
-net.branch.@AtariImpalaX2.structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariImpalaX2 : bind = grid
+net.branch.@AtariImpalaX2 : structure = StackMerge > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > AtariImpalaConv64 > AtariImpalaPool > AtariImpalaRes64(*2) > ReLU > Flatten > AtariLinear512 > ReLU
 
-net.branch.@AtariImpalaViT.bind = grid
-net.branch.@AtariImpalaViT.structure = StackMerge > AtariImpalaConv16 > AtariImpalaPool > AtariImpalaRes16(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariViTProj128 > SiLU > PosEmbed2D > AtariImpalaTrans128 > Flatten > AtariLinear512 > ReLU
+net.branch.@AtariImpalaViT : bind = grid
+net.branch.@AtariImpalaViT : structure = StackMerge > AtariImpalaConv16 > AtariImpalaPool > AtariImpalaRes16(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariViTProj128 > SiLU > PosEmbed2D > AtariImpalaTrans128 > Flatten > AtariLinear512 > ReLU
 
-net.branch.@AtariImpalaViTLN.bind = grid
-net.branch.@AtariImpalaViTLN.structure = StackMerge > AtariImpalaConv16 > AtariImpalaPool > AtariImpalaRes16(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariViTProj128 > SiLU > PosEmbed2D > AtariImpalaTrans128 > Flatten > AtariLinear512 > AtariLN512 > ReLU
+net.branch.@AtariImpalaViTLN : bind = grid
+net.branch.@AtariImpalaViTLN : structure = StackMerge > AtariImpalaConv16 > AtariImpalaPool > AtariImpalaRes16(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariImpalaConv32 > AtariImpalaPool > AtariImpalaRes32(*2) > AtariViTProj128 > SiLU > PosEmbed2D > AtariImpalaTrans128 > Flatten > AtariLinear512 > AtariLN512 > ReLU
 
 DefaultDQNAgent.net.body.output.[value_feature] = value_stream
 DefaultDQNAgent.net.body.output.[adv_feature] = adv_stream
@@ -1358,28 +1358,28 @@ env.class_id = AtariEnv
 # 「v5」は noop を含意しないので 2 本に分ける。差分は noop_max だけ(docs/design/220_atari_env.jp.md 3 章)。
 
 # raw ALE v5 準拠(sticky のみが確率源)
-AtariEnv.@v5_noop0.repeat_action_probability = 0.25
-AtariEnv.@v5_noop0.noop_max = 0
-AtariEnv.@v5_noop0.episodic_life = false
-AtariEnv.@v5_noop0.fire_reset = false
+AtariEnv.@v5_noop0 : repeat_action_probability = 0.25
+AtariEnv.@v5_noop0 : noop_max = 0
+AtariEnv.@v5_noop0 : episodic_life = false
+AtariEnv.@v5_noop0 : fire_reset = false
 
 # v5 + Gymnasium AtariPreprocessing 既定(sticky と noop の併用)
-AtariEnv.@v5_noop30.repeat_action_probability = 0.25
-AtariEnv.@v5_noop30.noop_max = 30
-AtariEnv.@v5_noop30.episodic_life = false
-AtariEnv.@v5_noop30.fire_reset = false
+AtariEnv.@v5_noop30 : repeat_action_probability = 0.25
+AtariEnv.@v5_noop30 : noop_max = 30
+AtariEnv.@v5_noop30 : episodic_life = false
+AtariEnv.@v5_noop30 : fire_reset = false
 
 # クラシック(DeepMind 2015 系。CleanRL/SB3 の数字と比較する時用)
-AtariEnv.@classic.repeat_action_probability = 0.0
-AtariEnv.@classic.noop_max = 30
-AtariEnv.@classic.episodic_life = true
-AtariEnv.@classic.fire_reset = true
+AtariEnv.@classic : repeat_action_probability = 0.0
+AtariEnv.@classic : noop_max = 30
+AtariEnv.@classic : episodic_life = true
+AtariEnv.@classic : fire_reset = true
 
 # Atari-100k(SimPLe 起点。26 ゲーム・400k frames)。共通不変は sticky なしと予算だけで残りは実装系統で分裂。exp_pause/exit_step = 100,000 とセット。
-AtariEnv.@100k.repeat_action_probability = 0.0
-AtariEnv.@100k.noop_max = 30
-AtariEnv.@100k.episodic_life = true
-AtariEnv.@100k.fire_reset = false
+AtariEnv.@100k : repeat_action_probability = 0.0
+AtariEnv.@100k : noop_max = 30
+AtariEnv.@100k : episodic_life = true
+AtariEnv.@100k : fire_reset = false
 
 
 # --- デフォルト設定 ---
@@ -1437,7 +1437,136 @@ AtariEnv.ram_metric.[montezuma_revenge].[door_open] ?= 0xC1 bit_fall_count:30  #
 AtariEnv.ram_metric.[montezuma_revenge].[lives_lost] ?= 0xBA dec_count  # 残機が減った回数。trace とログ行だけ
 AtariEnv.ram_metric.[montezuma_revenge].[x_min] ?= 0xAA min_seen  # 番号なし。評価しない
 AtariEnv.ram_metric.[montezuma_revenge].[room_up] ?= 0x83 inc_count  # 番号なし。評価しない
-AtariEnv.ram_metric.[montezuma_revenge].metrics ?= 1:room_max 2:rooms_visited 3:key_get 4:sword_kill 5:sword_get 6:door_open 7:lives_lost
+AtariEnv.ram_metric.[montezuma_revenge].[torch_get] ?= 0xC1 bit_rise_count:128  # たいまつを拾った回数（持ち物のビット 128。暗い部屋が見えるようになる）
+AtariEnv.ram_metric.[montezuma_revenge].[amulet_get] ?= 0xC1 bit_rise_count:1  # アミュレットを拾った回数（ビット 1 は OC_Atari の注釈で、確かめていない）
+AtariEnv.ram_metric.[montezuma_revenge].[sword2_get] ?= 0xC1 bit_rise_count:64  # 2 本目の剣のビット 64 が立った回数（OC_Atari の注釈で、確かめていない）
+AtariEnv.ram_metric.[montezuma_revenge].[sword2_kill] ?= 0xC1 bit_fall_count:64  # 2 本目の剣のビット 64 が消えた回数（剣で敵を倒すと消える見込み）
+AtariEnv.ram_metric.[montezuma_revenge].[lives_gain] ?= 0xBA inc_count  # 残機が増えた回数
+AtariEnv.ram_metric.[montezuma_revenge].[level_max] ?= 0xB9 max_seen  # 到達した最大のレベル（0xB9 がレベルかは確かめていない。1 面のあいだは 0）
+# 部屋 N に入った回数（N は 0〜23。開始の部屋 1 は、入り直したときだけ数える）。番号は 100＋部屋番号
+AtariEnv.ram_metric.[montezuma_revenge].[room00_in] ?= 0x83 reach_count:0
+AtariEnv.ram_metric.[montezuma_revenge].[room01_in] ?= 0x83 reach_count:1
+AtariEnv.ram_metric.[montezuma_revenge].[room02_in] ?= 0x83 reach_count:2
+AtariEnv.ram_metric.[montezuma_revenge].[room03_in] ?= 0x83 reach_count:3
+AtariEnv.ram_metric.[montezuma_revenge].[room04_in] ?= 0x83 reach_count:4
+AtariEnv.ram_metric.[montezuma_revenge].[room05_in] ?= 0x83 reach_count:5
+AtariEnv.ram_metric.[montezuma_revenge].[room06_in] ?= 0x83 reach_count:6
+AtariEnv.ram_metric.[montezuma_revenge].[room07_in] ?= 0x83 reach_count:7
+AtariEnv.ram_metric.[montezuma_revenge].[room08_in] ?= 0x83 reach_count:8
+AtariEnv.ram_metric.[montezuma_revenge].[room09_in] ?= 0x83 reach_count:9
+AtariEnv.ram_metric.[montezuma_revenge].[room10_in] ?= 0x83 reach_count:10
+AtariEnv.ram_metric.[montezuma_revenge].[room11_in] ?= 0x83 reach_count:11
+AtariEnv.ram_metric.[montezuma_revenge].[room12_in] ?= 0x83 reach_count:12
+AtariEnv.ram_metric.[montezuma_revenge].[room13_in] ?= 0x83 reach_count:13
+AtariEnv.ram_metric.[montezuma_revenge].[room14_in] ?= 0x83 reach_count:14
+AtariEnv.ram_metric.[montezuma_revenge].[room15_in] ?= 0x83 reach_count:15
+AtariEnv.ram_metric.[montezuma_revenge].[room16_in] ?= 0x83 reach_count:16
+AtariEnv.ram_metric.[montezuma_revenge].[room17_in] ?= 0x83 reach_count:17
+AtariEnv.ram_metric.[montezuma_revenge].[room18_in] ?= 0x83 reach_count:18
+AtariEnv.ram_metric.[montezuma_revenge].[room19_in] ?= 0x83 reach_count:19
+AtariEnv.ram_metric.[montezuma_revenge].[room20_in] ?= 0x83 reach_count:20
+AtariEnv.ram_metric.[montezuma_revenge].[room21_in] ?= 0x83 reach_count:21
+AtariEnv.ram_metric.[montezuma_revenge].[room22_in] ?= 0x83 reach_count:22
+AtariEnv.ram_metric.[montezuma_revenge].[room23_in] ?= 0x83 reach_count:23
+AtariEnv.ram_metric.[montezuma_revenge].[room_last] ?= 0x83 last_seen
+AtariEnv.ram_metric.[montezuma_revenge].[x_last] ?= 0xAA last_seen
+AtariEnv.ram_metric.[montezuma_revenge].[room00_stay] ?= 0x83 stay_steps:0
+AtariEnv.ram_metric.[montezuma_revenge].[room01_stay] ?= 0x83 stay_steps:1
+AtariEnv.ram_metric.[montezuma_revenge].[room02_stay] ?= 0x83 stay_steps:2
+AtariEnv.ram_metric.[montezuma_revenge].[room03_stay] ?= 0x83 stay_steps:3
+AtariEnv.ram_metric.[montezuma_revenge].[room04_stay] ?= 0x83 stay_steps:4
+AtariEnv.ram_metric.[montezuma_revenge].[room05_stay] ?= 0x83 stay_steps:5
+AtariEnv.ram_metric.[montezuma_revenge].[room06_stay] ?= 0x83 stay_steps:6
+AtariEnv.ram_metric.[montezuma_revenge].[room07_stay] ?= 0x83 stay_steps:7
+AtariEnv.ram_metric.[montezuma_revenge].[room08_stay] ?= 0x83 stay_steps:8
+AtariEnv.ram_metric.[montezuma_revenge].[room09_stay] ?= 0x83 stay_steps:9
+AtariEnv.ram_metric.[montezuma_revenge].[room10_stay] ?= 0x83 stay_steps:10
+AtariEnv.ram_metric.[montezuma_revenge].[room11_stay] ?= 0x83 stay_steps:11
+AtariEnv.ram_metric.[montezuma_revenge].[room12_stay] ?= 0x83 stay_steps:12
+AtariEnv.ram_metric.[montezuma_revenge].[room13_stay] ?= 0x83 stay_steps:13
+AtariEnv.ram_metric.[montezuma_revenge].[room14_stay] ?= 0x83 stay_steps:14
+AtariEnv.ram_metric.[montezuma_revenge].[room15_stay] ?= 0x83 stay_steps:15
+AtariEnv.ram_metric.[montezuma_revenge].[room16_stay] ?= 0x83 stay_steps:16
+AtariEnv.ram_metric.[montezuma_revenge].[room17_stay] ?= 0x83 stay_steps:17
+AtariEnv.ram_metric.[montezuma_revenge].[room18_stay] ?= 0x83 stay_steps:18
+AtariEnv.ram_metric.[montezuma_revenge].[room19_stay] ?= 0x83 stay_steps:19
+AtariEnv.ram_metric.[montezuma_revenge].[room20_stay] ?= 0x83 stay_steps:20
+AtariEnv.ram_metric.[montezuma_revenge].[room21_stay] ?= 0x83 stay_steps:21
+AtariEnv.ram_metric.[montezuma_revenge].[room22_stay] ?= 0x83 stay_steps:22
+AtariEnv.ram_metric.[montezuma_revenge].[room23_stay] ?= 0x83 stay_steps:23
+AtariEnv.ram_metric.[montezuma_revenge].[room00_lost] ?= 0xBA dec_count when 0x83 == 0
+AtariEnv.ram_metric.[montezuma_revenge].[room01_lost] ?= 0xBA dec_count when 0x83 == 1
+AtariEnv.ram_metric.[montezuma_revenge].[room02_lost] ?= 0xBA dec_count when 0x83 == 2
+AtariEnv.ram_metric.[montezuma_revenge].[room03_lost] ?= 0xBA dec_count when 0x83 == 3
+AtariEnv.ram_metric.[montezuma_revenge].[room04_lost] ?= 0xBA dec_count when 0x83 == 4
+AtariEnv.ram_metric.[montezuma_revenge].[room05_lost] ?= 0xBA dec_count when 0x83 == 5
+AtariEnv.ram_metric.[montezuma_revenge].[room06_lost] ?= 0xBA dec_count when 0x83 == 6
+AtariEnv.ram_metric.[montezuma_revenge].[room07_lost] ?= 0xBA dec_count when 0x83 == 7
+AtariEnv.ram_metric.[montezuma_revenge].[room08_lost] ?= 0xBA dec_count when 0x83 == 8
+AtariEnv.ram_metric.[montezuma_revenge].[room09_lost] ?= 0xBA dec_count when 0x83 == 9
+AtariEnv.ram_metric.[montezuma_revenge].[room10_lost] ?= 0xBA dec_count when 0x83 == 10
+AtariEnv.ram_metric.[montezuma_revenge].[room11_lost] ?= 0xBA dec_count when 0x83 == 11
+AtariEnv.ram_metric.[montezuma_revenge].[room12_lost] ?= 0xBA dec_count when 0x83 == 12
+AtariEnv.ram_metric.[montezuma_revenge].[room13_lost] ?= 0xBA dec_count when 0x83 == 13
+AtariEnv.ram_metric.[montezuma_revenge].[room14_lost] ?= 0xBA dec_count when 0x83 == 14
+AtariEnv.ram_metric.[montezuma_revenge].[room15_lost] ?= 0xBA dec_count when 0x83 == 15
+AtariEnv.ram_metric.[montezuma_revenge].[room16_lost] ?= 0xBA dec_count when 0x83 == 16
+AtariEnv.ram_metric.[montezuma_revenge].[room17_lost] ?= 0xBA dec_count when 0x83 == 17
+AtariEnv.ram_metric.[montezuma_revenge].[room18_lost] ?= 0xBA dec_count when 0x83 == 18
+AtariEnv.ram_metric.[montezuma_revenge].[room19_lost] ?= 0xBA dec_count when 0x83 == 19
+AtariEnv.ram_metric.[montezuma_revenge].[room20_lost] ?= 0xBA dec_count when 0x83 == 20
+AtariEnv.ram_metric.[montezuma_revenge].[room21_lost] ?= 0xBA dec_count when 0x83 == 21
+AtariEnv.ram_metric.[montezuma_revenge].[room22_lost] ?= 0xBA dec_count when 0x83 == 22
+AtariEnv.ram_metric.[montezuma_revenge].[room23_lost] ?= 0xBA dec_count when 0x83 == 23
+AtariEnv.ram_metric.[montezuma_revenge].[room00_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 0
+AtariEnv.ram_metric.[montezuma_revenge].[room01_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 1
+AtariEnv.ram_metric.[montezuma_revenge].[room02_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 2
+AtariEnv.ram_metric.[montezuma_revenge].[room03_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 3
+AtariEnv.ram_metric.[montezuma_revenge].[room04_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 4
+AtariEnv.ram_metric.[montezuma_revenge].[room05_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 5
+AtariEnv.ram_metric.[montezuma_revenge].[room06_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 6
+AtariEnv.ram_metric.[montezuma_revenge].[room07_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 7
+AtariEnv.ram_metric.[montezuma_revenge].[room08_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 8
+AtariEnv.ram_metric.[montezuma_revenge].[room09_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 9
+AtariEnv.ram_metric.[montezuma_revenge].[room10_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 10
+AtariEnv.ram_metric.[montezuma_revenge].[room11_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 11
+AtariEnv.ram_metric.[montezuma_revenge].[room12_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 12
+AtariEnv.ram_metric.[montezuma_revenge].[room13_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 13
+AtariEnv.ram_metric.[montezuma_revenge].[room14_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 14
+AtariEnv.ram_metric.[montezuma_revenge].[room15_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 15
+AtariEnv.ram_metric.[montezuma_revenge].[room16_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 16
+AtariEnv.ram_metric.[montezuma_revenge].[room17_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 17
+AtariEnv.ram_metric.[montezuma_revenge].[room18_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 18
+AtariEnv.ram_metric.[montezuma_revenge].[room19_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 19
+AtariEnv.ram_metric.[montezuma_revenge].[room20_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 20
+AtariEnv.ram_metric.[montezuma_revenge].[room21_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 21
+AtariEnv.ram_metric.[montezuma_revenge].[room22_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 22
+AtariEnv.ram_metric.[montezuma_revenge].[room23_kill] ?= 0xC1 bit_fall_count:32 when 0x83 == 23
+AtariEnv.ram_metric.[montezuma_revenge].[room00_first] ?= 0x83 first_seen_steps:0
+AtariEnv.ram_metric.[montezuma_revenge].[room01_first] ?= 0x83 first_seen_steps:1
+AtariEnv.ram_metric.[montezuma_revenge].[room02_first] ?= 0x83 first_seen_steps:2
+AtariEnv.ram_metric.[montezuma_revenge].[room03_first] ?= 0x83 first_seen_steps:3
+AtariEnv.ram_metric.[montezuma_revenge].[room04_first] ?= 0x83 first_seen_steps:4
+AtariEnv.ram_metric.[montezuma_revenge].[room05_first] ?= 0x83 first_seen_steps:5
+AtariEnv.ram_metric.[montezuma_revenge].[room06_first] ?= 0x83 first_seen_steps:6
+AtariEnv.ram_metric.[montezuma_revenge].[room07_first] ?= 0x83 first_seen_steps:7
+AtariEnv.ram_metric.[montezuma_revenge].[room08_first] ?= 0x83 first_seen_steps:8
+AtariEnv.ram_metric.[montezuma_revenge].[room09_first] ?= 0x83 first_seen_steps:9
+AtariEnv.ram_metric.[montezuma_revenge].[room10_first] ?= 0x83 first_seen_steps:10
+AtariEnv.ram_metric.[montezuma_revenge].[room11_first] ?= 0x83 first_seen_steps:11
+AtariEnv.ram_metric.[montezuma_revenge].[room12_first] ?= 0x83 first_seen_steps:12
+AtariEnv.ram_metric.[montezuma_revenge].[room13_first] ?= 0x83 first_seen_steps:13
+AtariEnv.ram_metric.[montezuma_revenge].[room14_first] ?= 0x83 first_seen_steps:14
+AtariEnv.ram_metric.[montezuma_revenge].[room15_first] ?= 0x83 first_seen_steps:15
+AtariEnv.ram_metric.[montezuma_revenge].[room16_first] ?= 0x83 first_seen_steps:16
+AtariEnv.ram_metric.[montezuma_revenge].[room17_first] ?= 0x83 first_seen_steps:17
+AtariEnv.ram_metric.[montezuma_revenge].[room18_first] ?= 0x83 first_seen_steps:18
+AtariEnv.ram_metric.[montezuma_revenge].[room19_first] ?= 0x83 first_seen_steps:19
+AtariEnv.ram_metric.[montezuma_revenge].[room20_first] ?= 0x83 first_seen_steps:20
+AtariEnv.ram_metric.[montezuma_revenge].[room21_first] ?= 0x83 first_seen_steps:21
+AtariEnv.ram_metric.[montezuma_revenge].[room22_first] ?= 0x83 first_seen_steps:22
+AtariEnv.ram_metric.[montezuma_revenge].[room23_first] ?= 0x83 first_seen_steps:23
+AtariEnv.ram_metric.[montezuma_revenge].metrics ?= 1:room_max 2:rooms_visited 3:key_get 4:sword_kill 5:sword_get 6:door_open 7:lives_lost 8:torch_get 9:amulet_get 10:sword2_get 11:sword2_kill 12:lives_gain 13:level_max 100:room00_in 101:room01_in 102:room02_in 103:room03_in 104:room04_in 105:room05_in 106:room06_in 107:room07_in 108:room08_in 109:room09_in 110:room10_in 111:room11_in 112:room12_in 113:room13_in 114:room14_in 115:room15_in 116:room16_in 117:room17_in 118:room18_in 119:room19_in 120:room20_in 121:room21_in 122:room22_in 123:room23_in 14:room_last 15:x_last 200:room00_stay 201:room01_stay 202:room02_stay 203:room03_stay 204:room04_stay 205:room05_stay 206:room06_stay 207:room07_stay 208:room08_stay 209:room09_stay 210:room10_stay 211:room11_stay 212:room12_stay 213:room13_stay 214:room14_stay 215:room15_stay 216:room16_stay 217:room17_stay 218:room18_stay 219:room19_stay 220:room20_stay 221:room21_stay 222:room22_stay 223:room23_stay 300:room00_lost 301:room01_lost 302:room02_lost 303:room03_lost 304:room04_lost 305:room05_lost 306:room06_lost 307:room07_lost 308:room08_lost 309:room09_lost 310:room10_lost 311:room11_lost 312:room12_lost 313:room13_lost 314:room14_lost 315:room15_lost 316:room16_lost 317:room17_lost 318:room18_lost 319:room19_lost 320:room20_lost 321:room21_lost 322:room22_lost 323:room23_lost 400:room00_kill 401:room01_kill 402:room02_kill 403:room03_kill 404:room04_kill 405:room05_kill 406:room06_kill 407:room07_kill 408:room08_kill 409:room09_kill 410:room10_kill 411:room11_kill 412:room12_kill 413:room13_kill 414:room14_kill 415:room15_kill 416:room16_kill 417:room17_kill 418:room18_kill 419:room19_kill 420:room20_kill 421:room21_kill 422:room22_kill 423:room23_kill 500:room00_first 501:room01_first 502:room02_first 503:room03_first 504:room04_first 505:room05_first 506:room06_first 507:room07_first 508:room08_first 509:room09_first 510:room10_first 511:room11_first 512:room12_first 513:room13_first 514:room14_first 515:room15_first 516:room16_first 517:room17_first 518:room18_first 519:room19_first 520:room20_first 521:room21_first 522:room22_first 523:room23_first
 
 
 # --- Eval設定 ---
@@ -1485,7 +1614,7 @@ run.eval.[greedy_single].actor = greedy_single
 
 
 # 別 flavor / 別ゲーム eval の雛形(必要時に有効化)
-#AtariEnv.@test1.difficulty = 1
+#AtariEnv.@test1 : difficulty = 1
 #run.eval_schedule.[test1].interval = 5000
 #run.eval.[test1].run_mode = eval
 #run.eval.[test1].env.$ = AtariEnv.@v5_noop0 > AtariEnv.@test1 > E1
@@ -1494,18 +1623,18 @@ run.eval.[greedy_single].actor = greedy_single
 # ==============================================================================
 # scalar metrics
 # ==============================================================================
-# game_score / game_len / game_frames は「ゲーム 1 回」の確定値で、実 game over / truncation でのみ非 NaN(§4.5)。lives だけは現在値で毎 round。
+# @episode_end の記録で、game_score / game_steps / game_frames / last_reward_steps / since_reward_steps が確定するのは実 game over / truncation。通常の Step は途中の値を返す。lives は毎 round の現在値。
 # EMA alpha は発火頻度で分ける(@train=毎 round / @session_end=eval 発火時のみ)。
 
 metrics.scalar.$ = metrics.scalar.@baseline > M1 > M2
 
 # metrics.trace.[tag] = $target @episode_end key1 [key2 ...] [$step] [$train | $eval.[name]]
 metrics.trace.$ = metrics.trace.@atari
-metrics.trace.@atari : [51_eval1/episode] = $eval.[eval_target] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [52_eval2/episode] = $eval.[eval] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [53_evalg/episode] = $eval.[greedy] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [54_evalgs/episode] = $eval.[greedy_single] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [42_env/episode]  = $train @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
+metrics.trace.@atari : [51_eval1/episode] = $eval.[eval_target] @episode_end $env_step game_score game_steps game_frames last_reward_steps since_reward_steps hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[14] ram_metric.[15] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] ram_metric.[200] ram_metric.[201] ram_metric.[202] ram_metric.[203] ram_metric.[204] ram_metric.[205] ram_metric.[206] ram_metric.[207] ram_metric.[208] ram_metric.[209] ram_metric.[210] ram_metric.[211] ram_metric.[212] ram_metric.[213] ram_metric.[214] ram_metric.[215] ram_metric.[216] ram_metric.[217] ram_metric.[218] ram_metric.[219] ram_metric.[220] ram_metric.[221] ram_metric.[222] ram_metric.[223] ram_metric.[300] ram_metric.[301] ram_metric.[302] ram_metric.[303] ram_metric.[304] ram_metric.[305] ram_metric.[306] ram_metric.[307] ram_metric.[308] ram_metric.[309] ram_metric.[310] ram_metric.[311] ram_metric.[312] ram_metric.[313] ram_metric.[314] ram_metric.[315] ram_metric.[316] ram_metric.[317] ram_metric.[318] ram_metric.[319] ram_metric.[320] ram_metric.[321] ram_metric.[322] ram_metric.[323] ram_metric.[400] ram_metric.[401] ram_metric.[402] ram_metric.[403] ram_metric.[404] ram_metric.[405] ram_metric.[406] ram_metric.[407] ram_metric.[408] ram_metric.[409] ram_metric.[410] ram_metric.[411] ram_metric.[412] ram_metric.[413] ram_metric.[414] ram_metric.[415] ram_metric.[416] ram_metric.[417] ram_metric.[418] ram_metric.[419] ram_metric.[420] ram_metric.[421] ram_metric.[422] ram_metric.[423] ram_metric.[500] ram_metric.[501] ram_metric.[502] ram_metric.[503] ram_metric.[504] ram_metric.[505] ram_metric.[506] ram_metric.[507] ram_metric.[508] ram_metric.[509] ram_metric.[510] ram_metric.[511] ram_metric.[512] ram_metric.[513] ram_metric.[514] ram_metric.[515] ram_metric.[516] ram_metric.[517] ram_metric.[518] ram_metric.[519] ram_metric.[520] ram_metric.[521] ram_metric.[522] ram_metric.[523] done truncated
+metrics.trace.@atari : [52_eval2/episode] = $eval.[eval] @episode_end $env_step game_score game_steps game_frames last_reward_steps since_reward_steps hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[14] ram_metric.[15] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] ram_metric.[200] ram_metric.[201] ram_metric.[202] ram_metric.[203] ram_metric.[204] ram_metric.[205] ram_metric.[206] ram_metric.[207] ram_metric.[208] ram_metric.[209] ram_metric.[210] ram_metric.[211] ram_metric.[212] ram_metric.[213] ram_metric.[214] ram_metric.[215] ram_metric.[216] ram_metric.[217] ram_metric.[218] ram_metric.[219] ram_metric.[220] ram_metric.[221] ram_metric.[222] ram_metric.[223] ram_metric.[300] ram_metric.[301] ram_metric.[302] ram_metric.[303] ram_metric.[304] ram_metric.[305] ram_metric.[306] ram_metric.[307] ram_metric.[308] ram_metric.[309] ram_metric.[310] ram_metric.[311] ram_metric.[312] ram_metric.[313] ram_metric.[314] ram_metric.[315] ram_metric.[316] ram_metric.[317] ram_metric.[318] ram_metric.[319] ram_metric.[320] ram_metric.[321] ram_metric.[322] ram_metric.[323] ram_metric.[400] ram_metric.[401] ram_metric.[402] ram_metric.[403] ram_metric.[404] ram_metric.[405] ram_metric.[406] ram_metric.[407] ram_metric.[408] ram_metric.[409] ram_metric.[410] ram_metric.[411] ram_metric.[412] ram_metric.[413] ram_metric.[414] ram_metric.[415] ram_metric.[416] ram_metric.[417] ram_metric.[418] ram_metric.[419] ram_metric.[420] ram_metric.[421] ram_metric.[422] ram_metric.[423] ram_metric.[500] ram_metric.[501] ram_metric.[502] ram_metric.[503] ram_metric.[504] ram_metric.[505] ram_metric.[506] ram_metric.[507] ram_metric.[508] ram_metric.[509] ram_metric.[510] ram_metric.[511] ram_metric.[512] ram_metric.[513] ram_metric.[514] ram_metric.[515] ram_metric.[516] ram_metric.[517] ram_metric.[518] ram_metric.[519] ram_metric.[520] ram_metric.[521] ram_metric.[522] ram_metric.[523] done truncated
+metrics.trace.@atari : [53_evalg/episode] = $eval.[greedy] @episode_end $env_step game_score game_steps game_frames last_reward_steps since_reward_steps hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[14] ram_metric.[15] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] ram_metric.[200] ram_metric.[201] ram_metric.[202] ram_metric.[203] ram_metric.[204] ram_metric.[205] ram_metric.[206] ram_metric.[207] ram_metric.[208] ram_metric.[209] ram_metric.[210] ram_metric.[211] ram_metric.[212] ram_metric.[213] ram_metric.[214] ram_metric.[215] ram_metric.[216] ram_metric.[217] ram_metric.[218] ram_metric.[219] ram_metric.[220] ram_metric.[221] ram_metric.[222] ram_metric.[223] ram_metric.[300] ram_metric.[301] ram_metric.[302] ram_metric.[303] ram_metric.[304] ram_metric.[305] ram_metric.[306] ram_metric.[307] ram_metric.[308] ram_metric.[309] ram_metric.[310] ram_metric.[311] ram_metric.[312] ram_metric.[313] ram_metric.[314] ram_metric.[315] ram_metric.[316] ram_metric.[317] ram_metric.[318] ram_metric.[319] ram_metric.[320] ram_metric.[321] ram_metric.[322] ram_metric.[323] ram_metric.[400] ram_metric.[401] ram_metric.[402] ram_metric.[403] ram_metric.[404] ram_metric.[405] ram_metric.[406] ram_metric.[407] ram_metric.[408] ram_metric.[409] ram_metric.[410] ram_metric.[411] ram_metric.[412] ram_metric.[413] ram_metric.[414] ram_metric.[415] ram_metric.[416] ram_metric.[417] ram_metric.[418] ram_metric.[419] ram_metric.[420] ram_metric.[421] ram_metric.[422] ram_metric.[423] ram_metric.[500] ram_metric.[501] ram_metric.[502] ram_metric.[503] ram_metric.[504] ram_metric.[505] ram_metric.[506] ram_metric.[507] ram_metric.[508] ram_metric.[509] ram_metric.[510] ram_metric.[511] ram_metric.[512] ram_metric.[513] ram_metric.[514] ram_metric.[515] ram_metric.[516] ram_metric.[517] ram_metric.[518] ram_metric.[519] ram_metric.[520] ram_metric.[521] ram_metric.[522] ram_metric.[523] done truncated
+metrics.trace.@atari : [54_evalgs/episode] = $eval.[greedy_single] @episode_end $env_step game_score game_steps game_frames last_reward_steps since_reward_steps hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[14] ram_metric.[15] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] ram_metric.[200] ram_metric.[201] ram_metric.[202] ram_metric.[203] ram_metric.[204] ram_metric.[205] ram_metric.[206] ram_metric.[207] ram_metric.[208] ram_metric.[209] ram_metric.[210] ram_metric.[211] ram_metric.[212] ram_metric.[213] ram_metric.[214] ram_metric.[215] ram_metric.[216] ram_metric.[217] ram_metric.[218] ram_metric.[219] ram_metric.[220] ram_metric.[221] ram_metric.[222] ram_metric.[223] ram_metric.[300] ram_metric.[301] ram_metric.[302] ram_metric.[303] ram_metric.[304] ram_metric.[305] ram_metric.[306] ram_metric.[307] ram_metric.[308] ram_metric.[309] ram_metric.[310] ram_metric.[311] ram_metric.[312] ram_metric.[313] ram_metric.[314] ram_metric.[315] ram_metric.[316] ram_metric.[317] ram_metric.[318] ram_metric.[319] ram_metric.[320] ram_metric.[321] ram_metric.[322] ram_metric.[323] ram_metric.[400] ram_metric.[401] ram_metric.[402] ram_metric.[403] ram_metric.[404] ram_metric.[405] ram_metric.[406] ram_metric.[407] ram_metric.[408] ram_metric.[409] ram_metric.[410] ram_metric.[411] ram_metric.[412] ram_metric.[413] ram_metric.[414] ram_metric.[415] ram_metric.[416] ram_metric.[417] ram_metric.[418] ram_metric.[419] ram_metric.[420] ram_metric.[421] ram_metric.[422] ram_metric.[423] ram_metric.[500] ram_metric.[501] ram_metric.[502] ram_metric.[503] ram_metric.[504] ram_metric.[505] ram_metric.[506] ram_metric.[507] ram_metric.[508] ram_metric.[509] ram_metric.[510] ram_metric.[511] ram_metric.[512] ram_metric.[513] ram_metric.[514] ram_metric.[515] ram_metric.[516] ram_metric.[517] ram_metric.[518] ram_metric.[519] ram_metric.[520] ram_metric.[521] ram_metric.[522] ram_metric.[523] done truncated
+metrics.trace.@atari : [42_env/episode]  = $train @episode_end $env_step game_score game_steps game_frames last_reward_steps since_reward_steps hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[14] ram_metric.[15] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] ram_metric.[200] ram_metric.[201] ram_metric.[202] ram_metric.[203] ram_metric.[204] ram_metric.[205] ram_metric.[206] ram_metric.[207] ram_metric.[208] ram_metric.[209] ram_metric.[210] ram_metric.[211] ram_metric.[212] ram_metric.[213] ram_metric.[214] ram_metric.[215] ram_metric.[216] ram_metric.[217] ram_metric.[218] ram_metric.[219] ram_metric.[220] ram_metric.[221] ram_metric.[222] ram_metric.[223] ram_metric.[300] ram_metric.[301] ram_metric.[302] ram_metric.[303] ram_metric.[304] ram_metric.[305] ram_metric.[306] ram_metric.[307] ram_metric.[308] ram_metric.[309] ram_metric.[310] ram_metric.[311] ram_metric.[312] ram_metric.[313] ram_metric.[314] ram_metric.[315] ram_metric.[316] ram_metric.[317] ram_metric.[318] ram_metric.[319] ram_metric.[320] ram_metric.[321] ram_metric.[322] ram_metric.[323] ram_metric.[400] ram_metric.[401] ram_metric.[402] ram_metric.[403] ram_metric.[404] ram_metric.[405] ram_metric.[406] ram_metric.[407] ram_metric.[408] ram_metric.[409] ram_metric.[410] ram_metric.[411] ram_metric.[412] ram_metric.[413] ram_metric.[414] ram_metric.[415] ram_metric.[416] ram_metric.[417] ram_metric.[418] ram_metric.[419] ram_metric.[420] ram_metric.[421] ram_metric.[422] ram_metric.[423] ram_metric.[500] ram_metric.[501] ram_metric.[502] ram_metric.[503] ram_metric.[504] ram_metric.[505] ram_metric.[506] ram_metric.[507] ram_metric.[508] ram_metric.[509] ram_metric.[510] ram_metric.[511] ram_metric.[512] ram_metric.[513] ram_metric.[514] ram_metric.[515] ram_metric.[516] ram_metric.[517] ram_metric.[518] ram_metric.[519] ram_metric.[520] ram_metric.[521] ram_metric.[522] ram_metric.[523] done truncated
 
 M1.[42_env/10_game_score_mean]      = $env_step mean.game_score  @episode_end $exp_step
 M1.[42_env/11_game_score_mean_ema]  = $env_step mean.game_score  @episode_end $exp_step $ema ema_alpha:0.001
@@ -1513,8 +1642,8 @@ M1.[42_env/12_hns57_mean]           = $env_step mean.hns57       @episode_end $e
 M1.[42_env/13_hns57_mean_ema]       = $env_step mean.hns57       @episode_end $exp_step $ema ema_alpha:0.001
 M1.[42_env/14_hns49_mean]           = $env_step mean.hns49       @episode_end $exp_step
 M1.[42_env/15_hns49_mean_ema]       = $env_step mean.hns49       @episode_end $exp_step $ema ema_alpha:0.001
-M1.[42_env/20_game_len_mean]        = $env_step mean.game_len    @episode_end $exp_step
-M1.[42_env/21_game_len_mean_ema]    = $env_step mean.game_len    @episode_end $exp_step $ema ema_alpha:0.001
+M1.[42_env/20_game_len_mean]        = $env_step mean.game_steps    @episode_end $exp_step
+M1.[42_env/21_game_len_mean_ema]    = $env_step mean.game_steps    @episode_end $exp_step $ema ema_alpha:0.001
 M1.[42_env/22_game_frames_mean]     = $env_step mean.game_frames @episode_end $exp_step
 M1.[42_env/23_game_frames_mean_ema] = $env_step mean.game_frames @episode_end $exp_step $ema ema_alpha:0.001
 M1.[42_env/30_lives_mean]           = $env_step mean.lives       @train $exp_step
@@ -1531,7 +1660,10 @@ M1.[42_env/59_ram_metric_4_mean]     = $env_step mean.ram_metric.[4] @episode_en
 M1.[42_env/59_ram_metric_4_mean_ema] = $env_step mean.ram_metric.[4] @episode_end $exp_step $ema ema_alpha:0.001
 
 M1.[42_env/16_game_score_max]       = $env_step max.game_score   @episode_end $exp_step   # mean の分母は完了 env 数なのでゲーム長が短いほどピークを潰す(§4.7)
-M1.[42_env/24_game_len_max]         = $env_step max.game_len     @episode_end $exp_step
+M1.[42_env/24_game_len_max]         = $env_step max.game_steps     @episode_end $exp_step
+M1.[42_env/25_since_reward_steps_mean]     = $env_step mean.since_reward_steps @episode_end $exp_step
+M1.[42_env/26_since_reward_steps_mean_ema] = $env_step mean.since_reward_steps @episode_end $exp_step $ema ema_alpha:0.001
+M1.[42_env/27_since_reward_steps_max]      = $env_step max.since_reward_steps  @episode_end $exp_step
 M1.[42_env/56_ram_metric_1_max]     = $env_step max.ram_metric.[1] @episode_end $exp_step
 M1.[42_env/57_ram_metric_2_max]     = $env_step max.ram_metric.[2] @episode_end $exp_step
 M1.[42_env/58_ram_metric_3_max]     = $env_step max.ram_metric.[3] @episode_end $exp_step
@@ -1543,8 +1675,8 @@ M1.[51_eval1/12_hns57_mean]           = $eval.[eval_target] @session_end $env me
 M1.[51_eval1/13_hns57_mean_ema]       = $eval.[eval_target] @session_end $env mean.hns57       $ema ema_alpha:0.1
 M1.[51_eval1/14_hns49_mean]           = $eval.[eval_target] @session_end $env mean.hns49
 M1.[51_eval1/15_hns49_mean_ema]       = $eval.[eval_target] @session_end $env mean.hns49       $ema ema_alpha:0.1
-M1.[51_eval1/20_game_len_mean]        = $eval.[eval_target] @session_end $env mean.game_len
-M1.[51_eval1/21_game_len_mean_ema]    = $eval.[eval_target] @session_end $env mean.game_len    $ema ema_alpha:0.1
+M1.[51_eval1/20_game_len_mean]        = $eval.[eval_target] @session_end $env mean.game_steps
+M1.[51_eval1/21_game_len_mean_ema]    = $eval.[eval_target] @session_end $env mean.game_steps    $ema ema_alpha:0.1
 M1.[51_eval1/22_game_frames_mean]     = $eval.[eval_target] @session_end $env mean.game_frames
 M1.[51_eval1/23_game_frames_mean_ema] = $eval.[eval_target] @session_end $env mean.game_frames $ema ema_alpha:0.1
 M1.[51_eval1/30_lives_mean]           = $eval.[eval_target] @session_end $env mean.lives
@@ -1559,7 +1691,7 @@ M1.[51_eval1/59_ram_metric_4_mean]     = $eval.[eval_target] @session_end $env m
 M1.[51_eval1/59_ram_metric_4_mean_ema] = $eval.[eval_target] @session_end $env mean.ram_metric.[4] $ema ema_alpha:0.1
 
 M1.[51_eval1/16_game_score_max]       = $eval.[eval_target] @session_end $env max.game_score
-M1.[51_eval1/24_game_len_max]         = $eval.[eval_target] @session_end $env max.game_len
+M1.[51_eval1/24_game_len_max]         = $eval.[eval_target] @session_end $env max.game_steps
 M1.[51_eval1/56_ram_metric_1_max]     = $eval.[eval_target] @session_end $env max.ram_metric.[1]
 M1.[51_eval1/57_ram_metric_2_max]     = $eval.[eval_target] @session_end $env max.ram_metric.[2]
 M1.[51_eval1/58_ram_metric_3_max]     = $eval.[eval_target] @session_end $env max.ram_metric.[3]
@@ -1571,8 +1703,8 @@ M1.[52_eval2/12_hns57_mean]           = $eval.[eval] @session_end $env mean.hns5
 M1.[52_eval2/13_hns57_mean_ema]       = $eval.[eval] @session_end $env mean.hns57       $ema ema_alpha:0.1
 M1.[52_eval2/14_hns49_mean]           = $eval.[eval] @session_end $env mean.hns49
 M1.[52_eval2/15_hns49_mean_ema]       = $eval.[eval] @session_end $env mean.hns49       $ema ema_alpha:0.1
-M1.[52_eval2/20_game_len_mean]        = $eval.[eval] @session_end $env mean.game_len
-M1.[52_eval2/21_game_len_mean_ema]    = $eval.[eval] @session_end $env mean.game_len    $ema ema_alpha:0.1
+M1.[52_eval2/20_game_len_mean]        = $eval.[eval] @session_end $env mean.game_steps
+M1.[52_eval2/21_game_len_mean_ema]    = $eval.[eval] @session_end $env mean.game_steps    $ema ema_alpha:0.1
 M1.[52_eval2/22_game_frames_mean]     = $eval.[eval] @session_end $env mean.game_frames
 M1.[52_eval2/23_game_frames_mean_ema] = $eval.[eval] @session_end $env mean.game_frames $ema ema_alpha:0.1
 M1.[52_eval2/30_lives_mean]           = $eval.[eval] @session_end $env mean.lives
@@ -1587,7 +1719,7 @@ M1.[52_eval2/59_ram_metric_4_mean]     = $eval.[eval] @session_end $env mean.ram
 M1.[52_eval2/59_ram_metric_4_mean_ema] = $eval.[eval] @session_end $env mean.ram_metric.[4] $ema ema_alpha:0.1
 
 M1.[52_eval2/16_game_score_max]       = $eval.[eval] @session_end $env max.game_score
-M1.[52_eval2/24_game_len_max]         = $eval.[eval] @session_end $env max.game_len
+M1.[52_eval2/24_game_len_max]         = $eval.[eval] @session_end $env max.game_steps
 M1.[52_eval2/56_ram_metric_1_max]     = $eval.[eval] @session_end $env max.ram_metric.[1]
 M1.[52_eval2/57_ram_metric_2_max]     = $eval.[eval] @session_end $env max.ram_metric.[2]
 M1.[52_eval2/58_ram_metric_3_max]     = $eval.[eval] @session_end $env max.ram_metric.[3]
@@ -1597,9 +1729,11 @@ M1.[53_evalg/10_game_score_mean]      = $eval.[greedy] @session_end $env mean.ga
 M1.[53_evalg/12_hns57_mean]           = $eval.[greedy] @session_end $env mean.hns57
 M1.[53_evalg/14_hns49_mean]           = $eval.[greedy] @session_end $env mean.hns49
 M1.[53_evalg/16_game_score_max]       = $eval.[greedy] @session_end $env max.game_score
-M1.[53_evalg/20_game_len_mean]        = $eval.[greedy] @session_end $env mean.game_len
+M1.[53_evalg/20_game_len_mean]        = $eval.[greedy] @session_end $env mean.game_steps
 M1.[53_evalg/22_game_frames_mean]     = $eval.[greedy] @session_end $env mean.game_frames
-M1.[53_evalg/24_game_len_max]         = $eval.[greedy] @session_end $env max.game_len
+M1.[53_evalg/24_game_len_max]         = $eval.[greedy] @session_end $env max.game_steps
+M1.[53_evalg/25_since_reward_steps_mean]   = $eval.[greedy] @session_end $env mean.since_reward_steps
+M1.[53_evalg/27_since_reward_steps_max]    = $eval.[greedy] @session_end $env max.since_reward_steps
 M1.[53_evalg/30_lives_mean]           = $eval.[greedy] @session_end $env mean.lives
 M1.[53_evalg/50_ram_metric_1_mean]    = $eval.[greedy] @session_end $env mean.ram_metric.[1]
 M1.[53_evalg/52_ram_metric_2_mean]    = $eval.[greedy] @session_end $env mean.ram_metric.[2]
@@ -1614,9 +1748,9 @@ M1.[54_evalgs/10_game_score_mean]     = $eval.[greedy_single] @session_end $env 
 M1.[54_evalgs/12_hns57_mean]          = $eval.[greedy_single] @session_end $env mean.hns57
 M1.[54_evalgs/14_hns49_mean]          = $eval.[greedy_single] @session_end $env mean.hns49
 M1.[54_evalgs/16_game_score_max]      = $eval.[greedy_single] @session_end $env max.game_score
-M1.[54_evalgs/20_game_len_mean]       = $eval.[greedy_single] @session_end $env mean.game_len
+M1.[54_evalgs/20_game_len_mean]       = $eval.[greedy_single] @session_end $env mean.game_steps
 M1.[54_evalgs/22_game_frames_mean]    = $eval.[greedy_single] @session_end $env mean.game_frames
-M1.[54_evalgs/24_game_len_max]        = $eval.[greedy_single] @session_end $env max.game_len
+M1.[54_evalgs/24_game_len_max]        = $eval.[greedy_single] @session_end $env max.game_steps
 M1.[54_evalgs/30_lives_mean]          = $eval.[greedy_single] @session_end $env mean.lives
 M1.[54_evalgs/50_ram_metric_1_mean]   = $eval.[greedy_single] @session_end $env mean.ram_metric.[1]
 M1.[54_evalgs/52_ram_metric_2_mean]   = $eval.[greedy_single] @session_end $env mean.ram_metric.[2]
@@ -1634,28 +1768,28 @@ metrics.scalar.@breakout : [42_env/41_game_score_ge432_ema] = $env_step mean.gam
 metrics.scalar.@breakout : [42_env/42_game_score_ge600]     = $env_step mean.game_score.ge.[600] @episode_end $exp_step
 metrics.scalar.@breakout : [42_env/43_game_score_ge600_ema] = $env_step mean.game_score.ge.[600] @episode_end $exp_step $ema ema_alpha:0.001
 
-metrics.scalar.@breakout.[51_eval1/40_game_score_ge432]     = $eval.[eval_target] @session_end $env mean.game_score.ge.[432]
-metrics.scalar.@breakout.[51_eval1/41_game_score_ge432_ema] = $eval.[eval_target] @session_end $env mean.game_score.ge.[432] $ema ema_alpha:0.1
-metrics.scalar.@breakout.[51_eval1/42_game_score_ge600]     = $eval.[eval_target] @session_end $env mean.game_score.ge.[600]
-metrics.scalar.@breakout.[51_eval1/43_game_score_ge600_ema] = $eval.[eval_target] @session_end $env mean.game_score.ge.[600] $ema ema_alpha:0.1
+metrics.scalar.@breakout : [51_eval1/40_game_score_ge432]     = $eval.[eval_target] @session_end $env mean.game_score.ge.[432]
+metrics.scalar.@breakout : [51_eval1/41_game_score_ge432_ema] = $eval.[eval_target] @session_end $env mean.game_score.ge.[432] $ema ema_alpha:0.1
+metrics.scalar.@breakout : [51_eval1/42_game_score_ge600]     = $eval.[eval_target] @session_end $env mean.game_score.ge.[600]
+metrics.scalar.@breakout : [51_eval1/43_game_score_ge600_ema] = $eval.[eval_target] @session_end $env mean.game_score.ge.[600] $ema ema_alpha:0.1
 
-metrics.scalar.@breakout.[52_eval2/40_game_score_ge432]     = $eval.[eval] @session_end $env mean.game_score.ge.[432]
-metrics.scalar.@breakout.[52_eval2/41_game_score_ge432_ema] = $eval.[eval] @session_end $env mean.game_score.ge.[432] $ema ema_alpha:0.1
-metrics.scalar.@breakout.[52_eval2/42_game_score_ge600]     = $eval.[eval] @session_end $env mean.game_score.ge.[600]
-metrics.scalar.@breakout.[52_eval2/43_game_score_ge600_ema] = $eval.[eval] @session_end $env mean.game_score.ge.[600] $ema ema_alpha:0.1
+metrics.scalar.@breakout : [52_eval2/40_game_score_ge432]     = $eval.[eval] @session_end $env mean.game_score.ge.[432]
+metrics.scalar.@breakout : [52_eval2/41_game_score_ge432_ema] = $eval.[eval] @session_end $env mean.game_score.ge.[432] $ema ema_alpha:0.1
+metrics.scalar.@breakout : [52_eval2/42_game_score_ge600]     = $eval.[eval] @session_end $env mean.game_score.ge.[600]
+metrics.scalar.@breakout : [52_eval2/43_game_score_ge600_ema] = $eval.[eval] @session_end $env mean.game_score.ge.[600] $ema ema_alpha:0.1
 
-metrics.scalar.@breakout.[53_evalg/40_game_score_ge432]     = $eval.[greedy] @session_end $env mean.game_score.ge.[432]
-metrics.scalar.@breakout.[53_evalg/42_game_score_ge600]     = $eval.[greedy] @session_end $env mean.game_score.ge.[600]
+metrics.scalar.@breakout : [53_evalg/40_game_score_ge432]     = $eval.[greedy] @session_end $env mean.game_score.ge.[432]
+metrics.scalar.@breakout : [53_evalg/42_game_score_ge600]     = $eval.[greedy] @session_end $env mean.game_score.ge.[600]
 
-metrics.scalar.@breakout.[54_evalgs/40_game_score_ge432]    = $eval.[greedy_single] @session_end $env mean.game_score.ge.[432]
-metrics.scalar.@breakout.[54_evalgs/42_game_score_ge600]    = $eval.[greedy_single] @session_end $env mean.game_score.ge.[600]
+metrics.scalar.@breakout : [54_evalgs/40_game_score_ge432]    = $eval.[greedy_single] @session_end $env mean.game_score.ge.[432]
+metrics.scalar.@breakout : [54_evalgs/42_game_score_ge600]    = $eval.[greedy_single] @session_end $env mean.game_score.ge.[600]
 
 # --- SN 実験用(63/64=実効ノルム、65/66=sigma。@baseline では既定 OFF) ---
 
-metrics.scalar.@sn.[34_agent_plasticity/63_weight_norm_feature_effective] = plasticity_weight_norm_feature_effective @learn $learn_step $update_result interval:500
-metrics.scalar.@sn.[34_agent_plasticity/64_weight_norm_readout_effective] = plasticity_weight_norm_readout_effective @learn $learn_step $update_result interval:500
-metrics.scalar.@sn.[34_agent_plasticity/65_spectral_sigma_feature]        = plasticity_spectral_sigma_feature @learn $learn_step $update_result interval:500
-metrics.scalar.@sn.[34_agent_plasticity/66_spectral_sigma_readout]        = plasticity_spectral_sigma_readout @learn $learn_step $update_result interval:500
+metrics.scalar.@sn : [34_agent_plasticity/63_weight_norm_feature_effective] = plasticity_weight_norm_feature_effective @learn $learn_step $update_result interval:500
+metrics.scalar.@sn : [34_agent_plasticity/64_weight_norm_readout_effective] = plasticity_weight_norm_readout_effective @learn $learn_step $update_result interval:500
+metrics.scalar.@sn : [34_agent_plasticity/65_spectral_sigma_feature]        = plasticity_spectral_sigma_feature @learn $learn_step $update_result interval:500
+metrics.scalar.@sn : [34_agent_plasticity/66_spectral_sigma_readout]        = plasticity_spectral_sigma_readout @learn $learn_step $update_result interval:500
 
 
 # ==============================================================================
@@ -1692,3 +1826,6 @@ app.online.eval_panel.fps = 14.5
 # 遷移結果の得点・残機を履歴へ並べる。
 app.eval_trace_panel.columns.[300] = $env_step game_score
 app.eval_trace_panel.columns.[310] = $env_step lives
+app.eval_trace_panel.columns.[320] = $env_step since_reward_steps
+run.@montezuma_columns : app.eval_trace_panel.columns.[330] = $env_step ram_metric.[14] label:room
+run.@montezuma_columns : app.eval_trace_panel.columns.[340] = $env_step ram_metric.[15] label:x

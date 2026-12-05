@@ -1,0 +1,354 @@
+{
+  "constant": [
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 3392115046670934872,
+        "shape": [
+          2
+        ]
+      },
+      "NaN"
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 7928343427459262811,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 5493081963099378008,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17452358415058427077,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 15000520054904301954,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 5506742928240610514,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ]
+  ],
+  "observation-constant": [
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 7554142971774815525,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 7270950905560297368,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 12481919357309721352,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17701800028399315061,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 8715187103557564037,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6225083891182301949,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ]
+  ],
+  "observation-running": [
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 2423406327394595196,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 52032624593789179,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 7632485125940478651,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 16963798914735044249,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6391088748414291872,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 13226119915539083259,
+        "shape": [
+          2,
+          2
+        ]
+      },
+      0.0
+    ]
+  ],
+  "return_std": [
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 3392115046670934872,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 9478448182285267503,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 9994702930728476396,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 13086979013117514464,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17765646074738138894,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 1894050592079641142,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ]
+  ],
+  "reward_std": [
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 3392115046670934872,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 9478448182285267503,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 9994702930728476396,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17541521375614414438,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 7387389564180603753,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ],
+    [
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17513662999005823720,
+        "shape": [
+          2
+        ]
+      },
+      0.0
+    ]
+  ]
+}

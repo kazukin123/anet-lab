@@ -10,6 +10,7 @@
 
 // 入力8値の平均は-11/8、分散は527/64。Histogramの左端は平均-標準偏差となる。
 const float kRawHistogramMinimum = static_cast<float>(-11.0 / 8.0 - std::sqrt(527.0 / 64.0));
+
 const float kRawHistogramGuide = -kRawHistogramMinimum / (4.0f - kRawHistogramMinimum);
 
 static QValueData UnitQValueData(const std::vector<float>& values)
@@ -56,6 +57,24 @@ TEST_CASE("QValuePanel accepts only positive integer smoothing radii", "[q_value
         CHECK_THROWS_WITH(construct(), key_in_message && Catch::Matchers::ContainsSubstring(radius));
     } else if (radius == "1.5") {
         CHECK_THROWS_WITH(construct(), key_in_message);
+    } else {
+        CHECK_NOTHROW(construct());
+    }
+}
+
+TEST_CASE("QValuePanel accepts only positive histogram bin counts", "[rfd0206][qvalue_hist_bins]")
+{
+    constexpr char kBinsKey[] = "QValuePanel.hist_bins";
+    const int bins = GENERATE(-1, 0, 1, 510);
+    CAPTURE(bins);
+    anet::ConfigData config;
+    config.Set(kBinsKey, std::to_string(bins));
+    wxFrame frame(nullptr, wxID_ANY, "QValuePanel histogram");
+    const auto construct = [&] { new QValuePanel(&frame, config); };
+
+    if (bins < 1) {
+        CHECK_THROWS_WITH(construct(), Catch::Matchers::ContainsSubstring(
+            std::string(kBinsKey) + "=" + std::to_string(bins) + " must be an integer >= 1."));
     } else {
         CHECK_NOTHROW(construct());
     }

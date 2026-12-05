@@ -18,23 +18,23 @@ enum class EvalPanelModelSyncMode {
 };
 
 struct EvalPanelModelSyncConfig {
+	EvalPanelModelSyncMode GetMode() const;
+	void Validate() const;
+
 	std::string mode = "frame";
 	int frame_interval = 1;
 	int time_interval_ms = 1000;
 	int episode_interval = 1;
-
-	EvalPanelModelSyncMode GetMode() const;
-	void Validate() const;
 };
 
 struct EvalPanelConfig {
+	void Validate() const;
+
 	float fps = 30.0f;
 	int step_per_frame = 3;
 	bool auto_start = true;
 	std::string eval_config_tag;
 	EvalPanelModelSyncConfig model_sync;
-
-	void Validate() const;
 };
 
 class EvalPanel final : public wxPanel, public anet::rl::gui::TraceFollower {
@@ -42,10 +42,9 @@ public:
 	EvalPanel(wxWindow* parent, const EvalPanelConfig& config, std::function<void()> before_live_action,
         std::function<anet::rl::MakeActionOptions()> make_action_options = {});
 	~EvalPanel();
-
 	void Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<anet::rl::EvalRunner> runner);
 	void DoClose();
-
+public:
 	const EvalPanelConfig& GetConfig() const { return config_; }
 	bool IsPaused() const { return is_pause_; }
 	void SetFps(float fps);
@@ -53,9 +52,11 @@ public:
 	void SetStepsPerFrame(int steps);
 	// menuからの速度変更を知らせる。setter自体は起動時やtestからも呼ばれるため、ここへ分ける。
 	void ReportSpeedChange();
+public:
 	void TogglePause();
     void PauseForTrace() { is_pause_ = true; }
     double GetPlaybackRate() const { return static_cast<double>(current_fps_) * current_step_per_frame_; }
+public:
     // Traceの再開時にも、通常の同期と同じ処理を使う。
     void SyncModel();
 	void DoStep();
@@ -69,9 +70,11 @@ protected:
 	void OnClose(wxCloseEvent& event);
 private:
     anet::rl::MakeActionOptions GetMakeActionOptions() const;
+private:
 	void SyncBeforeFrame();
 	void SyncBeforeManualStep();
 	anet::rl::ControlSignal SyncAfterStep(const anet::rl::StepCounts& counts);
+private:
 	std::string FormatSpeed() const;
 private:
 	const EvalPanelConfig config_;

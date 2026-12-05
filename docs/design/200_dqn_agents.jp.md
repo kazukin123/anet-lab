@@ -170,7 +170,7 @@ flowchart LR
     X["スケール済み外的報酬"] --> R
 ```
 
-UQEが行動選択のscoreを変えるのに対し、RNDは学習する報酬を変える。数式、採点・補助学習の順序、設定、指標、保存再開は[212 RNDによる新しさの評価と内的報酬](212_rnd_lifelong_novelty.jp.md)を参照する。
+UQEが行動選択のscoreを変えるのに対し、RNDは学習する報酬を変える。数式、採点・補助学習の順序、設定、指標、保存と引き継ぎは[212 RNDによる新しさの評価と内的報酬](212_rnd_lifelong_novelty.jp.md)を参照する。
 
 #### 2.1.10 TBO：Q値とtargetの圧縮
 
@@ -215,7 +215,7 @@ Ape-XのAtari実験はεを学習中固定する。[Ape-X (2018/03), Section 4.1
 
 ### 2.2 実装レイヤー
 
-`DefaultDQNAgent`と`RainbowAgent`は、どちらも`AgentBase`と共通`rl::Learner`を実装する具象Agentである。`CreateLearner()`は外側のAgent自身を返し、外側が共有mutexや前後処理を管理したうえで、内側の`dqn::Learner`へ更新を委譲する。 両 Agent は `DqnComponentAssembler` を呼び、Head の初期化と射影は呼び出しごとに渡す。RND が有効な場合は primary と同じ時機に target と predictor の構造図を記録する。DefaultDQN の構築は `SelectHeadFactory`・`MakeNetworkInputSpec`・`RecordNetworkStructure`・`InitializeLearner` に分かれる。
+`DefaultDQNAgent`と`RainbowAgent`は、どちらも`AgentBase`と共通`rl::Learner`を実装する具象Agentである。`CreateLearner()`は外側のAgent自身を返し、外側が共有mutexや前後処理を管理したうえで、内側の`dqn::Learner`へ更新を委譲する。 両 Agent は `DqnComponentAssembler` を呼び、Head の初期化と射影は呼び出しごとに渡す。RND が有効な場合は primary と同じ時機に target と predictor の構造図を記録する。DefaultDQN は取り込み・可視化・Actor 用の Perception を作って出力 spec を照合し、`SelectHeadFactory` で Head を選ぶ。可視化用 Perception の出力 spec を Network の入力に使い、IQN の場合は `taus` を足す。`InitializeLearner` で Learner を作り、`RecordNetworkStructure` で構造図を記録する。[Network に渡す入力 spec](#24-actionpolicyとdqnactioninfo)、[Perception の構築と照合](135_forwarder_and_perception.jp.md#61-構築)を参照。
 
 DQNの共用部品は、学習、行動、Network、組み立て、共通の計算の5つに分かれる。両具象Agentはこれらを合成しており、`DefaultDQNAgent`または`RainbowAgent`が内側の`dqn::Learner`を継承する構造ではない。
 
@@ -238,13 +238,13 @@ Double DQN、N-step、PER、勾配clip、AMPなどはLearner設定で組み合�
 
 `ActionPolicy`はNetwork forwardとAction選択を担当し、Action、Q値、quantileなどを`DQNActionInfo`へまとめる。現行の共通部品にはepsilon-greedy、UQE、Thompson Samplingがある。DefaultDQNとRainbowでは、`CreateActor`を呼ぶたびにカタログ項目の`policy`から方策を作り、そのActorが所有する。Agentが所有する方策は学習target用であり、Learnerが参照する。
 
-DefaultDQNのIQNでは、各Policyが`tau_rule`（`num_taus`と`random|fixed|stratified|systematic|antithetic`）に従ってtausを生成し、受領したObservationのshallow copyへ注入してからforwardする。`stratified`は各等幅層から独立に1点、`systematic`は行ごとに1つの位相を共有した等間隔点、`antithetic`は範囲中点に関する鏡映ペア（奇数本では末尾に独立点）を生成する。`fixed`は各等幅区間の中点へ固定配置する決定論的な方式で、RNGを消費しない。方策のコード上の既定はrandom×32である。target方策の既定を組み立てる際はfixed×32に戻す。evalのfixed×32は出荷設定`agent.txt`の`actor.@eval_base`で指定する。UQEは時間の値として評価した実効τを下限とし、`uqe.use_tail_mean=true`では下限から1までの平均、`false`では全点を下限へ固定した`Zτ`をaction scoreにする。非spatial Thompsonは`[0,1]`、spatial Thompsonはlaneごとの下限を使う。tau配置方式と時間の値 `uqe.tau` は別の設定概念である。Thompsonの`uqe_tau`指標は常にNaNとなる。
+DefaultDQNのIQNでは、各Policyが`tau_rule`（`num_taus`と`random|fixed|stratified|systematic|antithetic`）に従ってtausを生成し、受領したObservationのshallow copyへ注入してからforwardする。`random` は範囲全体から各点を独立に一様抽選する。`stratified`は各等幅層から独立に1点、`systematic`は行ごとに1つの位相を共有した等間隔点、`antithetic`は範囲中点に関する鏡映ペア（奇数本では末尾に独立点）を生成する。`fixed`は各等幅区間の中点へ固定配置する決定論的な方式で、RNGを消費しない。方策のコード上の既定はrandom×32である。target方策の既定を組み立てる際はfixed×32に戻す。evalのfixed×32は出荷設定`agent.txt`の`actor.@eval_base`で指定する。UQEは時間の値として評価した実効τを下限とし、`uqe.use_tail_mean=true`では下限から1までの平均、`false`では全点を下限へ固定した`Zτ`をaction scoreにする。非spatial Thompsonは`[0,1]`、spatial Thompsonはlaneごとの下限を使う。tau配置方式と時間の値 `uqe.tau` は別の設定概念である。Thompsonの`uqe_tau`指標は常にNaNとなる。
 
 IQN+UQEは任意の`full_distribution_query`を持つ。既定はdisabledで、enabled時はrisk tausとfull `[0,1]` tausを連結して1回だけforwardする。`q_values`/`uqe_values`/`q_quantiles`はrisk側、`full_q_values`/`full_q_quantiles`はfull側であり、Headが連結全体から返す平均`q`は使わない。point UQEのrisk側は同値なα 1本に縮約する。非IQN modeではenabled設定を休眠状態のまま保持して無視するため、quantile modeの切替時に同時変更する必要はない。IQNでenabledにしたままUQE以外のPolicyを選ぶ構成は設定エラーになる。
 
-Actorは、構成に応じて`DictFrameStacker`によるframe stackとdevice転送（stacker無しではdevice転送のみ）を行い、Observation正規化、Policy呼出し、補助情報の付与へ進む。PolicyはLearnerへ依存せず、NetworkとRNGだけでActionを決定する。
+DefaultDQNのActorは、観測をdeviceへ移し、CPU上の`episode_start`を加えて行動選択用Forwarderに渡す。得たPerceptionをPolicy呼出しと補助情報の付与に使う。RainbowのActorでは観測をdevice転送してからPolicyを呼ぶ。PolicyはLearnerへ依存せず、NetworkとRNGでActionを決定する。
 
-`DefaultDQNAgent`のframe stackでは、`stucker.use_stacker=true`かつ`stucker.stack_count=S>1`のとき、stack対象ObservationのNetwork入力specをEnvSpecの特徴次元へ乗算せず、`[S, *original_shape]`として構築する。これによりdummy forward、Actor、Replay sampleの入力軸が一致する。`stucker.stack_keys`対象外のspecは変更せず、`stucker.stack_count==1`では追加のstack軸をNetwork specへ導入しない。このspec変換はDefaultDQN固有であり、EnvSpec、ObservationNormalizer、ReplayBuffer、`NetworkBuilder`、`RainbowAgent`のcontractは変更しない。moduleごとのshape変換と離散Gridのone-hot境界は[ニューラルネットワーク](130_neural_networks.jp.md#22-frame-stack入力の軸contract)を参照する。
+DefaultDQNは可視化用のPerceptionの出力specをNetworkに渡し、行動選択用とSample用の出力specを構築時に照合する。重ねる対象の観測は `frame_stack.count=1` を含めて `[S, *frame_shape]` になり、dummy forward、Actor、Replay sample、可視化で同じstack軸を使う。保存時はEnvと同じ単フレームspecを使う。[Perception の構築と照合](135_forwarder_and_perception.jp.md#61-構築)、[NNモジュールでの軸の扱い](130_neural_networks.jp.md#22-frame-stack入力の軸contract)を参照。
 
 ProfiledValueのrootの定数は `epsilon = 0.05` のようにbare値で指定し、`type` の既定は `constant` となる。実効typeがconstant以外の場合、bare値は `value` 欄に保持されるが、評価と型付きdumpには使われない。bare値だけで定数へ切り替えることはできないため、定数に戻す場合は `epsilon.type = constant` と意図するbare値を併記する。phase内の定数は `phase.[name].value` で指定する。
 
@@ -268,13 +268,17 @@ PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ
 
 共通ReplayBufferはpayloadをopaqueな行として運び、DQNの`InitialPriorityEstimator`だけが`K = 5`を検証・decodeする。N-step確定後、確定収益へ開始hintのbonusを1回加え、bootstrap hintのstate valueと割引からLearner更新前のraw priorityを推定する。true terminalでもbonusを残し、bootstrapだけを使わない。TBO有効時はstate valueを実空間へ戻して合成し、完成targetをh空間へ変換する。
 
-通常Q/QRでは既存の平均Q、IQN+UQEでは行動選択と同じrisk-biased action scoreからhintを作る。`uqe.use_tail_mean=true`はupper-tail mean、`false`は`Zτ`であり、full queryを有効にしてもActor Qヒントへfull分布平均は使わない。Munchausen ONでも追加forwardは行わず、この既存scoreのsoft化による近似である。`WithAction`は行動Qとbonusをauxから再gatherし、state valueを維持する。`ActorQHintConfig`は共通の`MunchausenConfig`を`munchausen`として保持し、TBO設定を併せて持つ。`munchausen.enabled`はMunchausen計算だけを制御し、ヒント全体の出力可否は`emit_actor_q_hint`が制御する。共通設定の`log_policy_mode`はLearner専用でActorは参照しない。RainbowはMunchausen OFFのまま同じ5列のtransportを使う。
+通常Q/QRでは既存の平均Q、IQN+UQEでは行動選択と同じrisk-biased action scoreからhintを作る。`uqe.use_tail_mean=true`はupper-tail mean、`false`は`Zτ`であり、full queryを有効にしてもActor Qヒントへfull分布平均は使わない。Munchausen ONでも追加forwardは行わず、この既存scoreのsoft化による近似である。強制行動がある場合も、Actor は行動を確定してから、その行動の Q と bonus をヒントに入れる。`ActorActionValueConfig` は共通の `MunchausenConfig`、TBO、割引率、価値の分解と β の設定を持つ。`ActorQHintConfig` はヒントを出すかと、分解時に外的価値の bootstrap に使う方策を持つ。`munchausen.enabled` は Munchausen の計算、`ActorQHintConfig::enabled` はヒントの出力を制御する。共通設定の`log_policy_mode`はLearner専用でActorは参照しない。Rainbow は Munchausen を無効にし、PER が有効で初期優先度が `actor_approx` のときは同じ5列のヒントを出す。
 
 学習側の `learning_rate`・`weight_decay`・`gamma`・`munchausen.alpha`・`munchausen.entropy_tau` と `model.soft_update_tau` は、`UpdateFromBatch`の先頭で`exp_step`から評価する。warmup中も評価し、全optimizer groupのlrと通常groupのdecayへ反映する。σ専用groupのdecayは固定の `noisy_weight_decay` を維持する。soft updateはその時点のτを受け取る。`per_beta`だけはstep 0の値で始め、各更新末尾に評価して次の抽選要求へ渡す。prefetchを含む抽選の要求順序は変えない。
 
-`MunchausenConfig`は時間の値の宣言、`MunchausenValues`は評価済みの値である。Actorも自身の`exp_step`でγ・α・entropy_tauを評価し、`DQNActionInfo`へ保持する。`To`・`WithAction`はこの値を引き継ぐ。`WithAction`の結果は渡された行動をそのdeviceのまま保持し、ヒントを再計算するときに使う行動だけをQ値のdeviceへ移す。step診断は既存の`GetScalar`でこれらを受け取り、現在のヒント、収益、bootstrap割引を計算する。schedule γでは完成待ちの報酬列も保持し、bootstrap時のγと揃える。
+`MunchausenConfig`は時間の値の宣言、`MunchausenValues`は評価済みの値である。Actorも自身の`exp_step`でγ・α・entropy_tauを評価し、`DQNActionInfo`へ保持する。`To` はこの値を引き継ぐ。強制行動は方策の出力と同じ device で反映する。step診断は既存の`GetScalar`でこれらを受け取り、現在のヒント、収益、bootstrap割引を計算する。schedule γでは完成待ちの報酬列も保持し、bootstrap時のγと揃える。
 
 `$agent`は `learning_rate`・`weight_decay`・`soft_update_tau`・`gamma`・`munchausen_alpha`・`munchausen_entropy_tau` を公開する。checkpointのoptimizer optionsの比較と上書き、RewardScalerの初期化、初期ホライズン表示はstep 0の値を使う。endpointはProfiledValueのboundsで検証する。spectral normを使うsoft updateでは定数の1を許すが、scheduleの全端点は[0,0.1]に限る。
+
+内側の`dqn::Learner`は、共通ReplayBufferを組むときに、成分ごとの割引率の設定が定数かscheduleかで`needs_return_recompute`を決める。scheduleの成分だけ、抽選時に保存したstep報酬から収益を作り直す。定数の成分は、Push時に保存した収益をそのまま使う。
+
+QR・IQNでPERに書き戻す優先度は、currentの分位点の平均とtargetの分位点の平均の差の絶対値に`per_eps`を足した値から作る。分位点の組ごとの誤差の絶対値の平均ではない。
 
 ## 3. コンポーネント定義
 
@@ -285,7 +289,6 @@ PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ
 | `RainbowAgent` | DQN 系の共通部品の責務分担を確かめる2つ目の Agent。Run では使わない |
 | `DqnComponentAssembler` | 具象 Agent の設定型を受け取らず、Head・方策・Actor・Learner の生成と値の振り分けを共通化する |
 | `DiagnosticDemandTable` | 固定指標の群の購読解析・間隔・gate・要求を持つ |
-| `RuntimeVars` | `learn_step`、PER betaなどDQN学習中に変化するState |
 | `NetworkModel` | online/target Network、target更新、保存・読込をまとめるResource |
 | `DQNActionInfo` | Action、Q補助情報、Replay初期priority hint、評価済みγ・Munchausen値、snapshot診断を運ぶActionInfo |
 | `SpatialLadderSchedule` | 両端の時間の値と並べ方を所有し、laneのTensorと統計を保持する |
@@ -326,11 +329,13 @@ class LifelongNoveltyEstimator
 class DqnComponentAssembler
 class NetworkHeadFactory
 class DiagnosticDemandTable
-class RuntimeVars
 class DqnNetworkModel
 class ActionPolicy
 class DqnActor
-class DqnLearner
+class DqnLearner {
+    step_t learn_step_
+    float current_per_beta_
+}
 class TDLearner
 class QuantileLearnerBase
 class QRLearner
@@ -351,8 +356,6 @@ DqnComponentAssembler ..> DqnLearner : 生成
 DqnLearner *-- DiagnosticDemandTable
 DefaultDQNAgent *-- IntrinsicRewardCoordinator
 IntrinsicRewardCoordinator *-- LifelongNoveltyEstimator
-DefaultDQNAgent *-- RuntimeVars
-RainbowAgent *-- RuntimeVars
 DefaultDQNAgent *-- DqnNetworkModel
 RainbowAgent *-- DqnNetworkModel
 DefaultDQNAgent *-- ActionPolicy : target用
@@ -383,23 +386,28 @@ sequenceDiagram
     participant R as Runner
     participant G as DQN Agent
     participant A as DQN Actor
-    participant S as DictFrameStacker
+    participant S as 行動選択用Forwarder
     participant P as ActionPolicy
     participant N as Actor Network
 
     R->>G: CreateActor(actor_request)
     G->>G: カタログ項目のpolicyからPolicyを作り、source Networkを選ぶ
+    opt DefaultDQN
+        G->>G: 行数と開始の印を含むspecでForwarderを作成
+    end
     opt modelを複製
         G->>N: sourceからcloneを作成
     end
     G-->>R: DQN Actor
     R->>A: MakeAction(step_counts, batch_state)
     A->>A: DefaultDQN Train snapshotを判定
-    opt stucker.use_stacker
-        A->>S: Stack(obs, episode_start)
-        S-->>A: stack済みObservation
+    alt DefaultDQN
+        A->>A: 観測をdevice転送し、CPUのepisode_startを鍵として追加
+        A->>S: Forward(input)
+        S-->>A: Network入力
+    else Rainbow
+        A->>A: 観測をdevice転送
     end
-    A->>A: device転送（stacker無し）と正規化
     A->>P: SelectAction(observation, Network, RNG)
     opt DefaultDQN IQN
         P->>P: tausを生成して入力copyへ注入
@@ -471,9 +479,11 @@ sequenceDiagram
 
 DefaultDQNは外側AgentでRewardをscaleし、ObservationNormalizerの統計を更新してから生Observationとscale済みRewardを内側へ渡す。Rainbowはこの前処理を持たず、同じinner Learner contractへ直接委譲する。
 
-`learner.enabled=false`は学習を完全に止めた評価専用Runのための設定である。`learner.enabled` の既定は `true`。学習直後の評価が必要なタグには `run.eval_schedule.[tag].warmup_count = 0` を書き、継承した offset が不要なら `offset = 0` も書く（既定は先頭の発火を 1 回抑止する）。`learner.enabled=false` では ReplayBufferを構築せず、Push、Sample、forward、backward、optimizer stepのいずれも呼ばない。Optimizerはcheckpointのpayload互換のため構築したままとする。**空のリストではなく、全診断keyが未成立=NaNの`BatchUpdateResult`を1件返す**。LEARNイベントは`update_results`が空だと発火せず、評価は`EpisodeEvalObserver::OnLearn`からしか駆動されないためである。この形で1 train stepが1 learn stepになり、`eval_schedule`の`interval`をそのままtrain step周期として使える。外側Agentの前処理（Reward scaleとObservationNormalizer統計、ActionPolicyのschedule、RND有効時のβの評価）は無効時も従来どおり動くので、統計を凍結する場合は`obs_norm`と`reward_scaler`の設定で行う。`auto_load_file`を伴わない`learner.enabled=false`は初期重みの評価になるため、構築エラーにはせず1度だけWARNする。
+`learner.enabled=false`は学習を完全に止めた評価専用Runのための設定である。`learner.enabled` の既定は `true`。学習直後の評価が必要なタグには `run.eval_schedule.[tag].warmup_count = 0` を書き、継承した offset が不要なら `offset = 0` も書く（既定は先頭の発火を 1 回抑止する）。`learner.enabled=false` では ReplayBufferを構築せず、Push、Sample、forward、backward、optimizer stepのいずれも呼ばない。Optimizerはcheckpointのpayload互換のため構築したままとする。全診断keyが未成立=NaNの`BatchUpdateResult`を1件返す。LEARNイベントは`update_results`が空だと発火せず、評価は`EpisodeEvalObserver::OnLearn`から駆動されるためである。この形で1 train stepが1 learn stepになり、`eval_schedule`の`interval`をそのままtrain step周期として使える。Reward scale、Perception の統計更新、ActionPolicy の schedule は引き続き動く。観測統計を更新しない構成は Normalize を省くか、`perception.block.[norm].mode=none` または `constant` を使う。`auto_load_file`を伴わない`learner.enabled=false`は初期重みの評価になるため、1度だけWARNする。
 
 ### 6.3 Munchausen RL
+
+全行の SAIL項で下側のクリップが負のときは減点が重なり、Learner が Run ごとに 1 回警告する。[6.6 全行の SAIL項](#66-全行の-sail項)
 
 DefaultDQNのTD / QR / IQNは`learner.munchausen.enabled=false`を既定とする。`log_policy_mode=target`、`alpha=0.9`、`entropy_tau=0.03`、`clip_value_min=-1`が既定値である。OFFでもmodeと値域を検証し、ONとDouble DQNまたは解決後のThompson targetとの併用は構築エラーにする。`use_optimistic_target`によるPolicyコピー後に判定する。
 
@@ -559,6 +569,39 @@ Actorは判断時の長さ別回数をdevice上で累積し、`Sync()`（定期s
 
 畳み込みまでの共有と完全非共有を比べる独立profile、数値例、checkpoint・設定移行・Run等価性の確認は[RFD0103検証資材](../../src/core/base/testdata/rfd0103/README.md)を参照する。これらのprofileは既定のNetwork構造を変えず、既定構造のcheckpointとは互換にしない。
 
+### 6.6 全行の SAIL項
+
+通常の外的 TD 損失を掛ける行ごとに、現在の状態を target 網で評価する。TBO は分位点ごとに実空間へ戻してから平均する。基準行動の外的 Q を V、取った行動の値を q = min(Q(s,a), V) とする。
+
+| 構成 | 基準行動 |
+|---|---|
+| 1 Head | 外的 Q が最大の行動 |
+| 2 Head、外的の bootstrap | 外的 Q が最大の行動 |
+| 2 Head、合成の bootstrap | 同じ target 出力の外的 Q ＋ β × 内的 Q が最大の行動 |
+
+| 行の条件 | α を掛ける前の項 |
+|---|---|
+| 既知の G > V | min(G − V, clip_max) |
+| 既知の G ≤ V、max(G,q) = V | 0 |
+| 既知の G ≤ V、max(G,q) < V | max(max(G,q) − V, clip_min) |
+| 未知、advantage_only | max(q − V, clip_min) |
+| 未知、zero | 0 |
+
+この項に α を掛け、Munchausen の項も含む n-step の収益に 1 回足してから目標を変換する。全分位点と同じ起点の skip 窓に同じ値を足す。本体の行と通常の TD を使う記憶の行（plain）に適用する。TD 無効の記憶の行は下限・margin 損失で学ぶ。内的の目標、診断評価、Actor の初期優先度は従来の定義を使う。
+
+`learner.sail` の 6 キーの既定は `enabled=false`、`alpha=0.9`（予定を指定可）、`clip_min=-1`、`clip_max=1`、`unknown_return_mode=advantage_only`、`truncation_mode=exclude`。G が未知の行では `advantage_only` は行動価値の差 q − V を使い、`zero` は SAIL 項を 0 にする。打ち切りでは `exclude` は G を未知として扱い、`terminal` は打ち切りまでの割引収益を G に使う。数値は有限、α ≥ 0、clip_min ≤ 0、clip_max > 0 とし、無効時も値域とモードを検査する。有効時は外的 γ と報酬のスケールを固定し、内的報酬があれば価値を分解する。記憶の行だけの SAIL との併用、および plain の記憶だけが打ち切りを採る組は構築時に止める。Munchausen 有効で clip_min が負なら 1 Run に 1 回警告する。
+
+任意の `metrics.scalar.@sail` が、Replay 本体から来た行で求めた 4 つの平均を `37_agent_qtd/` に出す。各組は生値と EMA である。
+
+| タグ | 集計する値 |
+|---|---|
+| 51_sail_bonus / 52_sail_bonus_ema | 符号つきの項 |
+| 53_sail_active / 54_sail_active_ema | G が既知で V より大きい行の割合。α が 0 でも数える |
+| 55_sail_return_known / 56_sail_return_known_ema | G が既知の行の割合 |
+| 57_sail_imitation / 58_sail_imitation_ema | 既知なら項からクリップ後の減点を引いた量、未知なら 0 |
+
+無効時は値が NaN となり、行は出力されない。
+
 ## 7. DefaultDQNとRainbowの構成・設定
 
 ### 7.1 主な相違
@@ -575,9 +618,11 @@ Actorは判断時の長さ別回数をdevice上で累積し、`Sync()`（定期s
 
 ### 7.2 設定グループ
 
+両 DQN で `learner.top_episode.enabled` を有効にすると、記憶から引いた行の `td.mode`（none・plain・sail）、`lower_bound.enabled`、`margin.enabled` を組み合わせられる。`episodes` と `max_episode_length` は容量、`truncation_mode` は打ち切り時の採否、`batch_size` は1更新で上位から引く件数を決める。[上位エピソード記憶](216_top_episode_memory.jp.md)
+
 | グループ | 主な責務 |
 |---|---|
-| Network/Head | `quantile_mode=none|qr|iqn`、QR quantile数、Dueling、初期化、online/target同期 |
+| Network/Head | `quantile_mode` は `none` で行動ごとに単一の Q 値、`qr` で固定の分位水準ごとの価値、`iqn` で入力した分位水準に応じた価値を予測する。ほかに QR の分位点数、Dueling、初期化、online/target 同期を設定する |
 | ActionPolicy | Policy種類、epsilon、UQEのτの時間の値、IQN tau配置方式、Actorカタログ項目とtargetの方策 |
 | Train Actor | shared/clone、snapshot同期周期 |
 | Learner | 学習の有効化(`enabled`)、optimizer、update間隔・比率、AMP、Double DQN、N-step、PER、TBO |
@@ -619,9 +664,9 @@ Atari の `nz_learning` は既存の μ 初期化・AMP を継承する。`nz_re
 
 ### 8.1 ResourceとState
 
-- 外側Agentが`RuntimeVars`、`NetworkModel`、Policy、inner Learner、scaler類、`IntrinsicRewardCoordinator`のlifetimeを所有する。 内側 Learner は、Agent の基の seed と用途ごとの名前から5種類の probe RNG を構築して所有し、購読の再設定でも保持する。
+- 外側Agentが`NetworkModel`、Policy、inner Learner、scaler類、`IntrinsicRewardCoordinator`のlifetimeを所有する。inner Learnerは、Agentの基のseedと用途ごとの名前から5種類のprobe RNGを構築して所有し、購読の再設定でも保持する。
 - Coordinatorは推定器、βの予定と直近値、補助学習のcredit・累計回数・lane抽選の乱数、診断値を所有する。TraceはAgentと同じ寿命でCoordinatorを参照し、推定器の写しを作るときと直接読むときの既存のロック境界を保つ。
-- inner Learnerは外側の`NetworkModel`と`RuntimeVars`を参照し、OptimizerとReplayBufferを直接所有する。
+- inner Learnerは外側の`NetworkModel`を参照し、OptimizerとReplayBuffer、学習の進みを表す`learn_step`とPERの`per_beta`を所有する。
 - shared ActorはAgent所有Networkを参照し、clone Actorはprivate Networkを所有する。どちらもLearnerそのものは参照しない。
 - epsilonとUQEのτの時間の値はActionPolicy、update creditとwarmup latch、policy churnのupdate単位request/probe/Qはinner Learner、snapshot intervalとlast sync stepはclone Actorが更新・所有するStateである。IQNのtau配置方式は設定であり、各forwardのtausはPolicyまたはLearnerが所有するRNGから生成する一時入力である。policy churnのfixed midpoint tausは乱数を使わず、同じupdateの最大3 forwardで共有する。
 - outer Agentの共有mutexはLearner更新、shared Actor forward、clone/sync copyの境界を直列化する。
@@ -632,7 +677,7 @@ Atari の `nz_learning` は既存の μ 初期化・AMP を継承する。`nz_re
 
 以下の第1版・第2版の説明は `intrinsic.enabled=false` を基準とする。有効時は次の追加節も保存・復元する。
 
-内的報酬が有効な DefaultDQN は、Agent の識別子に `;intrinsic` を付ける。RND の識別子と統計のモードに続けて固定 target、predictor、AdamW の状態、観測と誤差の統計、target 出力の統計、採点観測数を保存する。その後に補助学習の credit、抽選の乱数の状態、成功回数を保存する。rollout の中身と学習途中の位置は再開時に空になる。累積で保存した checkpoint は割らない式で読める。詳しい書式は [RND の保存と再開](212_rnd_lifelong_novelty.jp.md#97-保存と再開) を参照する。
+内的報酬が有効な DefaultDQN は、Agent の識別子に `;intrinsic` を付ける。RND の識別子と統計のモードに続けて固定 target、predictor、AdamW の状態、観測と誤差の統計、target 出力の統計、採点観測数を保存する。その後に補助学習の credit、抽選の乱数の状態、成功回数を保存する。引き継ぎ直後は rollout が空で、学習途中の位置は引き継がない。累積で保存した checkpoint は割らない式で読める。詳しい書式は [RND の保存と引き継ぎ](212_rnd_lifelong_novelty.jp.md#97-保存と引き継ぎ) を参照する。
 
 `split`のoptimizerは通常の4役割に`primary_skip`を加え、追加optimizerのmoment・stepを保存する。4役割のcheckpointからsplitへは追加状態を初期化して一度WARNし、5役割からstop／mergeへの読込は拒否する。復元後は追加optimizerにも現在のlr・eps・betasを適用し、weight decayは0に保つ。stop／mergeの保存形式は変更しない。
 
@@ -646,12 +691,12 @@ skip 無効の checkpoint は従来の header と2 Network・optimizer の形式
 
 - ReplayBufferの内容、generation、priority、通常sample RNG、prefetch状態
 - plasticity/policy churn probe RNGと、update途中のpolicy churn測定State
-- `RuntimeVars`、update credit、warmup latch、PER betaなどの学習進行State
+- Learnerの`learn_step`、update credit、ウォームアップの開始通知済みかつ終了通知待ちの状態、PERの`per_beta`などの学習進行State
 - Q入力用ObservationNormalizerの統計（外的・内的の動的RewardScalerとRND専用統計は保存する）
 - RunのStepCountsとmetric系列
 - Actor-private snapshot、同期周期runtime、last sync step、Actor RNG
 
-したがってcheckpoint読込は旧Runの完全再開ではなく、新しいRunへNetworkとOptimizerを引き継ぐ操作である。Config文字列はarchiveから読み取ってlogへ出すが、現在のAgent Configを置換しない。Optimizer の moment と step は checkpoint から引き継ぎ、各 param group の options（lr、weight_decay、eps、betas、amsgrad）は現在の設定から生成した値で置き換える。checkpoint と異なる項目は group・対応する設定キー・保存値・設定値をRunに1回INFOへ出し、適用後の lr・weight_decay・eps は group ごとに INFO へ出す。設定キーのない betas・amsgrad はキー表記を省く。同一設定なら差分の通知は出ない。learner.enabled=false でも同じ規則を適用する。Network構成とOptimizer payloadが互換である必要がある。
+checkpoint の読み込みでは、新しい Run に Network と Optimizer を引き継ぎ、構成に応じて RND 本体、補助学習の状態、内的・外的報酬スケーラも引き継ぐ。Config文字列はarchiveから読み取ってlogへ出すが、現在のAgent Configを置換しない。Optimizer の moment と step は checkpoint から引き継ぎ、各 param group の options（lr、weight_decay、eps、betas、amsgrad）は現在の設定から生成した値で置き換える。checkpoint と異なる項目は group・対応する設定キー・保存値・設定値をRunに1回INFOへ出し、適用後の lr・weight_decay・eps は group ごとに INFO へ出す。設定キーのない betas・amsgrad はキー表記を省く。同一設定なら差分の通知は出ない。learner.enabled=false でも同じ規則を適用する。Network構成とOptimizer payloadが互換である必要がある。
 
 `RainbowAgent`は現行コードで独自の`Save()` / `Load()`をoverrideせず、基底Agentのno-opを使う。DefaultDQNと同じcheckpoint対応があると仮定しない。
 
@@ -684,7 +729,7 @@ s[b,a] = std_k(risk_quantiles[b,a,k]) / sqrt(K)
 ratio[b] = (uqe[b,a1] - uqe[b,a2]) / (sqrt(s[b,a1]^2 + s[b,a2]^2) + 1e-6)
 ```
 
-`iqn_uqe_full_q_argmax_disagreement`はUQEとfull Qのargmax不一致率、`action_full_q_margin.[i]`は`mean_b(full_q[b,i] - max_{a != i}(full_q[b,a]))`である。full queryがない場合はfull依存値を`NaN`、IQN+UQE以外または`K < 2`ではmargin ratioを`NaN`とする。不正なaction indexは有効範囲を含めてfail-fastする。診断値は1本のdetached packed TensorとしてActionInfoへ渡し、複数keyの取得ではCPU materializeを1回だけ行う。診断用forwardやtau生成は追加しない。
+`iqn_uqe_full_q_argmax_disagreement`はUQEとfull Qのargmax不一致率、`action_full_q_margin.[i]`は`mean_b(full_q[b,i] - max_{a != i}(full_q[b,a]))`である。可視化用のfull queryがない場合、full依存値は`NaN`になる。margin ratioが成立するのは、IQNのUQE・Thompsonで行動選択に使ったtail、または非spatial Thompsonの行動選択用の全範囲から、`K >= 2`本を得た場合である。行動を決める問い合わせが点の場合は、可視化用のfull queryを併用しても`NaN`になる。不正なaction indexは有効範囲を含めてfail-fastする。診断値は1本のdetached packed TensorとしてActionInfoへ渡し、複数keyの取得ではCPU materializeを1回だけ行う。診断用forwardやtau生成は追加しない。
 
 Learner側では`z[b,i]`をcurrent quantile、`y[b,j]`をtarget quantile、`delta=y-z`、本数を`N,M`として次を使う。
 
@@ -706,7 +751,7 @@ upper_std = sqrt(mean_{i=K-h..K-1}((z[i] - median)^2))
 lower_std = sqrt(mean_{i=0..h-1}((median - z[i])^2))
 ```
 
-Policyの`policy_upper_truncated_std`と`policy_lower_truncated_std`は最終実行actionの幅をbatch平均する。`lower_risk_full_q_argmax_disagreement`は`mean(z)`と`mean(z)-lower_std`のargmax不一致率、`quantile_crossing_ratio`は全batch・action・隣接tauにおける`z[i] > z[i+1]`の割合である。`policy_selected_crossing_depth_p90_ratio`は最終実行actionについて`d[i]=max(z[i]-z[i+1],0)`をaction内rangeで正規化し、positive crossingだけのnearest-rank p90をlaneごとに求めてbatch平均する。crossingなし、またはrangeが0のlaneは`0`とする。QRは既存`q_quantiles`、IQNはfixedな`full_q_quantiles`だけを使う。5値はper-action幅、detached full quantile alias、global診断を共有payloadに保持し、最初のscalar参照時に最終actionをgatherして1本だけCPU materializeする。percentile sortもこの初回参照時だけ行う。`WithAction()`はpayloadを共有するがcacheは共有せず、差替え後actionへ追従する。
+Policyの`policy_upper_truncated_std`と`policy_lower_truncated_std`は最終実行actionの幅をbatch平均する。`lower_risk_full_q_argmax_disagreement`は`mean(z)`と`mean(z)-lower_std`のargmax不一致率、`quantile_crossing_ratio`は全batch・action・隣接tauにおける`z[i] > z[i+1]`の割合である。`policy_selected_crossing_depth_p90_ratio`は最終実行actionについて`d[i]=max(z[i]-z[i+1],0)`をaction内rangeで正規化し、positive crossingだけのnearest-rank p90をlaneごとに求めてbatch平均する。crossingなし、またはrangeが0のlaneは`0`とする。QRは既存`q_quantiles`、IQNはfixedな`full_q_quantiles`だけを使う。5値はper-action幅、detached full quantile alias、global診断を共有payloadに保持し、最初のscalar参照時に最終actionをgatherして1本だけCPU materializeする。percentile sortもこの初回参照時だけ行う。強制行動を指定した場合も、Actor が確定した行動をこの参照で使う。
 
 Learnerの`upper_tail_priority_spearman`は、経験actionのcurrent quantileから得たsample単位`upper_std`と、clip後かつ`per_alpha`適用前のraw PER priorityの平均順位Spearman相関である。QRはquantile index順、IQNは`current_taus`の昇順permutationをquantileにも適用する。tail値はPER有効時だけ既存priority readbackの末尾へ同梱し、pack先頭、clip件数、Replay更新順序、新しいwait境界なしという契約を維持する。PER無効、batch sizeが2未満、どちらかの順位列が定数、または`K < 2`では`NaN`とする。Policy側も必要なfull distributionがない場合と`K < 2`は`NaN`である。crossing深度p90はrangeで正規化した無次元量だが、TBO有効時は他のtail診断と同じくh空間内で算出し、real-spaceへ逆変換しない。すべてfloat32で学習graphからdetachする。
 
@@ -726,12 +771,12 @@ Learnerの`upper_tail_priority_spearman`は、経験actionのcurrent quantileか
 - Action数、Observation shape、sample tensorのshape・dtype・deviceをAgent、Actor、Learner境界で検証する。
 - `actor_approx`のhintは`float32[B,5]`を要求し、schema違反はfail-fastする。全列をfinite検証し、nonfiniteはDebug buildでfail-fastし、`NDEBUG` buildではmax初期化へfallbackする。
 - 未知Policy、無効なPER mode、非finiteまたは範囲外設定、互換性のないcheckpointは処理を継続しない。
-- DefaultDQNは未知`quantile_mode`、QRのquantile数不正、IQNのtau数・配置方式・Huber κ不正、IQN+UQE/spatial Thompsonで使用するtau下限の非finite・範囲外を構築時にfail-fastする。
+- DefaultDQNは未知`quantile_mode`、QRのquantile数不正、IQNのtau数・配置方式の不正、IQN+UQE/spatial Thompsonで使うtau下限の非有限値・範囲外を構築時に拒否する。DefaultDQNとRainbowは、`quantile_mode` にかかわらず、`learner.quantile_huber_kappa` が有限かつ正であることを構築時に検証する。
 - Rainbowは`use_qr=true`のとき`num_quantiles>1`を要求し、不正な件数を通常Qへ読み替えない。
-- `obs_norm.post_process_type`は0〜3を要求する。DefaultDQNの設定読み取りとObservationNormalizerFactoryの構築で共通の正規化設定の検証を行い、無効なmodeを実行時まで持ち越さない。
+- Normalizeの `running.post_process_type` は0〜3を要求する。Perceptionの構築時に検証する。
 - `model.soft_update_tau`は構成によらず全active値の有限性と`[0, 1]`を検証する。online/targetのどちらかにSNがあり、soft update構成（`model.hard_update_interval<=0`）の場合は、rootがconstantで値が1の例外を除き、全active端点の上限を0.1とする。hard updateではτを更新に使用しないが、profile宣言そのものは検証する。
 
-既知事項: ActorのObservation正規化はAgent mutexの外で行われ、normalizer統計更新は`DefaultDQNAgent::UpdateFromBatch`のunique lock内で行われる。dynamic scaling時の潜在競合は未対処である。現用のRunner設定はいずれも`obs_norm.pass_through=true`のため、この競合は顕在化しない。
+既知事項として、Actorの正規化はAgent mutexの外で行う一方、Normalizeの統計は `DefaultDQNAgent::UpdateFromBatch` のunique lock内で更新する。現在の出荷設定は `perception.block.[norm].mode=none` であり、統計を更新しない。
 
 ### 9.4 可塑性メトリクス
 
@@ -805,6 +850,8 @@ captureへ`TransformerEncoder/attention_entropy/`を要求し、実行順の各m
 
 ## 10. テストと拡張時の確認事項
 
+報酬スケーラの出力と clip の統計は [RFD0211 の検証資材](../../src/core/base/testdata/rfd0211/README.md)で確かめる。
+
 [RFD0182の検証資材](../../src/core/base/testdata/rfd0182/README.md)で、ファイル分割の前後で定義とテストの本体が一致することと、Runnerの学習結果が一致することを確認する。
 
 価値の分解と報酬スケーラを変えるときは、[RFD0121検証資材](../../src/core/base/testdata/rfd0121/README.md)の数値検査、checkpoint判定表、既定5構成の前後比較とAtari性能測定を確認する。
@@ -813,7 +860,7 @@ captureへ`TransformerEncoder/attention_entropy/`を要求し、実行順の各m
 
 TD・QR・IQN の更新の進行、Munchausen の評価、Bellmanターゲットの組み立てを変えるときは、[RFD0125 検証資材](../../src/core/base/testdata/rfd0125/README.md)の基準保存、31 組と BF16 の前後比較、target の式の数値検査、Release の性能比較を確認する。
 
-内的報酬の倍率・補助学習・保存再開・無効時の同一性・設定群・smoke は [RFD0116 検証資材](../../src/core/base/testdata/rfd0116/README.md)を参照する。性能測定は他の Run と競合しない条件で別途行う。
+内的報酬の倍率・補助学習・保存と引き継ぎ・無効時の同一性・設定群・smoke は [RFD0116 検証資材](../../src/core/base/testdata/rfd0116/README.md)を参照する。性能測定は他の Run と競合しない条件で別途行う。
 
 Actorのskip側のNN実行設定、既定7構成の完全一致、4 env×既定/skipの全キー比較とqbertの評価による切り分けは[RFD0106検証資材](../../src/core/base/testdata/rfd0106/README.md)を参照する。
 

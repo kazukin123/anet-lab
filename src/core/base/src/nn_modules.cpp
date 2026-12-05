@@ -15,6 +15,11 @@
 using namespace anet::nn;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// 重みの初期化と Dropout の検査
+// ======================================================
+
 static void ValidateWeightInitialization(const WeightInitConfig& config, at::ScalarType dtype,
     at::IntArrayRef weight_shape, std::exception_ptr& failure)
 {
@@ -50,6 +55,11 @@ static std::shared_ptr<anet::RandomGenerator> GetSpectralNormRandom(
     return context.random_source->Get("spectral_norm");
 }
 
+
+// ======================================================
+// Spectral Normalization
+// ======================================================
+
 /// SN対応moduleが共有する設定・buffer初期化・functional forward処理。
 class SpectralNormModuleBase {
 protected:
@@ -81,7 +91,7 @@ protected:
     {
         config_data.Set("weight_norm.mode", weight_norm_config_.mode);
     }
-
+protected:
     void InitializeSpectralNorm(
         torch::nn::Module& owner,
         const std::string& name,
@@ -97,7 +107,6 @@ protected:
         state.u = owner.register_buffer("sn_u_" + name, state.u);
         state.v = owner.register_buffer("sn_v_" + name, state.v);
     }
-
     torch::Tensor MakeEffectiveWeight(
         const torch::nn::Module& owner,
         const torch::Tensor& weight,
@@ -107,7 +116,6 @@ protected:
             weight, weight_norm_mode_, state,
             owner.is_training() && torch::GradMode::is_enabled());
     }
-
     SpectralNormEntry MakeSpectralNormEntry(
         const std::string& name,
         const torch::Tensor& weight,
@@ -121,7 +129,7 @@ protected:
             .v = state.v,
         };
     }
-
+protected:
     torch::Tensor ForwardSpectralLinear(
         const torch::nn::Module& owner,
         torch::nn::Linear& linear,
@@ -131,7 +139,6 @@ protected:
         return torch::nn::functional::linear(
             input, MakeEffectiveWeight(owner, linear->weight, state), linear->bias);
     }
-
     torch::Tensor ForwardSpectralConv2d(
         const torch::nn::Module& owner,
         torch::nn::Conv2d& conv,
@@ -147,7 +154,6 @@ protected:
         return torch::nn::functional::conv2d(
             input, MakeEffectiveWeight(owner, conv->weight, state), options);
     }
-
 private:
     WeightNormConfig weight_norm_config_;
     WeightNormMode weight_norm_mode_ = WeightNormMode::kNone;
@@ -201,6 +207,11 @@ torch::Tensor anet::nn::DropPath(const torch::Tensor& x, double drop_prob, bool 
 // ===========================================================================
 
 namespace {
+
+// ======================================================
+// LinearProjectionModule
+// ======================================================
+
 // 設定の読取りと検証を共有し、事前検証でもNetwork・重み・乱数を生成しない。
 struct LinearProjectionNoisyConfig {
     LinearProjectionNoisyConfig(const anet::ConfigData& data, const std::string& owner)
@@ -244,13 +255,16 @@ void anet::nn::ReportUnusedLinearProjectionConfig(const ConfigData& config, cons
 // 射影を利用する具象 Module が設定・検証・保持の意味を一か所で所有する。
 struct LinearProjectionModule::Impl {
     explicit Impl(const anet::ConfigData& data) : noisy_config_(data, "Linear") {}
+
     enum class Mode { kMuOnly, kSample };
     enum class Hold { kCall, kCount, kEpisode };
     enum class Share { kBatch, kSample };
+
     static const char* ModeName(Mode mode) { return mode == Mode::kSample ? "sample" : "mu_only"; }
     static const char* HoldName(Hold hold) {
         return hold == Hold::kEpisode ? "episode" : (hold == Hold::kCount ? "count" : "call");
     }
+
     struct ForwardConfig {
         struct ValuesConfig : anet::Config {
             struct {
@@ -259,7 +273,6 @@ struct LinearProjectionModule::Impl {
                 std::string share;
                 std::optional<uint64_t> count;
             } noisy;
-
             explicit ValuesConfig(const anet::ConfigData& data) : anet::Config(data, "")
             {
                 // Noisy OFFでも、明示した既知の値を同じ設定DTOで読む。
@@ -269,6 +282,7 @@ struct LinearProjectionModule::Impl {
                 ANET_READ_CONFIG(data, noisy.count);
             }
         };
+
         static ValuesConfig Read(const NetworkForwardConfig& request, bool require_fields)
         {
             const auto& data = request.GetConfigData();
@@ -315,6 +329,7 @@ struct LinearProjectionModule::Impl {
             }
             return values;
         }
+
         explicit ForwardConfig(const NetworkForwardConfig& request, bool require_fields = true)
             : ForwardConfig(request, Read(request, require_fields)) {}
         ForwardConfig(const NetworkForwardConfig& request, const ValuesConfig& values)
@@ -324,6 +339,7 @@ struct LinearProjectionModule::Impl {
             , share(values.noisy.share == "sample" ? Share::kSample : Share::kBatch)
             , count(values.noisy.count)
             , full_keys(values.GetFullKeys()) {}
+
         const std::string key;
         const Mode mode;
         const Hold hold;
@@ -337,6 +353,7 @@ struct LinearProjectionModule::Impl {
         uint64_t drawn_at = 0;
         std::optional<uint64_t> episode_at;
     };
+
     void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const
     {
         if (!noisy_config_.enabled) return;
@@ -437,6 +454,7 @@ struct LinearProjectionModule::Impl {
         const auto output_factor = row_mapping ? row_mapping->SelectRows(state.output) : state.output;
         return AddFactorizedLinearNoise(input, mean, sigma_weight_, sigma_bias_, input_factor, output_factor);
     }
+
     class Prepared final : public LinearProjectionModule::Executor {
     public:
         Prepared(Impl& owner, const NetworkForwardConfig& request, NetworkForwardClock clock)
@@ -449,7 +467,9 @@ struct LinearProjectionModule::Impl {
                     << HoldName(config_.hold) << " requires continuing rows.");
             }
         }
+
         bool IsMeanOnly() const { return config_.mode == Mode::kMuOnly; }
+
         torch::Tensor Forward(torch::Tensor input, const NetworkForwardContext& context) override
         {
             ANET_PROFILE_FUNC();
@@ -466,6 +486,7 @@ struct LinearProjectionModule::Impl {
         Impl& owner_;
         const ForwardConfig config_;
     };
+
     const LinearProjectionNoisyConfig noisy_config_;
     torch::nn::Linear linear{nullptr};
     torch::Tensor sigma_weight_;
@@ -603,7 +624,6 @@ public:
         return ForwardSpectralLinear(*this, linear, x, spectral_norm_state_);
     }
 
-
     void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const override
     { projection_->ValidateForwardReuse(source, requested); }
 
@@ -668,7 +688,7 @@ private:
         LinearModule& owner_;
         const std::unique_ptr<LinearProjectionModule::Executor> projection_;
     };
-
+private:
     WeightInitConfig init_config_;
     std::exception_ptr weight_init_failure_;
     std::shared_ptr<LinearProjectionModule> projection_;
@@ -679,10 +699,14 @@ private:
     const bool force_fp32_;
 };
 
+
+// ======================================================
+// 畳み込み
+// ======================================================
+
 // Lazy Conv1d Implementation
 class Conv1dModule : public NetworkModule, private SpectralNormModuleBase {
 public:
-
     Conv1dModule(
         int64_t out_channels, int64_t kernel_size, int64_t stride, int64_t padding, int64_t dilation,
         const WeightInitConfig& init_config,
@@ -849,6 +873,11 @@ private:
     int64_t dilation_;
 };
 
+
+// ======================================================
+// テンソル形状の変換
+// ======================================================
+
 /// Permute Module (Transpose axes)
 /// e.g. dims=[0, 2, 1] -> (Batch, Time, Feat) -> (Batch, Feat, Time)
 class PermuteModule : public NetworkModule {
@@ -862,6 +891,8 @@ public:
         ANET_PROFILE_FUNC();
         return x.permute(dims_);
     }
+
+    bool HandlesStackAxis() const override { return true; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return forward(input);
@@ -894,6 +925,8 @@ public:
         shape.insert(shape.end(), dims_.begin(), dims_.end());
         return x.reshape(shape);
     }
+
+    bool HandlesStackAxis() const override { return true; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return forward(input);
@@ -912,6 +945,8 @@ private:
 /// Flatten Module
 class FlattenModule : public NetworkModule {
 public:
+    bool HandlesStackAxis() const override { return true; }
+
     torch::Tensor forward(torch::Tensor x)
     {
         ANET_PROFILE_FUNC();
@@ -932,6 +967,11 @@ public:
     }
 };
 
+
+// ======================================================
+// CosineEmbeddingModule
+// ======================================================
+
 /// IQN の分位点を固定 cosine basis へ展開する module。
 class CosineEmbeddingModule : public NetworkModule {
 public:
@@ -939,7 +979,6 @@ public:
         : num_basis_(num_basis)
     {
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -958,32 +997,34 @@ public:
         }
         return torch::cos(input.unsqueeze(-1) * frequencies_);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData config_data;
         config_data.Set("num_basis", num_basis_);
         return config_data;
     }
-
 private:
     int64_t num_basis_;
     torch::Tensor frequencies_;
 };
 
+
+// ======================================================
+// StackMergeModule
+// ======================================================
+
 class StackMergeModule : public NetworkModule {
 public:
     StackMergeModule() {}
 
+    bool HandlesStackAxis() const override { return true; }
+
     torch::Tensor forward(torch::Tensor x)
     {
-        // 入力が5次元 [B, S, C, H, W] なら [B, S*C, H, W] に変換
-        if (x.dim() == 5) {
-            return x.view({ x.size(0), x.size(1) * x.size(2), x.size(3), x.size(4) }).contiguous();
+        if (x.dim() != 5) {
+            ANET_SYSTEM_ERROR("StackMerge got shape=" << x.sizes() << "; expected [B, S, C, H, W].");
         }
-
-        // 4次元ならそのまま通す
-        return x.contiguous();
+        return x.reshape({ x.size(0), x.size(1) * x.size(2), x.size(3), x.size(4) }).contiguous();
     }
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
@@ -998,6 +1039,11 @@ public:
         return cd;
     }
 };
+
+
+// ======================================================
+// DropoutModule
+// ======================================================
 
 class DropoutModule : public NetworkModule {
 public:
@@ -1053,22 +1099,20 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 // 活性化関数Modules
-// ===========================================================================
+// ======================================================
 
 /// ReLU Module
 class ReLUModule : public NetworkModule {
 public:
     bool IsConv2dVisualizable() const override { return true; }
-
     torch::Tensor forward(torch::Tensor x)
     {
         ANET_PROFILE_FUNC();
 
         return torch::relu(x);
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return forward(input);
@@ -1111,15 +1155,30 @@ public:
     {
         impl_ = register_module("silu", torch::nn::SiLU());
     }
-
     bool IsConv2dVisualizable() const override { return true; }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
     }
 private:
     torch::nn::SiLU impl_{ nullptr };
+};
+
+// --- Tanh Module ---
+// 出力を (-1, 1) に収める活性化。方策勾配の MLP（PPO の参照実装など）が隠れ層に使う。
+class TanhModule : public NetworkModule {
+public:
+    TanhModule()
+    {
+        impl_ = register_module("tanh", torch::nn::Tanh());
+    }
+    bool IsConv2dVisualizable() const override { return true; }
+    torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
+    {
+        return impl_->forward(input);
+    }
+private:
+    torch::nn::Tanh impl_{ nullptr };
 };
 
 // --- Mish Module ---
@@ -1129,9 +1188,7 @@ public:
     {
         impl_ = register_module("mish", torch::nn::Mish());
     }
-
     bool IsConv2dVisualizable() const override { return true; }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
@@ -1170,9 +1227,9 @@ private:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  BatchNorm2d Module
-// ===========================================================================
+// ======================================================
 
 // BatchNorm2d Module
 class BatchNorm2dModule : public NetworkModule {
@@ -1181,7 +1238,6 @@ public:
         : num_features_(num_features), force_fp32_(force_fp32)
     {
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         // Lazy Init
@@ -1198,7 +1254,6 @@ public:
         }
         return bn_->forward(input);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -1233,9 +1288,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  LayerNorm2d Module
-// ===========================================================================
+// ======================================================
 
 class LayerNorm2dModule : public NetworkModule {
 public:
@@ -1279,7 +1334,6 @@ public:
         cd.Set("force_fp32", force_fp32_);
         return cd;
     }
-
 private:
     torch::Tensor ForwardImpl(torch::Tensor x)
     {
@@ -1290,7 +1344,7 @@ private:
         return weight_.view({ 1, num_channels_, 1, 1 }) * normalized
             + bias_.view({ 1, num_channels_, 1, 1 });
     }
-
+private:
     int64_t num_channels_;
     double eps_;
     bool force_fp32_;
@@ -1312,7 +1366,6 @@ private:
             ANET_READ_CONFIG(config_data, force_fp32);
         }
     };
-
 public:
     std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& config_data, const ModuleContext& context) const override
     {
@@ -1325,9 +1378,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  GroupNormModule Module
-// ===========================================================================
+// ======================================================
 
 class GroupNormModule : public NetworkModule {
 public:
@@ -1335,7 +1388,6 @@ public:
         : num_groups_(num_groups), num_channels_(num_channels)
     {
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         // Lazy Init
@@ -1348,7 +1400,6 @@ public:
         }
         return impl_->forward(input);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -1367,7 +1418,6 @@ private:
     struct Config : anet::Config {
         int num_groups = 32;
         int num_channels = 0;
-
         Config(const anet::ConfigData& config_data) : anet::Config("")
         {
             ANET_READ_CONFIG(config_data, num_groups);
@@ -1387,10 +1437,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  ResBlock Module
-// ===========================================================================
-
+// ======================================================
 
 struct ResBlockConfig {
     int channels = 64;
@@ -1463,6 +1512,7 @@ private:
         ResBlockModule& owner_;
         const PreparedModuleChildren<3> children_;
     };
+private:
     torch::Tensor RunForward(torch::Tensor input, const NetworkForwardContext& context,
         const PreparedModuleChildren<3>* prepared)
     {
@@ -1556,7 +1606,6 @@ private:
                 return ForwardSpectralConv2d(*this, conv, value, state);
             });
     }
-
 public:
     anet::ConfigData GetCurrentConfigData() const override
     {
@@ -1646,7 +1695,6 @@ private:
         out += residual;
         return Activate(out);
     }
-
     std::shared_ptr<NetworkModule> CreateAndRegisterNorm(const std::string& name, int64_t channels)
     {
         std::shared_ptr<NetworkModule> mod = nullptr;
@@ -1663,7 +1711,6 @@ private:
         }
         return mod;
     }
-
     inline torch::Tensor Activate(const torch::Tensor& x) const
     {
         if (act_type_ == ActType::SiLU) {
@@ -1757,9 +1804,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  CNBlock Module
-// ===========================================================================
+// ======================================================
 
 struct CNBlockConfig {
     int channels = 0;
@@ -1808,6 +1855,7 @@ private:
         CNBlockModule& owner_;
         const PreparedModuleChildren<1> children_;
     };
+private:
     torch::Tensor RunForward(torch::Tensor input, const NetworkForwardContext& context,
         const PreparedModuleChildren<1>* prepared)
     {
@@ -1893,7 +1941,6 @@ private:
         ANET_PROFILE_SCOPE(spectral_norm);
         return forward_block();
     }
-
 public:
     anet::ConfigData GetCurrentConfigData() const override
     {
@@ -1911,7 +1958,6 @@ public:
         }
         return cd;
     }
-
     std::vector<SpectralNormEntry> GetSpectralNormEntries() const override
     {
         if (!HasSpectralNorm() || !dwconv_) return {};
@@ -1921,7 +1967,6 @@ public:
             MakeSpectralNormEntry("pwconv2", pwconv2_->weight, spectral_norm_pw2_),
         };
     }
-
 private:
     torch::Tensor ForwardConv(
         torch::nn::Conv2d& conv, const torch::Tensor& input, SpectralNormState& state)
@@ -1929,7 +1974,7 @@ private:
         if (!HasSpectralNorm()) return conv->forward(input);
         return ForwardSpectralConv2d(*this, conv, input, state);
     }
-
+private:
     CNBlockConfig config_;
     WeightInitConfig init_dw_;
     WeightInitConfig init_pw1_;
@@ -1980,7 +2025,6 @@ private:
             weight_norm.full_keys = GetFullKeys().Extract("weight_norm");
         }
     };
-
 public:
     std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& config_data, const ModuleContext& context) const override
     {
@@ -2011,9 +2055,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  LayerNorm Module
-// ===========================================================================
+// ======================================================
 
 class LayerNormModule : public NetworkModule {
 public:
@@ -2024,7 +2068,6 @@ public:
         opts.eps(eps);
         ln_ = register_module("ln", torch::nn::LayerNorm(opts));
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -2040,7 +2083,6 @@ public:
         }
         return ln_->forward(input);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -2084,10 +2126,10 @@ public:
     }
 };
 
-// ===========================================================================
-//  SpatialPositionalEmbedding2D Module
-// ===========================================================================
 
+// ======================================================
+//  SpatialPositionalEmbedding2D Module
+// ======================================================
 
 /// @brief CNNの2次元特徴マップに空間位置情報(Positional Embedding)を付与し、
 ///        Transformer用の1次元シーケンスデータへ変換するブリッジモジュール。
@@ -2112,7 +2154,6 @@ public:
 class SpatialPositionalEmbedding2DModule : public NetworkModule {
 public:
     SpatialPositionalEmbedding2DModule() = default;
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -2145,7 +2186,6 @@ public:
         // [Batch, C, H, W] -> [Batch, H*W, C]
         return out.flatten(2).transpose(1, 2);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -2171,9 +2211,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 // SpatialEmbedderModule (For 2D Grid + Scalar Input)
-// ===========================================================================
+// ======================================================
 
 struct HybridSpatialEmbedderConfig {
     int scalar_dim = 0;
@@ -2193,6 +2233,7 @@ public:
         ANET_CHECK(config_.num_classes > 0);
     }
 
+    bool HandlesStackAxis() const override { return true; }
     bool IsConv2dVisualizable() const override { return true; }
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
@@ -2294,15 +2335,14 @@ public:
         cd.Set("num_classes", config_.num_classes);
         return cd;
     }
-
 private:
     HybridSpatialEmbedderConfig config_;
 };
 
 
-// ===========================================================================
+// ======================================================
 // SpatialEmbedderModule (Vector to Spatial Image)
-// ===========================================================================
+// ======================================================
 
 struct SpatialEmbedderConfig {
     int grid_width = 0;
@@ -2318,6 +2358,7 @@ public:
         ANET_CHECK(config_.grid_height > 0);
     }
 
+    bool HandlesStackAxis() const override { return true; }
     bool IsConv2dVisualizable() const override { return true; }
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
@@ -2357,15 +2398,14 @@ public:
         cd.Set("grid_height", config_.grid_height);
         return cd;
     }
-
 private:
     SpatialEmbedderConfig config_;
 };
 
 
-// ===========================================================================
+// ======================================================
 //  TransformerEncoder Module
-// ===========================================================================
+// ======================================================
 
 torch::Tensor anet::nn::SdpaSelfAttention(const torch::nn::MultiheadAttention& mha, const torch::Tensor& x)
 {
@@ -2465,7 +2505,6 @@ public:
         norm1_ = register_module("norm1", torch::nn::LayerNorm(torch::nn::LayerNormOptions({ d_model })));
         norm2_ = register_module("norm2", torch::nn::LayerNorm(torch::nn::LayerNormOptions({ d_model })));
     }
-
     torch::Tensor forward(torch::Tensor src, torch::Tensor* attention_entropy = nullptr)
     {
         ANET_PROFILE_FUNC();
@@ -2545,7 +2584,6 @@ public:
 
         return x;
     }
-
     std::vector<SpectralNormEntry> GetSpectralNormEntries() const
     {
         if (!HasSpectralNorm()) return {};
@@ -2559,7 +2597,6 @@ public:
             MakeSpectralNormEntry("linear2", linear2_->weight, spectral_norm_linear2_),
         };
     }
-
 private:
     torch::Tensor MeasureAttentionEntropy(const torch::Tensor& input)
     {
@@ -2605,7 +2642,7 @@ private:
         }
         return x;
     }
-
+private:
     const bool norm_first_;
     const bool use_sdpa_;
     bool use_gelu_;
@@ -2761,7 +2798,6 @@ private:
     struct Config : anet::Config {
         TransformerConfig tf;
         WeightNormConfig weight_norm;
-
         Config(const anet::ConfigData& config_data) : anet::Config("") {
             ANET_READ_CONFIG(config_data, tf.d_model);
             ANET_READ_CONFIG(config_data, tf.nhead);
@@ -2796,9 +2832,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  Global Average Pooling 1D Module (GAP1D)
-// ===========================================================================
+// ======================================================
 
 class GlobalAveragePooling1DModule : public NetworkModule {
 public:
@@ -2808,7 +2844,6 @@ public:
         // [Batch, SeqLen, d_model] の SeqLen (dim=1) を平均して潰す
         return input.mean(/*dim=*/1);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -2826,9 +2861,10 @@ public:
     }
 };
 
-// ===========================================================================
+
+// ======================================================
 //  Global Average Pooling 2D Module (GAP2D)
-// ===========================================================================
+// ======================================================
 
 class GlobalAveragePooling2DModule : public NetworkModule {
 public:
@@ -2838,7 +2874,6 @@ public:
         // [Batch, Channel, Height, Width] の空間次元を平均して潰す
         return input.mean(/*dims=*/{ 2, 3 }, /*keepdim=*/false);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -2856,9 +2891,10 @@ public:
     }
 };
 
-// ===========================================================================
+
+// ======================================================
 //  Max Pooling 2D Module
-// ===========================================================================
+// ======================================================
 
 class MaxPool2dModule : public NetworkModule {
 public:
@@ -2876,13 +2912,11 @@ public:
     {
         register_module("maxpool2d", pool_);
     }
-
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
         return pool_->forward(input);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -2912,7 +2946,6 @@ private:
             int dilation = 1;
             bool ceil_mode = false;
         } pool;
-
         Config(const anet::ConfigData& config_data) : anet::Config("")
         {
             ANET_READ_CONFIG(config_data, pool.kernel_size);
@@ -2947,9 +2980,10 @@ public:
     }
 };
 
-// ===========================================================================
+
+// ======================================================
 //  CLS Token Append Module
-// ===========================================================================
+// ======================================================
 
 class ClsTokenAppendModule : public NetworkModule {
 public:
@@ -2973,7 +3007,6 @@ public:
         // 先頭にくっつけて出力: [Batch, 1 + SeqLen, d_model]
         return torch::cat({ cls_expanded, input }, /*dim=*/1);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -2996,9 +3029,10 @@ public:
     }
 };
 
-// ===========================================================================
+
+// ======================================================
 //  CLS Token Extract Module
-// ===========================================================================
+// ======================================================
 
 class ClsTokenExtractModule : public NetworkModule {
 public:
@@ -3009,7 +3043,6 @@ public:
         // [Batch, 1 + SeqLen, d_model] の 0番目 (先頭) を抽出する
         return input.select(/*dim=*/1, /*index=*/0);
     }
-
     anet::ConfigData GetCurrentConfigData() const override
     {
         anet::ConfigData cd;
@@ -3028,9 +3061,9 @@ public:
 };
 
 
-// ===========================================================================
+// ======================================================
 //  NetworkModuleFactory
-// ===========================================================================
+// ======================================================
 
 struct LinearConfig {
     int out_features = 128;
@@ -3074,7 +3107,6 @@ private:
         }
     };
 public:
-
     std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& config_data, const ModuleContext& context) const override
     {
         Config config(config_data);
@@ -3191,14 +3223,12 @@ class CosineEmbeddingModuleFactory final : public NetworkModuleFactory {
 private:
     struct Config : anet::Config {
         CosineEmbeddingConfig cos;
-
         explicit Config(const anet::ConfigData& config_data)
             : anet::Config("")
         {
             ANET_READ_CONFIG(config_data, cos.num_basis);
         }
     };
-
 public:
     std::shared_ptr<NetworkModule> CreateModule(
         const anet::ConfigData& config_data, const ModuleContext& context) const override
@@ -3274,18 +3304,14 @@ public:
 };
 class GELUModuleFactory final : public NetworkModuleFactory {
 private:
-
     struct Config : anet::Config {
         /// none:標準正規分布の累積分布関数（厳密解、デフォルト）
 		/// tanh: 計算コストが抑えられた近似関数
         std::string approximate = "none";
-
-
         Config(const anet::ConfigData& config_data) : anet::Config("") {
             ANET_READ_CONFIG(config_data, approximate);
         }
     };
-
 public:
     std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& config_data, const ModuleContext& ctx) const override {
         Config config(config_data);
@@ -3300,6 +3326,13 @@ public:
     }
 };
 
+class TanhModuleFactory final : public NetworkModuleFactory {
+public:
+    std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& config_data, const ModuleContext& ctx) const override {
+        return std::make_shared<TanhModule>();
+    }
+};
+
 class MishModuleFactory final : public NetworkModuleFactory {
 public:
     std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& config_data, const ModuleContext& ctx) const override {
@@ -3310,16 +3343,13 @@ public:
 // --- LeakyReLU Factory ---
 class LeakyReLUModuleFactory final : public NetworkModuleFactory {
 private:
-
     struct Config : anet::Config {
         /// 負の領域(x < 0)における直線の傾き係数。 例: 0.01 (default) の場合、負の値は 0.01倍 されて出力される
         double negative_slope = 0.01;
-
         Config(const anet::ConfigData& config_data) : anet::Config("") {
             ANET_READ_CONFIG(config_data, negative_slope);
         }
     };
-
 public:
     std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& config_data, const ModuleContext& ctx) const override {
         Config config(config_data);
@@ -3344,6 +3374,7 @@ void anet::nn::InitNN()
         repo.Register("GELU", std::make_shared<GELUModuleFactory>());
         repo.Register("SiLU", std::make_shared<SiLUModuleFactory>());
         repo.Register("Mish", std::make_shared<MishModuleFactory>());
+        repo.Register("Tanh", std::make_shared<TanhModuleFactory>());
         repo.Register("LeakyReLU", std::make_shared<LeakyReLUModuleFactory>());
 
         // 正規化・Pooling登録

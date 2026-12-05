@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:715df8679ad9724ca94f6c23c8bbcb972771934e date:2026-11-23 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:0d172128c78124186fcca7b8d3a407d76f8443b6 date:2026-12-02 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -48,7 +48,7 @@ Runner obtains the state for its next action from the Step result's `continue_st
 
 ReplayBuffer capacity is specified across all lanes. The current implementation uses `capacity_per_env = capacity / num_envs`, rounding down to `actual_capacity = capacity_per_env * num_envs`, with equal-length ring time series per lane. Generation-key radix and SumTree capacity use this `actual_capacity`.
 
-`ExperienceSamples` contains Observations, Actions, target returns, N-step next states, terminals, N-step lengths, IS weights, and Agent-specific info. Metadata `replay_item_keys` is CPU `int64`; `per_priority_sources` is CPU `int8`. Both remain on CPU after device transfer. Other Tensors are returned on the storage device by `DefaultReplayBuffer`, or the specified target device by `PrefetchingReplayBuffer`.
+`ExperienceSamples` contains Observations, Actions, target returns, N-step next states, terminals, N-step lengths, IS weights, and Agent-specific info. The metadata fields `replay_item_keys` and `replay_index` use CPU `int64`, and `per_priority_sources` uses CPU `int8`. All three remain on CPU after device transfer. Other Tensors are returned on the storage device by `DefaultReplayBuffer`, or the specified target device by `PrefetchingReplayBuffer`.
 
 `To`, `ForEachTensor`, and `ToString` use the same field list. Whether transferring to CPU or CUDA, `To` preserves undefined Tensors and leaves validation of required fields to the caller. `ForEachTensor` visits only defined Tensors. `ToString` also includes every window field and `sampled_rewards` / `sampled_window_rewards`, which are used to recompute returns with γ.
 
@@ -68,11 +68,13 @@ Prefetch retains the snapshot taken at sampling and finalizes returns with γ at
 
 Frame stacking is used in two places:
 
-- Actor-side `DictFrameStacker` stacks recent Observations per lane for action selection, refilling lanes receiving `episode_start` with their initial frame.
+- DefaultDQN's action-selection Forwarder uses `DictFrameStacker` to stack recent Frames per lane, refilling the history of lanes receiving `episode_start` with the current Frame.
 - ReplayBuffer stores Push-time `BatchState::episode_start` beside the Observation as the history start for each real slot. Truncation dummy slots are never history starts.
 - Sample extraction uses time `t` as the latest slot for `obs` and `t + actual_n_steps` for `next_obs`, scanning backward within the stack width. Frames before the first stored history start are padded by copying that start frame. If none is found, the entire stack width is used; `stack_count == 1` performs no scan. Terminals and N-step metadata readiness are not stack boundaries.
 
 History lost through ring overwrite is not an episode boundary and is not padded; `ValidIndexManager` excludes affected transitions from sampleable ranges. A true terminal's `next_obs` value remains outside the learning contract, but is reconstructed deterministically by the same history-start rule.
+
+DefaultDQN determines the number of frames and the keys from `frame_stack.*` directly under the Agent and passes them to ReplayBuffer and each Forwarder request. ReplayBuffer reports the specs of `obs` and `next_obs` through `GetSampleObsSpecs`. With one frame, it returns `[B, *frame_shape]` without the axis, and the length-1 axis of the target keys is added after Sample. With multiple frames, ReplayBuffer's stack axis is used. The next observations of TempoRL windows use the same shape. See [Forwarder and Perception](135_forwarder_and_perception.en.md#3-defaultdqn-observation-processing).
 
 ### 2.4 PER
 
@@ -90,6 +92,7 @@ Uniform samplers also expose known PER scalar keys, returning NaN when PER is di
 | `RainbowAgent` | Used by inner `dqn::Learner` |
 | `MuZeroAgent` | Not used; the prototype has its own `MuZeroReplayBuffer` |
 | `ImageClsAgent` | Not used; learns batches directly from Env/dataset |
+| `PPOAgent` | Stores on-policy experience in `LaneTimeTensorStore` and consumes it in a single update |
 
 Concrete Agents decide whether to use the shared interface. ReplayBuffer is not mandatory for all Learners.
 
@@ -215,11 +218,17 @@ If two or more components are combined with a window rule, construction rejects 
 
 Independently of n-step finalization, Push retains each transition's one-step reward, done/truncated flags, and `BatchActionInfo.info["decision"]`. decision is a bool vector over lanes; if omitted, every lane is treated as making a decision. Dummy slots after truncation store only terminal observations and cannot occur inside a window.
 
-`ReplayBufferConfig.window_rule` is the window rule supplied at construction. The sampler's own RNG uniformly selects a length k of at least 1 up to the maximum returned by the rule. `CreateDecisionWindowRule(J)` ends that maximum immediately before the next decision, at a done/truncated transition inclusive, or at J, and validates identical actions inside the interval. Extracted `ExperienceSamples.window` contains k, maximum length, discounted reward sum, ending condition, and the stacked observation k steps ahead. Tensor enumeration, CPU/CUDA transfers, and prefetch carry this field too.
+`ReplayBufferConfig.window_rule` is the window rule supplied at construction. The sampler's own RNG uniformly selects a length k of at least 1 up to the maximum returned by the rule. `CreateSampleWindowRule(SampleWindowRuleKind::DECISION, J)` ends that maximum immediately before the next decision, at a done/truncated transition inclusive, or at J, and validates identical actions inside the interval. Extracted `ExperienceSamples.window` contains k, maximum length, discounted reward sum, ending condition, and the stacked observation k steps ahead. Tensor enumeration, CPU/CUDA transfers, and prefetch carry this field too.
 
 With a window configured, the sampleable range has a future-side delay of `max(1, n_step, J)`. Sample, uniform sampling without replacement, sampling-history probes, and counts use the same range. The minimum capacity includes this delay. PER initial-priority completion and eviction statistics retain the existing n-step ready range. Without a rule, the window is empty and no additional randomness is consumed.
 
-Additional variable-window rules are constructed with `CreateActionChangeWindowRule(J)` (the continuous interval with the starting action) and `CreateEpisodeEndWindowRule(J)` (an interval ignoring both actions and decisions). The former stops immediately before a different-action slot; the latter does not stop at action changes. Both ignore decision flags, include a done/truncated transition before closing, and stop at J. A dummy inside the window is an error. Sampling candidate ranges, uniform selection of k, PER, and transfer contracts are shared across rules. See [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md) for boundary and shortened-Run checks.
+Additional variable-window rules are constructed with `CreateSampleWindowRule(SampleWindowRuleKind::ACTION_CHANGE, J)` (the continuous interval with the starting action) and `CreateSampleWindowRule(SampleWindowRuleKind::EPISODE_END, J)` (an interval ignoring both actions and decisions). The former stops immediately before a different-action slot; the latter does not stop at action changes. Both ignore decision flags, include a done/truncated transition before closing, and stop at J. A dummy inside the window is an error. Sampling candidate ranges, uniform selection of k, PER, and transfer contracts are shared across rules. See [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md) for boundary and shortened-Run checks.
+
+### 6.1.2 Discounted return to the episode end
+
+Set `ReplayBufferConfig::episode_discounted_return.enabled` to allocate the optional per-slot return and known flag. The defaults are disabled, reward `component = 0`, and `include_truncated = false`. Push uses the selected component's one-step rewards and discount from the terminating Push. Within the write lock it computes G backwards over surviving transitions in the same episode and lane. A true terminal takes precedence over truncation. A truncation alone writes returns only when requested. Overwriting a slot clears its return and flag.
+
+Sample info contains `episode_discounted_return` (float, zero while unknown) and `episode_discounted_return_known` (bool). Prefetch retains the values at sampling time. Sampling probabilities, keys, priority readiness, index ordering and locking are unchanged. Disabled storage omits both keys. Top episode memory computes both on admission, with all flags true. ReplaceLane requires disabled return storage because replacement supplies no discount.
 
 ### 6.2 One-Deep Prefetch and CUDA Transfer
 
@@ -272,7 +281,7 @@ Before any future starts, `Push` delegates synchronously to the inner buffer. Du
 |---|---|
 | Replay capacity | Requested total capacity across lanes, rounded down to a multiple of lane count |
 | `reward_component_count` / `needs_return_recompute` | Component count (default 1) and that many bool flags. Components whose flag is true have their returns rebuilt by `FinalizeReturns` with the γ at sampling/consumption time. A configuration whose length differs from the component count is an ERROR. If any flag is true, step-reward snapshots are retained |
-| `n_step` | Future horizon of target returns |
+| `n_step` | Future horizon of target returns. Must be at least 1. Values below 1 fail at ReplayBuffer construction |
 | Sampler type | Uniform or prioritized |
 | `per_alpha` | Strength of priority influence on sampling probability |
 | `per_initial_priority` | Initial priority of new transitions |
@@ -384,6 +393,14 @@ Current [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp)
 Preserve the public `ReplayBuffer` contract when changing it. Check same-seed sample sequences, PER metadata, CPU paths, and asynchronous paths when CUDA is available. Tests changing capacity and lane count must check `actual_capacity`, not just requested capacity. Add dedicated regression tests when changing background exception propagation or shutdown order rather than assuming existing coverage.
 
 The 384-case matrix uses `[.][integrity_assay]`, excluding it from the ordinary suite and `[replay_buffer]`. Run all cases as separate processes with `src/core/base/testdata/rfd0078/run_integrity_assay.py`, which records the fixed seed, completion marker, timeout, and exit code per case. See [testdata/rfd0078/README.md](../../src/core/base/testdata/rfd0078/README.md) for the procedure.
+
+### Episode transfer and mixed batches
+
+`CreateReplayBuffer()` returns an `EpisodeReplayBuffer`, which inherits from `ReplayBuffer` and `EpisodeLaneController`. Ordinary callers can use it as a `ReplayBuffer`. `CreateEpisodeCapturingReplayBuffer()` takes an `EpisodeReplayBuffer` and exports the latest completed episode from the same replay that received the push. `TopEpisodeMemory` takes its destination as an `EpisodeLaneController` and replaces a lane in the uniform replay. When a suffix lacks earlier frames, sampling skips the starts that cannot reconstruct a full stack. Sampling includes the last real transition. Truncation retains its pre-reset observation for bootstrapping. A true terminal carries no bootstrap value.
+
+`EpisodeCapturingReplayBuffer` ranks the retained suffix via `TopEpisodeMemory` before requesting a copy. `CreateMixedReplayBuffer` concatenates samples in component order, fills a shortage from the Push destination and records the source in `replay_index`. Priority updates return to their originating Replay through the opaque item key. The prefetch wrapper surrounds the mixed Replay. [Top episode memory](216_top_episode_memory.en.md)
+
+Each sampling path encodes the source in the returned key, including diagnostic draws from the primary replay. Before updating multiple PERs, the wrapper calls `ReplayPriorityController::TryValidatePriorityKeys()` on the destinations. It returns `true` after checking the keys, throws for invalid keys, and defaults to `false` for an implementation without preflight support. A previously valid generation that has been overwritten counts as stale at update time. If one destination lacks preflight support, the wrapper updates it first. If two or more lack support, it rejects the request before writing. Nested mixed replays check the underlying destinations and sum the applied and stale counts.
 
 ## 9. Related Documents
 

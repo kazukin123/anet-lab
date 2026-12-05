@@ -13,7 +13,7 @@ std::shared_ptr<anet::nn::Network> anet::test::MakeTestNetwork(
         auto structure = std::make_shared<nn::NetworkStruct>(
             std::vector<std::shared_ptr<nn::NetworkBlock>>{ std::move(block) });
         body_branches.push_back(std::make_shared<nn::NetworkBranch>(
-            branch.name, branch.bind_terms, branch.concat_dim, std::move(structure)));
+            branch.name, nn::ResolveNetworkBindTerms(branch.bind_terms, specs), branch.concat_dim, std::move(structure)));
     }
     auto body = std::make_shared<nn::NetworkBody>(
         std::move(body_branches), specs, std::vector<std::string>{}, config.output_keys);

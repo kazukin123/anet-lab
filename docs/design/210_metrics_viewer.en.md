@@ -1,4 +1,4 @@
-<!-- translated-from: 210_metrics_viewer.jp.md blob:f468bce7519636a35fb4b858171f50e94916e1d9 date:2026-11-23 progress:done -->
+<!-- translated-from: 210_metrics_viewer.jp.md blob:b1b60e7c094bef359a3303e5750015f23b2799fd date:2026-12-02 progress:done -->
 # Metrics Viewer
 
 > Primary perspective: concrete application (ingestion, cache DB, range queries, and browser rendering in processing order)
@@ -271,6 +271,8 @@ A one-second soft budget or a pending priority change, workspace switch, or shut
 | `MetricsService` | Handles LoadingThread lifecycle, metrics body/header validation, coordinator execution, snapshot lease acquisition, and HTTP error conversion |
 | `MetricsViewerController` | Exposes Run, metrics, priority, configuration, and range statistics REST APIs |
 | `RunConfigService` / `ConfigTextReader` | Pins the working set, opens each Run's config TXT, reads it with the framework's line rules, and returns per-Run results |
+| `ScalarStatsAccumulator` | Updates count, mean, sum of squared deviations, minimum, maximum, and last value in the same order for ingestion and range statistics |
+| `LodExtremeOrder` | Selects the earliest ordinal among equal extrema when writing LOD buckets and aggregating a display range |
 | `RangeStatsQuery` | Scans L0 ordinal ranges within the same read snapshot and computes range statistics |
 | `WorkspaceController` | Exposes workspace listing/switching APIs and converts malformed JSON to 400 `invalid_request` only within this controller |
 | `TagSetStore` | Owns startup validation, initial-file copying, the in-memory list, and serialized file updates |
@@ -1120,6 +1122,7 @@ Tag sets are covered by `TagSetStoreTest`, `TagSetApiIntegrationTest`, and `TagS
 |---|---|
 | Cache DB format and discard/rebuild | `MetricsCacheDatabaseIntegrationTest`, `MetricsCacheIntegrationTest` |
 | Ingestion (blocks, gzip, errors, quarantine) | `MetricsIngestorIntegrationTest` |
+| Encoding numerical arrays into Base64 chunks | `MetricTraceEncoderTest` |
 | LOD construction and projection | `MetricsLodIntegrationTest`, `LodPageCacheTest` |
 | Scheduling / workspace lifetime | `IngestSchedulerTest`, `LoadingThreadTest`, `WorkspaceManagerTest`, `WorkspaceSnapshotIntegrationTest` |
 | Query planning and snapshots | `MetricsQueryPlannerTest`, `MetricsRepositorySnapshotIntegrationTest`, `MetricsRepositoryStepRangeIntegrationTest`, `MetricsQueryConcurrencyTest` |

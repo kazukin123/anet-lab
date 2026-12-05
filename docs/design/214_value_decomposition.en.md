@@ -1,4 +1,4 @@
-<!-- translated-from: 214_value_decomposition.jp.md blob:ebf8872bdfddb41f9896d6085f38f4d13f2f7d22 date:2026-11-23 progress:done -->
+<!-- translated-from: 214_value_decomposition.jp.md blob:a534f0f4e337b69e51e57dde43f7e4ae199b413c date:2026-11-29 progress:done -->
 # Extrinsic and Intrinsic Value Decomposition
 
 > Main perspective: DefaultDQNAgent reward components, heads, action selection, learning, diagnostics, and persistence.
@@ -75,6 +75,8 @@ y_int = R_int + gamma_int^n (1 - done_int) sum(pi_combined * Q_int,target)
 With shared discounts, episodic masking, and combined bootstrap, `y_ext + β y_int` matches the target of a single Q trained on combined rewards. With TBO, this holds in real space before h.
 
 ### 3.3 Loss, priorities, and optimization
+
+Top episode memory applies its lower-bound term to the extrinsic head. Rows from this memory contribute zero intrinsic and skip loss, including with `feature_gradient=split`. [Top episode memory](216_top_episode_memory.en.md)
 
 The loss is `L_ext + loss_weight * L_int`; the PER error is `abs(delta_ext) + priority_lambda * abs(delta_int)`. Compute the existing TD, QR, or IQN loss and error separately for each head, then apply PER bounds once after summation. Huber thresholds, quantile κ, and TD error clipping are shared. The loss weight must be positive; the priority weight must be nonnegative.
 

@@ -13,6 +13,7 @@
 
 //static constexpr int kRowHeight = 24;   ///< 行の高さ（GridとHeatMapの同期用）
 static constexpr int kActionNameColWidth = 100;
+
 static constexpr int kActionNameColMinWidth = 50;
 static constexpr size_t kInitialValueChars = 6;  ///< 数値列を最初に合わせる文字数 ("-0.000")
 static constexpr bool kHistDefaultCheck = true;
@@ -21,9 +22,9 @@ static constexpr bool kLogScaleDefaultCheck = false;
 static constexpr bool kAutoRangeDefaultCheck = true;
 
 
-// ----------------------------------------------------------------------------
+// ======================================================
 // QValuePanel::Config
-// ----------------------------------------------------------------------------
+// ======================================================
 
 struct QValuePanel::Config : public anet::Config {
     int row_height = 24;
@@ -34,12 +35,17 @@ struct QValuePanel::Config : public anet::Config {
 
     Config(const anet::ConfigData& config_data) : anet::Config("QValuePanel")
     {
+        constexpr int kMinHistBins = 1;
         constexpr int kMinSmoothRadius = 1;
         ANET_READ_CONFIG(config_data, row_height);
         ANET_READ_CONFIG(config_data, hist_bins);
         ANET_READ_CONFIG(config_data, hist_range_k);
         ANET_READ_CONFIG(config_data, use_hist_smooth);
         ANET_READ_CONFIG(config_data, smooth_radius);
+        if (hist_bins < kMinHistBins) {
+            ANET_SYSTEM_ERROR(GetFullKey("hist_bins") << "=" << hist_bins
+                << " must be an integer >= " << kMinHistBins << ".");
+        }
         if (smooth_radius < kMinSmoothRadius) {
             ANET_SYSTEM_ERROR(GetConfigPrefix() << ".smooth_radius=" << smooth_radius
                 << " must be an integer >= " << kMinSmoothRadius << ".");
@@ -48,9 +54,9 @@ struct QValuePanel::Config : public anet::Config {
 };
 
 
-// ----------------------------------------------------------------------------
+// ======================================================
 // QValueHeatMapPanel
-// ----------------------------------------------------------------------------
+// ======================================================
 
 QValueHeatMapPanel::QValueHeatMapPanel(wxWindow* parent)
     : anet::rl::gui::Panel(parent, wxID_ANY)
@@ -130,9 +136,10 @@ void QValueHeatMapPanel::OnPaint(wxPaintEvent& event)
     }
 }
 
-// ----------------------------------------------------------------------------
+
+// ======================================================
 // QValuePanel Implementation
-// ----------------------------------------------------------------------------
+// ======================================================
 
 QValuePanel::QValuePanel(wxWindow* parent, const anet::ConfigData& config_data)
     : anet::rl::gui::Panel(parent, wxID_ANY)
@@ -424,6 +431,11 @@ void QValuePanel::ApplyData(QValueData data)
         });
     }
 }
+
+
+// ======================================================
+// ヒートマップの計算
+// ======================================================
 
 QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     const QValueHeatMapRequest& request, QValueHeatMapRangeState& range)
@@ -972,7 +984,7 @@ void QValuePanel::OnGridActionClick(wxGridEvent& event)
     if (action_handler_) {
         action_handler_(action);
     } else {
-        runner_->DoStep(action);
+        runner_->DoStep(anet::rl::MakeActionOptions{.forced_actions = anet::rl::ForcedActions::ByLane(0, action)});
     }
     grid_->ClearSelection();
 }

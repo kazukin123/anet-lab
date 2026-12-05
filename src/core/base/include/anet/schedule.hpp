@@ -17,9 +17,9 @@
 
 namespace anet {
 
-    // ============================================================
+    // ======================================================
     // ProfiledValue
-    // ============================================================
+    // ======================================================
 
     template<typename T>
     struct ProfiledValuePhaseConfig {
@@ -269,7 +269,6 @@ namespace anet {
     template<typename T>
     struct ConfigReader<ProfiledValueConfig<T>> {
         static constexpr bool kEnabled = true;
-
         static void Read(
             Config& owner,
             const ConfigData& config_data,
@@ -354,7 +353,6 @@ namespace anet {
     template<typename T>
     class ProfiledValue {
         static_assert(std::is_arithmetic_v<T>, "ProfiledValue<T> requires arithmetic type T.");
-
     public:
         explicit ProfiledValue(ProfiledValueConfig<T> config)
             : config_(std::move(config))
@@ -403,10 +401,9 @@ namespace anet {
                 static_cast<double>(config_.end)
                 + (static_cast<double>(config_.start) - static_cast<double>(config_.end)) * weight);
         }
-
     private:
         static constexpr double kPi = 3.14159265358979323846264338327950288;
-
+    private:
         static T Lerp(T start, T end, double t)
         {
             return static_cast<T>(
@@ -531,7 +528,7 @@ namespace anet {
             ANET_SYSTEM_ERROR("ProfiledValue: unknown type. " << config.full_keys.GetFullKey("type") << "=" << config.type);
             return T{};
         }
-
+    private:
         ProfiledValueConfig<T> config_;
         T value_{};
     };

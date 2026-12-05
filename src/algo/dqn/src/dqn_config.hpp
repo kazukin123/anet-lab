@@ -6,7 +6,6 @@
 namespace anet::rl::dqn {
 
         class Actor;
-        struct RuntimeVars;         ///< Agent内部変数
         class NetworkModel;              ///< NN
         class ActionPolicy;         ///< 行動選択アルゴリズム
         class Learner;              ///< 学習アルゴリズム
@@ -16,11 +15,21 @@ namespace anet::rl::dqn {
 
         std::string GetInitialProfiledValueKey(const anet::ProfiledValueConfig<float>& config);
 
+
+        // ======================================================
+        // NetworkModel の設定
+        // ======================================================
+
         struct NetworkModelConfig {
             anet::ProfiledValueConfig<float> soft_update_tau{ .value = 0.01f, .min_value = 0.0f, .max_value = 1.0f };
             int hard_update_interval = -1;
             ConfigFullKeyTable full_keys;
         };
+
+
+        // ======================================================
+        // 行動方策の設定
+        // ======================================================
 
         static constexpr int kActionPolicyType_EpsilonGreedy = 0;
         static constexpr int kActionPolicyType_UQE = 1;
@@ -61,10 +70,12 @@ namespace anet::rl::dqn {
                     .value = 0.5f, .start = 0.5f, .end = 0.5f, .min_value = 0.0f, .max_value = 1.0f };
                 bool use_tail_mean = true;
             } uqe;
+
             struct LadderConfig {
                 anet::ProfiledValueConfig<float> first;
                 anet::ProfiledValueConfig<float> last;
             };
+
             struct SpatialConfig {
                 bool enabled = false;
                 std::string scale = "log";
@@ -147,6 +158,11 @@ namespace anet::rl::dqn {
                 ANET_SYSTEM_ERROR("Invalid " << key << "=" << scale << " expected=log|linear");
         }
 
+
+        // ======================================================
+        // Actor の設定
+        // ======================================================
+
         struct DQNActorConfig {
             static constexpr char kActionBetaLearner[] = "learner";
             static constexpr char kActionBetaFixed[] = "fixed";
@@ -176,6 +192,11 @@ namespace anet::rl::dqn {
             ConfigFullKeyTable full_keys;
         };
 
+
+        // ======================================================
+        // Skip Network
+        // ======================================================
+
         enum class SkipNetworkMode { ActionOut, ActionIn };
 
         struct SkipConfig {
@@ -193,16 +214,41 @@ namespace anet::rl::dqn {
             ConfigFullKeyTable full_keys;
         };
 
-        struct StuckerConfig {
-            bool use_stacker = false;
-            int stack_count = 4;
-			std::vector<std::string> stack_keys; // obs内のどのキーをスタックするか。空なら全てスタック
+
+        // ======================================================
+        // 入力フレームの構築
+        // ======================================================
+
+        struct ReplayFrameStack {
+            int count = 1;
+            std::vector<std::string> keys; ///< 空の一覧は全キーを重ねる。
         };
+
+        struct FrameStackConfig {
+            static constexpr char kAllKeys[] = "all";
+            static constexpr char kListedKeys[] = "listed";
+
+            int count = 1;
+            struct {
+                std::string mode = kAllKeys;
+                struct {
+                    std::vector<std::string> names;
+                } listed;
+            } keys;
+        };
+
+        inline constexpr char kPerceptionStartKey[] = "episode_start";
+
+
+        // ======================================================
+        // Munchausen
+        // ======================================================
 
         struct MunchausenValues {
             static constexpr char kLogPolicyTarget[] = "target";
             static constexpr char kLogPolicyOnline[] = "online";
             static constexpr char kLogPolicyOnlineReuse[] = "online_reuse";
+
             bool enabled = false;
             std::string log_policy_mode = kLogPolicyTarget; ///< Learner専用。Actorのヒント生成では参照しない。
             float alpha = 0.9f;
@@ -224,6 +270,11 @@ namespace anet::rl::dqn {
             }
         };
 
+
+        // ======================================================
+        // Learner の設定
+        // ======================================================
+
         /// Agent prefixを含めず、選択項目を識別するNN実行設定キーを作る。
         inline std::string MakeNetworkForwardConfigKey(const std::string& key)
         {
@@ -240,6 +291,22 @@ namespace anet::rl::dqn {
             static constexpr const char* kFeatureGradientStop = "stop";
             static constexpr const char* kFeatureGradientMerge = "merge";
             static constexpr const char* kFeatureGradientSplit = "split";
+
+            static constexpr char kTopEpisodeNone[] = "none";
+            static constexpr char kTopEpisodePlain[] = "plain";
+            static constexpr char kTopEpisodeSail[] = "sail";
+            static constexpr char kTopEpisodeExclude[] = "exclude";
+            static constexpr char kTopEpisodeTerminal[] = "terminal";
+            static constexpr char kTopEpisodeNewer[] = "newer";
+            static constexpr char kTopEpisodeShorter[] = "shorter";
+            static constexpr char kTopEpisodeFreshShorter[] = "fresh_shorter";
+            static constexpr char kSailAdvantageOnly[] = "advantage_only";
+            static constexpr char kSailZero[] = "zero";
+
+            void ValidateTrainingValues() const;
+            void ValidateTopEpisodeLearning(int stack_count, int skip_limit) const;
+            const anet::ProfiledValueConfig<float>& GetIntrinsicGammaConfig() const;
+
             struct {
                 bool decomposed = false; ///< Agent が価値の構成から解決する。
                 std::string discount_mode = kDiscountShared;
@@ -251,6 +318,7 @@ namespace anet::rl::dqn {
                 std::string extrinsic_bootstrap_mode = kBootstrapCombined;
                 std::string feature_gradient = kFeatureGradientMerge;
             } intrinsic;
+
             static constexpr const char* kSampleWeightUniform = "uniform";
             static constexpr const char* kSampleWeightKmax = "kmax";
             static constexpr const char* kTargetWindowDecision = "decision";
@@ -264,9 +332,11 @@ namespace anet::rl::dqn {
                 float loss_weight = 1.0f;
                 float priority_lambda = 0.0f;
             } skip;
+
             struct ForwardSelection {
                 std::string nn_forward_key;
             };
+
             ForwardSelection current;
             ForwardSelection target;
             bool enabled = true;         ///< falseで学習を完全停止する(評価専用Run)。ReplayBuffer構築も勾配更新も行わない
@@ -284,6 +354,44 @@ namespace anet::rl::dqn {
             bool use_td_clip = true;
             float td_clip_value = 4.0f;
 
+            struct {
+                bool enabled = false;
+                struct {
+                    std::string mode = kTopEpisodePlain;
+                    struct {
+                        ProfiledValueConfig<float> alpha{.value = 0.9f, .min_value = 0.0f};
+                        float clip_min = 0.0f;
+                        float clip_max = 1.0f;
+                    } sail;
+                } td;
+                int episodes = 16;
+                int max_episode_length = 4096;
+                std::string truncation_mode = kTopEpisodeExclude;
+                struct {
+                    std::string mode = kTopEpisodeNewer;
+                    struct {
+                        int64_t lifetime_steps = 8'000'000;
+                    } fresh_shorter;
+                } tie;
+                ProfiledValueConfig<int> batch_size{.value = 32, .min_value = 0};
+                struct {
+                    bool enabled = false;
+                    ProfiledValueConfig<float> loss_weight{.value = 1.0f, .min_value = 0.0f};
+                } lower_bound;
+                struct {
+                    bool enabled = false;
+                    float width = 0.1f;
+                    ProfiledValueConfig<float> loss_weight{.value = 1.0f, .min_value = 0.0f};
+                } margin;
+            } top_episode;
+            struct {
+                bool enabled = false;
+                ProfiledValueConfig<float> alpha{.value = 0.9f, .min_value = 0.0f};
+                float clip_min = -1.0f;
+                float clip_max = 1.0f;
+                std::string unknown_return_mode = kSailAdvantageOnly;
+                std::string truncation_mode = kTopEpisodeExclude;
+            } sail;
             int replay_capacity = 10000;
             int replay_batch_size = 128;
             int update_warmup_steps = 1000;

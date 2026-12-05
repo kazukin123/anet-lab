@@ -64,24 +64,25 @@ namespace anet::rl::env {
     class GridMazeEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder {
     public:
         enum class Cell { Empty = 0, Wall = 1, Hole = 2, Goal = 3 };
-
+    public:
         GridMazeEnv(
             const GridMazeEnvConfig& config,
             const torch::Device& device,
             const std::string& name,
             const std::optional<anet::seed_t> seed = std::nullopt,
             anet::rl::RunMode run_mode = anet::rl::RunMode::Train);
-
         anet::rl::EnvSpec GetSpec() const override;
+    public:
         std::shared_ptr<const anet::rl::SingleResetResult> Reset() override;
         std::shared_ptr<const anet::rl::SingleStepResult> Step(int64_t action) override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
     private:
         void GenerateGridMap();
         bool HasReachableGoal() const;
+    private:
         std::vector<float> GetObservation() const;
         anet::rl::AuxData MakeAuxData() const;
     private:
@@ -103,6 +104,7 @@ namespace anet::rl::env {
     class GridMazeEnvFactory : public anet::rl::SingleDiscreteEnvFactory {
     public:
         GridMazeEnvFactory() = default;
+
         void ValidateConfig(const anet::ConfigData& data, anet::rl::RunMode, const std::string& prefix) const override
         {
             (void)GridMazeEnvConfig(data, prefix);

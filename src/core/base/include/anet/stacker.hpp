@@ -11,9 +11,10 @@
 namespace anet::rl {
 
 
-    // ----------------------------------------------------------------------
+    // ======================================================
     // FrameStacker Interface
-    // ----------------------------------------------------------------------
+    // ======================================================
+
     class FrameStacker {
     public:
         virtual anet::TensorDict Stack(const anet::TensorDict& data, const torch::Tensor& resets) = 0;
@@ -22,13 +23,13 @@ namespace anet::rl {
     };
 
 
-    // ----------------------------------------------------------------------
+    // ======================================================
     // DictFrameStacker
-    // ----------------------------------------------------------------------
+    // ======================================================
+
     class DictFrameStacker final : public FrameStacker {
     public:
         DictFrameStacker(int stack_count, int num_envs, torch::Device device, std::optional<std::vector<std::string>> stack_keys = std::nullopt);
-
         anet::TensorDict Stack(const anet::TensorDict& data, const torch::Tensor& resets) override;
         void Reset() override;
     private:

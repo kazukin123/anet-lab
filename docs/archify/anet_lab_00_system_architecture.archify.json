@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "0f4fd0f9718bddfd0e8f0ea5a9248920b0da209b"
+      "revision": "1016c6b424cfa7a48ad700a2402bd8f6b324a9b2"
     }
   },
   "components": [
@@ -27,7 +27,7 @@
       "sources": [
         {
           "path": "src/apps/runner/src/RunnerApp.cpp",
-          "line": 283,
+          "line": 296,
           "label": "RunnerApp::OnInit"
         },
         {
@@ -58,12 +58,12 @@
       "sources": [
         {
           "path": "src/core/base/src/app_util.cpp",
-          "line": 531,
+          "line": 540,
           "label": "CreateWorkspaceConfigManager"
         },
         {
           "path": "src/core/base/include/anet/config.hpp",
-          "line": 369,
+          "line": 409,
           "label": "ConfigManager"
         },
         {
@@ -89,12 +89,11 @@
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 936,
           "label": "RunManager::RunManager"
         },
         {
           "path": "src/core/base/include/anet/trainer.hpp",
-          "line": 253,
+          "line": 264,
           "label": "class RunManager"
         }
       ]
@@ -116,13 +115,13 @@
       "sources": [
         {
           "path": "src/algo/dqn/src/dqn_network_model.hpp",
-          "line": 33,
+          "line": 42,
           "label": "dqn::NetworkModel"
         },
         {
           "path": "src/core/base/include/anet/nn.hpp",
-          "line": 397,
-          "label": "NetworkBuilder"
+          "line": 204,
+          "label": "Network（Forwarder を実装）"
         },
         {
           "path": "CMakeLists.txt",
@@ -148,12 +147,12 @@
       "sources": [
         {
           "path": "src/core/base/include/anet/rl.hpp",
-          "line": 1187,
+          "line": 1269,
           "label": "class Notifier"
         },
         {
           "path": "src/core/base/src/observers.cpp",
-          "line": 620,
+          "line": 667,
           "label": "EpisodeEvalObserver::OnLearn"
         }
       ]
@@ -175,17 +174,17 @@
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 531,
+          "line": 513,
           "label": "SerialTrainRunner::DoStep"
         },
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 672,
+          "line": 656,
           "label": "PipelineTrainRunner::DoStep"
         },
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 1317,
+          "line": 1298,
           "label": "RunnerThread::ProcessStep"
         }
       ]
@@ -194,7 +193,7 @@
       "id": "agent",
       "type": "backend",
       "label": "Agent",
-      "sublabel": "Actor と Learner を作る",
+      "sublabel": "Actor・Learner・Perception",
       "tag": "anet-algo-dqn ほか",
       "pos": [
         1120,
@@ -206,19 +205,17 @@
       ],
       "sources": [
         {
-          "path": "src/algo/dqn/src/dqn.cpp",
-          "line": 7,
-          "label": "InitDqn"
+          "path": "src/core/base/include/anet/agent.hpp",
+          "label": "Agent の公開インターフェイス"
         },
         {
-          "path": "src/algo/dqn/src/dqn_actor.cpp",
-          "line": 1523,
-          "label": "dqn::Actor::MakeAction"
+          "path": "src/algo/ppo/src/ppo.cpp",
+          "line": 6,
+          "label": "PPO の登録"
         },
         {
           "path": "src/algo/dqn/src/default_dqn_agent.cpp",
-          "line": 1107,
-          "label": "DefaultDQNAgent::UpdateFromBatch"
+          "label": "DefaultDQN の実装"
         }
       ]
     },
@@ -239,12 +236,12 @@
       "sources": [
         {
           "path": "src/core/base/include/anet/metrics_logger.hpp",
-          "line": 182,
+          "line": 195,
           "label": "class MetricsLogger"
         },
         {
           "path": "src/core/base/src/metrics_logger.cpp",
-          "line": 199,
+          "line": 211,
           "label": "JsonlBackend::Open"
         }
       ]
@@ -266,12 +263,12 @@
       "sources": [
         {
           "path": "src/core/base/include/anet/env.hpp",
-          "line": 364,
+          "line": 402,
           "label": "BatchEnvBuilder"
         },
         {
           "path": "src/core/base/src/env.cpp",
-          "line": 892,
+          "line": 891,
           "label": "ThreadPoolDiscreteEnv::Step"
         },
         {
@@ -297,14 +294,13 @@
       ],
       "sources": [
         {
-          "path": "src/core/base/include/anet/replay_buffer.hpp",
-          "line": 94,
-          "label": "CreateReplayBuffer"
+          "path": "src/algo/dqn/src/dqn_learner.cpp",
+          "line": 1149,
+          "label": "抽選元の構築"
         },
         {
-          "path": "src/algo/dqn/src/dqn_learner.cpp",
-          "line": 898,
-          "label": "Learner::SetupReplayBuffer"
+          "path": "src/core/base/src/replay_buffer_impl.cpp",
+          "label": "MixedReplayBuffer の抽選と優先度更新"
         }
       ]
     },
@@ -325,12 +321,12 @@
       "sources": [
         {
           "path": "src/core/base/src/app_util.cpp",
-          "line": 207,
+          "line": 211,
           "label": "GetDataRootDir"
         },
         {
           "path": "src/core/base/src/metrics_logger.cpp",
-          "line": 699,
+          "line": 752,
           "label": "config/<tag>.txt"
         }
       ]
@@ -487,15 +483,15 @@
       "title": "起動と構築",
       "items": [
         "OnInit が workspace を解決し、共通 _main.txt に workspace config と key=value を重ねる",
-        "Env と Agent の系統は Init 関数で登録し、RunManager は背景 thread で組み立てる。設定の誤りは完全キーで止める"
+        "起動時に DQN・MuZero・PPO などを登録し、背景スレッドで RunManager を構築する。"
       ]
     },
     {
       "dot": "violet",
-      "title": "thread と device の境界",
+      "title": "thread・device・観測の加工",
       "items": [
-        "TrainThread が行動・Step・学習・通知を順に呼ぶ。Pipeline では学習だけ LearnThread へ移る",
-        "Notifier は通知中の Attach・Detach を許す。Env と ReplayBuffer は CPU、Actor と Learner が device へ移す"
+        "TrainThread が行動・Step・学習・通知を順に呼ぶ。Pipeline では学習だけ LearnThread へ移る。Env と ReplayBuffer は CPU",
+        "観測の加工は設定の並び 1 つで定め、DefaultDQN が用途ごとの Forwarder を作って Frame から Perception を得る"
       ]
     },
     {

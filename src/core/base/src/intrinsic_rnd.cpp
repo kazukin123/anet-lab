@@ -1,4 +1,6 @@
 #include "intrinsic_rnd.hpp"
+#include <array>
+#include <span>
 #include <sstream>
 #include <cmath>
 #include <limits>
@@ -71,8 +73,10 @@ public:
     bool HasData() const override { return cumulative_.GetCount() > 0; }
     float Mean() const override { return cumulative_.GetMean().item<float>(); }
     float Std() const override { return cumulative_.GetStd().item<float>(); }
+public:
     int64_t Save(anet::OutputArchive& archive) const override { return cumulative_.Save(archive); }
     int64_t Load(anet::InputArchive& archive) override { return cumulative_.Load(archive); }
+public:
     std::unique_ptr<RndErrorStatistics> Clone() const override;
 private:
     RunningMeanStd cumulative_{{}, 0.0};
@@ -87,8 +91,10 @@ public:
     bool HasData() const override { return weight_ > 0.0; }
     float Mean() const override { return static_cast<float>(mean_); }
     float Std() const override { return static_cast<float>(weight_ > 0.0 ? std::sqrt(m2_ / weight_) : 0.0); }
+public:
     int64_t Save(anet::OutputArchive& archive) const override;
     int64_t Load(anet::InputArchive& archive) override;
+public:
     std::unique_ptr<RndErrorStatistics> Clone() const override { return std::make_unique<EmaErrorStatistics>(*this); }
 private:
     const double decay_;
@@ -168,13 +174,25 @@ static torch::Tensor NormalizeFeedbackField(const torch::Tensor& value, const to
 // 方式が選ぶ正規化の配置と統計の状態を、実行中の estimator から分離する。
 class RndNoveltyEstimator::RndStatistics {
 public:
+    struct WarmupPhase {
+        const char* key;
+        int64_t steps;
+    };
+public:
     RndStatistics(const torch::Device& observation_device, const std::vector<std::string>& byte_keys,
-        int64_t warmup_steps)
-        : observation_device_(observation_device), byte_keys_(byte_keys), warmup_steps_(warmup_steps) {}
+        int64_t predictor_warmup, std::pair<bool, float> clipping, std::optional<WarmupPhase> error_warmup = std::nullopt)
+        : observation_device_(observation_device), byte_keys_(byte_keys), clipping_(clipping),
+          warmup_phases_{{{.key = "predictor.warmup_steps", .steps = predictor_warmup}, error_warmup.value_or(WarmupPhase{})}},
+          warmup_phase_count_(error_warmup ? 2 : 1) {}
+    static std::unique_ptr<RndStatistics> Create(const RndNoveltyEstimatorConfig& config,
+        const anet::TensorSpecMap& observation_spec, const torch::Device& device,
+        const std::vector<std::string>& byte_keys);
     virtual ~RndStatistics() = default;
 public:
     const torch::Device& GetObservationDevice() const { return observation_device_; }
-    bool IsWarmingUp(int64_t count) const { return count < warmup_steps_; }
+    std::pair<bool, float> GetMultiplierClipping() const { return clipping_; }
+    std::span<const WarmupPhase> GetWarmupPhases() const { return {warmup_phases_.data(), warmup_phase_count_}; }
+    virtual bool SuppressesBonus(int64_t) const { return false; }
     anet::TensorDict NormalizeObservations(anet::TensorDict observations) const
     {
         // 呼び出し元で選択済みの device へ転送したあと、連続 byte だけを変換する。
@@ -186,15 +204,30 @@ public:
     virtual ScoreResult Estimate(anet::TensorDict observations, int64_t score_count,
         const ScoreFunction& forward, std::map<std::string, float>& diagnostics) = 0;
     virtual torch::Tensor StandardizeWithoutUpdate(const torch::Tensor& errors) const = 0;
+    virtual bool AreMultipliersActive(int64_t count) const { return count >= GetPredictorWarmupSteps(); }
+    virtual torch::Tensor MakeMultipliers(const torch::Tensor& errors, int64_t count,
+        const torch::Tensor& standardized) const
+    {
+        const auto ones = torch::ones_like(errors);
+        if (!AreMultipliersActive(count)) return ones;
+        return BlendMultipliers(standardized, ones);
+    }
     virtual void RestoreDiagnostics(std::map<std::string, float>& diagnostics) const = 0;
     virtual const char* GetCheckpointFormat() const = 0;
+public:
     virtual int64_t Save(anet::OutputArchive& archive) const = 0;
     virtual int64_t Load(anet::InputArchive& archive) = 0;
+public:
     virtual std::unique_ptr<RndStatistics> Clone() const = 0;
     virtual void ValidateScoreCount(int64_t) const {}
 protected:
     virtual anet::TensorDict Normalize(const anet::TensorDict& observations) const = 0;
-    int64_t GetWarmupSteps() const { return warmup_steps_; }
+    int64_t GetPredictorWarmupSteps() const { return warmup_phases_[0].steps; }
+    int64_t GetErrorWarmupSteps() const { return warmup_phases_[1].steps; }
+    static torch::Tensor BlendMultipliers(const torch::Tensor& standardized, const torch::Tensor& ones)
+    {
+        return torch::where(torch::isnan(standardized), ones, 1.0f + standardized);
+    }
     void ConvertBytes(anet::TensorDict& observations) const
     {
         for (const auto& key : byte_keys_)
@@ -203,17 +236,22 @@ protected:
 private:
     const torch::Device observation_device_;
     const std::vector<std::string> byte_keys_;
-    const int64_t warmup_steps_;
+    const std::pair<bool, float> clipping_;
+    const std::array<WarmupPhase, 2> warmup_phases_;
+    const size_t warmup_phase_count_;
 };
 
 class RndNoveltyEstimator::WhitenStatistics final : public RndStatistics {
 public:
     WhitenStatistics(const RndNoveltyEstimatorConfig& config, const anet::TensorSpecMap& observation_spec,
         const torch::Device& device, const std::vector<std::string>& byte_keys)
-        : RndStatistics(device, byte_keys, config.UsesRawError()
-              ? config.error_norm.none.warmup_steps : config.error_norm.standardize.warmup_steps),
+        : RndStatistics(device, byte_keys, config.predictor.warmup_steps,
+              config.UsesRawError() ? std::pair{config.error_norm.none.use_clipping, config.error_norm.none.multiplier_max}
+                  : std::pair{config.error_norm.standardize.use_clipping, config.error_norm.standardize.multiplier_max},
+              config.UsesRawError() ? WarmupPhase{.key = "error_norm.none.warmup_steps", .steps = config.error_norm.none.warmup_steps}
+                  : WarmupPhase{.key = "error_norm.standardize.warmup_steps", .steps = config.error_norm.standardize.warmup_steps}),
           normalizer_config_(config.statistics.whiten.obs_norm), use_centering_(config.error_norm.standardize.use_centering),
-          predictor_warmup_steps_(config.predictor.warmup_steps), use_raw_error_(config.UsesRawError()),
+          use_raw_error_(config.UsesRawError()),
           checkpoint_format_(!use_raw_error_ && config.error_norm.standardize.average_mode == kErrorAverageEma
               ? kEmaCheckpointFormat : kCheckpointFormat),
           error_stats_(checkpoint_format_ == kEmaCheckpointFormat
@@ -235,10 +273,28 @@ public:
     torch::Tensor StandardizeWithoutUpdate(const torch::Tensor& errors) const override
     {
         if (use_raw_error_) return errors.clone();
-        auto result = torch::full_like(errors, std::numeric_limits<float>::quiet_NaN());
-        if (error_stats_->HasData() && error_stats_->Std() > 0.0f)
-            result = (errors - (use_centering_ ? error_stats_->Mean() : 0.0f)) / error_stats_->Std();
-        return result;
+        const auto standardized = StandardizeErrors(errors);
+        return standardized.defined() ? standardized
+            : torch::full_like(errors, std::numeric_limits<float>::quiet_NaN());
+    }
+    bool AreMultipliersActive(int64_t count) const override
+    {
+        return RndStatistics::AreMultipliersActive(count) && (use_raw_error_ || count >= GetErrorWarmupSteps());
+    }
+    bool SuppressesBonus(int64_t count) const override
+    {
+        return use_raw_error_ && count < GetErrorWarmupSteps();
+    }
+    torch::Tensor MakeMultipliers(const torch::Tensor& errors, int64_t count,
+        const torch::Tensor& standardized) const override
+    {
+        if (standardized.defined()) return RndStatistics::MakeMultipliers(errors, count, standardized);
+        if (AreMultipliersActive(count)) {
+            if (use_raw_error_) return 1.0f + errors;
+            const auto normalized = StandardizeErrors(errors);
+            if (normalized.defined()) return 1.0f + normalized;
+        }
+        return torch::ones_like(errors, torch::TensorOptions().dtype(torch::kFloat32));
     }
     void RestoreDiagnostics(std::map<std::string, float>& diagnostics) const override
     {
@@ -248,6 +304,7 @@ public:
         }
     }
     const char* GetCheckpointFormat() const override { return checkpoint_format_.c_str(); }
+public:
     int64_t Save(anet::OutputArchive& archive) const override
     {
         auto bytes = normalizer_->Save(archive);
@@ -260,6 +317,7 @@ public:
         bytes += error_stats_->Load(archive);
         return bytes;
     }
+public:
     std::unique_ptr<RndStatistics> Clone() const override
     {
         return std::unique_ptr<RndStatistics>(new WhitenStatistics(*this));
@@ -267,8 +325,7 @@ public:
 private:
     explicit WhitenStatistics(const WhitenStatistics& source)
         : RndStatistics(source), normalizer_config_(source.normalizer_config_), state_spec_(source.state_spec_),
-          use_centering_(source.use_centering_), predictor_warmup_steps_(source.predictor_warmup_steps_),
-          use_raw_error_(source.use_raw_error_),
+          use_centering_(source.use_centering_), use_raw_error_(source.use_raw_error_),
           checkpoint_format_(source.checkpoint_format_),
           normalizer_(anet::rl::ObservationNormalizerFactory(normalizer_config_).CreateObservationNormalizer(state_spec_)),
           error_stats_(source.error_stats_->Clone())
@@ -294,23 +351,22 @@ private:
         ANET_PROFILE_SCOPE_END_NAMED(normalize);
         return forward(normalized);
     }
+    torch::Tensor StandardizeErrors(const torch::Tensor& errors) const
+    {
+        if (!error_stats_->HasData()) return {};
+        const auto std = error_stats_->Std();
+        if (!(std > 0.0f)) return {};
+        return (errors - (use_centering_ ? error_stats_->Mean() : 0.0f)) / std;
+    }
+
     torch::Tensor UpdateStatistics(const anet::TensorDict& observations, const torch::Tensor& errors,
         int64_t score_count, std::map<std::string, float>& diagnostics)
     {
         ANET_PROFILE_SCOPE_FULL(statistics, kEstimateStatisticsProfile);
         // predictor の待ちが明けたら、生の誤差か、直前までの統計で倍率を決める。
-        auto alpha = torch::ones_like(errors, torch::TensorOptions().dtype(torch::kFloat32));
-        if (score_count >= predictor_warmup_steps_) {
-            if (use_raw_error_) {
-                alpha = 1.0f + errors;
-            } else if (!IsWarmingUp(score_count) && error_stats_->HasData()) {
-                const auto std = error_stats_->Std();
-                if (std > 0.0f)
-                    alpha = 1.0f + (errors - (use_centering_ ? error_stats_->Mean() : 0.0f)) / std;
-            }
-        }
+        auto alpha = MakeMultipliers(errors, score_count, {});
         // 誤差の集計を始める時機は predictor の待ちと独立に決める。
-        if (!IsWarmingUp(score_count)) error_stats_->Update(errors);
+        if (score_count >= GetErrorWarmupSteps()) error_stats_->Update(errors);
         // 誤差の統計を進めたあと、正規化せずに観測統計だけを更新する。
         ANET_PROFILE_SCOPE_FULL(observation_statistics, "RndNoveltyEstimator::Estimate.observation_statistics");
         normalizer_->UpdateStats(observations);
@@ -321,7 +377,6 @@ private:
     const ObservationNormalizerConfig normalizer_config_;
     anet::rl::StateSpec state_spec_;
     const bool use_centering_;
-    const int64_t predictor_warmup_steps_;
     const bool use_raw_error_;
     const std::string checkpoint_format_;
     std::shared_ptr<ObservationNormalizer> normalizer_;
@@ -347,7 +402,7 @@ public:
         result.alpha = torch::ones_like(result.errors, torch::TensorOptions().dtype(torch::kFloat32));
         result.alpha += UpdateErrors(result.errors, first_count);
         const auto counts = torch::arange(result.errors.size(0), torch::kInt64) + score_count;
-        result.alpha.masked_fill_(~valid_lanes | (counts < GetWarmupSteps()), 1.0f);
+        result.alpha.masked_fill_(~valid_lanes | (counts < GetPredictorWarmupSteps()), 1.0f);
         RestoreDiagnostics(diagnostics);
         return result;
     }
@@ -360,8 +415,10 @@ public:
         }
     }
     const char* GetCheckpointFormat() const override { return kCheckpointFormat; }
+public:
     int64_t Save(anet::OutputArchive& archive) const override;
     int64_t Load(anet::InputArchive& archive) override;
+public:
     std::unique_ptr<RndStatistics> Clone() const override
     {
         return std::unique_ptr<RndStatistics>(new VarianceFeedbackStatistics(*this));
@@ -382,7 +439,9 @@ private:
             obs_v_.emplace(key, source.obs_v_.at(key).clone());
         }
     }
+
     anet::TensorDict Normalize(const anet::TensorDict& observations) const override;
+
     std::pair<anet::TensorDict, torch::Tensor> NormalizeAndUpdate(const anet::TensorDict& observations, float clip_range);
     torch::Tensor UpdateErrors(const torch::Tensor& errors, int64_t first_count);
     torch::Tensor ErrorsWithoutUpdate(const torch::Tensor& errors) const;
@@ -398,7 +457,8 @@ private:
 RndNoveltyEstimator::VarianceFeedbackStatistics::VarianceFeedbackStatistics(
     const RndNoveltyEstimatorConfig& config, const anet::TensorSpecMap& observation_spec,
     const std::vector<std::string>& byte_keys)
-    : RndStatistics(torch::kCPU, byte_keys, config.predictor.warmup_steps),
+    : RndStatistics(torch::kCPU, byte_keys, config.predictor.warmup_steps,
+          {config.statistics.variance_feedback.use_clipping, config.statistics.variance_feedback.multiplier_max}),
       clip_range_(config.statistics.variance_feedback.obs_norm.clip_range)
 {
     // 連続観測と同じ形の平均0・分散1をCPU doubleで保持する。
@@ -654,6 +714,15 @@ RndNoveltyEstimatorConfig::RndNoveltyEstimatorConfig(
             ANET_SYSTEM_ERROR("Invalid " << prefix << "." << role << ".net: no Body outputs; expected configured Network body.");
 }
 
+std::unique_ptr<RndNoveltyEstimator::RndStatistics> RndNoveltyEstimator::RndStatistics::Create(
+    const RndNoveltyEstimatorConfig& config, const anet::TensorSpecMap& observation_spec,
+    const torch::Device& device, const std::vector<std::string>& byte_keys)
+{
+    if (config.statistics.mode == kStatisticsWhiten)
+        return std::make_unique<WhitenStatistics>(config, observation_spec, device, byte_keys);
+    return std::make_unique<VarianceFeedbackStatistics>(config, observation_spec, byte_keys);
+}
+
 RndNoveltyEstimator::~RndNoveltyEstimator() = default;
 
 RndNoveltyEstimator::RndNoveltyEstimator(const RndNoveltyEstimatorConfig& config,
@@ -685,11 +754,7 @@ RndNoveltyEstimator::RndNoveltyEstimator(const RndNoveltyEstimatorConfig& config
     for (auto& parameter : target_->parameters()) parameter.requires_grad_(false);
     optimizer_ = std::make_unique<torch::optim::AdamW>(predictor_->parameters(),
         torch::optim::AdamWOptions(config.learning_rate).weight_decay(config.weight_decay).eps(config.adam_eps));
-    // 実行時の方式分岐は置かず、状態を所有する型をここで一度だけ選ぶ。
-    if (config.statistics.mode == kStatisticsWhiten)
-        statistics_ = std::make_unique<WhitenStatistics>(config, normalized_spec, device, byte_observation_keys);
-    else
-        statistics_ = std::make_unique<VarianceFeedbackStatistics>(config, normalized_spec, byte_observation_keys);
+    statistics_ = RndStatistics::Create(config, normalized_spec, device, byte_observation_keys);
     diagnostics_ = LifelongNoveltyEstimatorFactory::InitialDiagnostics();
 }
 
@@ -783,14 +848,11 @@ torch::Tensor RndNoveltyEstimator::Estimate(const anet::TensorDict& observations
     const auto& errors = result.errors;
     const auto& target_features = result.target_features;
     // 採点した倍率を選択中の方式で制限し、件数が越えた待ちの境界を知らせる。
-    const auto [use_clipping, multiplier_max] = GetMultiplierClipping();
+    const auto [use_clipping, multiplier_max] = statistics_->GetMultiplierClipping();
     if (use_clipping) alpha = alpha.clamp(1.0f, multiplier_max);
     score_count_ += observations.Size(0);
-    LogWarmup("predictor.warmup_steps", config_.predictor.warmup_steps, previous_count);
-    if (config_.UsesRawError())
-        LogWarmup("error_norm.none.warmup_steps", config_.error_norm.none.warmup_steps, previous_count);
-    else if (config_.statistics.mode == kStatisticsWhiten)
-        LogWarmup("error_norm.standardize.warmup_steps", config_.error_norm.standardize.warmup_steps, previous_count);
+    for (const auto& phase : statistics_->GetWarmupPhases())
+        LogWarmup(phase.key, phase.steps, previous_count);
     // target の出力の統計と診断値の読み出しも、区間を分けて測る。
     ANET_PROFILE_SCOPE(target_feature_statistics);
     target_feature_stats_.Update(target_features);
@@ -821,11 +883,8 @@ LifelongNoveltyEstimateResult RndNoveltyEstimator::EstimateWithoutUpdate(const a
     // 未成立は NaN として公開し、学習が加える倍率だけは同じ条件で1にする。
     const auto invalid = ~torch::isfinite(errors);
     standardized.masked_fill_(invalid, nan);
-    auto multipliers = torch::ones_like(errors);
-    if (score_count_ >= config_.predictor.warmup_steps
-        && (config_.UsesRawError() || !statistics_->IsWarmingUp(score_count_)))
-        multipliers = torch::where(torch::isnan(standardized), multipliers, 1.0f + standardized);
-    const auto [use_clipping, multiplier_max] = GetMultiplierClipping();
+    auto multipliers = statistics_->MakeMultipliers(errors, score_count_, standardized);
+    const auto [use_clipping, multiplier_max] = statistics_->GetMultiplierClipping();
     if (use_clipping) multipliers.clamp_(1.0f, multiplier_max);
     const auto diagnostic_errors = errors.masked_fill(invalid, nan);
     if (invalid.any().item<bool>()) {
@@ -838,23 +897,9 @@ LifelongNoveltyEstimateResult RndNoveltyEstimator::EstimateWithoutUpdate(const a
         .diagnostics = {{kError, diagnostic_errors}, {kNormalizedError, standardized}}};
 }
 
-std::pair<bool, float> RndNoveltyEstimator::GetMultiplierClipping() const
-{
-    if (config_.statistics.mode == kStatisticsVarianceFeedback) {
-        const auto& config = config_.statistics.variance_feedback;
-        return {config.use_clipping, config.multiplier_max};
-    }
-    if (config_.UsesRawError()) {
-        const auto& config = config_.error_norm.none;
-        return {config.use_clipping, config.multiplier_max};
-    }
-    const auto& config = config_.error_norm.standardize;
-    return {config.use_clipping, config.multiplier_max};
-}
-
 bool RndNoveltyEstimator::SuppressesBonus() const
 {
-    return config_.UsesRawError() && score_count_ < config_.error_norm.none.warmup_steps;
+    return statistics_->SuppressesBonus(score_count_);
 }
 
 void RndNoveltyEstimator::LogWarmup(const char* key, int64_t limit, int64_t previous_count) const

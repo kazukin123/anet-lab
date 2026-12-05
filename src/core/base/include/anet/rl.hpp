@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <stdexcept>
 #include <optional>
+#include <variant>
 #include <span>
 #include <mutex>
 #include <cstdint>
@@ -26,7 +27,7 @@
 #include "anet/serialize.hpp"
 #include "anet/graphviz.hpp"
 
-namespace anet::nn { class NetworkForwardCapture; }
+namespace anet { class ForwardCapture; }
 
 namespace anet::rl {
 
@@ -85,9 +86,10 @@ namespace anet::rl {
         CANCEL,
     };
 
-    // =============================================================
+
+    // ======================================================
     // Step / StepAxis
-    // =============================================================
+    // ======================================================
 
     /// ステップ数型
     using step_t = uint64_t;
@@ -151,9 +153,10 @@ namespace anet::rl {
         return "";
     }
 
-    // =============================================================
+
+    // ======================================================
     // RunMode
-    // =============================================================
+    // ======================================================
 
     enum class RunMode {
         Train,
@@ -188,16 +191,16 @@ namespace anet::rl {
 		return RunMode::Train;
 	}
 
-    // =============================================================
+
+    // ======================================================
     // Environment 定義クラス
-    // =============================================================
+    // ======================================================
 
     struct ObsKeys
     {
         // --- 空間トポロジによる使い分けデフォルトキー ---
         static constexpr const char* kVector = "vector";
         static constexpr const char* kGrid = "grid";
-
         // --- メタデータ・特殊用途 ---
         static constexpr const char* kActionMask = "action_mask";
     };
@@ -225,7 +228,7 @@ namespace anet::rl {
         void AssertSanity() const;
 
         /// 観測データ(TensorDict)が仕様(存在, Dtype, Shape, Range)を全て満たしているか一括検証する。
-        bool ValidateObservation(const anet::TensorDict& obs, bool is_batched = true) const;
+        void AssertObservation(const anet::TensorDict& obs, bool is_batched = true) const;
 
         anet::json ToJson() const;
         std::string ToString() const;
@@ -233,13 +236,13 @@ namespace anet::rl {
 
     // 連続アクション次元情報
     struct ActionDimInfo {
+        anet::json ToJson() const;
+        std::string ToString() const;
+
         float min_value;
         float max_value;
         std::string name;
         std::string description;
-
-        anet::json ToJson() const;
-        std::string ToString() const;
     };
 
     // 行動仕様（離散/連続を一本化）
@@ -294,6 +297,9 @@ namespace anet::rl {
         std::pair<float, float> reward_range;
         std::map<std::string, std::string> info;
 
+        /// Env が任意に宣言する補助データの仕様。ラベルは平らに並べた要素に対応する。
+        anet::TensorSpecMap aux_spec;
+
         /// @todo RewardSpec
 
         void CheckSameStateActionSpec(const EnvSpec& actual) const;
@@ -307,25 +313,29 @@ namespace anet::rl {
     };
 
     struct BatchEnvSpec {
+        int64_t GroupCount() const;
+        int64_t LaneOfGroup(int64_t group) const;
+        int64_t EnvIndexOfGroup(int64_t group) const;
+        int64_t GroupOfLane(int64_t lane) const;
+        anet::json ToJson() const;
+        std::string ToString() const;
+
         int num_envs;
         int num_threads;
         EpisodeScope episode_scope = EpisodeScope::PER_LANE;
-
-        anet::json ToJson() const;
-        std::string ToString() const;
     };
 
 
-    // =============================================================
+    // ======================================================
     // 暫定
-    // =============================================================
+    // ======================================================
 
     torch::Tensor ToUnifiedObservation(const TensorDict& obs, bool is_batched = true);
 
 
-    // =============================================================
+    // ======================================================
     // Single系データ
-    // =============================================================
+    // ======================================================
 
     struct SingleState {
         TensorDict obs;
@@ -353,12 +363,49 @@ namespace anet::rl {
 
     using AuxData = std::unordered_map<std::string, torch::Tensor>; ///< 任意の追加情報（UI描画用の非可観測情報を含む）
 
-    /// その回の行動選択で求める追加出力。要求は呼び出しの間だけ有効。
-    struct MakeActionOptions {
-        bool nn_trace = false;
+
+    // ======================================================
+    // 行動の強制と選択
+    // ======================================================
+
+    /// 呼び出し側が指定する lane ごとの離散行動。
+    class ForcedActions {
+    public:
+        static ForcedActions ByLane(int64_t lane, int64_t action);
+        static ForcedActions ByMask(torch::Tensor mask, torch::Tensor actions);
+
+        void Validate(const ActionSpec& spec, int64_t lane_count) const;
+        torch::Tensor Apply(const torch::Tensor& policy_actions, int64_t action_count) const;
+        /// Validate または Apply が同じ lane 数で成功した指定の印を返す。
+        torch::Tensor MakeMask(int64_t lane_count, torch::Device device) const;
+    private:
+        struct Lane {
+            int64_t index;
+            int64_t action;
+        };
+        struct Mask {
+            torch::Tensor lanes;
+            torch::Tensor actions;
+        };
+    private:
+        explicit ForcedActions(std::variant<Lane, Mask> selection) : selection_(std::move(selection)) {}
+        void ValidateDiscrete(int64_t lane_count, int64_t action_count) const;
+    private:
+        std::variant<Lane, Mask> selection_;
     };
 
-    void AppendNnTraceAux(AuxData& aux, anet::nn::NetworkForwardCapture& capture);
+    /// その回の行動選択に渡す要求。要求は呼び出しの間だけ有効。
+    struct MakeActionOptions {
+        bool nn_trace = false;
+        std::optional<ForcedActions> forced_actions;
+    };
+
+
+    // ======================================================
+    // NN Trace
+    // ======================================================
+
+    void AppendNnTraceAux(AuxData& aux, anet::ForwardCapture& capture);
     anet::TensorDict ExtractNnTrace(const AuxData& aux);
 
 
@@ -366,7 +413,9 @@ namespace anet::rl {
     public:
         explicit SingleEnvResult(AuxData aux = {}) : aux_(std::move(aux)) {}
         virtual AuxData GetAuxData() const { return aux_; }
+    public:
         virtual std::optional<float> GetScalar(const std::string& key) const;
+    public:
         virtual ~SingleEnvResult() = default;
     protected:
         AuxData aux_;  ///< 結果の時点の値を所有し、scalarの読出しでは複製しない。
@@ -376,7 +425,6 @@ namespace anet::rl {
     public:
         explicit SingleResetResult(SingleState state_in)
             : state(std::move(state_in)) {}
-
         virtual ~SingleResetResult() = default;
     public:
         SingleState state;
@@ -386,7 +434,6 @@ namespace anet::rl {
     public:
         SingleStepResult(float reward_in, SingleState next_state_in)
             : reward(reward_in), next_state(std::move(next_state_in)) { }
-
         virtual ~SingleStepResult() = default;
         std::string ToString() const;
     public:
@@ -399,7 +446,6 @@ namespace anet::rl {
         DefaultSingleStepResult(float reward_in, const SingleState& next_state_in)
             : SingleStepResult(reward_in, next_state_in) {}
         AuxData GetAuxData() const override { return AuxData(); }
-
         virtual ~DefaultSingleStepResult() = default;
     };
 
@@ -422,9 +468,9 @@ namespace anet::rl {
     };
 
 
-    // =============================================================
+    // ======================================================
     // Batch系データ
-    // =============================================================
+    // ======================================================
 
     // 状態
     struct BatchState {
@@ -505,10 +551,8 @@ namespace anet::rl {
     class ReplayInitialPriorityHint {
     public:
         explicit ReplayInitialPriorityHint(torch::Tensor payload);
-
         const torch::Tensor& GetPayload() const { return payload_; }
         const torch::Tensor& GetPayloadCpu() const;
-
     private:
         torch::Tensor payload_;             ///< float32 [B,K]。列の意味は生成元Agentが所有する
         mutable torch::Tensor payload_cpu_; ///< ReplayBufferへ渡す際に再利用するCPU cache
@@ -521,7 +565,7 @@ namespace anet::rl {
     public:
         /// 判断の境界をActorからReplayへ渡す共有info鍵。
         static constexpr const char* kKeyDecision = "decision";
-
+    public:
         BatchActionInfo() {}
         virtual ~BatchActionInfo() = default;
 
@@ -544,23 +588,21 @@ namespace anet::rl {
                 return gpu_->second;
             return torch::Tensor();
         }
-
         torch::Tensor GetAction(torch::Device device) const;
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const override;
+    public:
         virtual std::shared_ptr<BatchActionInfo> To(torch::Device device) const
         {
             return std::make_shared<BatchActionInfo>(
                 GetAction(device), info_.To(device), aux_, replay_initial_priority_hint_);
         }
-        virtual std::shared_ptr<BatchActionInfo> WithAction(torch::Tensor action) const
-        {
-            return std::make_shared<BatchActionInfo>(
-                std::move(action), info_, aux_, replay_initial_priority_hint_);
-        }
+    public:
         const AuxData& GetAuxData() const { return aux_; }
         AuxData& GetAuxData() { return aux_; }
         const anet::TensorDict& GetInfo() const { return info_; }
         anet::TensorDict& GetInfo() { return info_; }
+    public:
         const std::optional<ReplayInitialPriorityHint>& GetReplayInitialPriorityHint() const
         {
             return replay_initial_priority_hint_;
@@ -569,7 +611,7 @@ namespace anet::rl {
         {
             replay_initial_priority_hint_ = std::move(hint);
         }
-
+    public:
         std::string ToString() const;
     protected:
         mutable torch::Tensor action_cpu_;
@@ -589,7 +631,6 @@ namespace anet::rl {
     public:
         BatchResetResult(BatchState state_in) : state(std::move(state_in)) { }
         std::string ToString() const;
-
         virtual ~BatchResetResult() = default;
     public:
         BatchState state;      ///<初期の観測情報  (N, state_dim...)
@@ -599,10 +640,11 @@ namespace anet::rl {
     public:
         BatchStepResult(torch::Tensor reward_in, BatchState next_state_in, BatchState continue_state_in, uint32_t n_transitions_in, uint32_t n_episode_end_in);
         std::string ToString() const;
+    public:
         virtual std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const;
+    public:
         /// 同じ実体に対して複数のスレッドから同時に呼べる。
         const torch::Tensor& GetEpisodeEndMask() const;
-
         virtual ~BatchStepResult() = default;
     public:
         torch::Tensor reward;       ///< 報酬          (N) kFloat32
@@ -620,7 +662,6 @@ namespace anet::rl {
     class BatchUpdateResult : public Module {
     public:
         BatchUpdateResult() {}
-
         virtual ~BatchUpdateResult() = default;
     };
 
@@ -639,6 +680,7 @@ namespace anet::rl {
         ) : state(state__), action(action__), reward(std::move(reward__)), next_state(next_state__) { }
 
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const { return std::nullopt; }
+
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override;
 
@@ -658,9 +700,10 @@ namespace anet::rl {
         static constexpr const char* NEXT_STATE_EPISODE_START = "experience.next_state.episode_start";
     };
 
-    // =============================================================
+
+    // ======================================================
     // Environment
-    // =============================================================
+    // ======================================================
 
     /// not-thread-safe
     class SingleDiscreteEnv : public Module {
@@ -703,7 +746,7 @@ namespace anet::rl {
         virtual EnvSpec GetSpec() const = 0;
         virtual BatchEnvSpec GetBatchSpec() const = 0;
         virtual torch::Device GetDevice() const = 0;
-
+    public:
         virtual std::shared_ptr<const BatchResetResult> Reset() = 0;    ///< BatchStateは使い回されるので必要に応じてDeepCopy必須
         virtual std::shared_ptr<const BatchStepResult> Step(std::shared_ptr<BatchActionInfo> action_info) = 0; ///< 遷移の結果を新規に返し、後のStepやResetで値を書き換えない
         //virtual std::shared_ptr<BatchEnv> Clone() const = 0;
@@ -726,13 +769,14 @@ namespace anet::rl {
             const std::string& config_prefix = "") = 0;
         virtual std::string GetTargetEnvClassId() const = 0;
         virtual std::vector<std::string> GetConfigPrefixes() const { return {GetTargetEnvClassId()}; }
+
         virtual ~BatchEnvFactory() = default;
     };
 
 
-    // =============================================================
+    // ======================================================
     // Policy APIs
-    // =============================================================
+    // ======================================================
 
     struct ActorRequest {
         BatchEnvSpec batch_env_spec;
@@ -752,16 +796,15 @@ namespace anet::rl {
     class Actor : public ModuleBase {
     public:
         /// @brief BatchStateから行動を生成する。
+        /// @note 強制行動がある lane の指定を反映できない Actor はエラーを返す。
         /// @note 同一Actor instanceのMakeActionまたはSyncと並行呼び出ししてはならない。
         virtual std::shared_ptr<BatchActionInfo> MakeAction(const StepCounts& step, const anet::rl::BatchState& state, const MakeActionOptions& options = {}) const = 0;
 
         /// @brief Actor固有のsourceから推論resourceを強制同期する。
         /// @note 同一Actor instanceのMakeActionまたはSyncと並行呼び出ししてはならない。
         virtual void Sync() = 0;
-
         /// 同期の相手を所有せずにつなぐ。MakeAction / Sync と並行に呼ばない。
         virtual bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower>) { return false; }
-
         /// 仮想デストラクタ
         virtual ~Actor() = default;
     };
@@ -777,9 +820,9 @@ namespace anet::rl {
     };
 
 
-    // =============================================================
+    // ======================================================
     // Agent
-    // =============================================================
+    // ======================================================
 
     struct ScalarMetricSubscription;
 
@@ -811,6 +854,7 @@ namespace anet::rl {
         virtual void Reset() = 0;
         virtual void Suspend() {}
         virtual bool Resume() { return false; }
+
         virtual ~AgentStepDiagnosticsProvider() = default;
     };
 
@@ -818,11 +862,14 @@ namespace anet::rl {
     public:
         virtual std::shared_ptr<Actor> CreateActor(const ActorRequest& request) const = 0;
         virtual std::shared_ptr<Learner> CreateLearner() = 0;
+    public:
         virtual std::unique_ptr<AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const AgentStepDiagnosticsRequest& request) const
         {
             return nullptr;
         }
+    public:
         virtual torch::Device GetDevice() const = 0;
+    public:
         virtual void ConfigureScalarMetricSubscriptions(
             const std::vector<ScalarMetricSubscription>& subscriptions)
         {
@@ -831,13 +878,14 @@ namespace anet::rl {
     public:
         virtual int64_t Save(anet::OutputArchive& archive) const override { return 0;  }
         virtual int64_t Load(anet::InputArchive& archive) override { return 0; }
+    public:
         virtual ~Agent() = default;
     };
 
 
-    // =============================================================
+    // ======================================================
     // ReplayBuffer
-    // =============================================================
+    // ======================================================
 
     enum class ReplayPrioritySource : int8_t {
         NONE = 0,            ///< 未初期化または無効化済み
@@ -885,6 +933,7 @@ namespace anet::rl {
         } window;
         
         torch::Tensor replay_item_keys; ///< [B] generation付きopaque key (CPU int64)
+        torch::Tensor replay_index;     ///< [B] 行を引いた組の番号（CPU int64、組の並び順）。単独の Replay では未定義。
         torch::Tensor is_weights;       ///< [B] Importance Sampling の重み
         torch::Tensor per_priority_sources; ///< [B] ReplayPrioritySource (CPU int8)
 
@@ -895,6 +944,7 @@ namespace anet::rl {
         torch::Tensor sampled_rewards;        ///< step報酬。[B,N]、複数成分なら[B,N,C]。実長以後は0。
         torch::Tensor needs_return_recompute; ///< [C]のbool。真の成分はFinalizeReturnsがsampled_rewardsから消費時のγで収益を作り直す。
         torch::Tensor sampled_window_rewards; ///< [B,J] 実長以後は0
+
         void FinalizeReturns(std::span<const float> gammas);
 
         // ユーティリティ
@@ -917,6 +967,7 @@ namespace anet::rl {
         }
         std::string ToString() const;
     private:
+        friend class MixedReplayBufferImpl;
         template <class Source, class Destination, class F>
         static void VisitFields(Source& source, Destination& destination, F&& fn)
         {
@@ -936,6 +987,7 @@ namespace anet::rl {
             fn(source.window.truncated, destination.window.truncated, "window.truncated", false);
             fn(source.window.next_obs, destination.window.next_obs, "window.next_obs", false);
             fn(source.replay_item_keys, destination.replay_item_keys, "replay_item_keys", true);
+            fn(source.replay_index, destination.replay_index, "replay_index", true);
             fn(source.is_weights, destination.is_weights, "is_weights", false);
             fn(source.per_priority_sources, destination.per_priority_sources, "per_priority_sources", true);
             fn(source.info, destination.info, "info", false);
@@ -945,6 +997,10 @@ namespace anet::rl {
         }
     };
 
+
+    // ======================================================
+    // サンプリング履歴の診断
+    // ======================================================
 
     /// 同一sampleable snapshotに対する履歴別の集計・抽出要求。
     struct SamplingHistoryProbeRequest {
@@ -962,8 +1018,15 @@ namespace anet::rl {
         std::optional<ExperienceSamples> sampled;
     };
 
+
+    // ======================================================
+    // ReplayBuffer の操作
+    // ======================================================
+
     class ReplayPriorityController {
     public:
+        /// 更新前にキーを検査できれば true、未対応なら false。不正なキーでは例外を送出する。
+        virtual bool TryValidatePriorityKeys(std::span<const int64_t> /*keys*/) const { return false; }
         virtual ReplayPriorityUpdateResult UpdatePriorities(
             const std::vector<int64_t>& item_keys, const std::vector<float>& priorities) = 0;
         //virtual void UpdatePriorities(const std::vector<int64_t>& indices, const std::vector<float>& priorities) override = 0;
@@ -975,12 +1038,15 @@ namespace anet::rl {
     public:
         virtual void Push(const BatchExperience& batch_exp, std::span<const float> gammas) = 0;
         virtual void Sample(ExperienceSamples& out_samples, int64_t minibatch_size, float beta, std::span<const float> gammas) const = 0;
+        /// Sample が返す obs と next_obs の、バッチ軸を除いた spec。
+        virtual const TensorSpecMap& GetSampleObsSpecs() const = 0;
+    public:
         virtual bool SampleUniqueUniform(
             ExperienceSamples& out_samples, int64_t batch_size, anet::RandomGenerator& random, std::span<const float> gammas) const = 0;
+    public:
         virtual SamplingHistoryProbeResult ProbeSamplingHistory(
             const SamplingHistoryProbeRequest& request, anet::RandomGenerator* random, std::span<const float> gammas) const = 0;
         virtual int64_t Size() const = 0;
-
         virtual ~ReplayBuffer() = default;
     public:
         static constexpr const char* kKeyPrefix = "replaybuffer.";
@@ -1011,9 +1077,9 @@ namespace anet::rl {
     };
 
 
-    // =============================================================
+    // ======================================================
     // Observer
-    // =============================================================
+    // ======================================================
 
     enum class EventType {
         TRAIN,
@@ -1081,12 +1147,18 @@ namespace anet::rl {
         const std::shared_ptr<const BatchEnv> env;
     };
 
+
+    // ======================================================
+    // イベントを受け取る Observer
+    // ======================================================
+
     class TrainObserver {
     public:
         virtual void OnTrain(const TrainEvent& event) = 0;
         virtual void Shutdown(std::chrono::steady_clock::time_point, ShutdownMode) {}
         virtual bool WillBlockOnShutdown() const { return false; }
         virtual std::string ToString() const = 0;
+
         virtual ~TrainObserver() = default;
     };
 
@@ -1096,6 +1168,7 @@ namespace anet::rl {
         virtual void Shutdown(std::chrono::steady_clock::time_point, ShutdownMode) {}
         virtual bool WillBlockOnShutdown() const { return false; }
         virtual std::string ToString() const = 0;
+
         virtual ~LearnObserver() = default;
     };
 
@@ -1105,6 +1178,7 @@ namespace anet::rl {
         virtual void Shutdown(std::chrono::steady_clock::time_point, ShutdownMode) {}
         virtual bool WillBlockOnShutdown() const { return false; }
         virtual std::string ToString() const = 0;
+
         virtual ~EpisodeEndObserver() = default;
     };
 
@@ -1114,12 +1188,15 @@ namespace anet::rl {
         virtual void Shutdown(std::chrono::steady_clock::time_point, ShutdownMode) {}
         virtual bool WillBlockOnShutdown() const { return false; }
         virtual std::string ToString() const = 0;
+
         virtual ~SessionEndObserver() = default;
     };
 
-    // -----------------------------------------------------------------
+
+    // ======================================================
     // RunnerScopedTrainObserver
-    // -----------------------------------------------------------------
+    // ======================================================
+
     class RunnerScopedTrainObserver : public TrainObserver {
     public:
         RunnerScopedTrainObserver(std::shared_ptr<TrainObserver> real_observer, std::shared_ptr<const Runner> target_runner);
@@ -1133,12 +1210,15 @@ namespace anet::rl {
         std::shared_ptr<const Runner> target_runner_;
     };
 
-    // -----------------------------------------------------------------
+
+    // ======================================================
     // RunnerScopedLearnObserver
-    // -----------------------------------------------------------------
+    // ======================================================
+
     class RunnerScopedLearnObserver : public LearnObserver {
     public:
         RunnerScopedLearnObserver(std::shared_ptr<LearnObserver> real_observer, std::shared_ptr<const Runner> target_runner);
+
         void OnLearn(const LearnEvent& event) override;
         void Shutdown(std::chrono::steady_clock::time_point deadline, ShutdownMode mode) override;
         bool WillBlockOnShutdown() const override;
@@ -1148,12 +1228,15 @@ namespace anet::rl {
         std::shared_ptr<const Runner> target_runner_;
     };
 
-    // -----------------------------------------------------------------
+
+    // ======================================================
     // RunnerScopedEpisodeEndObserver
-    // -----------------------------------------------------------------
+    // ======================================================
+
     class RunnerScopedEpisodeEndObserver : public EpisodeEndObserver {
     public:
         RunnerScopedEpisodeEndObserver(std::shared_ptr<EpisodeEndObserver> real_observer, std::shared_ptr<const Runner> target_runner);
+
         void OnEpisodeEnd(const EpisodeEndEvent& event) override;
         void Shutdown(std::chrono::steady_clock::time_point deadline, ShutdownMode mode) override;
         bool WillBlockOnShutdown() const override;
@@ -1166,6 +1249,7 @@ namespace anet::rl {
     class RunnerScopedSessionEndObserver : public SessionEndObserver {
     public:
         RunnerScopedSessionEndObserver(std::shared_ptr<SessionEndObserver> real_observer, std::shared_ptr<const Runner> target_runner);
+
         void OnSessionEnd(const SessionEndEvent& event) override;
         void Shutdown(std::chrono::steady_clock::time_point deadline, ShutdownMode mode) override;
         bool WillBlockOnShutdown() const override;
@@ -1175,9 +1259,10 @@ namespace anet::rl {
         std::shared_ptr<const Runner> target_runner_;
     };
 
-    // =============================================================
+
+    // ======================================================
     // Notifier
-    // =============================================================
+    // ======================================================
 
     /// 登録・解除・通知・全解除・終了・一覧の操作は同時に呼べる。
     /// Observer は登録順に呼び出し元のスレッドで動き、その間 Notifier のロックを持たない。
@@ -1271,14 +1356,13 @@ namespace anet::rl {
     private:
         template <class Observer>
         using ObserverList = std::shared_ptr<const std::vector<std::shared_ptr<Observer>>>;
-
         struct ObserverLists {
             ObserverList<TrainObserver> train = std::make_shared<const std::vector<std::shared_ptr<TrainObserver>>>();
             ObserverList<LearnObserver> learn = std::make_shared<const std::vector<std::shared_ptr<LearnObserver>>>();
             ObserverList<EpisodeEndObserver> episode_end = std::make_shared<const std::vector<std::shared_ptr<EpisodeEndObserver>>>();
             ObserverList<SessionEndObserver> session_end = std::make_shared<const std::vector<std::shared_ptr<SessionEndObserver>>>();
         };
-
+    private:
         template <class Observer>
         ObserverList<Observer> GetObserverSnapshot(const ObserverList<Observer>& observers) const;
         ObserverLists GetObserverSnapshot() const;
@@ -1286,14 +1370,15 @@ namespace anet::rl {
         std::shared_ptr<Observer> AttachObserver(ObserverList<Observer>& observers, std::shared_ptr<Observer> observer);
         template <class Observer>
         void DetachObserver(ObserverList<Observer>& observers, const Observer* observer);
-
+    private:
         mutable std::mutex observers_mutex_;
         ObserverLists observers_;
     };
 
-    // =============================================================
+
+    // ======================================================
     // Trainer
-    // =============================================================
+    // ======================================================
 
     enum class RunnerStatus {
         NOT_INITIALIZED, ///< 未初期化
@@ -1316,11 +1401,12 @@ namespace anet::rl {
         virtual StepCounts DoUpdateFrame(int max_steps,
             ControlFunction pre_step_func = nullptr, ControlFunction post_step_func = nullptr, const MakeActionOptions& options = {}) = 0;
         virtual RunnerStatus GetStatus() const = 0;
-
+    public:
         virtual void Shutdown() = 0;
     public:
         virtual StepCounts GetCounts() const = 0;
         virtual const std::string& GetName() const = 0;
+    public:
         virtual std::shared_ptr<anet::rl::BatchEnv> GetBatchEnv()const = 0;
         virtual std::shared_ptr<anet::rl::Agent> GetAgent() const = 0;
         virtual std::shared_ptr<anet::rl::Actor> GetActor() const = 0;

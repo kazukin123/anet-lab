@@ -7,11 +7,13 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <utility>
 
 #include "anet/test/catch.hpp"
+#include "anet/test/rfd0211_characterization.hpp"
 #include "anet/env.hpp"
 #include "anet/env/DropMerge.hpp"
 #include "anet/gui.hpp"
@@ -68,7 +70,6 @@ public:
         config.run_name_tmpl = "dropmerge_env_test";
         anet::MetricsLogger::Init(std::make_unique<NoopMetricsBackend>(), config, "C:/tmp");
     }
-
     ~ScopedNoopMetricsLogger()
     {
         anet::MetricsLogger::Reset();
@@ -335,15 +336,15 @@ TEST_CASE("DropMergeEnv appends the selected previous action trio", "[dropmerge]
     CHECK(vector_spec.max_values[6] == Catch::Approx(1.0));
 
     const auto reset = env->Reset();
-    CHECK(spec.state_spec.ValidateObservation(reset->state.obs, /*is_batched=*/false));
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(reset->state.obs, /*is_batched=*/false));
     RequireFlatApprox(VectorObs(reset->state).slice(/*dim=*/0, 4, 7), { 0.0f, 0.0f, 0.0f });
 
     const auto noop = env->Step(0);
-    CHECK(spec.state_spec.ValidateObservation(noop->next_state.obs, /*is_batched=*/false));
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(noop->next_state.obs, /*is_batched=*/false));
     RequireFlatApprox(VectorObs(noop->next_state).slice(/*dim=*/0, 4, 7), { 1.0f, 1.0f, 0.0f });
 
     const auto drop = env->Step(1);
-    CHECK(spec.state_spec.ValidateObservation(drop->next_state.obs, /*is_batched=*/false));
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(drop->next_state.obs, /*is_batched=*/false));
     RequireFlatApprox(VectorObs(drop->next_state).slice(/*dim=*/0, 4, 7), { 1.0f, 0.0f, -0.75f });
 }
 
@@ -367,14 +368,14 @@ TEST_CASE("DropMergeEnv appends the previous action trio after the timeout ratio
     CHECK(vector_spec.labels[7] == "prev_drop_x");
 
     const auto reset = env->Reset();
-    CHECK(spec.state_spec.ValidateObservation(
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(
         reset->state.obs, /*is_batched=*/false));
     RequireFlatApprox(
         VectorObs(reset->state).slice(/*dim=*/0, 5, 8),
         { 0.0f, 0.0f, 0.0f });
 
     const auto drop = env->Step(1);
-    CHECK(spec.state_spec.ValidateObservation(
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(
         drop->next_state.obs, /*is_batched=*/false));
     RequireFlatApprox(
         VectorObs(drop->next_state).slice(/*dim=*/0, 5, 8),
@@ -436,25 +437,25 @@ TEST_CASE("DropMergeEnv draws the selected DROP column marker", "[dropmerge][pre
 
     const int marker_class = anet::rl::env::drop_merge::kFruitTypeCount + 1;
     const auto reset = env->Reset();
-    CHECK(spec.state_spec.ValidateObservation(reset->state.obs, /*is_batched=*/false));
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(reset->state.obs, /*is_batched=*/false));
     CHECK(GridObs(reset->state).eq(marker_class).sum().item<int64_t>() == 0);
 
     // 2 分割の DROP 命令列 1 を、4 列 grid の対応する top-row 列 3 へ写像する。
     const auto drop = env->Step(2);
-    CHECK(spec.state_spec.ValidateObservation(drop->next_state.obs, /*is_batched=*/false));
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(drop->next_state.obs, /*is_batched=*/false));
     CHECK(GridObs(drop->next_state).index({ 0, 3, 3 }).item<int>() == marker_class);
     CHECK(GridObs(drop->next_state).eq(marker_class).sum().item<int64_t>() == 1);
 
     const auto noop = env->Step(0);
-    CHECK(spec.state_spec.ValidateObservation(noop->next_state.obs, /*is_batched=*/false));
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(noop->next_state.obs, /*is_batched=*/false));
     CHECK(GridObs(noop->next_state).eq(marker_class).sum().item<int64_t>() == 0);
 
     const auto reset_again = env->Reset();
-    CHECK(spec.state_spec.ValidateObservation(reset_again->state.obs, /*is_batched=*/false));
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(reset_again->state.obs, /*is_batched=*/false));
     CHECK(GridObs(reset_again->state).eq(marker_class).sum().item<int64_t>() == 0);
 }
 
-TEST_CASE("DropMergeEnv previous action observations preserve the default state contract", "[dropmerge][prev_action][compat]")
+TEST_CASE("DropMergeEnv previous action observations preserve the default state contract", "[dropmerge][prev_action][compat][forwarder]")
 {
     ScopedNoopMetricsLogger metrics_logger;
     anet::rl::env::drop_merge::DropMergeEnvConfig default_config;
@@ -474,6 +475,8 @@ TEST_CASE("DropMergeEnv previous action observations preserve the default state 
 
     const auto default_spec = default_env->GetSpec();
     const auto enabled_spec = enabled_env->GetSpec();
+    CHECK(default_spec.state_spec.obs_spec.at(kVectorKey).scale == anet::ValueScale::Scaled);
+    CHECK(default_spec.state_spec.obs_spec.at(kGridKey).scale == anet::ValueScale::Scaled);
     CHECK(default_spec.state_spec.obs_spec.at(kVectorKey).shape == std::vector<int64_t>{ 4 });
     CHECK(enabled_spec.state_spec.obs_spec.at(kVectorKey).shape == std::vector<int64_t>{ 7 });
     CHECK(default_spec.state_spec.obs_spec.at(kGridKey).shape ==
@@ -493,9 +496,9 @@ TEST_CASE("DropMergeEnv previous action observations preserve the default state 
     for (const int64_t action : { 2, 0, 3 }) {
         const auto default_step = default_env->Step(action);
         const auto enabled_step = enabled_env->Step(action);
-        CHECK(default_spec.state_spec.ValidateObservation(
+        CHECK_NOTHROW(default_spec.state_spec.AssertObservation(
             default_step->next_state.obs, /*is_batched=*/false));
-        CHECK(enabled_spec.state_spec.ValidateObservation(
+        CHECK_NOTHROW(enabled_spec.state_spec.AssertObservation(
             enabled_step->next_state.obs, /*is_batched=*/false));
         CHECK(torch::equal(
             VectorObs(default_step->next_state),
@@ -552,7 +555,7 @@ TEST_CASE("DropMergeEnv previous action observations work through batch env pref
         CHECK(spec.state_spec.obs_spec.at(kVectorKey).shape ==
             std::vector<int64_t>{ 7 });
         const auto reset = env.Reset();
-        CHECK(spec.state_spec.ValidateObservation(
+        CHECK_NOTHROW(spec.state_spec.AssertObservation(
             reset->state.obs, /*is_batched=*/true));
         CHECK(reset->state.obs.At(kVectorKey).sizes().vec() ==
             std::vector<int64_t>{ 1, 7 });
@@ -562,7 +565,7 @@ TEST_CASE("DropMergeEnv previous action observations work through batch env pref
                 { 2 },
                 torch::TensorOptions().dtype(torch::kInt64)));
         const auto step = env.Step(action_info);
-        CHECK(spec.state_spec.ValidateObservation(
+        CHECK_NOTHROW(spec.state_spec.AssertObservation(
             step->next_state.obs, /*is_batched=*/true));
         RequireFlatApprox(
             step->next_state.obs.At(kVectorKey)[0].slice(
@@ -753,7 +756,7 @@ TEST_CASE("DropMergeEnv observes DROP commands rejected while busy", "[dropmerge
 
     const auto terminal = env->Step(4);
     REQUIRE(terminal->next_state.truncated);
-    CHECK(spec.state_spec.ValidateObservation(
+    CHECK_NOTHROW(spec.state_spec.AssertObservation(
         terminal->next_state.obs, /*is_batched=*/false));
     RequireFlatApprox(
         VectorObs(terminal->next_state).slice(/*dim=*/0, 4, 7),
@@ -781,6 +784,8 @@ TEST_CASE("DropMergeEnv prefixes maximum-step log with its name once", "[dropmer
 
     anet::test::LogCaptureGuard logs(wxLOG_Info);
     env->Step(anet::rl::env::drop_merge::kActionNoop);
+    env->Reset();
+    env->Step(anet::rl::env::drop_merge::kActionNoop);
     logs.Flush();
 
     int matching_records = 0;
@@ -789,11 +794,89 @@ TEST_CASE("DropMergeEnv prefixes maximum-step log with its name once", "[dropmer
             continue;
         }
         ++matching_records;
+        CHECK(record.message.ends_with(" episode_count=" + std::to_string(matching_records)));
         CHECK(record.level == wxLOG_Info);
         CHECK(record.message.find("env.[dropmerge-log].[0]: Episode truncated. Maximum step count exceeded.") == 0);
         CHECK(CountOccurrences(record.message, "env.[dropmerge-log].[0]: ") == 1);
     }
-    CHECK(matching_records == 1);
+    CHECK(matching_records == 2);
+}
+
+TEST_CASE("DropMerge logs the final reason once per training episode", "[dropmerge][episode_log]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    auto config = MakeBlockedBoardConfig();
+    std::string reason;
+    std::vector<int> actions;
+    bool done = true;
+    SECTION("spawn blocked") {
+        actions = {1, 1};
+        reason = "Game Over: Spawn area blocked.";
+    }
+    SECTION("overflow") {
+        config.box_height = 0.2f;
+        config.game_over_grace_step = 0;
+        actions.assign(20, 0);
+        actions[0] = 1;
+        reason = "Game Over: overflow timeout.";
+    }
+    SECTION("maximum steps") {
+        done = false;
+        config.max_step = 1;
+        actions = {0};
+        reason = "Episode truncated. Maximum step count exceeded.";
+    }
+    SECTION("no legal drop according to the settled or persistence rule") {
+        const bool settled = GENERATE(false, true);
+        config.use_no_legal_adjudication = true;
+        config.no_legal_min_blocked_frames = settled ? 1 : 3;
+        config.settle_velocity_threshold = config.settle_angular_threshold = settled ? 100.0f : 0.0f;
+        if (!settled) {
+            config.restitution = config.box_restitution = 1.0f;
+            config.damping = 0.0f;
+        }
+        actions = {1, 0, 0};
+        reason = settled ? "Episode done: no legal drop remains." : "Episode done: no legal drop persisted for 3 frames.";
+    }
+    SECTION("inactivity") {
+        done = GENERATE(false, true);
+        config.no_drop_timeout_steps = 1;
+        config.use_no_drop_timeout_gameover = done;
+        actions = {0};
+        reason = done ? "Episode done due to inactivity (No DROP)." : "Episode truncated due to inactivity (No DROP).";
+    }
+    auto env = std::make_shared<anet::rl::env::drop_merge::DropMergeEnv>(
+        config, torch::Device(torch::kCPU), "env.[train].[0]", 123);
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
+    std::vector<std::string> expected_records;
+    for (int episode = 1; episode <= 2; ++episode) {
+        env->Reset();
+        bool ended = false;
+        for (const auto action : actions) {
+            const auto step = env->Step(action);
+            if (!(step->next_state.done || step->next_state.truncated)) continue;
+            CHECK(step->next_state.done == done);
+            CHECK(step->next_state.truncated == !done);
+            const auto aux = step->GetAuxData();
+            std::ostringstream expected;
+            expected << "env.[train].[0]: " << reason << " episode_score=" << aux.at("score").item<float>()
+                << " step_count=" << static_cast<int>(step->GetScalar("ep_step").value())
+                << " x=" << aux.at("dropper")[0].item<float>() << " episode_count=" << episode;
+            expected_records.push_back(expected.str());
+            ended = true;
+            break;
+        }
+        REQUIRE(ended);
+    }
+    logs.Flush();
+    int numbered = 0;
+    for (const auto& record : logs.Records()) {
+        if (record.message.find(" episode_count=") == std::string::npos) continue;
+        CHECK(record.level == wxLOG_Info);
+        REQUIRE(static_cast<size_t>(numbered) < expected_records.size());
+        CHECK(record.message == expected_records[numbered++]);
+    }
+    CHECK(numbered == 2);
 }
 
 TEST_CASE("DropMergeEnv reports DROP selected on a NoLegal candidate", "[dropmerge][no_legal_candidate]")
@@ -1072,6 +1155,7 @@ TEST_CASE("DropMergeEnv adjudicates persistent blocked frames without a penalty"
     for (const auto& record : logs.Records()) {
         if (record.message.find("Episode done: no legal drop persisted for 3 frames.") != std::string::npos) {
             ++persistence_log_count;
+            CHECK(record.message.ends_with(" episode_count=1"));
         }
     }
     CHECK(persistence_log_count == 1);
@@ -1103,6 +1187,7 @@ TEST_CASE("DropMergeEnv prefers the settled NoLegal fast path", "[dropmerge][pha
     for (const auto& record : logs.Records()) {
         if (record.message.find("Episode done: no legal drop remains.") != std::string::npos) {
             ++settled_log_count;
+            CHECK(record.message.ends_with(" episode_count=1"));
         }
         if (record.message.find("Episode done: no legal drop persisted") != std::string::npos) {
             ++persistence_log_count;
@@ -1300,4 +1385,62 @@ TEST_CASE("DropMerge results retain every auxiliary value before first materiali
         }
         CHECK_FALSE(retained[i]->GetScalar("unknown_aux_key").has_value());
     }
+}
+
+TEST_CASE("DropMerge preserves every result across a fixed action sequence", "[rfd0211][dropmerge]")
+{
+    using namespace anet::rl::env::drop_merge;
+    const std::string mode = GENERATE(std::string(kMoveMode), std::string(kMoveFastMode),
+        std::string(kDirectMode), std::string(kDirectNoopMode));
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
+    ScopedNoopMetricsLogger logger;
+    DropMergeEnvConfig config;
+    config.seed_mode = "fixed";
+    config.action_mode = mode;
+    config.drop_divisions = 3;
+    config.max_step = 37;
+    auto env = std::make_shared<DropMergeEnv>(config, torch::Device(torch::kCPU), "env.[record].[0]", 817);
+    const auto reset = env->Reset();
+    const auto reset_grid = reset->GetAuxData().at(kGridKey);
+    GridObs(reset->state).fill_(99);
+    REQUIRE(torch::equal(reset_grid, reset->GetAuxData().at(kGridKey)));
+    constexpr char kObservationField[] = "obs";
+    constexpr char kAuxField[] = "aux";
+    constexpr char kRewardField[] = "reward";
+    constexpr char kDoneField[] = "done";
+    constexpr char kTruncatedField[] = "truncated";
+    constexpr char kScalarField[] = "scalar";
+    const int actions[]{0, 1, 3, 2, -1, 0, 6, 2, 1, 0, 3};
+    const char* keys[]{
+        "last_step", "last_term_reason", "score", "last_score", "grid", "ep_step",
+        "ep_max_rank", "ep_double_suika_created", "ep_double_suika_achieved",
+        "ep_end_fruit_count", "ep_same_drop_col_ratio", "ep_mean_settle_steps",
+        "ep_max_settle_steps", "term_reason_spawn_blocked", "term_reason_overflow",
+        "term_reason_maxstep", "term_reason_no_drop_timeout", "term_reason_no_legal_drop",
+        "blocked_drop_on_candidate", "no_drop_timeout_on_candidate", "ep_mean_blocked_frames",
+        "ep_max_blocked_frames", "ep_terminal_blocked_frames", "ep_blocked_run_count"};
+    anet::json history = anet::json::array();
+    for (int i = 0; i < 200; ++i) {
+        CAPTURE(mode, i);
+        const auto result = env->Step(actions[i % std::size(actions)]);
+        anet::json row;
+        for (const auto& [name, tensor] : result->next_state.obs) row[kObservationField][name] = anet::test::RecordTensor(tensor);
+        for (const auto& [name, tensor] : result->GetAuxData()) row[kAuxField][name] = anet::test::RecordTensor(tensor);
+        row[kRewardField] = result->reward;
+        row[kDoneField] = result->next_state.done;
+        row[kTruncatedField] = result->next_state.truncated;
+        for (const auto key : keys) {
+            const auto scalar = result->GetScalar(key);
+            if (scalar) row[kScalarField][key] = std::isnan(*scalar) ? anet::json("NaN") : anet::json(*scalar);
+            else row[kScalarField][key] = nullptr;
+        }
+        // 1 step の全項目を同じ鍵順でまとめて、失敗した step を特定できるようにする。
+        const auto snapshot = row.dump();
+        history.push_back(anet::test::HashBytes({reinterpret_cast<const std::uint8_t*>(snapshot.data()), snapshot.size()}));
+        const auto before_mutation = result->GetAuxData().at(kGridKey);
+        GridObs(result->next_state).fill_(99);
+        REQUIRE(torch::equal(before_mutation, result->GetAuxData().at(kGridKey)));
+        if (result->next_state.done || result->next_state.truncated) env->Reset();
+    }
+    anet::test::CheckRecordedValues("dropmerge-" + mode, history);
 }

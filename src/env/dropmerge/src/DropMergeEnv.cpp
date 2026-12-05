@@ -12,14 +12,20 @@
 using namespace anet::rl::env::drop_merge;
 namespace LOG = anet::log;
 
+
+// ======================================================
+// 観測とスポーン位置
+// ======================================================
+
 constexpr int kBaseScalarObsDim = 4;
 constexpr int kNoDropTimeoutScalarObsDim = 5;
 constexpr int kPrevActionScalarObsDim = 3;
 constexpr float kSpawnOverlapMargin = 0.95f;
 
-// -------------------------------------------------------------
+
+// ======================================================
 // Constants & UserData definition
-// -------------------------------------------------------------
+// ======================================================
 
 // Box2DのUserDataに格納する情報の定義
 enum class BodyType : uintptr_t {
@@ -48,22 +54,21 @@ static std::pair<BodyType, int> DecodeUserData(uintptr_t val)
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // Result Classes
-// -------------------------------------------------------------
+// ======================================================
 
 class DropMergeEnv::Result : virtual public anet::rl::SingleEnvResult {
 public:
     Result(const DropMergeEnv& env, float reward, float raw_reward);
     anet::rl::AuxData GetAuxData() const override;
+public:
     std::optional<float> GetScalar(const std::string& key) const override;
 private:
     torch::TensorOptions float_opt_;
     std::array<float, 5> dropper_{};
     std::vector<float> fruits_;
-    std::vector<float> grid_;
-    int64_t grid_rows_ = 0;
-    int64_t grid_cols_ = 0;
+    torch::Tensor grid_;
     std::array<float, 3> world_info_{};
     std::array<float, 4> rewards_{};
     std::array<float, 2> steps_{};
@@ -87,53 +92,26 @@ public:
         : SingleStepResult(reward, std::move(state)), Result(env, reward, raw_reward)
         , action_mode_(env.action_mode_)
         , blocked_candidate_frames_(env.blocked_candidate_frames_)
-        , ep_blocked_drop_on_candidate_(env.ep_blocked_drop_on_candidate_)
-        , ep_blocked_run_count_(env.ep_blocked_run_count_)
-        , ep_blocked_run_max_(env.ep_blocked_run_max_)
-        , ep_blocked_run_sum_(env.ep_blocked_run_sum_)
-        , ep_double_suika_created_(env.ep_double_suika_created_)
-        , ep_drop_command_count_(env.ep_drop_command_count_)
-        , ep_end_fruit_count_(env.ep_end_fruit_count_)
-        , ep_max_rank_(env.ep_max_rank_)
-        , ep_no_drop_timeout_on_candidate_(env.ep_no_drop_timeout_on_candidate_)
-        , ep_same_drop_col_count_(env.ep_same_drop_col_count_)
-        , ep_settle_count_(env.ep_settle_count_)
-        , ep_settle_steps_max_(env.ep_settle_steps_max_)
-        , ep_settle_steps_sum_(env.ep_settle_steps_sum_)
-        , ep_suika_created_(env.ep_suika_created_)
+        , statistics_(env.statistics_)
         , step_count_(env.step_count_)
-        , term_reason_(env.term_reason_)
-        {
+    {
         // 確定と速報の規則を結果に固定し、元のenvの更新から独立させる。
         episode_ended_ = next_state.done || next_state.truncated;
     }
+public:
     std::optional<float> GetScalar(const std::string& key) const override;
 private:
     bool episode_ended_;
     ActionMode action_mode_;
     int blocked_candidate_frames_;
-    bool ep_blocked_drop_on_candidate_;
-    int ep_blocked_run_count_;
-    int ep_blocked_run_max_;
-    int ep_blocked_run_sum_;
-    int ep_double_suika_created_;
-    int ep_drop_command_count_;
-    int ep_end_fruit_count_;
-    int ep_max_rank_;
-    bool ep_no_drop_timeout_on_candidate_;
-    int ep_same_drop_col_count_;
-    int ep_settle_count_;
-    int ep_settle_steps_max_;
-    int ep_settle_steps_sum_;
-    int ep_suika_created_;
+    EpisodeStatistics statistics_;
     int step_count_;
-    TerminationReason term_reason_;
 };
 
 
-// -------------------------------------------------------------
+// ======================================================
 // DropMergeEnv Implementation
-// -------------------------------------------------------------
+// ======================================================
 
 DropMergeEnv::DropMergeEnv(
     const DropMergeEnvConfig& config, const torch::Device& device, const std::string& name,
@@ -455,22 +433,7 @@ std::shared_ptr<const anet::rl::SingleResetResult> DropMergeEnv::Reset()
     episode_reward_ = 0.0f;
 
     // 新しいエピソードの統計を、最初のStepまで持ち越さずResetで初期化する。
-    ep_max_rank_ = 0;
-    ep_end_fruit_count_ = 0;
-    term_reason_ = TerminationReason::None;
-    ep_settle_steps_sum_ = 0;
-    ep_settle_count_ = 0;
-    ep_settle_steps_max_ = 0;
-    ep_suika_created_ = 0;
-    ep_double_suika_created_ = 0;
-    ep_blocked_run_sum_ = 0;
-    ep_blocked_run_count_ = 0;
-    ep_blocked_run_max_ = 0;
-    ep_blocked_drop_on_candidate_ = false;
-    ep_no_drop_timeout_on_candidate_ = false;
-    ep_drop_command_count_ = 0;
-    ep_same_drop_col_count_ = 0;
-    ep_previous_drop_col_ = -1;
+    statistics_ = {};
 
     // Dropper初期化
     dropper_.x = 0.0f;
@@ -485,30 +448,57 @@ std::shared_ptr<const anet::rl::SingleResetResult> DropMergeEnv::Reset()
     return std::make_shared<ResetResult>(*this, std::move(state));
 }
 
-bool DropMergeEnv::isSpawnAreaClear(float x, float y, float r) const
+float DropMergeEnv::GetFruitRadius(int rank) const
 {
-    for (b2Body* b = world_->GetBodyList(); b; b = b->GetNext()) {
-        if (b->GetType() != b2_dynamicBody) continue;
+    return config_.fruit_radii[rank - 1];
+}
 
-        // 自分自身（生成前なので本来ないはずだが念のため）は除外
-        if (b == dropper_.pending_body) continue;
+float DropMergeEnv::GetSpawnHeight() const
+{
+    return config_.ground_y + config_.box_height;
+}
 
-        b2Vec2 pos = b->GetPosition();
+float DropMergeEnv::ComputeDropLimit(float radius) const
+{
+    return config_.box_width * 0.5f - radius - 0.01f;
+}
 
-        // UserDataから半径を取得
-        auto data = DecodeUserData(b->GetUserData().pointer);
-        if (data.first != BodyType::Fruit) continue;
+float DropMergeEnv::ComputeColumnCenter(int column) const
+{
+    const float left = -config_.box_width * 0.5f;
+    const float right = config_.box_width * 0.5f;
+    const float width = (right - left) / static_cast<float>(num_drop_actions_);
+    return left + (static_cast<float>(column) + 0.5f) * width;
+}
 
-        float r_other = config_.fruit_radii[data.second - 1];
-        float dist_sq = (pos.x - x) * (pos.x - x) + (pos.y - y) * (pos.y - y);
-        float radius_sum = (r + r_other) * kSpawnOverlapMargin;
-
-        // 接触（重なり）判定
-        if (dist_sq < radius_sum * radius_sum) {
-            return false; // 埋まっている
-        }
+template<class Visitor>
+bool DropMergeEnv::DoAllDynamicBodiesPass(Visitor&& visit) const
+{
+    for (b2Body* body = world_->GetBodyList(); body; body = body->GetNext()) {
+        if (body->GetType() == b2_dynamicBody && !visit(body)) return false;
     }
     return true;
+}
+
+template<class Visitor>
+bool DropMergeEnv::DoAllFruitsPass(Visitor&& visit) const
+{
+    return DoAllDynamicBodiesPass([&](b2Body* body) {
+        const auto [type, rank] = DecodeUserData(body->GetUserData().pointer);
+        return type != BodyType::Fruit || visit(body, rank);
+    });
+}
+
+bool DropMergeEnv::isSpawnAreaClear(float x, float y, float r) const
+{
+    return DoAllFruitsPass([&](b2Body* body, int rank) {
+        if (body == dropper_.pending_body) return true;
+        const b2Vec2 pos = body->GetPosition();
+        const float r_other = GetFruitRadius(rank);
+        const float dist_sq = (pos.x - x) * (pos.x - x) + (pos.y - y) * (pos.y - y);
+        const float radius_sum = (r + r_other) * kSpawnOverlapMargin;
+        return !(dist_sq < radius_sum * radius_sum);
+    });
 }
 
 bool anet::rl::env::drop_merge::DoBlockedIntervalsCoverRange(
@@ -551,19 +541,14 @@ bool DropMergeEnv::hasClearSpawnXInRange(float x_min, float x_max, float y, floa
 
     std::vector<std::pair<float, float>> blocked_intervals;
 
-    for (b2Body* b = world_->GetBodyList(); b; b = b->GetNext()) {
-        if (b->GetType() != b2_dynamicBody) continue;
-        if (b == dropper_.pending_body) continue;
-
-        auto data = DecodeUserData(b->GetUserData().pointer);
-        if (data.first != BodyType::Fruit) continue;
-
+    DoAllFruitsPass([&](b2Body* b, int rank) {
+        if (b == dropper_.pending_body) return true;
         const b2Vec2 pos = b->GetPosition();
-        const float r_other = config_.fruit_radii[data.second - 1];
+        const float r_other = GetFruitRadius(rank);
         const float radius_sum = (r + r_other) * kSpawnOverlapMargin;
         const float dy = pos.y - y;
         const float rem = radius_sum * radius_sum - dy * dy;
-        if (rem <= 0.0f) continue;
+        if (rem <= 0.0f) return true;
 
         const float dx = std::sqrt(rem);
         const float left = std::max(x_min, pos.x - dx);
@@ -571,7 +556,8 @@ bool DropMergeEnv::hasClearSpawnXInRange(float x_min, float x_max, float y, floa
         if (left <= right) {
             blocked_intervals.emplace_back(left, right);
         }
-    }
+        return true;
+    });
 
     // blocked interval の union に gap があれば、配置可能な x が存在する。
     return !DoBlockedIntervalsCoverRange(blocked_intervals, x_min, x_max);
@@ -585,20 +571,15 @@ bool DropMergeEnv::hasAnyLegalDropForCurrentFruit() const
         return false;
     }
 
-    const float spawn_y = config_.ground_y + config_.box_height;
-    const float r_drop = config_.fruit_radii[dropper_.current_rank - 1];
+    const float spawn_y = GetSpawnHeight();
+    const float r_drop = GetFruitRadius(dropper_.current_rank);
 
-    const float min_x = -config_.box_width * 0.5f;
-    const float max_x = config_.box_width * 0.5f;
-    const float cell_w = (max_x - min_x) / static_cast<float>(num_drop_actions_);
-
-    const float half_w = config_.box_width * 0.5f;
-    const float limit = half_w - r_drop - 0.01f;
+    const float limit = ComputeDropLimit(r_drop);
     if (limit <= 0.0f) return false; // 果物が箱幅より大きく、配置可能な x が存在しない。
     const float noise = std::max(0.0f, config_.drop_noise);
 
     for (int col = 0; col < num_drop_actions_; ++col) {
-        const float base_x = min_x + (static_cast<float>(col) + 0.5f) * cell_w;
+        const float base_x = ComputeColumnCenter(col);
 
         float x_min = std::clamp(base_x - noise, -limit, limit);
         float x_max = std::clamp(base_x + noise, -limit, limit);
@@ -628,7 +609,7 @@ b2Body* DropMergeEnv::spawnFruit(float x, float y, int rank)
     body->GetUserData().pointer = EncodeUserData(BodyType::Fruit, rank);
 
     b2CircleShape shape;
-    shape.m_radius = config_.fruit_radii[rank - 1];
+    shape.m_radius = GetFruitRadius(rank);
 
     b2FixtureDef fd;
     fd.shape = &shape;
@@ -645,43 +626,18 @@ b2Body* DropMergeEnv::spawnFruit(float x, float y, int rank)
     return body;
 }
 
-int DropMergeEnv::decodeDirectDropColumn(int64_t action) const
-{
-    int64_t drop_col = -1;
-    if (action_mode_ == ActionMode::Direct) {
-        drop_col = action;
-    } else if (action_mode_ == ActionMode::DirectNoop && action > 0) {
-        drop_col = action - 1;
-    }
-    if (drop_col < 0 || drop_col >= num_drop_actions_) {
-        return -1;
-    }
-    return static_cast<int>(drop_col);
-}
-
-void DropMergeEnv::processAction(int64_t action)
+void DropMergeEnv::processAction(int64_t action, int drop_col)
 {
     bool execute_drop = false;
 
     if (action_mode_ == ActionMode::Direct || action_mode_ == ActionMode::DirectNoop) {
         // --- 座標直接指定モード ---
 
-        int drop_col = -1;
-        if (action_mode_ == ActionMode::Direct) {
-            drop_col = action;
-        } else { // DirectNoop
-            if (action == 0) return; // NOOP
-            drop_col = action - 1;
-        }
-
         if (drop_col >= 0 && drop_col < num_drop_actions_) {
             if (dropper_.is_busy) return; // 落下中なら無視
 
             // 箱の有効幅の中央へ座標をマッピング
-            float min_x = -config_.box_width * 0.5f;
-            float max_x = config_.box_width * 0.5f;
-            float cell_w = (max_x - min_x) / num_drop_actions_;
-            dropper_.x = min_x + (drop_col + 0.5f) * cell_w;
+            dropper_.x = ComputeColumnCenter(drop_col);
 
             execute_drop = true;
         }
@@ -697,12 +653,12 @@ void DropMergeEnv::processAction(int64_t action)
         float half_w = config_.box_width * 0.5f;
         int check_rank = (dropper_.current_rank > 0) ? dropper_.current_rank : dropper_.next_rank;
         if (check_rank < 1) check_rank = 1;
-        float r = config_.fruit_radii[check_rank - 1];
+        float r = GetFruitRadius(check_rank);
         float margin = 0.05f;
         float base_limit = half_w - r - margin; // 壁にめり込まない範囲
 
         // 左の方が移動範囲が少し広い
-        float r_cherry = config_.fruit_radii[0]; // Rank 1 radius
+        float r_cherry = GetFruitRadius(1); // Rank 1 radius
         float asymmetry_offset = r_cherry / 3.0f;
         float limit_left = base_limit + asymmetry_offset;
         float limit_right = base_limit;
@@ -727,28 +683,26 @@ void DropMergeEnv::processAction(int64_t action)
     if (execute_drop) {
         if (dropper_.is_busy) return;
 
-        float spawn_y = config_.ground_y + config_.box_height;
-        float r_drop = config_.fruit_radii[dropper_.current_rank - 1];
+        float spawn_y = GetSpawnHeight();
+        float r_drop = GetFruitRadius(dropper_.current_rank);
 
         // ノイズ計算
         float noise = (config_.drop_noise > 0.0f) ? rnd_->Uniform(-config_.drop_noise, config_.drop_noise) : 0.0f;
         float actual_x = dropper_.x + noise;
 
         // 壁めり込み防止クランプ
-        float half_w = config_.box_width * 0.5f;
-        float limit = half_w - r_drop - 0.01f;
+        float limit = ComputeDropLimit(r_drop);
         actual_x = std::clamp(actual_x, -limit, limit);
 
         // 置けない状態でDROPしたらGameOver
         if (!isSpawnAreaClear(actual_x, spawn_y, r_drop)) {
             game_over_ = true;
-            term_reason_ = TerminationReason::SpawnBlocked;
-            log.verbose() << "Game Over: Spawn area blocked. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x ;
+            statistics_.term_reason_ = TerminationReason::SpawnBlocked;
             return;
         }
 
         // 落とした果物で最大ランクを更新
-        ep_max_rank_ = std::max(ep_max_rank_, dropper_.current_rank);
+        statistics_.ep_max_rank_ = std::max(statistics_.ep_max_rank_, dropper_.current_rank);
 
         // 新しい果物つくる
         dropper_.pending_body = spawnFruit(actual_x, spawn_y, dropper_.current_rank);
@@ -786,7 +740,7 @@ void DropMergeEnv::processMerges()
 
         if (req.next_rank <= kFruitTypeCount) {
             // 壁抜け防止のためのスポーン座標クランプ
-            float new_radius = config_.fruit_radii[req.next_rank - 1]; // 新しい果物の半径
+            float new_radius = GetFruitRadius(req.next_rank); // 新しい果物の半径
             float half_w = config_.box_width * 0.5f;
             float limit_x = half_w - new_radius - 0.001f;              // 壁にめり込まない限界X座標
 
@@ -797,9 +751,9 @@ void DropMergeEnv::processMerges()
             spawnFruit(safe_x, req.center.y, req.next_rank);
 
             // 合体後のランクで最大ランクを更新
-            ep_max_rank_ = std::max(ep_max_rank_, req.next_rank);
+            statistics_.ep_max_rank_ = std::max(statistics_.ep_max_rank_, req.next_rank);
             if (req.next_rank == kFruitTypeCount) {
-                ep_suika_created_++; // スイカ作成数をカウント
+                statistics_.ep_suika_created_++; // スイカ作成数をカウント
             }
 
 			// スコア加算
@@ -818,13 +772,13 @@ void DropMergeEnv::processMerges()
             applyExplosion(req.center, config_.pop_force);
         } else {
             // 最大ランクを更新
-            ep_max_rank_ = std::max(ep_max_rank_, req.next_rank);
-            ep_double_suika_created_++; // ダブルスイカ作成数をカウント
+            statistics_.ep_max_rank_ = std::max(statistics_.ep_max_rank_, req.next_rank);
+            statistics_.ep_double_suika_created_++; // ダブルスイカ作成数をカウント
 
             // スイカ同士が消えた場合はSpawnしない（Rank 12相当、ダブルスイカ）
             log.info() << "Merged fruits into Rank " << req.next_rank << " episode_score_=" << episode_score_
                 //<< " current_step_merge_score_=" << current_step_merge_score_
-                << " ep_double_suika_created=" << ep_double_suika_created_;
+                << " ep_double_suika_created=" << statistics_.ep_double_suika_created_;
             bell();       /// @todo wxBell()はスレッドセーフじゃないのでwxSoundを使うべき
 
             // スコア加算
@@ -857,9 +811,7 @@ void DropMergeEnv::applyExplosion(const b2Vec2& center, float force)
     float blast_radius = 2.0f;
 
     // QueryAABB で効率化できるが、ここでは全Body走査で実装
-    for (b2Body* b = world_->GetBodyList(); b; b = b->GetNext()) {
-        if (b->GetType() != b2_dynamicBody) continue;
-
+    DoAllDynamicBodiesPass([&](b2Body* b) {
         b2Vec2 body_pos = b->GetWorldCenter();
         b2Vec2 diff = body_pos - center;
         float dist_sq = diff.LengthSquared();
@@ -875,45 +827,30 @@ void DropMergeEnv::applyExplosion(const b2Vec2& center, float force)
                 b->ApplyLinearImpulseToCenter(strength * dir, true);
             }
         }
-    }
+        return true;
+    });
 }
 
 bool DropMergeEnv::checkGameOver()
 {
     // 箱の上端判定
-    float dead_line_y = config_.ground_y + config_.box_height;
+    float dead_line_y = GetSpawnHeight();
 
 	// overferlow中判定
     bool is_overflowing = false;
 
-    for (b2Body* b = world_->GetBodyList(); b; b = b->GetNext()) {
-        // 果物以外は無視
-        if (b->GetType() != b2_dynamicBody) continue;
-
-        // 落下中の果物は判定から除外
-        if (b == dropper_.pending_body) continue;
-
-        // 位置取得
-        b2Vec2 pos = b->GetWorldCenter();
-
-        // 横にはみ出した（壁抜けバグ）
+    const bool reached_end = DoAllDynamicBodiesPass([&](b2Body* body) {
+        if (body == dropper_.pending_body) return true;
+        const b2Vec2 pos = body->GetWorldCenter();
         if (std::abs(pos.x) > config_.box_width * 1.0f) {
-            auto data = DecodeUserData(b->GetUserData().pointer);
+            const auto data = DecodeUserData(body->GetUserData().pointer);
             log.error() << "Fruit out of bounds. x=" << pos.x << " rank=" << data.second;
-            //ANET_SYSTEM_ERROR("Fruit out of bounds (x=" << pos.x << ")");
-            return true;
+            return false;
         }
-
-        if (pos.y > dead_line_y) {
-            // 少し猶予を持たせるため、速度を見る
-            //if (b->GetLinearVelocity().LengthSquared() < 0.1f) {
-            //    continue;
-            //}
-
-            is_overflowing = true;
-            break;
-        }
-    }
+        is_overflowing = pos.y > dead_line_y;
+        return !is_overflowing;
+    });
+    if (!reached_end && !is_overflowing) return true;
 
     // オーバーフロー処理
     if (is_overflowing) {
@@ -924,8 +861,7 @@ bool DropMergeEnv::checkGameOver()
 
     // 60step以上オーバーフローが続いたらゲームオーバー
     if (game_over_timer_ > config_.game_over_grace_step) {
-        term_reason_ = TerminationReason::Overflow;
-        log.verbose() << "Game Over: overflow timeout. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
+        statistics_.term_reason_ = TerminationReason::Overflow;
         return true;
     }
 
@@ -969,16 +905,10 @@ bool DropMergeEnv::isWorldSettled() const
     float v_sq_thresh = config_.settle_velocity_threshold * config_.settle_velocity_threshold;
     float a_thresh = config_.settle_angular_threshold;
 
-    for (b2Body* b = world_->GetBodyList(); b; b = b->GetNext()) {
-        if (b->GetType() != b2_dynamicBody) continue;
-
-
-        // 線速度または角速度が閾値を超えていたら「未安定」
-        if (b->GetLinearVelocity().LengthSquared() > v_sq_thresh) return false;
-        if (std::abs(b->GetAngularVelocity()) > a_thresh) return false;
-    }
-
-    return true; // 全て静止＆マージ完了
+    return DoAllDynamicBodiesPass([&](b2Body* body) {
+        return !(body->GetLinearVelocity().LengthSquared() > v_sq_thresh)
+            && !(std::abs(body->GetAngularVelocity()) > a_thresh);
+    });
 }
 
 bool DropMergeEnv::isNoLegalDropState() const
@@ -1004,49 +934,37 @@ bool DropMergeEnv::isNoLegalCandidateState() const
     return !hasAnyLegalDropForCurrentFruit();
 }
 
-std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t action)
+DropMergeEnv::ActionCommand DropMergeEnv::decodeAction(int64_t action) const
+{
+    if (action_mode_ == ActionMode::Direct || action_mode_ == ActionMode::DirectNoop) {
+        const bool direct = action_mode_ == ActionMode::Direct;
+        const bool drop = direct || action > 0;
+        const auto raw_column = static_cast<uint64_t>(action) - (direct ? 0u : 1u);
+        const auto column = drop && raw_column < static_cast<uint64_t>(num_drop_actions_)
+            ? static_cast<int>(raw_column) : -1;
+        // 執行側が従来 int に変換してから範囲を調べた点も、非常に大きな action で保持する。
+        return {.drop = drop, .noop = !direct && action == 0,
+            .column = column, .execution_column = static_cast<int>(raw_column)};
+    }
+    return {.drop = action == kActionDrop, .noop = action == kActionNoop};
+}
+
+void DropMergeEnv::applyAction(int64_t action, const ActionCommand& command)
 {
     ANET_PROFILE_FUNC();
-
-    // エピーソード開始してる
-
-    // この Step が返す Observation には、選択された命令を執行成否に関係なく記録する。
-    last_action_ = action;
-
-    // エピソードstepインクリメント
-    step_count_++;
-
-    // アクションからDROP/NOOPを判定
-    bool is_drop_action = false;
-    bool is_noop_action = false;
-    if (action_mode_ == ActionMode::Direct) {
-        is_drop_action = true;
-        is_noop_action = false;
-    } else if (action_mode_ == ActionMode::DirectNoop) {
-        is_drop_action = (action > 0);
-        is_noop_action = (action == 0);
-    } else {
-        is_drop_action = (action == kActionDrop);
-        is_noop_action = (action == kActionNoop);
-    }
-
     // direct 系で選択された DROP 命令列を、執行成否に関係なく連続比較する。
-    if (is_drop_action &&
-        (action_mode_ == ActionMode::Direct ||
-         action_mode_ == ActionMode::DirectNoop)) {
-        const int drop_col = decodeDirectDropColumn(action);
-        if (drop_col >= 0) {
-            if (ep_previous_drop_col_ >= 0 &&
-                drop_col == ep_previous_drop_col_) {
-                ep_same_drop_col_count_++;
-            }
-            ep_drop_command_count_++;
-            ep_previous_drop_col_ = drop_col;
+    const int drop_col = command.column;
+    if (drop_col >= 0) {
+        if (statistics_.ep_previous_drop_col_ >= 0 &&
+            drop_col == statistics_.ep_previous_drop_col_) {
+            statistics_.ep_same_drop_col_count_++;
         }
+        statistics_.ep_drop_command_count_++;
+        statistics_.ep_previous_drop_col_ = drop_col;
     }
 
     // DROP無しカウント更新
-    if (is_drop_action) {
+    if (command.drop) {
         steps_since_last_drop_ = 0; // DROPしたらリセット
     } else {
         steps_since_last_drop_++;   // それ以外ならカウント
@@ -1056,157 +974,137 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
     const bool pre_action_candidate = isNoLegalCandidateState();
 
     // アクション処理
-    processAction(action);
+    processAction(action, command.execution_column);
 
     // 確実に置けない状態で DROP を選び、実際に SpawnBlocked になったことを記録する。
-    if (pre_action_candidate && is_drop_action && term_reason_ == TerminationReason::SpawnBlocked) {
-        ep_blocked_drop_on_candidate_ = true;
+    if (pre_action_candidate && command.drop && statistics_.term_reason_ == TerminationReason::SpawnBlocked) {
+        statistics_.ep_blocked_drop_on_candidate_ = true;
+    }
+}
+
+DropMergeEnv::PhysicsAdvance DropMergeEnv::advancePhysics(bool drop)
+{
+    ANET_PROFILE_FUNC();
+    float merge_reward = 0.0f;
+    if (game_over_) {
+        // スポーン時に終了したときは Box2D を進めず、合体報酬だけを返す。
+        if (current_step_merge_score_ > 0.0f) merge_reward += current_step_merge_score_;
+        return {.sim_steps = 0, .merge_reward = merge_reward};
     }
 
-    // 物理ステップ実行 (通常は1回、InstantDropやSettleモード時は条件を満たすまで回す)
-    float accumulated_reward = 0.0f;
-    float accumulated_raw_reward = 0.0f;
+    // 生存している場合、物理演算ループを回す
+    int sim_steps = 0;
 
-    if (game_over_) {
-        //  スポーン位置ブロックで即死した場合、物理演算は行わず、即座に罰報酬のみを計算する
-        auto rewards = calcReward();
-        accumulated_reward += rewards.first;
-        accumulated_raw_reward += rewards.second;
-        last_step_sim_steps_ = 0; // 即死時は0
-    } else {
-        // 生存している場合、物理演算ループを回す
-        int sim_steps = 0;
+    // 無限ループ防止用の最大ステップ数
+    int max_sim_steps = config_.reload_max_steps + 10;
+    if (config_.use_settle_after_drop) {
+        max_sim_steps = config_.settle_max_steps;
+    }
 
-        // 無限ループ防止用の最大ステップ数
-        int max_sim_steps = config_.reload_max_steps + 10;
+    // 連続静止フレームのカウンター
+    int settled_frames = 0;
+
+    // このステップ中に一度でも不安定になったか
+    bool was_unsettled_this_step = drop;
+
+    // 最低1回は回す
+    do {
+        // Box2D Step
+        float time_step = 1.0f / 60.0f;
+        int32 velocity_iterations = 3;  // 6 3
+        int32 position_iterations = 1;  // 2 1
+        world_->Step(time_step, velocity_iterations, position_iterations);
+        sim_steps++;
+
+        // マージ処理 (スコア加算はこの中で current_step_merge_score_ に入る)
+        processMerges();
+
+        // ゲームオーバー判定
+        if (!game_over_) {
+            game_over_ = checkGameOver();
+        }
+
+        // 報酬計算 (1ステップ分)
+        if (current_step_merge_score_ > 0.0f) merge_reward += current_step_merge_score_;
+
+        // リロード判定ロジック
+        updateDropperStatus();
+
+        // ゲームオーバーになったら即抜ける
+        if (game_over_) break;
+
+        // NoLegal candidate の継続物理 frame 数を更新する。
+        // candidate が途切れた run だけを記録し、継続中の打ち切り run は集計しない。
+        if (isNoLegalCandidateState()) {
+            blocked_candidate_frames_++;
+        } else {
+            if (blocked_candidate_frames_ > 0) {
+                statistics_.ep_blocked_run_sum_ += blocked_candidate_frames_;
+                statistics_.ep_blocked_run_count_++;
+                statistics_.ep_blocked_run_max_ = std::max(statistics_.ep_blocked_run_max_, blocked_candidate_frames_);
+            }
+            blocked_candidate_frames_ = 0;
+        }
+
+        // 静止状態ならカウンターを増やし、動いていたらリセットする
+        bool currently_settled = isWorldSettled();
+        if (currently_settled) {
+            settled_frames++;
+        } else {
+            settled_frames = 0;
+            was_unsettled_this_step = true; // 一度でも不安定になったらフラグを立てる
+        }
+
+        bool keep_simulating = false;
+
         if (config_.use_settle_after_drop) {
-            max_sim_steps = config_.settle_max_steps;
+            // 安定待ちモード
+            if (was_unsettled_this_step || dropper_.is_busy) {
+                // 不安定な状態を経験した、またはDROP中なら厳密に10フレーム待つ
+                keep_simulating = dropper_.is_busy || (settled_frames < 10);
+            } else {
+                // ずっと安定したまま（ただの移動やNOOP）なら、無駄に回さず1ステップで抜ける
+                keep_simulating = false;
+            }
+        } else if (config_.use_instant_drop) {
+            // 即時落下モード
+            keep_simulating = dropper_.is_busy;
         }
 
-        // 連続静止フレームのカウンター
-        int settled_frames = 0;
+        // 継続条件を満たさなければ抜ける（通常の1ステップ動作含む）
+        if (!keep_simulating) break;
 
-        // このステップ中に一度でも不安定になったか
-        bool was_unsettled_this_step = is_drop_action;
-
-        // 最低1回は回す
-        do {
-            // Box2D Step
-            float time_step = 1.0f / 60.0f;
-            int32 velocity_iterations = 3;  // 6 3
-            int32 position_iterations = 1;  // 2 1
-            world_->Step(time_step, velocity_iterations, position_iterations);
-            sim_steps++;
-
-            // マージ処理 (スコア加算はこの中で current_step_merge_score_ に入る)
-            processMerges();
-
-            // ゲームオーバー判定
-            if (!game_over_) {
-                game_over_ = checkGameOver();
-            }
-
-            // 報酬計算 (1ステップ分)
-            auto rewards = calcReward();
-            accumulated_reward += rewards.first;
-            accumulated_raw_reward += rewards.second;
-
-            // リロード判定ロジック
-            updateDropperStatus();
-
-            // ゲームオーバーになったら即抜ける
-            if (game_over_) break;
-
-            // NoLegal candidate の継続物理 frame 数を更新する。
-            // candidate が途切れた run だけを記録し、継続中の打ち切り run は集計しない。
-            if (isNoLegalCandidateState()) {
-                blocked_candidate_frames_++;
-            } else {
-                if (blocked_candidate_frames_ > 0) {
-                    ep_blocked_run_sum_ += blocked_candidate_frames_;
-                    ep_blocked_run_count_++;
-                    ep_blocked_run_max_ = std::max(ep_blocked_run_max_, blocked_candidate_frames_);
-                }
-                blocked_candidate_frames_ = 0;
-            }
-
-            // 静止状態ならカウンターを増やし、動いていたらリセットする
-            bool currently_settled = isWorldSettled();
-            if (currently_settled) {
-                settled_frames++;
-            } else {
-                settled_frames = 0;
-                was_unsettled_this_step = true; // 一度でも不安定になったらフラグを立てる
-            }
-
-            bool keep_simulating = false;
-
+        // 無限ループ防止のため強制脱出
+        if (sim_steps >= max_sim_steps) {
             if (config_.use_settle_after_drop) {
-                // 安定待ちモード
-                if (was_unsettled_this_step || dropper_.is_busy) {
-                    // 不安定な状態を経験した、またはDROP中なら厳密に10フレーム待つ
-                    keep_simulating = dropper_.is_busy || (settled_frames < 10);
-                } else {
-                    // ずっと安定したまま（ただの移動やNOOP）なら、無駄に回さず1ステップで抜ける
-                    keep_simulating = false;
-                }
-            } else if (config_.use_instant_drop) {
-                // 即時落下モード
-                keep_simulating = dropper_.is_busy;
+                log.verbose() << "World did not settle within " << max_sim_steps << " steps. Forcing exit.";
             }
-
-            // 継続条件を満たさなければ抜ける（通常の1ステップ動作含む）
-            if (!keep_simulating) break;
-
-            // 無限ループ防止のため強制脱出
-            if (sim_steps >= max_sim_steps) {
-                if (config_.use_settle_after_drop) {
-                    log.verbose() << "World did not settle within " << max_sim_steps << " steps. Forcing exit.";
-                }
-                break;
-            }
-        } while (true);
-
-        // 今STEPで物理スキップしたステップ数を記録
-        last_step_sim_steps_ = sim_steps;
-
-        // エピーソード統計用データを更新
-        if (is_drop_action) {
-            ep_settle_steps_sum_ += sim_steps;
-            ep_settle_count_++;
-            ep_settle_steps_max_ = std::max(ep_settle_steps_max_, sim_steps);
+            break;
         }
+    } while (true);
+
+    // エピーソード統計用データを更新
+    if (drop) {
+        statistics_.ep_settle_steps_sum_ += sim_steps;
+        statistics_.ep_settle_count_++;
+        statistics_.ep_settle_steps_max_ = std::max(statistics_.ep_settle_steps_max_, sim_steps);
     }
+    return {.sim_steps = sim_steps, .merge_reward = merge_reward};
+}
 
-    // --- ペナルティの計算（RL 1ステップにつき1回だけ） ---
-
-    // DROP以外なら時間罰を与える
-    if (!is_drop_action) {
-        accumulated_reward += config_.time_penalty;
-    }
-
-    //  ゲームオーバー罰
-    if (game_over_) {
-        accumulated_reward += config_.game_over_penalty;
-    }
-
+DropMergeEnv::EpisodeEnd DropMergeEnv::checkEpisodeEnd(bool noop, float& reward)
+{
+    ANET_PROFILE_FUNC();
+    auto reason = statistics_.term_reason_;
     // 盤面いっぱいでの NOOP を、既存 settled fast-path または blocked persistence で受理する。
-    const bool settled_no_legal_drop = !game_over_ && is_noop_action && isNoLegalDropState();
+    const bool settled_no_legal_drop = !game_over_ && noop && isNoLegalDropState();
     const bool persistent_no_legal_drop = !game_over_
-        && is_noop_action
+        && noop
         && config_.use_no_legal_adjudication
         && blocked_candidate_frames_ >= config_.no_legal_min_blocked_frames;
     const bool no_legal_drop_terminal = settled_no_legal_drop || persistent_no_legal_drop;
     if (no_legal_drop_terminal) {
-        term_reason_ = TerminationReason::NoLegalDrop;
-        if (settled_no_legal_drop) {
-            log.verbose() << "Episode done: no legal drop remains. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
-        } else {
-            log.verbose() << "Episode done: no legal drop persisted for "
-                << config_.no_legal_min_blocked_frames
-                << " frames. episode_score=" << episode_score_
-                << " step_count=" << step_count_ << " x=" << dropper_.x;
-        }
+        reason = TerminationReason::NoLegalDrop;
     }
 
     // エピソード完了判定
@@ -1215,53 +1113,93 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
 
     // 最大ステップ数到達による打ち切りを終了理由としてセット
     if (!done && truncated) {
-        term_reason_ = TerminationReason::MaxStep;
-        log.verbose() << "Episode truncated. Maximum step count exceeded. episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
+        reason = TerminationReason::MaxStep;
     }
 
     // ショットクロック判定
     if (!done && !truncated && config_.no_drop_timeout_steps > 0 && steps_since_last_drop_ >= config_.no_drop_timeout_steps) {
-        term_reason_ = TerminationReason::NoDropTimeout;
-        ep_no_drop_timeout_on_candidate_ = isNoLegalCandidateState();
+        reason = TerminationReason::NoDropTimeout;
+        statistics_.ep_no_drop_timeout_on_candidate_ = isNoLegalCandidateState();
         if (config_.use_no_drop_timeout_gameover) {
             done = true;
-            accumulated_reward += config_.no_drop_timeout_gameover_penalty;
-            log.verbose() << "Episode done due to inactivity (No DROP). episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
+            reward += config_.no_drop_timeout_gameover_penalty;
         } else {
             truncated = true;
-            log.verbose() << "Episode truncated due to inactivity (No DROP). episode_score=" << episode_score_ << " step_count=" << step_count_ << " x=" << dropper_.x;
         }
     }
+    return {.done = done, .truncated = truncated, .settled_no_legal_drop = settled_no_legal_drop, .reason = reason};
+}
 
-    // エピソード終了時のフルーツ数カウント＆フラグ立て
-    if (done || truncated) {
-        // エピソード終了時情報を返せる状態、だよ
-
-        // 果物の数を記録
-        ep_end_fruit_count_ = 0;
-        for (b2Body* b = world_->GetBodyList(); b; b = b->GetNext()) {
-            if (b->GetType() == b2_dynamicBody) {
-                auto data = DecodeUserData(b->GetUserData().pointer);
-                if (data.first == BodyType::Fruit) {
-                    ep_end_fruit_count_++;
-                }
-            }
-        }
-
-        // View用の履歴だけを保持し、GetScalarの完了値には使わない。
-        last_episode_score_ = episode_score_;
-        last_episode_step_ = step_count_;
-        last_episode_term_reason_ = term_reason_;
-        last_episode_reward_ = episode_reward_;
+void DropMergeEnv::recordEpisodeEnd(const EpisodeEnd& end)
+{
+    // 判定がすべて確定してから、Step が返す終了ごとに1行だけ記録する。
+    ++episode_count_;
+    std::string reason;
+    switch (end.reason) {
+    case TerminationReason::SpawnBlocked: reason = "Game Over: Spawn area blocked."; break;
+    case TerminationReason::Overflow: reason = "Game Over: overflow timeout."; break;
+    case TerminationReason::MaxStep: reason = "Episode truncated. Maximum step count exceeded."; break;
+    case TerminationReason::NoDropTimeout:
+        reason = end.done ? "Episode done due to inactivity (No DROP)." : "Episode truncated due to inactivity (No DROP).";
+        break;
+    case TerminationReason::NoLegalDrop:
+        reason = end.settled_no_legal_drop ? "Episode done: no legal drop remains."
+            : "Episode done: no legal drop persisted for " + std::to_string(config_.no_legal_min_blocked_frames) + " frames.";
+        break;
+    // 横方向の壁抜けは checkGameOver が座標とrankを別に記録する。
+    case TerminationReason::None: reason = "Game Over: fruit out of bounds."; break;
     }
+    log.verbose() << reason << " episode_score=" << episode_score_ << " step_count=" << step_count_
+        << " x=" << dropper_.x << " episode_count=" << episode_count_;
+
+    // 果物の数を記録
+    statistics_.ep_end_fruit_count_ = 0;
+    DoAllFruitsPass([&](b2Body*, int) {
+        ++statistics_.ep_end_fruit_count_;
+        return true;
+    });
+
+    // View用の履歴だけを保持し、GetScalarの完了値には使わない。
+    last_episode_score_ = episode_score_;
+    last_episode_step_ = step_count_;
+    last_episode_term_reason_ = end.reason;
+    last_episode_reward_ = episode_reward_;
+}
+
+std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t action)
+{
+    ANET_PROFILE_FUNC();
+    last_action_ = action;
+    ++step_count_;
+    const auto command = decodeAction(action);
+    applyAction(action, command);
+    const auto [sim_steps, merge_reward] = advancePhysics(command.drop);
+    last_step_sim_steps_ = sim_steps;
+    float accumulated_reward = merge_reward;
+
+    // --- ペナルティの計算（RL 1ステップにつき1回だけ） ---
+
+    // DROP以外なら時間罰を与える
+    if (!command.drop) {
+        accumulated_reward += config_.time_penalty;
+    }
+
+    //  ゲームオーバー罰
+    if (game_over_) {
+        accumulated_reward += config_.game_over_penalty;
+    }
+
+    const auto end = checkEpisodeEnd(command.noop, accumulated_reward);
+    statistics_.term_reason_ = end.reason;
+    if (end.done || end.truncated) recordEpisodeEnd(end);
 
     // State生成
-    auto state = makeState();
-    state.done = done;
-    state.truncated = truncated;
+    auto state = makeState(command.column);
+    state.done = end.done;
+    state.truncated = end.truncated;
 
     // NOOPペナルティ
-    if (is_noop_action) {
+    if (command.noop) {
         accumulated_reward += config_.noop_penalty;
     }
 
@@ -1269,12 +1207,13 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
     episode_reward_ += accumulated_reward;
 
     return std::make_shared<StepResult>(
-        *this, accumulated_reward, accumulated_raw_reward, std::move(state));
+        *this, accumulated_reward, merge_reward, std::move(state));
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
 // Contact Listener
-// -------------------------------------------------------------
+// ======================================================
 
 void DropMergeEnv::ContactListener::BeginContact(b2Contact* contact)
 {
@@ -1314,11 +1253,12 @@ void DropMergeEnv::ContactListener::BeginContact(b2Contact* contact)
     }
 }
 
-// -------------------------------------------------------------
-// Observation & Reward
-// -------------------------------------------------------------
 
-anet::rl::SingleState DropMergeEnv::makeState() const
+// ======================================================
+// Observation & Reward
+// ======================================================
+
+anet::rl::SingleState DropMergeEnv::makeState(int drop_col) const
 {
     ANET_PROFILE_FUNC();
 
@@ -1326,7 +1266,7 @@ anet::rl::SingleState DropMergeEnv::makeState() const
     const float min_x = -config_.box_width * 0.5f;
     const float max_x = config_.box_width * 0.5f;
     const float min_y = config_.ground_y;
-    const float max_y = config_.ground_y + config_.box_height;
+    const float max_y = GetSpawnHeight();
     const float cell_w = (max_x - min_x) / config_.grid_cols;
     const float cell_h = (max_y - min_y) / config_.grid_rows;
 
@@ -1367,7 +1307,6 @@ anet::rl::SingleState DropMergeEnv::makeState() const
             action_mode_ == ActionMode::DirectNoop && last_action_ == 0 ? 1.0f : 0.0f;
 
         // direct 系 action を DROP 命令列へ復号し、命令列中心を [-1, 1] へ正規化する。
-        const int drop_col = decodeDirectDropColumn(last_action_);
         vec_ptr[prev_action_offset + 2] =
             drop_col >= 0
             ? (2.0f * static_cast<float>(drop_col) + 1.0f - static_cast<float>(num_drop_actions_))
@@ -1380,15 +1319,10 @@ anet::rl::SingleState DropMergeEnv::makeState() const
     std::fill(grid_ptr, grid_ptr + grid_size, 0);
 
     // --- グリッド充填 ---
-    for (b2Body* b = world_->GetBodyList(); b; b = b->GetNext()) {
-        if (b->GetType() != b2_dynamicBody) continue;
-
-        auto data = DecodeUserData(b->GetUserData().pointer);
-        if (data.first != BodyType::Fruit) continue;
-
+    DoAllFruitsPass([&](b2Body* b, int rank) {
         const b2Vec2 pos = b->GetPosition();
-        const float r_fruit = config_.fruit_radii[data.second - 1];
-        const int8_t val = static_cast<int8_t>(data.second);
+        const float r_fruit = GetFruitRadius(rank);
+        const int8_t val = static_cast<int8_t>(rank);
 
         // バウンディングボックスからインデックス範囲を算出
         int c_min = static_cast<int>((pos.x - r_fruit - min_x) / cell_w);
@@ -1425,16 +1359,13 @@ anet::rl::SingleState DropMergeEnv::makeState() const
                 }
             }
         }
-    }
+        return true;
+    });
 
     // --- 直前 DROP 命令列マーカーの描画 ---
     if (config_.obs_prev_drop_marker) {
-        const int drop_col = decodeDirectDropColumn(last_action_);
         if (drop_col >= 0) {
-            const float command_cell_w =
-                (max_x - min_x) / static_cast<float>(num_drop_actions_);
-            const float command_x =
-                min_x + (static_cast<float>(drop_col) + 0.5f) * command_cell_w;
+            const float command_x = ComputeColumnCenter(drop_col);
             int target_c = static_cast<int>((command_x - min_x) / cell_w);
             target_c = std::clamp(target_c, 0, config_.grid_cols - 1);
             const int target_idx =
@@ -1452,9 +1383,6 @@ anet::rl::SingleState DropMergeEnv::makeState() const
         grid_ptr[target_idx] = static_cast<int8_t>(kFruitTypeCount + 1);
     }
 
-    // デバッグ表示用キャッシュ更新
-    grid_cache_.assign(grid_ptr, grid_ptr + grid_size);
-
     // それぞれのバッファからクローンを作成
     auto vec_tensor = vec_buffer_.clone();
     auto grid_tensor = grid_buffer_.view({ 1, config_.grid_rows, config_.grid_cols }).clone();
@@ -1471,54 +1399,29 @@ anet::rl::SingleState DropMergeEnv::makeState() const
     };
 }
 
-std::pair<float, float> DropMergeEnv::calcReward()
-{
-    float reward = 0.0f;
-    float raw_reward = 0.0f;
-
-    // 合体スコア報酬
-    if (current_step_merge_score_ > 0.0f) {
-        reward += current_step_merge_score_;
-        raw_reward += current_step_merge_score_;
-    }
-
-    // 時間経過ペナルティ
-    //reward += config_.time_penalty;
-
-    //  ゲームオーバー罰
-    //if (game_over_) {
-        //reward += config_.game_over_penalty;
-    //}
-
-    return { reward, raw_reward };
-}
-
 DropMergeEnv::Result::Result(const DropMergeEnv& env, float reward, float raw_reward)
 {
-    // Tensorを作らずに遷移時点の値を所有し、後のStep/ResetとEnvの寿命から切り離す。
+    // 遷移時点の値を所有し、後の Step・Reset と Env の寿命から切り離す。
     ANET_PROFILE_SCOPE(capture_aux);
     float_opt_ = env.float_opt_;
     const float r_curr = env.dropper_.current_rank > 0
-        ? env.config_.fruit_radii[env.dropper_.current_rank - 1] : 0.0f;
+        ? env.GetFruitRadius(env.dropper_.current_rank) : 0.0f;
     const float r_next = env.dropper_.next_rank > 0
-        ? env.config_.fruit_radii[env.dropper_.next_rank - 1] : 0.0f;
+        ? env.GetFruitRadius(env.dropper_.next_rank) : 0.0f;
     dropper_ = {env.dropper_.x, static_cast<float>(env.dropper_.current_rank),
         static_cast<float>(env.dropper_.next_rank), r_curr, r_next};
 
     // Bodyの走査順と各果物の5要素をそのまま固定し、body/configの参照を持ち越さない。
-    for (b2Body* body = env.world_->GetBodyList(); body; body = body->GetNext()) {
-        if (body->GetType() != b2_dynamicBody) continue;
-        const auto data = DecodeUserData(body->GetUserData().pointer);
-        if (data.first != BodyType::Fruit) continue;
+    env.DoAllFruitsPass([&](b2Body* body, int rank) {
         const b2Vec2 position = body->GetPosition();
-        const float radius = env.config_.fruit_radii[data.second - 1];
+        const float radius = env.GetFruitRadius(rank);
         const float angle = body->GetAngle();
         fruits_.insert(fruits_.end(), {position.x, position.y, radius,
-            static_cast<float>(data.second), angle});
-    }
-    grid_ = env.grid_cache_;
-    grid_rows_ = env.config_.grid_rows;
-    grid_cols_ = env.config_.grid_cols;
+            static_cast<float>(rank), angle});
+        return true;
+    });
+    // 観測の受け手が盤面を書き換えても、結果は生成時の値を返す。
+    grid_ = env.grid_buffer_.view({env.config_.grid_rows, env.config_.grid_cols}).clone();
     world_info_ = {env.config_.box_width, env.config_.box_height, env.config_.ground_y};
     rewards_ = {reward, raw_reward, env.episode_reward_, env.last_episode_reward_};
     steps_ = {static_cast<float>(env.step_count_), static_cast<float>(env.last_step_sim_steps_)};
@@ -1540,8 +1443,8 @@ anet::rl::AuxData DropMergeEnv::Result::GetAuxData() const
         aux.emplace("fruits", torch::tensor(fruits_, torch::kFloat32).reshape(
             {static_cast<int64_t>(fruits_.size() / 5), 5}));
     }
-    if (!grid_.empty()) {
-        aux.emplace("grid", torch::tensor(grid_, torch::kFloat32).reshape({grid_rows_, grid_cols_}));
+    if (grid_.numel() > 0) {
+        aux.emplace(anet::rl::ObsKeys::kGrid, grid_.to(torch::kCPU, torch::kFloat32));
     }
     aux.emplace("world_info", torch::tensor({world_info_[0], world_info_[1], world_info_[2]}, float_opt_));
     aux.emplace("rewards", torch::tensor({rewards_[0], rewards_[1], rewards_[2], rewards_[3]}, float_opt_));
@@ -1561,7 +1464,7 @@ std::optional<float> DropMergeEnv::Result::GetScalar(const std::string& key) con
     if (key == "last_term_reason") return last_term_reason_;
     if (key == "score") return score_;
     if (key == "last_score") return last_score_;
-    if (key == "grid" && grid_.size() == 1) return grid_[0];
+    if (key == anet::rl::ObsKeys::kGrid && grid_.numel() == 1) return grid_.item<float>();
     return std::nullopt;
 }
 
@@ -1570,6 +1473,16 @@ std::optional<float> DropMergeEnv::GetScalar(const std::string& key, int64_t ind
     // 統計の問い合わせはStepの結果へ移し、今のenvはその鍵を公開しない。
     return std::nullopt;
 }
+
+constexpr char kSpawnBlockedKey[] = "term_reason_spawn_blocked";
+constexpr char kOverflowKey[] = "term_reason_overflow";
+constexpr char kMaxStepKey[] = "term_reason_maxstep";
+constexpr char kNoDropTimeoutKey[] = "term_reason_no_drop_timeout";
+constexpr char kNoLegalDropKey[] = "term_reason_no_legal_drop";
+constexpr char kEndFruitCountKey[] = "ep_end_fruit_count";
+constexpr char kBlockedDropOnCandidateKey[] = "blocked_drop_on_candidate";
+constexpr char kNoDropTimeoutOnCandidateKey[] = "no_drop_timeout_on_candidate";
+constexpr char kTerminalBlockedFramesKey[] = "ep_terminal_blocked_frames";
 
 std::optional<float> DropMergeEnv::StepResult::GetScalar(const std::string& key) const
 {
@@ -1583,106 +1496,87 @@ std::optional<float> DropMergeEnv::StepResult::GetScalar(const std::string& key)
 
     // --- 成果・盤面状態 ---
     if (key == "ep_max_rank") {
-        float display_rank = static_cast<float>(ep_max_rank_);
+        float display_rank = static_cast<float>(statistics_.ep_max_rank_);
 
         // スイカ(Rank 11)以上が出来ている場合の特別計算
-        if (ep_max_rank_ >= 11) {
+        if (statistics_.ep_max_rank_ >= 11) {
             display_rank = 11.0f; // ベースを11に固定
 
             // ダブルスイカ1つにつき +1.0 (12.0, 13.0, 14.0...)
-            display_rank += static_cast<float>(ep_double_suika_created_);
+            display_rank += static_cast<float>(statistics_.ep_double_suika_created_);
 
             // マージされていない「余剰のスイカ」の数を計算
             // (ダブルスイカ1つにつき、スイカを2つ消費しているため)
-            int extra_suikas = ep_suika_created_ - (ep_double_suika_created_ * 2);
+            int extra_suikas = statistics_.ep_suika_created_ - (statistics_.ep_double_suika_created_ * 2);
 
             // ダブルスイカが0個で、スイカが2個あるなら 11.5 (ダブルスイカリーチ状態)
-            if (ep_double_suika_created_ == 0 && extra_suikas >= 2) {
+            if (statistics_.ep_double_suika_created_ == 0 && extra_suikas >= 2) {
                 display_rank += 0.5f;
             }
             // ダブルスイカが1個以上で、余剰スイカが1個以上あるなら +0.5 (12.5, 13.5...)
-            else if (ep_double_suika_created_ > 0 && extra_suikas >= 1) {
+            else if (statistics_.ep_double_suika_created_ > 0 && extra_suikas >= 1) {
                 display_rank += 0.5f;
             }
         }
         return display_rank;
     }
     if (key == "ep_double_suika_created") {
-        return static_cast<float>(ep_double_suika_created_);
+        return static_cast<float>(statistics_.ep_double_suika_created_);
     }
     if (key == "ep_double_suika_achieved") {
-        return ep_double_suika_created_ > 0 ? 1.0f : 0.0f;
-    }
-    if (key == "ep_end_fruit_count") {
-        if (!episode_ended_) return nan;
-        return static_cast<float>(ep_end_fruit_count_);
+        return statistics_.ep_double_suika_created_ > 0 ? 1.0f : 0.0f;
     }
     if (key == "ep_same_drop_col_ratio") {
         if (action_mode_ != ActionMode::Direct &&
             action_mode_ != ActionMode::DirectNoop) {
             return nan;
         }
-        return ep_drop_command_count_ >= 2
-            ? static_cast<float>(ep_same_drop_col_count_) /
-                static_cast<float>(ep_drop_command_count_ - 1)
+        return statistics_.ep_drop_command_count_ >= 2
+            ? static_cast<float>(statistics_.ep_same_drop_col_count_) /
+                static_cast<float>(statistics_.ep_drop_command_count_ - 1)
             : 0.0f;
     }
 
     // --- Settle関連統計 ---
     if (key == "ep_mean_settle_steps") {
-        return (ep_settle_count_ > 0) ? (static_cast<float>(ep_settle_steps_sum_) / ep_settle_count_) : 0.0f;
+        return (statistics_.ep_settle_count_ > 0) ? (static_cast<float>(statistics_.ep_settle_steps_sum_) / statistics_.ep_settle_count_) : 0.0f;
     }
     if (key == "ep_max_settle_steps") {
-        return static_cast<float>(ep_settle_steps_max_);
+        return static_cast<float>(statistics_.ep_settle_steps_max_);
     }
 
-    // --- 死因（One-hot表現） ---
-    if (key == "term_reason_spawn_blocked") {
-        if (!episode_ended_) return nan;
-        return (term_reason_ == TerminationReason::SpawnBlocked) ? 1.0f : 0.0f;
-    }
-    if (key == "term_reason_overflow") {
-        if (!episode_ended_) return nan;
-        return (term_reason_ == TerminationReason::Overflow) ? 1.0f : 0.0f;
-    }
-    if (key == "term_reason_maxstep") {
-        if (!episode_ended_) return nan;
-        return (term_reason_ == TerminationReason::MaxStep) ? 1.0f : 0.0f;
-    }
-    if (key == "term_reason_no_drop_timeout") {
-        if (!episode_ended_) return nan;
-        return (term_reason_ == TerminationReason::NoDropTimeout) ? 1.0f : 0.0f;
-    }
-    if (key == "term_reason_no_legal_drop") {
-        if (!episode_ended_) return nan;
-        return (term_reason_ == TerminationReason::NoLegalDrop) ? 1.0f : 0.0f;
-    }
-
-    // --- NoLegal candidate 診断 ---
-    if (key == "blocked_drop_on_candidate") {
-        if (!episode_ended_) return nan;
-        return ep_blocked_drop_on_candidate_ ? 1.0f : 0.0f;
-    }
-    if (key == "no_drop_timeout_on_candidate") {
-        if (!episode_ended_) return nan;
-        return ep_no_drop_timeout_on_candidate_ ? 1.0f : 0.0f;
-    }
     if (key == "ep_mean_blocked_frames") {
-        return (ep_blocked_run_count_ > 0)
-            ? (static_cast<float>(ep_blocked_run_sum_) / ep_blocked_run_count_)
+        return (statistics_.ep_blocked_run_count_ > 0)
+            ? (static_cast<float>(statistics_.ep_blocked_run_sum_) / statistics_.ep_blocked_run_count_)
             : 0.0f;
     }
     if (key == "ep_max_blocked_frames") {
-        return static_cast<float>(ep_blocked_run_max_);
-    }
-    if (key == "ep_terminal_blocked_frames") {
-        // 終端まで解消しなかったblocked runを、その遷移の統計から読む。
-        if (!episode_ended_) return nan;
-        return static_cast<float>(blocked_candidate_frames_);
+        return static_cast<float>(statistics_.ep_blocked_run_max_);
     }
     if (key == "ep_blocked_run_count") {
-        return static_cast<float>(ep_blocked_run_count_);
+        return static_cast<float>(statistics_.ep_blocked_run_count_);
     }
+
+
+    // 終端専用の鍵は途中経過で NaN を返し、未知の鍵は共通の aux に問い合わせる。
+    constexpr std::pair<std::string_view, TerminationReason> reasons[]{
+        {kSpawnBlockedKey, TerminationReason::SpawnBlocked},
+        {kOverflowKey, TerminationReason::Overflow},
+        {kMaxStepKey, TerminationReason::MaxStep},
+        {kNoDropTimeoutKey, TerminationReason::NoDropTimeout},
+        {kNoLegalDropKey, TerminationReason::NoLegalDrop},
+    };
+    const auto terminal_value = [&](float value) {
+        if (!episode_ended_) return nan;
+        return value;
+    };
+    for (const auto& [name, reason] : reasons) {
+        if (key == name) return terminal_value(statistics_.term_reason_ == reason ? 1.0f : 0.0f);
+    }
+    if (key == kEndFruitCountKey) return terminal_value(static_cast<float>(statistics_.ep_end_fruit_count_));
+    if (key == kBlockedDropOnCandidateKey) return terminal_value(statistics_.ep_blocked_drop_on_candidate_ ? 1.0f : 0.0f);
+    if (key == kNoDropTimeoutOnCandidateKey) return terminal_value(statistics_.ep_no_drop_timeout_on_candidate_ ? 1.0f : 0.0f);
+    if (key == kTerminalBlockedFramesKey) return terminal_value(static_cast<float>(blocked_candidate_frames_));
 
     return Result::GetScalar(key);
 }
@@ -1699,9 +1593,9 @@ DropMergeEnv::GetTensorVector(const std::string& key, int64_t index) const
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // DropMergeEnvFactory
-// -------------------------------------------------------------
+// ======================================================
 
 std::shared_ptr<anet::rl::SingleDiscreteEnv>
 DropMergeEnvFactory::CreateSingleEnv(const anet::ConfigData& config_data, const torch::Device& device,

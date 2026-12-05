@@ -9,12 +9,17 @@
 #include <vector>
 
 #include "anet/tensor_util.hpp"
+#include "anet/str_util.hpp"
 #include "anet/init.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/agent.hpp"
 #include "anet/gui.hpp"
 #include "anet/test/util.hpp"
 #include "nn_impl.hpp"
+
+// ======================================================
+// 部品の重複登録
+// ======================================================
 
 constexpr char kDuplicateAgentClassId[] = "DuplicateRegistrationTestAgent";
 constexpr char kDuplicateViewClassId[] = "DuplicateRegistrationTestView";
@@ -43,6 +48,11 @@ namespace {
         std::string GetTargetClassId() const override { return kDuplicateViewClassId; }
     };
 
+
+// ======================================================
+// CUDA バックエンド設定
+// ======================================================
+
 constexpr const char* kCudaLaunchBlockingEnv = "CUDA_LAUNCH_BLOCKING";
 
 class CapturingBackend final : public anet::IBackend {
@@ -50,7 +60,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -85,7 +95,6 @@ public:
 
     EnvVarGuard(const EnvVarGuard&) = delete;
     EnvVarGuard& operator=(const EnvVarGuard&) = delete;
-
 private:
     const char* name_;
     std::optional<std::string> old_value_;
@@ -198,6 +207,16 @@ TEST_CASE("BackendConfig rejects invalid cuda_launch_blocking values", "[backend
         CHECK(ContainsText(message, "debug"));
         CHECK(ContainsText(message, "expected on, off, inherit"));
     }
+}
+
+TEST_CASE("TrimCopy preserves UTF-8 device names", "[rfd0214][device]")
+{
+    CHECK(anet::TrimCopy("  日本語  ") == "日本語");
+    CHECK(anet::TrimCopy("日本語") == "日本語");
+    CHECK(anet::TrimCopy("").empty());
+    CHECK(anet::TrimCopy(" \t\r\n").empty());
+    CHECK_THROWS_WITH(anet::ParseDevice(" 日本語 ", "agent.device"),
+        Catch::Matchers::ContainsSubstring("Invalid agent.device='"));
 }
 
 TEST_CASE("RFD0070 parses device specifications and preserves current CUDA index", "[device][rfd0070]")

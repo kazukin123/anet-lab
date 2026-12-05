@@ -142,10 +142,10 @@ Harness 共通:
 DropMerge domain 固有:
 
 - `--extra-config`: base config の後に `$include` する DropMerge Optuna 専用 config。既定は `DropMerge_optuna.txt`。
-- `--budget`: `small` / `medium` の `cost_budget` preset。
+- `--budget`: `small`（既定）は推定計算コストの上限を 35,000,000、`medium` は 70,000,000 にする。
 - `--cost-budget`: preset を使わず `cost_budget` を直接指定する。
 - `--cost-k`: `cost_tf` の `N*M^2` 項に掛ける係数。
-- `--nhead`: Transformer の attention head 数。
+- `--nhead`: Transformer の attention head 数。1 以上の整数を指定する。
 
 `dry-run` と `run-trial` は trial 1 件を固定 params で扱うため、固定 NN params を持つ。
 `dry-run` は `--trial-name`、`--trial-number`、`--seed` を持つ。
@@ -174,7 +174,7 @@ runner は起動しない。
 - `--study-name`: study 名。`run_name` の prefix になる。
 - `--trial-name`: trial 名。未指定時は既存出力から `tNNNNN` 形式で自動採番する。
 - `--trial-number`: 明示した番号を `trial_number` に使う。未指定時は自動採番または `--trial-name tNNNNN` から復元する。
-- `--budget`: `small` / `medium` の `cost_budget` preset。
+- `--budget`: `small`（既定）は推定計算コストの上限を 35,000,000、`medium` は 70,000,000 にする。
 - `--cost-budget`: preset を使わず直接 `cost_budget` を指定する。
 - `--seed`: `run.seed` に使う seed。
 - `--cnn-channels`, `--res-blocks`, `--token-mode`, `--d-model`, `--transformer-layers`, `--ff-mult`, `--trunk-width`, `--head-width`: 固定 NN params。
@@ -200,6 +200,7 @@ CLI で固定指定した NN params を 1 Optuna trial として multi-seed 実�
 - `--window-start`, `--window-end`: primary score を集計する `exp_step` window。絶対 step、負数相対 step、`80%` のような `exp_exit_step` 比率を指定できる。既定は `80%` から `100%`。
 
 `cost_tf > cost_budget` の場合、runner は起動せず Optuna trial は `PRUNED`、CLI は exit code `2` で終了する。
+固定した NN params と `--nhead` の組み合わせは trial を作る前に検査する。埋め込み次元が head 数で割り切れない場合は、trial を登録せず終了する。trial を作ったあとに想定外の例外が起きた場合も `FAIL` として登録し、CLI は exit code `2` で終了する。
 runner failure、metrics missing、primary score unavailable は `FAIL` として登録し、CLI は exit code `2` で終了する。
 
 ### `run-study`
@@ -211,7 +212,7 @@ Optuna の trial value には seed 別 score ではなく、`multiseed_summary.j
 `run-study` は study 全体のコマンドなので、`--trial-name` は持たない。
 trial 名は Optuna trial number から `t00000`, `t00001`, ... と自動生成される。
 固定 NN params は trial 固有値ではなく、探索空間の制限として指定できる。
-例えば `--token-mode stronger --d-model 128` を指定すると、`token_mode` と `d_model` はその値だけを候補にし、他の NN params は通常どおり探索する。
+`--token-mode` は入力グリッドを何回縮小してトークンにするかを選ぶ。`hr` は 1 回、`current` は 2 回、`stronger` は 3 回縮小する。例えば `--token-mode stronger --d-model 128` を指定すると、`token_mode` と `d_model` はその値だけを候補にし、他の NN params は通常どおり探索する。
 内部的には Optuna の `PartialFixedSampler` で固定するため、固定 params 指定時は Optuna の experimental warning が表示される場合がある。
 `--search-mode grid` では固定指定を反映した grid search space を作り、未実行 combo だけを事前 enqueue して実行する。
 grid の処理済み判定は `params + seed batch` 単位で行うため、同じ NN params でも `--seeds 1,2,3` と `--seeds 4,5,6` は別 combo として扱う。
@@ -228,18 +229,18 @@ grid mode は同一 params の duplicate PRUNED を作らないが、`cost_tf > 
 - `--n-trials`: この実行で追加する trial 数。`tpe` 未指定時は `10`、`grid` 未指定時は未実行 combo 全件。
 - `--n-jobs`: Optuna の並列 worker 数。
 - `--study-note`: Study User Attributes の `note` に保存する任意メモ。未指定時は既存 `note` を変更しない。
-- `--search-mode`: 探索方法。`tpe` は従来の TPE、`grid` は固定指定を反映した全組み合わせ探索。既定は `tpe`。
+- `--search-mode`: 探索方法。`tpe` は初期のランダム探索後に過去の trial の成績から候補を選ぶ方式、`grid` は固定指定を反映した全組み合わせ探索。既定は `tpe`。
 - `--sampler-seed`: TPE sampler の乱数 seed。grid では combo 列挙順の shuffle seed。未指定時は TPE は Optuna 既定、grid は通常順。
 - `--n-startup-trials`: TPE に切り替える前に random sampling する完了 trial 数。既定は `10`。
 - `--constant-liar`: `TPESampler` の `constant_liar` を有効にする。RUNNING trial 近傍の再提案を避ける補助策であり、完了済み duplicate の完全禁止ではない。
 - `--seeds`: 同一 params を評価する `run.seed` の comma-separated list。既定は `12345`。
-- `--score-aggregate`: seed 別 score を trial value に集約する方法。`mean` / `median` / `mean-minus-std` / `min`。既定は `mean`。
-- `--duplicate-params-policy`: 同一 NN params が再提案されたときの扱い。`allow` / `prune` / `reseed`。既定は `reseed`。
+- `--score-aggregate`: seed 別 score を trial value に集約する方法。`mean`（既定）は平均、`median` は中央値、`mean-minus-std` は平均から標準偏差を引いた値、`min` は最も低い seed のスコアを使う。
+- `--duplicate-params-policy`: 同一 NN params が再提案されたときの扱い。`allow` は同じ seed で再実行し、`prune` は重複した trial を実行前に打ち切る。`reseed`（既定）は重複回数に応じて seed をずらして再実行する。
 - `--duplicate-params-max-runs`: 同一 NN params を実行する最大回数。既定は `3`。`0` は制限なし。
 - `--duplicate-seed-stride`: `reseed` 時に `duplicate_index` ごとに seed へ足す値。既定は `100000`。
 - `--runner-exe`: `AnetRLRunner.exe` の path。既定は `apps/runner/bin/Release/AnetRLRunner.exe`。
-- `--budget`, `--cost-budget`, `--cost-k`: cost 制約。
-- `--exp-exit-step`, `--nhead`: trial config に入る共通設定。
+- `--budget` は `small` で計算コスト上限を 35,000,000、`medium` で 70,000,000 にする。`--cost-budget` は上限、`--cost-k` はコスト式の `N × M²` 項の係数を指定する。
+- `--exp-exit-step`, `--nhead`: trial config に入る共通設定。`--nhead` は 1 以上の整数を指定する。
 - `--cnn-channels`, `--res-blocks`, `--token-mode`, `--d-model`, `--transformer-layers`, `--ff-mult`, `--trunk-width`, `--head-width`: 指定した param だけ探索候補を 1 値に制限する。未指定 param は既定探索候補を使う。
 - backend deterministic や DropMergeEnv の `seed_mode` / `global_seed` は、生成 config ではなく `--extra-config` 側で管理する。
 - `--window-start`, `--window-end`: primary score 集計 window。絶対 step、負数相対 step、`80%` のような `exp_exit_step` 比率を指定できる。既定は `80%` から `100%`。

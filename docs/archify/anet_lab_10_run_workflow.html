@@ -5135,14 +5135,14 @@
           <text data-detail="context" x="500" y="379" class="t-muted" font-size="8" text-anchor="middle">RunSession</text>
         </g>
 
-        <g id="node-shutdown" data-node-id="shutdown" data-node-label="終了と排水" tabindex="0" role="button" aria-label="Focus 終了と排水, OnClose・OnExit, RunnerApp（main thread） › 終了と分析" aria-pressed="false" data-node-kind="backend" data-node-sublabel="OnClose・OnExit" data-node-context="RunnerApp（main thread） › 終了と分析">
-          <title>終了と排水 · OnClose・OnExit · RunnerApp（main thread） › 終了と分析</title>
+        <g id="node-shutdown" data-node-id="shutdown" data-node-label="終了処理" tabindex="0" role="button" aria-label="Focus 終了処理, OnClose・OnExit, RunnerApp（main thread） › 終了と分析" aria-pressed="false" data-node-kind="backend" data-node-sublabel="OnClose・OnExit" data-node-context="RunnerApp（main thread） › 終了と分析">
+          <title>終了処理 · OnClose・OnExit · RunnerApp（main thread） › 終了と分析</title>
           <rect x="579" y="93" width="92" height="52" rx="6" class="c-mask"/>
           <rect x="579" y="93" width="92" height="52" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(585 99) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="625" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">終了と排水</text>
+          <text data-node-label="" data-detail-anchor="" x="625" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">終了処理</text>
           <text data-detail="context" x="625" y="131" class="t-muted" font-size="8" text-anchor="middle">OnClose・OnExit</text>
         </g>
 
@@ -5394,7 +5394,7 @@
         </div>
         <ul>
           <li>&bull; --workspace・選択 dialog・前回の順で決め、無ければ _default。--config は直接モード</li>
-          <li>&bull; 構築は背景 thread。設定の誤りは完全キーで示して止め、構築中の Close は完了後に閉じる</li>
+          <li>&bull; 構築は背景 thread。設定の誤りと Perception の spec の食い違いで止め、構築中の Close は完了後に閉じる</li>
         </ul>
       </div>
 
@@ -5404,7 +5404,7 @@
           <h3>反復と評価</h3>
         </div>
         <ul>
-          <li>&bull; DoUpdateFrame(1) を COMPLETED まで繰り返す。Pause は step の境目で効く</li>
+          <li>&bull; RunnerThread が DoUpdateFrame(1) を呼び、Serial と Pipeline は別々の DoStep で反復する。</li>
           <li>&bull; interval&gt;0 の評価タグだけが LearnEvent で発火し、offset と warmup_count で発火を遅らせる</li>
         </ul>
       </div>
@@ -5415,7 +5415,7 @@
           <h3>終了と分析</h3>
         </div>
         <ul>
-          <li>&bull; Close は agent_close.anet を保存して排水し、ログを閉じる。worker の例外は exit code 1</li>
+          <li>&bull; Close は agent_close.anet を保存して処理の完了を待ち、ログを閉じる。worker の例外は exit code 1</li>
           <li>&bull; Viewer は Graphs と Config のタブで、scalar・範囲の統計・設定の差を Run ごとに並べる</li>
         </ul>
       </div>

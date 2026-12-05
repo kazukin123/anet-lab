@@ -18,6 +18,11 @@ static_assert(std::is_abstract_v<rl::BatchEnv>);
 static_assert(std::is_base_of_v<rl::SingleDiscreteEnv, rl::SingleDiscreteEnvBase>);
 static_assert(std::is_base_of_v<rl::BatchEnv, rl::BatchEnvBase>);
 
+
+// ======================================================
+// 環境名と Factory
+// ======================================================
+
 rl::EnvSpec MakeNameTestEnvSpec()
 {
     anet::TensorSpec vector_spec;
@@ -46,6 +51,7 @@ public:
     rl::EnvSpec GetSpec() const override { return MakeNameTestEnvSpec(); }
     std::shared_ptr<const rl::SingleResetResult> Reset() override { return nullptr; }
     std::shared_ptr<const rl::SingleStepResult> Step(int64_t) override { return nullptr; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -53,7 +59,7 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     void LogInfo(const std::string& body) { log.info() << body; }
     void LogInfoFromConst(const std::string& body) const { log.info() << body; }
 };
@@ -61,7 +67,7 @@ public:
 class NameTestEnvConfig final : public anet::Config {
 public:
     int limit_step = 0;
-
+public:
     NameTestEnvConfig(const anet::ConfigData& config_data, const std::string& config_prefix)
         : Config(config_data, "NameTestSingleEnv", config_prefix)
     {
@@ -79,10 +85,8 @@ public:
         const NameTestEnvConfig config(config_data, config_prefix);
         return std::make_shared<NameTestSingleEnv>(name, run_mode, config.GetScopedConfigData());
     }
-
     std::string GetTargetEnvClassId() const override { return "NameTestSingleEnv"; }
     const std::vector<std::string>& GetNames() const { return names_; }
-
 private:
     std::vector<std::string> names_;
 };
@@ -106,7 +110,7 @@ public:
     {
         return nullptr;
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -114,9 +118,8 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     void LogInfo(const std::string& body) { log.info() << body; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
 };
@@ -130,9 +133,13 @@ public:
     {
         return std::make_shared<NameTestBatchEnv>(name, num_envs, run_mode);
     }
-
     std::string GetTargetEnvClassId() const override { return "NameTestNativeBatchEnv"; }
 };
+
+
+// ======================================================
+// エピソードの集計
+// ======================================================
 
 rl::BatchState MakeEpisodeState(
     const std::vector<bool>& done,
@@ -144,6 +151,11 @@ rl::PlainBatchStepResult MakeEpisodeStep(
     const std::vector<bool>& truncated,
     const std::vector<bool>& continue_episode_start,
     uint32_t n_episode_end);
+
+
+// ======================================================
+// 評価セッション
+// ======================================================
 
 struct SessionStep {
     std::vector<float> rewards;
@@ -202,6 +214,7 @@ public:
             Result(const rl::PlainBatchStepResult& source, std::vector<float> scores)
                 : BatchStepResult(source.reward, source.next_state, source.continue_state,
                     source.n_transitions, source.n_episode_end), scores_(std::move(scores)) {}
+        public:
             std::optional<float> GetScalar(const std::string& key, int64_t lane) const override
             {
                 if (key == "raw") return 42.0f + static_cast<float>(lane);
@@ -211,6 +224,7 @@ public:
                 for (float score : scores_) sum += score;
                 return sum / static_cast<float>(scores_.size());
             }
+        public:
             std::vector<rl::AuxData> GetAuxDataList(int lane = -1) const override
             { return std::vector<rl::AuxData>(lane < 0 ? static_cast<size_t>(reward.size(0)) : 1); }
         private:
@@ -222,7 +236,7 @@ public:
         current_scores_.assign(step.scores.size(), -1000.0f);
         return result;
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "score") {
@@ -246,9 +260,8 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     int GetResetCount() const { return reset_count_; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     std::vector<SessionStep> steps_;
@@ -300,6 +313,11 @@ rl::PlainBatchStepResult MakeEpisodeStep(
     };
 }
 
+
+// ======================================================
+// リセットの検査
+// ======================================================
+
 // Single Envの操作失敗と、自動Resetをまたぐ結果所有を公開APIで確かめる。
 class ResetProbeEnv final : public rl::SingleDiscreteEnvBase,
     public std::enable_shared_from_this<ResetProbeEnv> {
@@ -307,6 +325,7 @@ public:
     ResetProbeEnv(const std::string& name, int lane, int mode, std::string failure)
         : SingleDiscreteEnvBase(name), lane_(lane), mode_(mode), failure_(std::move(failure)) {}
     rl::EnvSpec GetSpec() const override { return MakeNameTestEnvSpec(); }
+public:
     class ResetResult final : public rl::SingleResetResult {
     public:
         ResetResult(rl::SingleState state, int lane, bool fail_aux)
@@ -326,6 +345,7 @@ public:
             : SingleEnvResult({{"counter", torch::tensor(counter)}, {"lane", torch::tensor(lane)}}),
               SingleStepResult(1.0f, std::move(state)) {}
     };
+public:
     std::shared_ptr<const rl::SingleResetResult> Reset() override
     {
         if (failure_ == "peer") std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -347,6 +367,7 @@ public:
         ++completed_steps_;
         return result;
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         if (key == "counter") return static_cast<float>(counter_);
@@ -362,6 +383,7 @@ private:
         return { .obs = anet::TensorDict{{rl::ObsKeys::kVector, torch::tensor({static_cast<float>(counter_)})}},
             .done = done, .truncated = truncated, .episode_start = start };
     }
+private:
     int lane_;
     int mode_;
     int counter_ = 0;
@@ -390,6 +412,60 @@ private:
 };
 
 } // namespace
+
+TEST_CASE("TensorSpec serializes scale and stack axis", "[forwarder]")
+{
+    const anet::TensorSpec spec{ .shape = { 3 } };
+    const auto json = spec.ToJson();
+    REQUIRE(json.contains(anet::TensorSpec::kScaleField));
+    CHECK(json.at(anet::TensorSpec::kScaleField) == "Scaled");
+    REQUIRE(json.contains(anet::TensorSpec::kStackAxisField));
+    CHECK(json.at(anet::TensorSpec::kStackAxisField) == false);
+
+    const anet::TensorSpec stacked_spec{
+        .shape = { 4, 3 },
+        .scale = anet::ValueScale::Unscaled,
+        .has_stack_axis = true,
+    };
+    const auto stacked_json = stacked_spec.ToJson();
+    CHECK(stacked_json.at(anet::TensorSpec::kScaleField) == "Unscaled");
+    CHECK(stacked_json.at(anet::TensorSpec::kStackAxisField) == true);
+}
+
+TEST_CASE("StateSpec rejects integral or discrete unscaled observations", "[forwarder]")
+{
+    rl::StateSpec state;
+    auto& spec = state.obs_spec[rl::ObsKeys::kVector];
+    spec.shape = { 2 };
+    spec.scale = anet::ValueScale::Unscaled;
+    CHECK_NOTHROW(state.AssertSanity());
+
+    SECTION("Integral dtype") {
+        spec.dtype = torch::kInt64;
+        CHECK_THROWS_WITH(state.AssertSanity(), Catch::Matchers::ContainsSubstring("Unscaled"));
+    }
+    SECTION("Discrete key") {
+        spec.num_classes = 2;
+        CHECK_THROWS_WITH(state.AssertSanity(), Catch::Matchers::ContainsSubstring("Unscaled"));
+    }
+}
+
+TEST_CASE("BatchEnvSpec maps lanes and episode groups", "[env][rfd0210]")
+{
+    const int lanes = GENERATE(1, 4);
+    const auto scope = GENERATE(rl::EpisodeScope::PER_LANE, rl::EpisodeScope::SHARED);
+    const rl::BatchEnvSpec spec{ .num_envs = lanes, .num_threads = 1, .episode_scope = scope };
+    const bool shared = scope == rl::EpisodeScope::SHARED;
+    const int groups = shared ? 1 : lanes;
+    REQUIRE(spec.GroupCount() == groups);
+    for (int lane = 0; lane < lanes; ++lane) {
+        CHECK(spec.GroupOfLane(lane) == (shared ? 0 : lane));
+    }
+    for (int group = 0; group < groups; ++group) {
+        CHECK(spec.LaneOfGroup(group) == group);
+        CHECK(spec.EnvIndexOfGroup(group) == (shared ? -1 : group));
+    }
+}
 
 TEST_CASE("BatchEnvSpec serializes episode scope", "[env][episode_scope]")
 {
@@ -775,6 +851,23 @@ TEST_CASE("EnvSpec checks state and action contracts while ignoring reference in
     auto incompatible_action = compatible;
     incompatible_action.action_spec.value_labels = { "left", "right" };
     CHECK_THROWS(expected.CheckSameStateActionSpec(incompatible_action));
+}
+
+TEST_CASE("EnvSpec serializes auxiliary declarations apart from state and action", "[env][spec][rfd0220]")
+{
+    constexpr char kAuxSpecField[] = "aux_spec";
+    constexpr char kSampleKey[] = "sample";
+    const auto expected = MakeNameTestEnvSpec();
+    const auto empty = expected.ToJson().at(kAuxSpecField);
+    CHECK(empty.is_object());
+    CHECK(empty.empty());
+
+    auto declared = expected;
+    declared.aux_spec.emplace(kSampleKey, anet::TensorSpec{.shape = {2}, .labels = {"a", "b"}});
+    const auto serialized = declared.ToJson().at(kAuxSpecField).at(kSampleKey);
+    CHECK(serialized.at("shape") == anet::json::array({2}));
+    CHECK(serialized.at("labels") == anet::json::array({"a", "b"}));
+    CHECK_NOTHROW(expected.CheckSameStateActionSpec(declared));
 }
 
 TEST_CASE("EnvRepository dispatches a per-class native batch factory variant", "[env][factory_variant]")

@@ -15,18 +15,18 @@
 namespace anet::nn {
 
 
-    // ===========================================================================
+    // ======================================================
     //  WeightInitializer
-    // ===========================================================================
+    // ======================================================
 
     /// 登録前の検査と重みへの適用で同じ半幅を求める。空の重みは半幅を持たない。
     std::optional<double> ComputeVarianceScalingBound(
         at::IntArrayRef weight_shape, at::ScalarType dtype, double variance_scale, std::string_view key);
 
 
-    // ===========================================================================
+    // ======================================================
     // Network Internal Utils
-    // ===========================================================================
+    // ======================================================
 
     /// 実行オブジェクトが内部に持つ箱。計算部品だけが保持値と専用乱数を操作する。
     class NetworkForwardState {
@@ -47,17 +47,29 @@ namespace anet::nn {
         anet::RandomGenerator& GetRandom();
     private:
         std::shared_ptr<void>& GetSlot(const void* owner, std::type_index type);
+    private:
         struct Impl;
+    private:
         std::unique_ptr<Impl> impl_;
     };
 
 
+    // ======================================================
+    // Noisy Linear
+    // ======================================================
+
     // 射影の共用は数値演算だけとし、設定の解釈や保持境界は呼び出す具象クラスが所有する。
     std::pair<torch::Tensor, torch::Tensor> InitializeLinearSigma(torch::nn::Linear& layer, double sigma0);
+
     torch::Tensor AddFactorizedLinearNoise(
         const torch::Tensor& input, const torch::Tensor& mean,
         const torch::Tensor& sigma_weight, const torch::Tensor& sigma_bias,
         const torch::Tensor& input_factor, const torch::Tensor& output_factor);
+
+
+    // ======================================================
+    // Spectral Normalization
+    // ======================================================
 
     inline constexpr int kSpectralNormWarmStartIters = 15;
 
@@ -83,6 +95,11 @@ namespace anet::nn {
         SpectralNormState& state,
         bool update_state);
 
+
+    // ======================================================
+    // Self-Attention
+    // ======================================================
+
     torch::Tensor SdpaSelfAttention(const torch::nn::MultiheadAttention& mha, const torch::Tensor& x);
 
     torch::Tensor SdpaSelfAttention(
@@ -91,12 +108,17 @@ namespace anet::nn {
         const torch::Tensor& in_proj_weight,
         const torch::Tensor& out_proj_weight);
 
+
+    // ======================================================
+    // DropPath
+    // ======================================================
+
     torch::Tensor DropPath(const torch::Tensor& x, double drop_prob, bool training);
 
 
-    // ===========================================================================
+    // ======================================================
     // Network Internal Components
-    // ===========================================================================
+    // ======================================================
 
     class ModuleRandomSource {
     public:
@@ -151,27 +173,36 @@ namespace anet::nn {
         std::vector<NetworkModuleExecutor*> default_calls_;
     };
 
+    /// 構築時に決まる bind の参照元。入力と branch が同名でも区別する。
+    struct NetworkBindFactor {
+        std::string key;
+        bool from_input;
+    };
+
+    using NetworkBindTerms = std::vector<std::vector<NetworkBindFactor>>;
+
+    NetworkBindTerms ResolveNetworkBindTerms(const std::vector<std::vector<std::string>>& terms, const TensorSpecMap& input_specs);
+
     /// DAGを構成する一本のノード.
     /// 入力を結合し、内部の直列パイプラインに流す。
     class NetworkBranch : public torch::nn::Module {
     public:
         NetworkBranch(
             std::string name,
-            std::vector<std::vector<std::string>> bind_terms,
+            NetworkBindTerms bind_terms,
             int64_t bind_concat_dim,
             std::shared_ptr<NetworkStruct> network_struct);
 
         /// 現在のTensorDictから必要な入力(bind)を拾って結合し、処理を実行して結果をDictに書き戻す
-        void Execute(anet::TensorDict& current_state, const NetworkForwardContext& context,
+        void Execute(const anet::TensorDict& inputs, anet::TensorDict& outputs, const NetworkForwardContext& context,
             const std::vector<NetworkModuleExecutor*>* calls = nullptr);
 
         const std::string& GetName() const { return name_; }
-        const std::vector<std::vector<std::string>>& GetBindTerms() const { return bind_terms_; }
+        const NetworkBindTerms& GetBindTerms() const { return bind_terms_; }
         std::shared_ptr<NetworkStruct> GetNetworkStruct() const { return network_struct_; }
-
     private:
         std::string name_;
-        std::vector<std::vector<std::string>> bind_terms_;
+        NetworkBindTerms bind_terms_;
         int64_t bind_concat_dim_ = 1;
         std::shared_ptr<NetworkStruct> network_struct_;
     };
@@ -192,19 +223,17 @@ namespace anet::nn {
     };
 
 
-    // ===========================================================================
+    // ======================================================
 	// NetworkBody related classes
-    // ===========================================================================
+    // ======================================================
 
     /// 環境からの生TensorDictを、NN入力用に最初に受け取ってチェック・変換する関所（NetworkBody内部クラス）
     class NetworkBoundaryPreprocessor {
     public:
         NetworkBoundaryPreprocessor(
             const anet::TensorSpecMap& specs, const std::vector<std::string>& raw_keys);
-
         /// フォーマット済みのTensorDictを生成して返す
         anet::TensorDict Format(const anet::TensorDict& raw_input) const;
-        bool HasInputKey(const std::string& key) const { return specs_.contains(key); }
     private:
         anet::TensorSpecMap specs_;
         std::set<std::string> raw_keys_; // 検索速度のため set に保持
@@ -228,7 +257,18 @@ namespace anet::nn {
         std::vector<std::string> GetBranchNames() const;
         const std::vector<std::shared_ptr<NetworkBranch>>& GetBranches() const { return branches_; }
         const std::map<std::string, std::string>& GetOutputKeys() const { return output_keys_; }
-
+        /// branch 内の block を構築順に訪ね、診断・描画・実行準備が同じ module を見るようにする。
+        template<class Visitor>
+        void VisitBranchModules(const std::shared_ptr<NetworkBranch>& branch, Visitor&& visit) const
+        {
+            if (!branch) return;
+            const auto structure = branch->GetNetworkStruct();
+            if (!structure) return;
+            for (const auto& block : structure->GetBlocks()) {
+                const auto module = block->GetModule();
+                if (module) visit(block, module);
+            }
+        }
     private:
         std::vector<std::shared_ptr<NetworkBranch>> branches_;
         NetworkBoundaryPreprocessor preprocessor_;
@@ -245,9 +285,9 @@ namespace anet::nn {
     };
 
 
-    // ===========================================================================
+    // ======================================================
     // NetworkModule Factories & Repository
-    // ===========================================================================
+    // ======================================================
 
     /// モジュール生成時のコンテキスト情報（構造情報）
     struct ModuleContext {
@@ -283,9 +323,9 @@ namespace anet::nn {
     }
 
 
-    // ===========================================================================
+    // ======================================================
 	// Global Initialization
-    // ===========================================================================
+    // ======================================================
 
     void InitNN();
 

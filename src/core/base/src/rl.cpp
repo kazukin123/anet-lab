@@ -15,11 +15,96 @@
 #include "anet/tensor_check.hpp"
 #include "anet/log.hpp"
 #include "anet/nn.hpp"
+#include "rl_impl.hpp"
 
 using namespace anet::rl;
 namespace LOG = anet::log;
 
-void anet::rl::AppendNnTraceAux(AuxData& aux, anet::nn::NetworkForwardCapture& capture)
+ForcedActions ForcedActions::ByLane(int64_t lane, int64_t action)
+{
+    return ForcedActions(Lane{.index = lane, .action = action});
+}
+
+ForcedActions ForcedActions::ByMask(torch::Tensor mask, torch::Tensor actions)
+{
+    return ForcedActions(Mask{.lanes = std::move(mask), .actions = std::move(actions)});
+}
+
+static torch::Tensor SelectForcedActions(const torch::Tensor& mask, const torch::Tensor& actions,
+    int64_t lane_count, int64_t action_count)
+{
+    // マスクと行動が lane ごとに 1 要素ずつ対応することを確認する。
+    const torch::IntArrayRef expected_shape(&lane_count, 1);
+    if (!mask.defined() || mask.scalar_type() != torch::kBool || mask.sizes() != expected_shape
+        || !actions.defined() || actions.scalar_type() != torch::kInt64 || actions.sizes() != expected_shape) {
+        const auto mask_description = mask.defined() ? anet::ToDefString(mask) : "undefined";
+        const auto actions_description = actions.defined() ? anet::ToDefString(actions) : "undefined";
+        ANET_SYSTEM_ERROR("Invalid forced action mask or values. mask=" << mask_description
+            << " actions=" << actions_description << " expected bool mask and int64 actions of shape "
+            << expected_shape << " action_count=" << action_count << ".");
+    }
+    // 強制対象だけを取り出して行動の範囲を検査し、エラーには元の lane を示す。
+    const auto lanes = mask.to(actions.device());
+    const auto selected = actions.masked_select(lanes);
+    const auto invalid = selected.lt(0).logical_or(selected.ge(action_count)).nonzero();
+    if (invalid.numel() != 0) {
+        const auto index = invalid[0].item<int64_t>();
+        ANET_SYSTEM_ERROR("Invalid forced action. lane=" << lanes.nonzero()[index].item<int64_t>()
+            << " action=" << selected[index].item<int64_t>() << " expected action=[0, " << action_count - 1
+            << "] action_count=" << action_count << ".");
+    }
+    return selected;
+}
+
+void ForcedActions::Validate(const ActionSpec& spec, int64_t lane_count) const
+{
+    if (!spec.is_discrete) {
+        ANET_SYSTEM_ERROR("ForcedActions requires a discrete action space. lane_count=" << lane_count);
+    }
+    ValidateDiscrete(lane_count, spec.GetNumActions());
+}
+
+torch::Tensor ForcedActions::Apply(const torch::Tensor& policy_actions, int64_t action_count) const
+{
+    ANET_PROFILE_FUNC();
+    const auto lane_count = policy_actions.size(0);
+    // マスク指定では選択した lane の行動だけをまとめて置き換える。
+    if (const auto* mask = std::get_if<Mask>(&selection_)) {
+        const auto selected = SelectForcedActions(mask->lanes, mask->actions, lane_count, action_count);
+        return policy_actions.masked_scatter(MakeMask(lane_count, policy_actions.device()), selected.to(policy_actions.device()));
+    }
+    // 単一 lane の指定では方策の出力を複製し、その lane だけを書き換える。
+    ValidateDiscrete(lane_count, action_count);
+    const auto& lane = std::get<Lane>(selection_);
+    auto actions = policy_actions.clone();
+    actions[lane.index].fill_(lane.action);
+    return actions;
+}
+
+torch::Tensor ForcedActions::MakeMask(int64_t lane_count, torch::Device device) const
+{
+    if (const auto* mask = std::get_if<Mask>(&selection_)) return mask->lanes.to(device);
+    const auto& lane = std::get<Lane>(selection_);
+    auto mask = torch::zeros({lane_count}, torch::TensorOptions().device(device).dtype(torch::kBool));
+    mask[lane.index].fill_(true);
+    return mask;
+}
+
+void ForcedActions::ValidateDiscrete(int64_t lane_count, int64_t action_count) const
+{
+    if (const auto* mask = std::get_if<Mask>(&selection_)) {
+        SelectForcedActions(mask->lanes, mask->actions, lane_count, action_count);
+        return;
+    }
+    const auto& lane = std::get<Lane>(selection_);
+    if (lane.index < 0 || lane.index >= lane_count || lane.action < 0 || lane.action >= action_count) {
+        ANET_SYSTEM_ERROR("Invalid forced action. lane=" << lane.index << " action=" << lane.action
+            << " expected lane=[0, " << lane_count - 1 << "] action=[0, " << action_count - 1
+            << "] action_count=" << action_count << ".");
+    }
+}
+
+void anet::rl::AppendNnTraceAux(AuxData& aux, anet::ForwardCapture& capture)
 {
     ANET_PROFILE_FUNC();
     // lane 0 だけを独立した FP32 の記憶域へ移し、batch 全体の保持を終える。
@@ -40,20 +125,25 @@ anet::TensorDict anet::rl::ExtractNnTrace(const AuxData& aux)
     return dict;
 }
 
+std::optional<anet::rl::detail::ObservationKeyParts> anet::rl::detail::SplitObservationKey(
+    const std::string& key, std::string_view base_key)
+{
+    using Kind = ObservationKeyParts::Kind;
+    if (key == base_key) return ObservationKeyParts{.kind = Kind::WHOLE, .subkey = {}};
+    if (!key.starts_with(base_key) || key[base_key.size()] != '.') return std::nullopt;
+    auto subkey = key.substr(base_key.size() + 1);
+    const auto kind = subkey.empty() ? Kind::EMPTY_SUBKEY : Kind::SUBKEY;
+    return ObservationKeyParts{.kind = kind, .subkey = std::move(subkey)};
+}
+
 static std::optional<torch::Tensor> GetObservationTensor(
     const anet::TensorDict& obs, const std::string& key, const char* base_key)
 {
-    if (key == base_key) {
-        return anet::rl::ToUnifiedObservation(obs);
-    }
-
-    const std::string prefix = std::string(base_key) + ".";
-    if (!anet::StartsWith(key, prefix)) {
-        return std::nullopt;
-    }
-
-    const std::string sub_key = anet::RemovePrefix(key, prefix);
-    if (sub_key.empty()) {
+    const auto parts = anet::rl::detail::SplitObservationKey(key, base_key);
+    if (!parts) return std::nullopt;
+    if (parts->kind == anet::rl::detail::ObservationKeyParts::Kind::WHOLE) return anet::rl::ToUnifiedObservation(obs);
+    const auto& sub_key = parts->subkey;
+    if (parts->kind == anet::rl::detail::ObservationKeyParts::Kind::EMPTY_SUBKEY) {
         ANET_SYSTEM_ERROR("BatchExperience::GetTensor: empty observation subkey. key=" << key);
     }
 
@@ -67,15 +157,21 @@ static std::optional<torch::Tensor> GetObservationTensor(
 }
 
 
-// =============================================================
+// ======================================================
 // StateSpec
-// =============================================================
+// ======================================================
 
 void StateSpec::AssertSanity() const
 {
     for (const auto& kv : obs_spec) {
         const auto& key = kv.first;
         const auto& spec = kv.second;
+
+        if (spec.scale == ValueScale::Unscaled && (spec.IsDiscrete() || c10::isIntegralType(spec.dtype, /*includeBool=*/false))) {
+            ANET_SYSTEM_ERROR("Invalid TensorSpec scale. key='" << key << "' scale=Unscaled dtype="
+                << spec.dtype << " num_classes=" << spec.num_classes
+                << "; expected a non-integral dtype with no discrete classes.");
+        }
 
         if (spec.IsDiscrete()) {
             // 離散空間: float系は不可
@@ -95,12 +191,11 @@ void StateSpec::AssertSanity() const
     }
 }
 
-bool StateSpec::ValidateObservation(const anet::TensorDict & obs, bool is_batched) const
+void StateSpec::AssertObservation(const anet::TensorDict& obs, bool is_batched) const
 {
     if (obs.empty() && !obs_spec.empty()) {
         ANET_SYSTEM_ERROR(
-            "ValidateObservation failed: TensorDict is empty but obs_spec is not.");
-        return false;
+            "AssertObservation failed: TensorDict is empty but obs_spec is not.");
     }
 
     for (const auto& kv : obs_spec) {
@@ -110,8 +205,7 @@ bool StateSpec::ValidateObservation(const anet::TensorDict & obs, bool is_batche
         // キーの存在チェック
         if (!obs.Contains(key)) {
             ANET_SYSTEM_ERROR(
-                "ValidateObservation failed: Missing key in TensorDict: " << key);
-            return false;
+                "AssertObservation failed: Missing key in TensorDict: " << key);
         }
 
         const auto& tensor = obs.At(key);
@@ -119,27 +213,24 @@ bool StateSpec::ValidateObservation(const anet::TensorDict & obs, bool is_batche
         // Dtypeのチェック
         if (tensor.dtype() != spec.dtype) {
             ANET_SYSTEM_ERROR(
-                "ValidateObservation failed: Dtype mismatch for key: " << key
+                "AssertObservation failed: Dtype mismatch for key: " << key
                 << " | Expected: " << spec.dtype << ", Actual: " << tensor.dtype());
-            return false;
         }
 
         // 次元数とShapeのチェック
         int64_t expected_dims = spec.shape.size() + (is_batched ? 1 : 0);
         if (tensor.dim() != expected_dims) {
             ANET_SYSTEM_ERROR(
-                "ValidateObservation failed: Dimension mismatch for key: " << key
+                "AssertObservation failed: Dimension mismatch for key: " << key
                 << " | Expected dims: " << expected_dims << ", Actual: " << tensor.dim());
-            return false;
         }
 
         for (size_t i = 0; i < spec.shape.size(); ++i) {
             int64_t tensor_dim_idx = is_batched ? (static_cast<int64_t>(i) + 1) : static_cast<int64_t>(i);
             if (tensor.size(tensor_dim_idx) != spec.shape[i]) {
                 ANET_SYSTEM_ERROR(
-                    "ValidateObservation failed: Shape mismatch at dim " << i
+                    "AssertObservation failed: Shape mismatch at dim " << i
                     << " for key: " << key << " | Expected: " << spec.shape[i] << ", Actual: " << tensor.size(tensor_dim_idx));
-                return false;
             }
         }
 
@@ -154,14 +245,12 @@ bool StateSpec::ValidateObservation(const anet::TensorDict & obs, bool is_batche
             const float eps = 1e-4f;
             if (t_min < spec_min - eps || t_max > spec_max + eps) {
                 ANET_SYSTEM_ERROR(
-                    "ValidateObservation failed: Values out of range for key: " << key
+                    "AssertObservation failed: Values out of range for key: " << key
                     << " | Spec Range: [" << spec_min << ", " << spec_max
                     << "], Actual Range: [" << t_min << ", " << t_max << "]");
-                return false;
             }
         }
     }
-    return true;
 }
 
 anet::json StateSpec::ToJson() const
@@ -182,9 +271,9 @@ std::string StateSpec::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // ActionDimInfo
-// =============================================================
+// ======================================================
 
 anet::json ActionDimInfo::ToJson() const
 {
@@ -230,9 +319,9 @@ std::string ActionSpec::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // EnvSpec
-// =============================================================
+// ======================================================
 
 void EnvSpec::CheckSameStateActionSpec(const EnvSpec& actual) const
 {
@@ -256,6 +345,7 @@ void EnvSpec::CheckSameStateActionSpec(const EnvSpec& actual) const
 
 anet::json EnvSpec::ToJson() const
 {
+    constexpr char kAuxSpecField[] = "aux_spec";
     anet::json j;
 
     j["state_spec"] = state_spec.ToJson();
@@ -271,6 +361,11 @@ anet::json EnvSpec::ToJson() const
         j["info"][kv.first] = kv.second;
     }
 
+    auto& aux = j[kAuxSpecField] = anet::json::object();
+    for (const auto& [key, spec] : aux_spec) {
+        aux[key] = spec.ToJson();
+    }
+
     return j;
 }
 
@@ -280,9 +375,29 @@ std::string EnvSpec::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // BatchEnvSpec
-// =============================================================
+// ======================================================
+
+int64_t BatchEnvSpec::GroupCount() const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? num_envs : 1;
+}
+
+int64_t BatchEnvSpec::LaneOfGroup(int64_t group) const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? group : 0;
+}
+
+int64_t BatchEnvSpec::EnvIndexOfGroup(int64_t group) const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? group : -1;
+}
+
+int64_t BatchEnvSpec::GroupOfLane(int64_t lane) const
+{
+    return episode_scope == EpisodeScope::PER_LANE ? lane : 0;
+}
 
 anet::json BatchEnvSpec::ToJson() const
 {
@@ -467,7 +582,7 @@ torch::Tensor BatchActionInfo::GetAction(torch::Device device) const
     if (!gpu_) {
         if (!action_cpu_.defined())
             ANET_SYSTEM_ERROR("BatchActionInfo: no tensor available to create GPU action");
-        gpu_ = std::make_pair(device, action_cpu_.to(req_dev));
+        gpu_ = std::make_pair(req_dev, action_cpu_.to(req_dev));
         return gpu_->second;
     }
     if (gpu_->first != req_dev) {
@@ -565,9 +680,9 @@ std::string SingleExperience::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // BatchExperience
-// =============================================================
+// ======================================================
 
 std::optional<torch::Tensor> BatchExperience::GetTensor(const std::string& key, int64_t index) const
 {
@@ -745,9 +860,9 @@ std::vector<SingleExperience> BatchExperience::ToExperienceList() const
 }
 
 
-// =============================================================
+// ======================================================
 // ExperienceSamples
-// =============================================================
+// ======================================================
 
 void ExperienceSamples::FinalizeReturns(std::span<const float> gammas)
 {
@@ -812,9 +927,9 @@ std::string ExperienceSamples::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // BatchExperience
-// -----------------------------------------------------------------
+// ======================================================
 
 std::string BatchExperience::ToString() const
 {
@@ -831,9 +946,9 @@ std::string BatchExperience::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // RunnerScopedTrainObserver
-// -----------------------------------------------------------------
+// ======================================================
 
 RunnerScopedTrainObserver::RunnerScopedTrainObserver(std::shared_ptr<TrainObserver> real_observer, std::shared_ptr<const Runner> target_runner)
     : real_observer_(real_observer), target_runner_(target_runner)
@@ -864,9 +979,10 @@ std::string RunnerScopedTrainObserver::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // RunnerScopedLearnObserver
-// -----------------------------------------------------------------
+// ======================================================
+
 RunnerScopedLearnObserver::RunnerScopedLearnObserver(std::shared_ptr<LearnObserver> real_observer, std::shared_ptr<const Runner> target_runner)
     : real_observer_(real_observer), target_runner_(target_runner)
 {
@@ -895,9 +1011,10 @@ std::string RunnerScopedLearnObserver::ToString() const
 }
 
 
-// -----------------------------------------------------------------
+// ======================================================
 // RunnerScopedEpisodeEndObserver
-// -----------------------------------------------------------------
+// ======================================================
+
 RunnerScopedEpisodeEndObserver::RunnerScopedEpisodeEndObserver(std::shared_ptr<EpisodeEndObserver> real_observer, std::shared_ptr<const Runner> target_runner)
     : real_observer_(real_observer), target_runner_(target_runner)
 {
@@ -956,9 +1073,9 @@ std::string RunnerScopedSessionEndObserver::ToString() const
 }
 
 
-// =============================================================
+// ======================================================
 // Notifier
-// =============================================================
+// ======================================================
 
 Notifier::Notifier() = default;
 

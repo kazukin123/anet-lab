@@ -9,6 +9,10 @@
 
 namespace anet {
 
+    // ======================================================
+    // デバイス指定
+    // ======================================================
+
     torch::Device ParseDevice(const std::string& spec, const std::string& key)
     {
         if (key.empty()) {
@@ -33,6 +37,11 @@ namespace anet {
             << "'. Expected auto, cpu, cuda, or cuda:<non-negative integer>.");
         return torch::Device(torch::kCPU); // ANET_SYSTEM_ERROR は必ず例外を送出する。
     }
+
+
+    // ======================================================
+    // テンソルの表示
+    // ======================================================
 
     std::string ToDefString(const torch::Tensor& t)
     {
@@ -152,6 +161,11 @@ namespace anet {
     }
 
 }
+
+
+// ======================================================
+// TensorDict の必須キー
+// ======================================================
 
 torch::Tensor anet::GetOrFail(const anet::TensorDict& dict, const std::string& key, const std::string& msg)
 {

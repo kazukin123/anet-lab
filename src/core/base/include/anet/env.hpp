@@ -16,7 +16,9 @@
 
 namespace anet::rl {
 
-    // ==============
+    // ======================================================
+    // SingleDiscreteEnvBase
+    // ======================================================
 
     class SingleDiscreteEnvBase : public SingleDiscreteEnv {
     public:
@@ -35,6 +37,11 @@ namespace anet::rl {
     protected:
         log::Logger log;
     };
+
+
+    // ======================================================
+    // BatchEnvBase
+    // ======================================================
 
     class BatchEnvBase : public BatchEnv {
     public:
@@ -59,19 +66,22 @@ namespace anet::rl {
         log::Logger log;
     };
 
+
+    // ======================================================
+    // BatchEnv の結果
+    // ======================================================
+
     /// batch-native Env が追加情報をそのまま保持する標準 Reset result。
     class PlainBatchResetResult final : public BatchResetResult {
     public:
         PlainBatchResetResult(BatchState state, std::vector<AuxData> aux_data)
             : BatchResetResult(std::move(state)), aux_data_(std::move(aux_data)) {}
-
         std::vector<AuxData> GetAuxDataList(int env_index = -1) const override
         {
             if (env_index < 0) return aux_data_;
             if (env_index >= static_cast<int>(aux_data_.size())) return {};
             return { aux_data_[static_cast<size_t>(env_index)] };
         }
-
     private:
         std::vector<AuxData> aux_data_;
     };
@@ -86,26 +96,27 @@ namespace anet::rl {
                 std::move(reward), std::move(next_state), std::move(continue_state),
                 n_transitions, n_episode_end)
             , aux_data_(std::move(aux_data)) {}
-
         std::vector<AuxData> GetAuxDataList(int env_index = -1) const override
         {
             if (env_index < 0) return aux_data_;
             if (env_index >= static_cast<int>(aux_data_.size())) return {};
             return { aux_data_[static_cast<size_t>(env_index)] };
         }
-
     private:
         std::vector<AuxData> aux_data_;
     };
 
-    // ==============
+
+    // ======================================================
+    // エピソードの集計
+    // ======================================================
 
     struct CompletedEpisodeResult {
+        bool operator==(const CompletedEpisodeResult&) const = default;
+
         int64_t group_index;
         float episode_return;
         int64_t episode_steps;
-
-        bool operator==(const CompletedEpisodeResult&) const = default;
     };
 
     /// episode group 単位で reward と Step 回数を累積する。
@@ -116,7 +127,6 @@ namespace anet::rl {
         void Reset();
         std::vector<CompletedEpisodeResult> Add(const BatchStepResult& result);
         int64_t GetCurrentSteps(int64_t lane) const;
-
     private:
         BatchEnvSpec batch_spec_;
         std::vector<float> current_returns_;
@@ -131,6 +141,11 @@ namespace anet::rl {
         const std::string& env_name,
         const BatchEnvSpec& batch_spec,
         const BatchStepResult& result);
+
+
+    // ======================================================
+    // EvalSessionEnv
+    // ======================================================
 
     struct EvalSessionResult {
         std::vector<float> episode_returns;
@@ -148,25 +163,24 @@ namespace anet::rl {
         EnvSpec GetSpec() const override { return inner_->GetSpec(); }
         BatchEnvSpec GetBatchSpec() const override { return batch_spec_; }
         torch::Device GetDevice() const override { return inner_->GetDevice(); }
-
+    public:
         std::shared_ptr<const BatchResetResult> Reset() override;
         std::shared_ptr<const BatchStepResult> Step(
             std::shared_ptr<BatchActionInfo> action_info) override;
         void Shutdown() override { inner_->Shutdown(); }
-
+    public:
         std::optional<float> GetScalar(
             const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(
             const std::string& key, int64_t index = -1) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(
             const std::string& key, int64_t index = -1) const override;
-
+    public:
         std::optional<EvalSessionResult> GetSessionResult() const { return session_result_; }
         /// 1 session で採用する episode 数。
         int GetEvalEpisodes() const { return eval_episodes_; }
         /// 直前 Step で完了した採用 episode の group index（昇順）。次の Step / Reset まで有効。
         const std::vector<int64_t>& LastAdoptedGroups() const { return last_adopted_groups_; }
-
     private:
         struct ScalarSubscription {
             std::string source_key;
@@ -174,11 +188,12 @@ namespace anet::rl {
             anet::ScalarAggregation aggregation;
             anet::ScalarSampleAccumulator accumulator;
         };
-
+    private:
         bool HasAllFreshGroups(const BatchState& state) const;
+    private:
         void BeginSession();
         void CaptureScalars(const BatchStepResult& result, int64_t group_index);
-
+    private:
         std::shared_ptr<BatchEnv> inner_;
         BatchEnvSpec batch_spec_;
         int eval_episodes_;
@@ -196,7 +211,10 @@ namespace anet::rl {
         std::optional<EvalSessionResult> session_result_;
     };
 
-    // ==============
+
+    // ======================================================
+    // DiscreteBatchEnvBase
+    // ======================================================
 
     class DiscreteBatchEnvBase : public BatchEnvBase, public RandomHolder {
     public:
@@ -242,7 +260,10 @@ namespace anet::rl {
         std::shared_ptr<StepResult> step_result_;
     };
 
-    // ==============
+
+    // ======================================================
+    // VectorizedDiscreteBatchEnv
+    // ======================================================
 
     class VectorizedDiscreteBatchEnv : public DiscreteBatchEnvBase {
     public:
@@ -255,10 +276,14 @@ namespace anet::rl {
             std::optional<seed_t> seed = std::nullopt,
             RunMode run_mode = RunMode::Train,
             const std::string& config_prefix = "");
-
         std::shared_ptr<const BatchResetResult> Reset() override;
         std::shared_ptr<const BatchStepResult> Step(std::shared_ptr<BatchActionInfo> action_info) override;
     };
+
+
+    // ======================================================
+    // ThreadPoolDiscreteEnv
+    // ======================================================
 
     class ThreadPoolDiscreteEnv : public DiscreteBatchEnvBase {
     public:
@@ -282,7 +307,10 @@ namespace anet::rl {
         std::shared_ptr<ThreadPool> pool_;
     };
 
-    // ==============
+
+    // ======================================================
+    // EnvRepository
+    // ======================================================
 
     class EnvRepository {
     public:
@@ -295,7 +323,7 @@ namespace anet::rl {
         /// @todo SingleDiscreteEnvFactory → SingleDiscreteEnvCreator
 
         using Factory = std::variant<std::shared_ptr<SingleDiscreteEnvFactory>, std::shared_ptr<BatchEnvFactory>>;
-
+    public:
         void Regist(std::shared_ptr<SingleDiscreteEnvFactory> factory);
         void Regist(std::shared_ptr<BatchEnvFactory> factory);
         std::shared_ptr<SingleDiscreteEnvFactory> GetSingleDiscreteEnvFactory(const std::string& id) const;
@@ -303,7 +331,7 @@ namespace anet::rl {
         void MarkUnusedConfigInventory(const ConfigData& data, const std::string& active_class_id) const;
     private:
         EnvRepository() = default;
-
+    private:
         mutable std::mutex mtx_;
         std::unordered_map<std::string, Factory> factories_;
     };
@@ -335,12 +363,22 @@ namespace anet::rl {
         static constexpr int THREAD_POOL = 2;
     }
 
+
+    // ======================================================
+    // ワーカースレッド数
+    // ======================================================
+
     class WorkerThreadResolver {
     public:
         static int Resolve(int worker_threads, int work_items);
     private:
         static int GetLogicalCores();
     };
+
+
+    // ======================================================
+    // BatchEnvBuilder
+    // ======================================================
 
     struct BatchEnvBuilderConfig : public anet::Config
     {

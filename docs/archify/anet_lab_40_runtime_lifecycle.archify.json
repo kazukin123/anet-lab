@@ -55,7 +55,7 @@
       "id": "closing",
       "type": "decision",
       "label": "終了処理",
-      "sublabel": "Stop・排水",
+      "sublabel": "停止・完了待ち",
       "lane": "main",
       "col": 3,
       "step": "04"
@@ -173,24 +173,21 @@
       "dot": "emerald",
       "title": "状態の実体",
       "items": [
-        "RunnerStatus は NOT_INITIALIZED・RUNNING・COMPLETED。exit step 到達は STOP から Close へ",
-        "評価は独立状態でなく、実行中の LearnEvent で起きるセッション"
+        "評価は実行中の LearnEvent で始まる。"
       ]
     },
     {
       "dot": "amber",
       "title": "一時停止と終了処理",
       "items": [
-        "Pause は step の境目で効くフラグ。Close 時の Keep running は同じ RunnerThread を再始動する",
-        "終了処理は保存・排水・ログを閉じる順。Frame の Observer は排水の後に外す"
+        "Pause はステップの境目で効く。終了時は保存後に通知の完了を待つ。"
       ]
     },
     {
       "dot": "rose",
       "title": "失敗の扱い",
       "items": [
-        "設定の誤りは完全キーを添えた例外で構築を止める",
-        "例外は main thread で投げ直して報告し、OnExit が排水して 1 を返す。Env か Agent を作れない時は学習を始めない"
+        "背景スレッドの例外は RunnerApp が保持し、main thread で投げ直す。"
       ]
     }
   ]

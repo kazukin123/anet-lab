@@ -11,9 +11,9 @@
 namespace anet::rl::env {
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageCls View Data
-    // -------------------------------------------------------------
+    // ======================================================
 
     struct ImageClsOutputValue {
         int64_t rank = -1;
@@ -36,9 +36,9 @@ namespace anet::rl::env {
     };
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageClsPanel
-    // -------------------------------------------------------------
+    // ======================================================
 
     class ImageClsPanel : public anet::rl::gui::Panel {
     public:
@@ -48,15 +48,15 @@ namespace anet::rl::env {
         void OnPaint(wxPaintEvent& event);
     private:
         void UpdateBitmap();
-
+    private:
         ImageClsData data_;
         wxBitmap current_bitmap_;
     };
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageClsView
-    // -------------------------------------------------------------
+    // ======================================================
 
     class ImageClsView final : public anet::rl::gui::ViewBase<ImageClsData, ImageClsPanel> {
     public:
@@ -65,20 +65,18 @@ namespace anet::rl::env {
     };
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageClsViewCreator
-    // -------------------------------------------------------------
+    // ======================================================
 
     class ImageClsViewCreator final : public anet::rl::gui::ViewCreator {
     public:
         ImageClsViewCreator() = default;
-
         // 引数を最新のインターフェースに合わせる
         std::shared_ptr<anet::rl::gui::View> CreateView(
             wxWindow* parent,
             const anet::ConfigData& config_data,
             std::shared_ptr<anet::rl::Notifier> notifier) const override;
-
         // メソッド名を GetTargetClassId に変更
         std::string GetTargetClassId() const override { return "ImageClsEnv"; }
     };

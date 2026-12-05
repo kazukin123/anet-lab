@@ -47,7 +47,7 @@ Runnerの次行動用状態はStep結果の`continue_state`から取得する。
 
 ReplayBuffer capacityは全laneの合計として指定する。現行実装は`capacity_per_env = capacity / num_envs`とし、`actual_capacity = capacity_per_env * num_envs`へ切り下げ、laneごとに同じ長さのring時間列を持つ。generation keyの基数とSumTree容量には、この`actual_capacity`を使う。
 
-`ExperienceSamples`はObservation、Action、target return、N-step次状態、terminal、N-step長、IS weight、Agent固有infoを持つ。`replay_item_keys`はCPU `int64`、`per_priority_sources`はCPU `int8`のmetadataとしてdevice転送後もCPUへ残す。その他のTensorは`DefaultReplayBuffer`ではstorage device、`PrefetchingReplayBuffer`では指定したtarget device上で返る。
+`ExperienceSamples`はObservation、Action、target return、N-step次状態、terminal、N-step長、IS weight、Agent固有infoを持つ。`replay_item_keys`と混合時の`replay_index`はCPU `int64`、`per_priority_sources`はCPU `int8`のmetadataとしてdevice転送後もCPUへ残す。その他のTensorは`DefaultReplayBuffer`ではstorage device、`PrefetchingReplayBuffer`では指定したtarget device上で返る。
 
 `To`、`ForEachTensor`、`ToString`は同じフィールド一覧を使う。`To`はCPU・CUDAのどちらへ送る場合も、未定義のTensorを未定義のまま返し、必須フィールドの検証は利用側へ残す。`ForEachTensor`は定義済みのTensorだけを渡す。`ToString`にはwindowの全フィールドと、γの再計算に使う`sampled_rewards`・`sampled_window_rewards`も含む。
 
@@ -67,11 +67,13 @@ prefetchは抽選時のsnapshotを保持し、consumerの`Sample`が返す時点
 
 frame stackingには2つの利用箇所がある。
 
-- Actor側の`DictFrameStacker`は、行動選択用にlaneごとの直近Observationをstackし、`episode_start`を受けたlaneを初期frameで埋め直す。
+- DefaultDQN の行動選択用 Forwarder は、`DictFrameStacker` で lane ごとの直近の Frame を重ね、`episode_start` を受けた lane の履歴を今の Frame で埋め直す。
 - ReplayBufferはPush時の`BatchState::episode_start`を実slotの履歴開始としてObservationと同時に保存する。truncation用dummy slotは履歴開始にしない。
 - sample extractorは`obs`では時刻`t`、`next_obs`では`t + actual_n_steps`を最新slotとして、stack幅内を新しいslotから古いslotへ走査する。最初に見つかった保存済み履歴開始より前を、その開始frameのcopyでpaddingする。履歴開始がなければstack幅全体を使い、`stack_count == 1`では走査しない。terminalやN-step metadataの確定状態はstack境界に使わない。
 
 ring上書きで失われた履歴はepisode境界ではないためpaddingせず、`ValidIndexManager`が該当transitionをsampleable rangeから除外する。true terminalの`next_obs`値は学習contract上の保証対象外だが、同じ履歴開始規則から決定的に復元される。
+
+DefaultDQN は Agent 直下の `frame_stack.*` から枚数とキーを決め、ReplayBuffer と各 Forwarder の依頼に渡す。ReplayBuffer は `GetSampleObsSpecs` で `obs` と `next_obs` の spec を答える。1枚では軸なしの `[B, *frame_shape]` を返し、対象キーの長さ1の軸は Sample の後に揃える。複数枚では ReplayBuffer の stack 軸を使う。TempoRL の窓の次観測も同じ形を使う。[Forwarder と Perception](135_forwarder_and_perception.jp.md#64-sample)を参照。
 
 ### 2.4 PER
 
@@ -89,6 +91,7 @@ uniform samplerでもPERの既知scalarキーは公開し、PER無効時の値�
 | `RainbowAgent` | inner `dqn::Learner`が使用する |
 | `MuZeroAgent` | 使用しない。試作実装固有の`MuZeroReplayBuffer`を持つ |
 | `ImageClsAgent` | 使用しない。Env/datasetからbatchを直接学習する |
+| `PPOAgent` | 使用しない。今の方策で集めた経験を`LaneTimeTensorStore`にため、1回の更新で使い切る |
 
 共通interfaceを利用するかどうかは具象Agentが決める。`ReplayBuffer`を全Learnerの必須componentとして扱わない。
 
@@ -111,7 +114,7 @@ uniform samplerでもPERの既知scalarキーは公開し、PER無効時の値�
 | `DeviceTransfer` | CPU sampleを同期転送、またはpinned sourceからCUDA copy streamへ転送する |
 | `EventRecycler` | CUDAEventと転送元payloadのlifetimeを完了まで保持・再利用する |
 | `DictFrameStacker` | ReplayBufferとは独立に、Actor側でkey別の直近Observationをstackする |
-| `LaneTimeTensorStore` | lane 一式の tensor を時間順に保持し、lane と時間を指定して読む。[RND の rollout 補助学習](212_rnd_lifelong_novelty.jp.md#5-predictor-の補助学習)に使う。 |
+| `LaneTimeTensorStore` | lane 一式の tensor を時間順に保持し、lane と時間を指定して読む。たまっている範囲の全体は、`GetAll` で時刻 × lane の形のまま、複製せずに読める。[RND の rollout 補助学習](212_rnd_lifelong_novelty.jp.md#5-predictor-の補助学習)と、[PPO 系の rollout](230_ppo_agents.jp.md#61-蓄積)に使う。 |
 
 ## 4. コードマップ
 
@@ -214,11 +217,17 @@ sequenceDiagram
 
 Pushはn-stepの確定とは別に、各遷移の1-step reward、done／truncated、`BatchActionInfo.info["decision"]`を保持する。decisionはboolのlane列で、省略時は全laneを判断とみなす。打ち切り後のdummy slotは終端観測の保存専用であり、windowの途中には入れない。
 
-`ReplayBufferConfig.window_rule`は構築時に渡す窓規則で、規則が返す最大長からsampler自身のRNGで1以上の長さkを一様に選ぶ。`CreateDecisionWindowRule(J)`は次の判断の直前、done／truncatedの遷移を含む位置、上限Jのいずれかまでを最大長とし、区間内のaction一致を検証する。抽出した`ExperienceSamples.window`はk、最大長、割引報酬和、終わり方、k先のstack済み観測を持つ。tensor列挙とCPU／CUDA転送、prefetchもこの欄を運ぶ。
+`ReplayBufferConfig.window_rule`は構築時に渡す窓規則で、規則が返す最大長からsampler自身のRNGで1以上の長さkを一様に選ぶ。`CreateSampleWindowRule(SampleWindowRuleKind::DECISION, J)`は次の判断の直前、done／truncatedの遷移を含む位置、上限Jのいずれかまでを最大長とし、区間内のaction一致を検証する。抽出した`ExperienceSamples.window`はk、最大長、割引報酬和、終わり方、k先のstack済み観測を持つ。tensor列挙とCPU／CUDA転送、prefetchもこの欄を運ぶ。
 
 window指定時のsampleable範囲は未来側に`max(1, n_step, J)`の遅れを置く。Sample、一様非復元sample、抽選履歴probe、件数が同じ範囲を使う。容量下限にもこの遅れを含める。PER初期優先度の完成とeviction統計は従来のn-step ready範囲を使う。規則が無ければwindowは空で、追加の乱数を使わない。
 
-可変長windowの追加規則は `CreateActionChangeWindowRule(J)`（起点と同じ行動の連続区間）と `CreateEpisodeEndWindowRule(J)`（行動も判断も問わない区間）で構築する。前者は異なる行動のslotの直前で閉じ、後者は行動変化でも閉じない。いずれも判断の旗を無視し、done/truncatedの遷移を含めて閉じ、上限Jで止まる。区間内のdummyはエラー。samplingの候補範囲・kの一様抽選・PER・転送の契約は規則間で共通である。[RFD0104検証資材](../../src/core/base/testdata/rfd0104/README.md)に境界・短縮Runの確認手順がある。
+可変長windowの追加規則は `CreateSampleWindowRule(SampleWindowRuleKind::ACTION_CHANGE, J)`（起点と同じ行動の連続区間）と `CreateSampleWindowRule(SampleWindowRuleKind::EPISODE_END, J)`（行動も判断も問わない区間）で構築する。前者は異なる行動のslotの直前で閉じ、後者は行動変化でも閉じない。いずれも判断のフラグを無視し、done/truncatedの遷移を含めて閉じ、上限Jで止まる。区間内のdummyはエラー。samplingの候補範囲・kの一様抽選・PER・転送の契約は規則間で共通である。[RFD0104検証資材](../../src/core/base/testdata/rfd0104/README.md)に境界・短縮Runの確認手順がある。
+
+### 6.1.2 エピソード終端までの割引収益
+
+`ReplayBufferConfig::episode_discounted_return.enabled` を有効にすると、各件に割引収益と既知フラグを持つ。既定は無効、報酬の `component = 0`、`include_truncated = false`。終端の Push が渡した成分の γ と各遷移の同じ成分の 1 step 報酬を使い、書き込みの排他内で、その lane に残る同じエピソードの末尾から G を計算する。終端と打ち切りが重なれば終端を優先する。打ち切りのみなら指定時だけ書く。上書きした件の値とフラグは 0 と偽に戻る。
+
+サンプルの info には実数 `episode_discounted_return`（未知なら 0）と真偽 `episode_discounted_return_known` が載る。先読みした束は抽選時点の値を保つ。抽選の分布、キー、優先度の準備、番号順、排他の範囲は変わらない。無効なら両キーを省く。上位エピソード記憶は採用時に独自に計算し、全行のフラグが真になる。ReplaceLane は γ を受け取らないため、欄を持つ Replay では停止する。
 
 ### 6.2 1-deep prefetchとCUDA転送
 
@@ -271,11 +280,11 @@ futureを起動する前の`Push`はinnerへ同期委譲する。prefetch中の`
 |---|---|
 | replay capacity | 全laneを合わせた要求容量。実容量はlane数の倍数へ切り下げる |
 | `reward_component_count` / `needs_return_recompute` | 成分数（既定1）と、その数のboolフラグ。真の成分は`FinalizeReturns`で抽選・消費時のγから収益を作り直す。長さが成分数と違う構成はERROR。いずれかが真ならstep報酬snapshotを保持する |
-| `n_step` | target returnの将来長 |
-| sampler type | uniformまたはprioritized |
+| `n_step` | target return の将来長。1 以上。0 以下は ReplayBuffer の構築時に拒否する |
+| sampler type | DQN の `learner.use_per = false` は抽選可能な遷移から一様に引く。`true` は優先度に応じた確率で引く |
 | `per_alpha` | priorityをsample確率へ反映する強さ |
 | `per_initial_priority` | 新規transitionの初期priority |
-| `per_initial_priority_mode` | fixed、max、注入EstimatorによるActor近似の初期化方式 |
+| `per_initial_priority_mode` | `fixed` は `per_initial_priority` の値、`max` は最大優先度で新しい遷移を登録する。`actor_approx` は Actor の Q 値などを使って TD 誤差を近似し、初期優先度を決める |
 | stack count / keys | stackする過去frame数とObservation key |
 | MuZero unroll steps | sample時に前方へ取り出す追加step数 |
 | prefetch decorator | sampleとtarget device転送の1-deep先読み |
@@ -383,6 +392,14 @@ RFD0101の段階別比較・短い実Run・7環境全キー比較は[RFD0101検�
 変更時は公開`ReplayBuffer` contractを保ち、同じseedに対するsample列、PER metadata、CPU path、CUDAが利用可能な場合の非同期pathを確認する。capacityとlane数を変更するtestでは要求容量ではなく`actual_capacity`も確認する。background workerの例外伝播やshutdown順序を変更する場合は、既存test範囲に含まれると仮定せず専用回帰testを追加する。
 
 384条件のmatrixは`[.][integrity_assay]`で通常suiteと`[replay_buffer]`から除外する。全条件は`src/core/base/testdata/rfd0078/run_integrity_assay.py`でcase別processとして実行し、固定seed、完了標記、timeout、終了コードを記録する。手順は[testdata/rfd0078/README.md](../../src/core/base/testdata/rfd0078/README.md)を参照する。
+
+### エピソードのコピーと混合バッチ
+
+`CreateReplayBuffer()` は `ReplayBuffer` と `EpisodeLaneController` を継承する `EpisodeReplayBuffer` を返す。通常の利用側は `ReplayBuffer` として受け取れる。`CreateEpisodeCapturingReplayBuffer()` は `EpisodeReplayBuffer` を受け取るので、Push した本体の lane から終了直後のエピソードを取り出せる。`TopEpisodeMemory` は保存先を `EpisodeLaneController` として受け取り、一様 Replay の lane を入れ替える。コピーの先頭より前のフレームを必要とする行を抽選から外し、最後の実遷移まで抽選する。打ち切りではリセット前の観測を保持し、通常の TD が先の価値を計算できる。真の終端では次観測の値を学習目標に使わない。
+
+`EpisodeCapturingReplayBuffer` は保存可能な末尾の報酬和を `TopEpisodeMemory` に渡し、採用が決まったときにコピーする。`CreateMixedReplayBuffer` は各組から指定件数を引き、不足を Push の受け先で補い、組順に結合して行の出どころを `replay_index` に入れる。優先度更新は経験のキーで元の Replay に届く。先読みは混合 Replay の外側に置く。[上位エピソード記憶](216_top_episode_memory.jp.md)
+
+各抽選経路で返すキーに元の組を符号化し、本体を使う履歴診断でも同じキーを優先度更新へ返せる。複数の PER へ同時に返すときは、更新先の `ReplayPriorityController::TryValidatePriorityKeys()` を先に呼ぶ。検査済みなら `true`、不正なキーなら例外、未対応なら既定の `false` を返す。後から上書きされた古い世代は更新時に失効として数える。未対応の組が1つならその組を最初に更新し、2つ以上なら書き込み前に拒否する。混合 Replay が入れ子なら内側の更新先まで確認し、適用・失効件数を合計する。
 
 ## 9. 関連文書
 

@@ -11,6 +11,10 @@
 
 using namespace anet::rl::dqn;
 
+// ======================================================
+// 価値分解 Head
+// ======================================================
+
 static constexpr const char* kKey_ValueFeature = "value_feature";
 static constexpr const char* kKey_AdvFeature = "adv_feature";
 static constexpr char kDecomposedHeadType[] = "Decomposed";
@@ -59,7 +63,6 @@ namespace {
             std::shared_ptr<anet::nn::NetworkHead> intrinsic, bool dedicated)
             : extrinsic_(register_module(DecomposedHeadFactory::kExtrinsicHeadName, std::move(extrinsic))),
               intrinsic_(register_module(DecomposedHeadFactory::kIntrinsicHeadName, std::move(intrinsic))), dedicated_(dedicated) {}
-
         anet::TensorDict Forward(const anet::TensorDict& features, const anet::nn::NetworkForwardContext& context) override
         {
             ANET_PROFILE_FUNC();
@@ -67,6 +70,7 @@ namespace {
             const auto intrinsic = intrinsic_->Forward(MakeIntrinsicHeadFeatures(features, dedicated_), context);
             return MakeDecomposedHeadOutputs(extrinsic, intrinsic);
         }
+    public:
         std::unique_ptr<anet::nn::NetworkHeadExecutor> CreateExecutor(
             const anet::nn::NetworkForwardConfig& config, anet::nn::NetworkForwardClock clock) override
         {
@@ -78,6 +82,7 @@ namespace {
             extrinsic_->ValidateForwardReuse(source, requested);
             intrinsic_->ValidateForwardReuse(source, requested);
         }
+    public:
         std::vector<anet::nn::NetworkNoisyParameterEntry> GetNoisyParameterEntries() const override
         {
             auto result = extrinsic_->GetNoisyParameterEntries();
@@ -97,6 +102,7 @@ namespace {
             }
             return info;
         }
+    public:
         std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
         {
             const bool values = key == kDecomposedForwardFunction || key == kDecomposedForwardQFunction || key == kDecomposedQValuesFunction;
@@ -114,7 +120,6 @@ namespace {
             Executor(DecomposedHead& owner, const anet::nn::NetworkForwardConfig& config, anet::nn::NetworkForwardClock clock)
                 : owner_(owner), extrinsic_(owner.extrinsic_->CreateExecutor(config, clock)),
                   intrinsic_(owner.intrinsic_->CreateExecutor(config, clock)) {}
-
                   anet::TensorDict Forward(const anet::TensorDict& features, const anet::nn::NetworkForwardContext& context) override
             {
                 ANET_PROFILE_FUNC();
@@ -127,6 +132,7 @@ namespace {
             DecomposedHead& owner_; ///< 所有者のNetworkが実行器も所有する。
             std::unique_ptr<anet::nn::NetworkHeadExecutor> extrinsic_, intrinsic_;
         };
+    private:
         std::shared_ptr<anet::nn::NetworkHead> extrinsic_, intrinsic_;
         bool dedicated_;
     };
@@ -162,6 +168,17 @@ std::shared_ptr<anet::nn::NetworkHead> DecomposedHeadFactory::CreateHead(const a
     return std::make_shared<DecomposedHead>(std::move(extrinsic), std::move(intrinsic), dedicated_);
 }
 
+
+// ======================================================
+// DQN Head 共通
+// ======================================================
+
+HeadFactoryBase::HeadFactoryBase(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
+    const anet::ConfigData& projection_config)
+    : action_dim_(action_dim), init_config_(init_config), projection_config_(projection_config)
+{
+}
+
 // Bodyから渡されたTensorDictから、指定キーの特徴量を抽出する安全なヘルパー
 static torch::Tensor GetFeature(const anet::TensorDict& feature_dict, const std::string& key)
 {
@@ -175,6 +192,10 @@ static torch::Tensor GetFeature(const anet::TensorDict& feature_dict, const std:
     return *opt;
 }
 
+
+// ======================================================
+// 射影を使う Head
+// ======================================================
 
 // 射影Headの定型処理を集約し、登録順と固有の計算は具象Headへ残す。
 template <typename Derived, size_t N>
@@ -214,6 +235,7 @@ public:
 protected:
     explicit ProjectionHead(std::array<std::shared_ptr<anet::nn::LinearProjectionModule>, N> projections)
         : projections_(std::move(projections)) {}
+protected:
     const std::array<std::shared_ptr<anet::nn::LinearProjectionModule>, N> projections_;
 private:
     template <size_t... I>
@@ -245,7 +267,6 @@ public:
         anet::nn::WeightInitializer::Initialize(linear_, init);
         projections_[0]->Bind(linear_);
     }
-
     anet::TensorDict ForwardProjected(const anet::TensorDict& features,
         const anet::nn::NetworkForwardContext& context, anet::nn::NetworkModuleExecutor& projection)
     {
@@ -272,7 +293,6 @@ public:
         }
         return result;
     }
-
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -312,9 +332,10 @@ std::shared_ptr<anet::nn::NetworkHead> SkipHeadFactory::CreateHead(const anet::T
         num_quantiles_, init_config_, projection_config_);
 }
 
-// ===========================================================================
+
+// ======================================================
 // LinearHead (Standard Q-Network Head)
-// ===========================================================================
+// ======================================================
 
 class LinearHead : public ProjectionHead<LinearHead, 1> {
 public:
@@ -332,8 +353,6 @@ public:
         // 既存の μ 初期化を維持して、最終射影に必要な σ だけを登録する。
         projections_[0]->Bind(linear_);
     }
-
-
     anet::TensorDict ForwardProjected(const anet::TensorDict& feature_dict,
         const anet::nn::NetworkForwardContext& context, anet::nn::NetworkModuleExecutor& projection0)
     {
@@ -343,7 +362,7 @@ public:
         out.Set("q", projection0.Forward(x, context));
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         if (key == "forward" || key == "forward.q" || key == "q_values") {
@@ -354,7 +373,7 @@ public:
         }
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -363,16 +382,29 @@ public:
         info.details.push_back({ "action_dim", std::to_string(out_features_) });
         return info;
     }
-
 private:
     torch::nn::Linear linear_{ nullptr };
     int64_t out_features_;
 };
 
+LinearHeadFactory::LinearHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
+    const anet::ConfigData& projection_config)
+    : HeadFactoryBase(action_dim, init_config, projection_config)
+{
+}
 
-// ===========================================================================
+
+std::shared_ptr<anet::nn::NetworkHead> LinearHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
+{
+    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
+    int64_t input_dim = t.size(-1); // Flattenされている前提で最終次元を取得
+    return std::make_shared<LinearHead>(input_dim, action_dim_, init_config_, projection_config_);
+}
+
+
+// ======================================================
 // DuelingHead (V + A)
-// ===========================================================================
+// ======================================================
 
 class DuelingHead : public ProjectionHead<DuelingHead, 2> {
 public:
@@ -405,8 +437,6 @@ public:
         projections_[0]->Bind(value_);
         projections_[1]->Bind(adv_);
     }
-
-
     anet::TensorDict ForwardProjected(const anet::TensorDict& feature_dict,
         const anet::nn::NetworkForwardContext& context, anet::nn::NetworkModuleExecutor& projection0, anet::nn::NetworkModuleExecutor& projection1)
     {
@@ -426,7 +456,7 @@ public:
         out.Set("a", a);
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         if (key == "forward" || key == "forward.q" || key == "q_values") {
@@ -461,7 +491,7 @@ public:
         }
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -476,7 +506,6 @@ public:
         info.details.push_back({ "adv_input_key", adv_key_ });
         return info;
     }
-
 private:
     torch::nn::Linear value_{ nullptr };
     torch::nn::Linear adv_{ nullptr };
@@ -485,10 +514,36 @@ private:
     std::string adv_key_;
 };
 
+DuelingHeadFactory::DuelingHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
+    const anet::ConfigData& projection_config)
+    : HeadFactoryBase(action_dim, init_config, projection_config)
+{
+}
 
-// ===========================================================================
+
+std::shared_ptr<anet::nn::NetworkHead> DuelingHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
+{
+    auto value_feature = dummy_features.Get(kKey_ValueFeature);
+    auto adv_feature = dummy_features.Get(kKey_AdvFeature);
+    if (value_feature && adv_feature) {
+        return std::make_shared<DuelingHead>(
+            value_feature->size(-1), adv_feature->size(-1), action_dim_, kKey_ValueFeature, kKey_AdvFeature, init_config_, projection_config_);
+    }
+    if (value_feature || adv_feature) {
+        ANET_SYSTEM_ERROR("DuelingHead requires both 'value_feature' and 'adv_feature', or neither. "
+            "Please configure both 'net.body.output.[value_feature]' and 'net.body.output.[adv_feature]'.");
+    }
+
+    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
+    int64_t input_dim = t.size(-1);
+    return std::make_shared<DuelingHead>(
+        input_dim, input_dim, action_dim_, anet::nn::kKey_DefaultOutput, anet::nn::kKey_DefaultOutput, init_config_, projection_config_);
+}
+
+
+// ======================================================
 // QuantileHead (QR-DQN Plain)
-// ===========================================================================
+// ======================================================
 
 class QuantileHead : public ProjectionHead<QuantileHead, 1> {
 public:
@@ -508,8 +563,6 @@ public:
         // 全 μ の既存初期化が終わってから、最終射影の σ を登録する。
         projections_[0]->Bind(linear_);
     }
-
-
     anet::TensorDict ForwardProjected(const anet::TensorDict& feature_dict,
         const anet::nn::NetworkForwardContext& context, anet::nn::NetworkModuleExecutor& projection0)
     {
@@ -526,7 +579,7 @@ public:
         out.Set("q", q);            // (B, A)
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         if (key == "forward" || key == "forward.q" || key == "q_values") {
@@ -551,7 +604,7 @@ public:
         }
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -562,17 +615,31 @@ public:
         info.details.push_back({ "num_quantiles", std::to_string(num_quantiles_) });
         return info;
     }
-
 private:
     torch::nn::Linear linear_{ nullptr };
     int64_t action_dim_;
     int64_t num_quantiles_;
 };
 
+QuantileHeadFactory::QuantileHeadFactory(int64_t action_dim, int64_t num_quantiles, const anet::nn::WeightInitConfig& init_config,
+    const anet::ConfigData& projection_config)
+    : HeadFactoryBase(action_dim, init_config, projection_config)
+    , num_quantiles_(num_quantiles)
+{
+}
 
-// ===========================================================================
+
+std::shared_ptr<anet::nn::NetworkHead> QuantileHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
+{
+    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
+    int64_t input_dim = t.size(-1);
+    return std::make_shared<QuantileHead>(input_dim, action_dim_, num_quantiles_, init_config_, projection_config_);
+}
+
+
+// ======================================================
 // QuantileDuelingHead (QR-DQN + Dueling)
-// ===========================================================================
+// ======================================================
 
 class QuantileDuelingHead : public ProjectionHead<QuantileDuelingHead, 2> {
 public:
@@ -602,8 +669,6 @@ public:
         projections_[0]->Bind(value_);
         projections_[1]->Bind(adv_);
     }
-
-
     anet::TensorDict ForwardProjected(const anet::TensorDict& feature_dict,
         const anet::nn::NetworkForwardContext& context, anet::nn::NetworkModuleExecutor& projection0, anet::nn::NetworkModuleExecutor& projection1)
     {
@@ -636,7 +701,7 @@ public:
         out.Set("a_dist", a);
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         if (key == "forward" || key == "forward.q" || key == "q_values") {
@@ -686,7 +751,7 @@ public:
         }
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -703,7 +768,6 @@ public:
         info.details.push_back({ "adv_input_key", adv_key_ });
         return info;
     }
-
 private:
     torch::nn::Linear value_{ nullptr };
     torch::nn::Linear adv_{ nullptr };
@@ -713,9 +777,39 @@ private:
     std::string adv_key_;
 };
 
-// ===========================================================================
+QuantileDuelingHeadFactory::QuantileDuelingHeadFactory(int64_t action_dim, int64_t num_quantiles, const anet::nn::WeightInitConfig& init_config,
+    const anet::ConfigData& projection_config)
+    : HeadFactoryBase(action_dim, init_config, projection_config)
+    , num_quantiles_(num_quantiles)
+{
+}
+
+
+std::shared_ptr<anet::nn::NetworkHead> QuantileDuelingHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
+{
+    auto value_feature = dummy_features.Get(kKey_ValueFeature);
+    auto adv_feature = dummy_features.Get(kKey_AdvFeature);
+    if (value_feature && adv_feature) {
+        return std::make_shared<QuantileDuelingHead>(
+            value_feature->size(-1), adv_feature->size(-1),
+            action_dim_, num_quantiles_, kKey_ValueFeature, kKey_AdvFeature, init_config_, projection_config_);
+    }
+    if (value_feature || adv_feature) {
+        ANET_SYSTEM_ERROR("QuantileDuelingHead requires both 'value_feature' and 'adv_feature', or neither. "
+            "Please configure both 'net.body.output.[value_feature]' and 'net.body.output.[adv_feature]'.");
+    }
+
+    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
+    int64_t input_dim = t.size(-1);
+    return std::make_shared<QuantileDuelingHead>(
+        input_dim, input_dim, action_dim_, num_quantiles_,
+        anet::nn::kKey_DefaultOutput, anet::nn::kKey_DefaultOutput, init_config_, projection_config_);
+}
+
+
+// ======================================================
 // IQNHead
-// ===========================================================================
+// ======================================================
 
 class IQNHead : public ProjectionHead<IQNHead, 1> {
 public:
@@ -730,8 +824,6 @@ public:
         // 全 μ の既存初期化が終わってから、最終射影の σ を登録する。
         projections_[0]->Bind(linear_);
     }
-
-
     anet::TensorDict ForwardProjected(const anet::TensorDict& feature_dict,
         const anet::nn::NetworkForwardContext& context, anet::nn::NetworkModuleExecutor& projection0)
     {
@@ -747,7 +839,7 @@ public:
         out.Set("q", q_dist.mean(2));
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         if (key == "forward" || key == "forward.q" || key == "q_values") {
@@ -769,7 +861,7 @@ public:
         }
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -779,7 +871,6 @@ public:
         info.details.push_back({ "action_dim", std::to_string(action_dim_) });
         return info;
     }
-
 private:
     void ValidateInput(const torch::Tensor& x) const
     {
@@ -788,21 +879,38 @@ private:
                 << ". The features output may not pass through the IQN fusion branch.");
         }
     }
-
     torch::Tensor ForwardDistribution(const anet::TensorDict& features, const anet::nn::NetworkForwardContext& context)
     {
         const auto x = GetFeature(features, anet::nn::kKey_DefaultOutput);
         ValidateInput(x);
         return projections_[0]->Forward(x, context).permute({ 0, 2, 1 }).contiguous();
     }
-
+private:
     torch::nn::Linear linear_{ nullptr };
     int64_t action_dim_;
 };
 
-// ===========================================================================
+IQNHeadFactory::IQNHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
+    const anet::ConfigData& projection_config)
+    : HeadFactoryBase(action_dim, init_config, projection_config)
+{
+}
+
+
+std::shared_ptr<anet::nn::NetworkHead> IQNHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
+{
+    const auto t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
+    if (t.dim() != 3) {
+        ANET_SYSTEM_ERROR("IQNHead expected rank-3 'features' input (B,K,D), but got shape=" << t.sizes()
+            << ". The features output may not pass through the IQN fusion branch.");
+    }
+    return std::make_shared<IQNHead>(t.size(-1), action_dim_, init_config_, projection_config_);
+}
+
+
+// ======================================================
 // IQNDuelingHead
-// ===========================================================================
+// ======================================================
 
 class IQNDuelingHead : public ProjectionHead<IQNDuelingHead, 2> {
 public:
@@ -829,8 +937,6 @@ public:
         projections_[0]->Bind(value_);
         projections_[1]->Bind(adv_);
     }
-
-
     anet::TensorDict ForwardProjected(const anet::TensorDict& feature_dict,
         const anet::nn::NetworkForwardContext& context, anet::nn::NetworkModuleExecutor& projection0, anet::nn::NetworkModuleExecutor& projection1)
     {
@@ -845,7 +951,7 @@ public:
         out.Set("a_dist", distributions.a_dist);
         return out;
     }
-
+public:
     std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
     {
         if (key == "forward" || key == "forward.q" || key == "q_values") {
@@ -887,7 +993,7 @@ public:
         }
         return std::nullopt;
     }
-
+public:
     anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
     {
         anet::nn::HeadGraphVizInfo info;
@@ -903,14 +1009,13 @@ public:
         info.details.push_back({ "adv_input_key", adv_key_ });
         return info;
     }
-
 private:
     struct Distributions {
         torch::Tensor q_dist;
         torch::Tensor v_dist;
         torch::Tensor a_dist;
     };
-
+private:
     void ValidateInput(const torch::Tensor& x, const std::string& key) const
     {
         if (x.dim() != 3) {
@@ -918,7 +1023,6 @@ private:
                 << ". The output may not pass through the IQN fusion branch.");
         }
     }
-
     void ValidateInputs(const torch::Tensor& value_x, const torch::Tensor& adv_x) const
     {
         ValidateInput(value_x, value_key_);
@@ -928,7 +1032,6 @@ private:
                 << value_x.sizes() << " and advantage_shape=" << adv_x.sizes() << ".");
         }
     }
-
     Distributions ForwardDistributions(const anet::TensorDict& features, const anet::nn::NetworkForwardContext& context,
         anet::nn::NetworkModuleExecutor& value_call, anet::nn::NetworkModuleExecutor& adv_call)
     {
@@ -945,124 +1048,13 @@ private:
             .a_dist = adv_k.permute({ 0, 2, 1 }).contiguous(),
         };
     }
-
+private:
     torch::nn::Linear value_{ nullptr };
     torch::nn::Linear adv_{ nullptr };
     int64_t action_dim_;
     std::string value_key_;
     std::string adv_key_;
 };
-
-// ===========================================================================
-// Factories
-// ===========================================================================
-
-HeadFactoryBase::HeadFactoryBase(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
-    const anet::ConfigData& projection_config)
-    : action_dim_(action_dim), init_config_(init_config), projection_config_(projection_config)
-{
-}
-
-LinearHeadFactory::LinearHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
-    const anet::ConfigData& projection_config)
-    : HeadFactoryBase(action_dim, init_config, projection_config)
-{
-}
-
-
-std::shared_ptr<anet::nn::NetworkHead> LinearHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
-{
-    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
-    int64_t input_dim = t.size(-1); // Flattenされている前提で最終次元を取得
-    return std::make_shared<LinearHead>(input_dim, action_dim_, init_config_, projection_config_);
-}
-
-DuelingHeadFactory::DuelingHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
-    const anet::ConfigData& projection_config)
-    : HeadFactoryBase(action_dim, init_config, projection_config)
-{
-}
-
-
-std::shared_ptr<anet::nn::NetworkHead> DuelingHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
-{
-    auto value_feature = dummy_features.Get(kKey_ValueFeature);
-    auto adv_feature = dummy_features.Get(kKey_AdvFeature);
-    if (value_feature && adv_feature) {
-        return std::make_shared<DuelingHead>(
-            value_feature->size(-1), adv_feature->size(-1), action_dim_, kKey_ValueFeature, kKey_AdvFeature, init_config_, projection_config_);
-    }
-    if (value_feature || adv_feature) {
-        ANET_SYSTEM_ERROR("DuelingHead requires both 'value_feature' and 'adv_feature', or neither. "
-            "Please configure both 'net.body.output.[value_feature]' and 'net.body.output.[adv_feature]'.");
-    }
-
-    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
-    int64_t input_dim = t.size(-1);
-    return std::make_shared<DuelingHead>(
-        input_dim, input_dim, action_dim_, anet::nn::kKey_DefaultOutput, anet::nn::kKey_DefaultOutput, init_config_, projection_config_);
-}
-
-QuantileHeadFactory::QuantileHeadFactory(int64_t action_dim, int64_t num_quantiles, const anet::nn::WeightInitConfig& init_config,
-    const anet::ConfigData& projection_config)
-    : HeadFactoryBase(action_dim, init_config, projection_config)
-    , num_quantiles_(num_quantiles)
-{
-}
-
-
-std::shared_ptr<anet::nn::NetworkHead> QuantileHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
-{
-    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
-    int64_t input_dim = t.size(-1);
-    return std::make_shared<QuantileHead>(input_dim, action_dim_, num_quantiles_, init_config_, projection_config_);
-}
-
-QuantileDuelingHeadFactory::QuantileDuelingHeadFactory(int64_t action_dim, int64_t num_quantiles, const anet::nn::WeightInitConfig& init_config,
-    const anet::ConfigData& projection_config)
-    : HeadFactoryBase(action_dim, init_config, projection_config)
-    , num_quantiles_(num_quantiles)
-{
-}
-
-
-std::shared_ptr<anet::nn::NetworkHead> QuantileDuelingHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
-{
-    auto value_feature = dummy_features.Get(kKey_ValueFeature);
-    auto adv_feature = dummy_features.Get(kKey_AdvFeature);
-    if (value_feature && adv_feature) {
-        return std::make_shared<QuantileDuelingHead>(
-            value_feature->size(-1), adv_feature->size(-1),
-            action_dim_, num_quantiles_, kKey_ValueFeature, kKey_AdvFeature, init_config_, projection_config_);
-    }
-    if (value_feature || adv_feature) {
-        ANET_SYSTEM_ERROR("QuantileDuelingHead requires both 'value_feature' and 'adv_feature', or neither. "
-            "Please configure both 'net.body.output.[value_feature]' and 'net.body.output.[adv_feature]'.");
-    }
-
-    torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
-    int64_t input_dim = t.size(-1);
-    return std::make_shared<QuantileDuelingHead>(
-        input_dim, input_dim, action_dim_, num_quantiles_,
-        anet::nn::kKey_DefaultOutput, anet::nn::kKey_DefaultOutput, init_config_, projection_config_);
-}
-
-IQNHeadFactory::IQNHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
-    const anet::ConfigData& projection_config)
-    : HeadFactoryBase(action_dim, init_config, projection_config)
-{
-}
-
-
-std::shared_ptr<anet::nn::NetworkHead> IQNHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
-{
-    const auto t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
-    if (t.dim() != 3) {
-        ANET_SYSTEM_ERROR("IQNHead expected rank-3 'features' input (B,K,D), but got shape=" << t.sizes()
-            << ". The features output may not pass through the IQN fusion branch.");
-    }
-    return std::make_shared<IQNHead>(t.size(-1), action_dim_, init_config_, projection_config_);
-}
 
 IQNDuelingHeadFactory::IQNDuelingHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
     const anet::ConfigData& projection_config)
