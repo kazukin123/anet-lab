@@ -414,11 +414,11 @@ AtariEnv 固有の、ALE RAM 1 バイトのエミュレータフレームごと�
 _Avoid_: slot（ReplayBuffer / eval の語）, channel（metrics チャネル）, index, ram_watch（原案の語）, RAM 番地キー（`ram_min.[0xCC]` 型）
 
 **RAM 定義**（RAM definition）:
-ゲーム別に名前を付けた「バス番地 + 畳み方」（`AtariEnv.ram_metric.[game].[label] = 0xCC dec_count`）。番地は `0x80`〜`0xFF` で書き、その意味は利用側が持つ。番号付けされて初めて評価され、番号の無い定義は RAM 知識の置き場として残せる。ラベルはオーバーレイとログに出る名前で、metrics 側の参照には使わない。
+ゲーム別に名前を付けた「バス番地 + 畳み方」（`AtariEnv.ram_metric.[game].[label] = 0xCC dec_count`）で、数える畳み方には、別の番地の値の条件を `when` で付けられる（`0xBA dec_count when 0x83 == 22`）。番地は `0x80`〜`0xFF` で書き、その意味は利用側が持つ。番号付けされて初めて評価され、番号の無い定義は RAM 知識の置き場として残せる。ラベルはオーバーレイとログに出る名前で、metrics 側の参照には使わない。
 _Avoid_: RAM ウォッチ, プローブ（plasticity の probe チャネルと混同）, イベント定義（回数だけでなく到達値も含む）
 
 **畳み方**（reducer）:
-RAM 定義がエミュレータフレームごとの列を 1 値に畳む規則。`max_seen` / `min_seen` / `distinct_seen` は v0 を含む到達値（`distinct_seen` は見た値の種類数）、`inc_count` / `dec_count` / `reach_count:N` / `bit_rise_count:MASK` / `bit_fall_count:MASK` は遷移の回数（`reach_count` はレベルではなく N に入った回数、`bit_*_count` は MASK の中で立った・落ちたビットの数）。時間方向（ゲーム内のエミュレータフレームの列）の畳み込みであり、lane 方向の集約 prefix（`mean.` / `max.` / `min.` / `std.`）やキー側の演算（`.ge.[N]`）とは層が違う。
+RAM 定義がエミュレータフレームごとの列を 1 値に畳む規則。`max_seen` / `min_seen` / `distinct_seen` / `last_seen` は v0 を含む到達値（`distinct_seen` は見た値の種類数、`last_seen` は最後に読んだ値）、`inc_count` / `dec_count` / `reach_count:N` / `change_count:A:B` / `bit_rise_count:MASK` / `bit_fall_count:MASK` は遷移の回数（`reach_count` はレベルではなく N に入った回数、`change_count` は値が A から B に変わった回数、`bit_*_count` は MASK の中で立った・落ちたビットの数）、`stay_steps:N` / `first_seen_steps:N` は step を単位にする値（step の終わりの値が N だった step の数と、初めて N になった時点の step の数。後者は一度も N にならなければ値なし）。時間方向（ゲーム内のエミュレータフレームの列）の畳み込みであり、lane 方向の集約 prefix（`mean.` / `max.` / `min.` / `std.`）やキー側の演算（`.ge.[N]`）とは層が違う。
 _Avoid_: 集約（lane 方向と混同）, min / max（集約 prefix の語）, 統計（回数を含まない印象）
 
 ### 実行系統
@@ -484,7 +484,7 @@ BatchEnv 内で一つの Env に相当する単位。
 
 **エピソード長**（episode length）:
 一つのepisode groupが開始から完了までに要したEnvの`Step()`回数。`PER_LANE`では当該laneのstep数、`SHARED`ではbatch全体の`Step()`回数でlane数は掛けない——episode returnが全lane・全stepの総和なのとは意図的に非対称で、長さは量ではなく時間だから`num_envs`を変えても値の意味が変わらないようにする。全envで`$runner`から`mean./max./min./std.episode_steps`として取れる。単位はagent stepで、frameskip前のエミュレータフレームの数ではない。
-_Avoid_: episode_len（GridMazeの旧env固有キー）, game_len（Atari固有。episodic_life下ではepisode境界が別）, game_frames（エミュレータフレームの数）, エピソードステップ数
+_Avoid_: episode_len（GridMazeの旧env固有キー）, game_steps（Atari固有。episodic_life下ではepisode境界が別）, game_frames（エミュレータフレームの数）, エピソードステップ数
 
 **評価セッション**（evaluation session）:
 eval schedule の 1 回の発火で、全 episode group を開始状態に揃えて採用 episode N 本（`eval_episodes`）を完走させる評価の単位で、`clone_model` が真なら一つの network snapshot を使い、偽なら学習中の network を共有する。`eval_batch_size` は並列度を表し、`@session_end` は N 本の集約を記録する通知、`@episode_end` は各採用 episode の完了と個体値の trace を記録する通知である。

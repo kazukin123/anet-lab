@@ -7,7 +7,7 @@ aliases:
   - TimeHistogram
   - Evaluation Trace
 description: TimeHistogram の調査では 22.37 秒中 16.26 秒を全生値の再構築が占め、出力間隔を広げても取得と再構築の量は減らなかった。
-updated: 2026-11-27
+updated: 2026-12-05
 ---
 # 計測の負荷と比較条件
 
@@ -46,6 +46,7 @@ Breakout の可塑性 probe は interval 100 で throughput が約 2.1% 下が�
 - ReplayBuffer の先読み導入前のプロファイルでは、PER の抽選と経験収集、同期 H2D 転送がそれぞれ約6.5ms/step を占め、その間 GPU は計算を待っていた（出典: [RFD0013](../../../memo/done/0013_sample_prefetch_10rfd.md)、Context（背景・目的））。
 - RFD0097 の再実装で実行体 v2 を比べたとき、DropMerge serial は5反復の中央値が2,889.554から2,689.727 exp/sへ下がった。変更前の最大値と最小値の比から1を引いた値が19.2386%で、判定基準2%を超えたため、6.9155%低下を確定した性能劣化とは扱えなかった。後続の native 値所有への変更後はこの速度を測っていない（出典: [RFD0179](../../../memo/0179_rfd0097_performance_remeasurement_10rfd.md)、「背景と問題」「22implでの関連変更」）。
 - Montezuma・64 lane・CUDA の Tracy の内訳では、Taiga らの設定の RND は 1 intake あたり 170.18ms で、RND の時間の 93.20% が Learn（optimizer step 35.90%・backward 28.73%）だった。既定の RND は 1 intake あたり 13.097ms で、Estimate が 82.68%、そのうち統計の区間が RND 全体の 62.66% だった。CPU 側の区間の時間である（出典: [2026-11-12_rnd_performance.md](../../../experiments/default-dqn/atari/2026-11-12_rnd_performance.md)、Tracy による内訳）。
+- Montezuma の 50M の Run（段 118、学習側 128 lane）では、学習側のゲームごとの記録（`42_env/episode`）が 18,465 行・6.1 MB（1 行の平均 329 バイト）、評価側が 1,024 行、ゲーム完了のログ行が 19,824 行・3.98 MB（1 行の平均 210 バイト）だった。記録のファイル（`metrics.jsonl`）の全体は 3.1 GB だった。記録の 1 行は、列ごとに鍵の名前と値を持つ JSON で、番号が 3 桁の RAM の列は 1 列が約 24 バイトである。この Run の RAM メトリクスの番号つきの定義は 7 本だった（出典: [Atari のメトリクスに最後の報酬からの長さと RAM の畳み方を足す RFD](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§2.5。Run は `run_20261204-211637_118_mz_r1k_sail_memlbtd_s1`）。
 
 ### 外の事例
 
