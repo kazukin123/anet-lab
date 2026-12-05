@@ -1437,7 +1437,38 @@ AtariEnv.ram_metric.[montezuma_revenge].[door_open] ?= 0xC1 bit_fall_count:30  #
 AtariEnv.ram_metric.[montezuma_revenge].[lives_lost] ?= 0xBA dec_count  # 残機が減った回数。trace とログ行だけ
 AtariEnv.ram_metric.[montezuma_revenge].[x_min] ?= 0xAA min_seen  # 番号なし。評価しない
 AtariEnv.ram_metric.[montezuma_revenge].[room_up] ?= 0x83 inc_count  # 番号なし。評価しない
-AtariEnv.ram_metric.[montezuma_revenge].metrics ?= 1:room_max 2:rooms_visited 3:key_get 4:sword_kill 5:sword_get 6:door_open 7:lives_lost
+AtariEnv.ram_metric.[montezuma_revenge].[torch_get] ?= 0xC1 bit_rise_count:128  # たいまつを拾った回数（持ち物のビット 128。暗い部屋が見えるようになる）
+AtariEnv.ram_metric.[montezuma_revenge].[amulet_get] ?= 0xC1 bit_rise_count:1  # アミュレットを拾った回数（ビット 1 は OC_Atari の注釈で、確かめていない）
+AtariEnv.ram_metric.[montezuma_revenge].[sword2_get] ?= 0xC1 bit_rise_count:64  # 2 本目の剣のビット 64 が立った回数（OC_Atari の注釈で、確かめていない）
+AtariEnv.ram_metric.[montezuma_revenge].[sword2_kill] ?= 0xC1 bit_fall_count:64  # 2 本目の剣のビット 64 が消えた回数（剣で敵を倒すと消える見込み）
+AtariEnv.ram_metric.[montezuma_revenge].[lives_gain] ?= 0xBA inc_count  # 残機が増えた回数
+AtariEnv.ram_metric.[montezuma_revenge].[level_max] ?= 0xB9 max_seen  # 到達した最大のレベル（0xB9 がレベルかは確かめていない。1 面のあいだは 0）
+# 部屋 N に入った回数（N は 0〜23。開始の部屋 1 は、入り直したときだけ数える）。番号は 100＋部屋番号
+AtariEnv.ram_metric.[montezuma_revenge].[room00_in] ?= 0x83 reach_count:0
+AtariEnv.ram_metric.[montezuma_revenge].[room01_in] ?= 0x83 reach_count:1
+AtariEnv.ram_metric.[montezuma_revenge].[room02_in] ?= 0x83 reach_count:2
+AtariEnv.ram_metric.[montezuma_revenge].[room03_in] ?= 0x83 reach_count:3
+AtariEnv.ram_metric.[montezuma_revenge].[room04_in] ?= 0x83 reach_count:4
+AtariEnv.ram_metric.[montezuma_revenge].[room05_in] ?= 0x83 reach_count:5
+AtariEnv.ram_metric.[montezuma_revenge].[room06_in] ?= 0x83 reach_count:6
+AtariEnv.ram_metric.[montezuma_revenge].[room07_in] ?= 0x83 reach_count:7
+AtariEnv.ram_metric.[montezuma_revenge].[room08_in] ?= 0x83 reach_count:8
+AtariEnv.ram_metric.[montezuma_revenge].[room09_in] ?= 0x83 reach_count:9
+AtariEnv.ram_metric.[montezuma_revenge].[room10_in] ?= 0x83 reach_count:10
+AtariEnv.ram_metric.[montezuma_revenge].[room11_in] ?= 0x83 reach_count:11
+AtariEnv.ram_metric.[montezuma_revenge].[room12_in] ?= 0x83 reach_count:12
+AtariEnv.ram_metric.[montezuma_revenge].[room13_in] ?= 0x83 reach_count:13
+AtariEnv.ram_metric.[montezuma_revenge].[room14_in] ?= 0x83 reach_count:14
+AtariEnv.ram_metric.[montezuma_revenge].[room15_in] ?= 0x83 reach_count:15
+AtariEnv.ram_metric.[montezuma_revenge].[room16_in] ?= 0x83 reach_count:16
+AtariEnv.ram_metric.[montezuma_revenge].[room17_in] ?= 0x83 reach_count:17
+AtariEnv.ram_metric.[montezuma_revenge].[room18_in] ?= 0x83 reach_count:18
+AtariEnv.ram_metric.[montezuma_revenge].[room19_in] ?= 0x83 reach_count:19
+AtariEnv.ram_metric.[montezuma_revenge].[room20_in] ?= 0x83 reach_count:20
+AtariEnv.ram_metric.[montezuma_revenge].[room21_in] ?= 0x83 reach_count:21
+AtariEnv.ram_metric.[montezuma_revenge].[room22_in] ?= 0x83 reach_count:22
+AtariEnv.ram_metric.[montezuma_revenge].[room23_in] ?= 0x83 reach_count:23
+AtariEnv.ram_metric.[montezuma_revenge].metrics ?= 1:room_max 2:rooms_visited 3:key_get 4:sword_kill 5:sword_get 6:door_open 7:lives_lost 8:torch_get 9:amulet_get 10:sword2_get 11:sword2_kill 12:lives_gain 13:level_max 100:room00_in 101:room01_in 102:room02_in 103:room03_in 104:room04_in 105:room05_in 106:room06_in 107:room07_in 108:room08_in 109:room09_in 110:room10_in 111:room11_in 112:room12_in 113:room13_in 114:room14_in 115:room15_in 116:room16_in 117:room17_in 118:room18_in 119:room19_in 120:room20_in 121:room21_in 122:room22_in 123:room23_in
 
 
 # --- Eval設定 ---
@@ -1501,11 +1532,11 @@ metrics.scalar.$ = metrics.scalar.@baseline > M1 > M2
 
 # metrics.trace.[tag] = $target @episode_end key1 [key2 ...] [$step] [$train | $eval.[name]]
 metrics.trace.$ = metrics.trace.@atari
-metrics.trace.@atari : [51_eval1/episode] = $eval.[eval_target] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [52_eval2/episode] = $eval.[eval] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [53_evalg/episode] = $eval.[greedy] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [54_evalgs/episode] = $eval.[greedy_single] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
-metrics.trace.@atari : [42_env/episode]  = $train @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] done truncated
+metrics.trace.@atari : [51_eval1/episode] = $eval.[eval_target] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] done truncated
+metrics.trace.@atari : [52_eval2/episode] = $eval.[eval] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] done truncated
+metrics.trace.@atari : [53_evalg/episode] = $eval.[greedy] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] done truncated
+metrics.trace.@atari : [54_evalgs/episode] = $eval.[greedy_single] @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] done truncated
+metrics.trace.@atari : [42_env/episode]  = $train @episode_end $env_step game_score game_len game_frames hns57 ram_metric.[1] ram_metric.[2] ram_metric.[3] ram_metric.[4] ram_metric.[5] ram_metric.[6] ram_metric.[7] ram_metric.[8] ram_metric.[9] ram_metric.[10] ram_metric.[11] ram_metric.[12] ram_metric.[13] ram_metric.[100] ram_metric.[101] ram_metric.[102] ram_metric.[103] ram_metric.[104] ram_metric.[105] ram_metric.[106] ram_metric.[107] ram_metric.[108] ram_metric.[109] ram_metric.[110] ram_metric.[111] ram_metric.[112] ram_metric.[113] ram_metric.[114] ram_metric.[115] ram_metric.[116] ram_metric.[117] ram_metric.[118] ram_metric.[119] ram_metric.[120] ram_metric.[121] ram_metric.[122] ram_metric.[123] done truncated
 
 M1.[42_env/10_game_score_mean]      = $env_step mean.game_score  @episode_end $exp_step
 M1.[42_env/11_game_score_mean_ema]  = $env_step mean.game_score  @episode_end $exp_step $ema ema_alpha:0.001

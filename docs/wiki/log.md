@@ -2174,3 +2174,15 @@
 2026-12-04 query BF16中心の実験で RTX 3090 にどんな優位性が残るか → reports/notes/rl_experiment_gpu_rental.md（判定: 答えの種がある。根拠: なし）
 2026-12-04 ingest reports/notes/rl_experiment_gpu_rental.md blob:2dc443d3c3242535ba48b018e02a4a79dfd699da → docs/wiki/summary/reports/notes/rl_experiment_gpu_rental_summary.md, docs/wiki/concepts/apps/110_runner_app.md
 2026-12-04 ingest docs/design/216_top_episode_memory.jp.md blob:24dac6281683616f7881b39a8a0f7471e5d94c76 → docs/wiki/summary/design/216_top_episode_memory.jp_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/dropmerge.md（コミット済みの版で取り込み直した。12/02 の取り込みはコミット前の版で、全行の SAIL項の 2 行が無かった。DropMerge の照合が予定・未実装という古い記述を直した）
+2026-12-04 query RFD0142・NGU・RNN 系列のほかに、Montezuma で今見えている課題に効きそうな実装・設定はあるか → なし（判定: 答えの種がある。根拠: なし）
+2026-12-04 query 部屋 22 の蛇が映らないのは、元の画面・2 フレームの最大・84×84 への縮小のどこで消えるためか、ゲームが描いていないのか → reports/notes/montezuma_game_mechanics.md（判定: 無い。根拠: なし）
+2026-12-04 ingest reports/notes/montezuma_game_mechanics.md blob:2e9831a5ee0676b52fcdafa6653da86f0944c814 → docs/wiki/summary/reports/notes/montezuma_game_mechanics_summary.md, docs/wiki/concepts/subjects/montezuma_revenge.md
+2026-12-05 query Montezuma 向けの実装を、RFD0142 → 履歴の網なしの NGU → 履歴を持つ網、の順で進めて良いか → なし（判定: 答えの種がある。根拠: なし）
+2026-12-05 writeback docs/memo/0218_top_episode_shorter_on_tie_10rfd.md blob:ff5350a2d38aee913455bf316c006aab2254dc5a → docs/wiki/summary/rfd/0218_top_episode_shorter_on_tie_10rfd_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/montezuma_revenge.md（暫定の起票。概念のページには、段 118 の上位エピソード記憶の中身（§2.2）を書いた。同日に §14 の AI の案の、分位点を使う行動の選び方の記述を直した）
+2026-12-05 query SAIL項は、エピソード全体の収益を使うのに、部屋 22 の左端という特定の状態にどう効くのか、全体を上げる以上の何かがあるか → docs/management/issues/issue-20261205-256a1f.md（判定: 答えの種がある。根拠: なし）
+2026-12-05 query 成功したゲームだけでなく失敗も重く見る事例はあるか（PER に近い考えか）、段 118 では成功だけを持つ記憶が何にどう効いたと読むか → なし（判定: 答えの種がある。根拠: なし）
+2026-12-05 query 直前の行動や 4 step 程度の履歴で部屋 22 の往復に効くか、NGU や RNN 系が要るか → なし（判定: 答えの種がある。根拠: なし）
+2026-12-05 writeback docs/memo/0173_intrinsic_reward_novelty_10rfd.md blob:9c48aaa22ed7401186fcfba5e0e50fd7b659ddc2 → docs/wiki/summary/rfd/0173_intrinsic_reward_novelty_10rfd_summary.md, docs/wiki/concepts/methods/intrinsic_novelty.md, docs/wiki/concepts/subjects/montezuma_revenge.md（「グリルの材料（2026-12-05）」を足した。開発者の求めで、RNN 系をエピソード内の新しさと組で考える必要と、部屋 22 の往復からの AI の読みを書いた。本文の仕様と §8 の未決表は変えていない。概念のページには分かっていないことを 1 行ずつ足した）
+2026-12-05 query Trace の列 regret はどういう値か → なし（判定: 無い。根拠: なし）
+2026-12-05 ingest docs/experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md blob:2082cff84d4fa44b4f702b2165df35aca3caa665 → docs/wiki/summary/experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/montezuma_revenge.md（まとめ51・52と探索ブロック31: 50M の 112・113・118 の比べと、118 の 34.34M の重みの Trace。比べの全文は自己模倣のページ、Trace の全文と分かっていないことは Montezuma のページ）
+2026-12-05 fix 出典の Run から使い捨ての Trace の Run（tmp）を外した。値は実験記録の探索ブロック04に写してあり、重みは学習 Run を指す → docs/wiki/concepts/methods/temporal_abstraction.md, docs/wiki/concepts/subjects/qbert.md

@@ -132,6 +132,10 @@ SET "RNDRL=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsi
 SET "TGRW=DefaultDQNAgent.intrinsic.beta=0.00005 DefaultDQNAgent.intrinsic.rnd.statistics.mode=variance_feedback DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=false"
 SET "TGLN=DefaultDQNAgent.intrinsic.observation=state DefaultDQNAgent.intrinsic.learn.intake.ratio=1 DefaultDQNAgent.intrinsic.learn.intake.batch_size=1 DefaultDQNAgent.intrinsic.rnd.adam_eps=1e-5"
 
+SET "QUEUE=mz_r1kl"
+if not "%~1"=="" SET "QUEUE=%~1"
+if /I "%QUEUE%"=="mz_r1kl" goto :mz_r1kl_stages
+
 call :use_ws AtariSub-01 Atari.txt
 
 echo === 50. breakout 5m seed 1: rainbow_like aligned to Dopamine IQN (uniform replay, Adam 5e-5 eps 3.125e-4, taus 64/64/32), no RND, 4 env ===
@@ -245,6 +249,50 @@ if not defined DONE_DIR call :run_exe "%RBWRND%" %MZR2% %FP32% %EPSH% "%EPSHP%" 
 echo === 89. montezuma 16m seed 2: same as 72 (the RND of Taiga et al. as is) but 16m and the multiplier of the variance feedback clipped to 1..5 as in 88 ===
 call :find_done mz_rbwtg_clip_s2
 if not defined DONE_DIR call :run_exe "%RBWTG%" %MZR2% %FP32% %EPSH% "%EPSHP%" %ASYNC1% %PAD221% "%DQ7744%" %NATFLAT% %POSTFC% %INITVS7744% %NOTF32% DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=true app.batchrun.exp_exit_step=16000000 "app.run_name=run_{t}_mz_rbwtg_clip_s2"
+if "%FAILED_RUNS%"=="0" goto :all_succeeded
+echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
+goto :beep_forever
+
+:mz_r1kl_stages
+call :use_ws AtariRnd-02 Atari.txt
+SET "K32=DefaultDQNAgent.actor.[train].policy.tau_rule.num_taus=32 DefaultDQNAgent.actor.[eval].policy.tau_rule.num_taus=32"
+SET "ALNINIT=net.block.[AtariImpalaConv32].init.mode=default net.block.[AtariImpalaConv64].init.mode=default net.block.[AtariImpalaRes32SN].init1.mode=default net.block.[AtariImpalaRes32SN].init2.mode=default net.block.[AtariImpalaRes64SN].init1.mode=default net.block.[AtariImpalaRes64SN].init2.mode=default net.block.[AtariIQNTauProj2304].init.mode=default"
+SET "TGCH=run.$=%A5%>%RR4%>%RF%>run.@btrnet>run.@btrsn12>run.@cap2m>run.@eval2ch>run.@to_30m>run.@rnd>run.@batch"
+SET "TGRND=DefaultDQNAgent.intrinsic.learn.intake.ratio=1 DefaultDQNAgent.intrinsic.learn.intake.batch_size=128"
+SET "MZT=E1.game=montezuma_revenge run.seed=1 run.eval.[greedy].eval_episodes=16"
+SET "NMDD=DefaultDQNAgent.learner.munchausen.enabled=false DefaultDQNAgent.learner.use_double_dqn=true"
+SET "R123=DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.warmup_steps=200000"
+SET "VD=DefaultDQNAgent.intrinsic.value_mode=decomposed DefaultDQNAgent.intrinsic.reward_scaler.constant_scale=0.01 DefaultDQNAgent.intrinsic.beta=1"
+SET "VDMET=metrics.scalar.$=metrics.scalar.@baseline>metrics.scalar.@munchausen>metrics.scalar.@replay_fit>M1>M2>metrics.scalar.@value_decomposition"
+SET "VDG1=metrics.scalar.[77_agent_value/41_greedy_disagree]=extrinsic_q_session_argmax_disagreement_rate $eval.[greedy] $actor @session_end"
+SET "VDG2=metrics.scalar.[77_agent_value/42_greedy_regret]=extrinsic_q_session_regret_mean $eval.[greedy] $actor @session_end"
+SET "VDG3=metrics.scalar.[77_agent_value/43_greedy_ext_gap]=extrinsic_q_session_gap_mean $eval.[greedy] $actor @session_end"
+SET "VDG4=metrics.scalar.[77_agent_value/44_greedy_int_gap]=intrinsic_q_session_gap_mean $eval.[greedy] $actor @session_end"
+SET "G99NE=DefaultDQNAgent.learner.intrinsic.discount_mode=separate DefaultDQNAgent.learner.intrinsic.gamma=0.99 DefaultDQNAgent.learner.intrinsic.terminal_mode=non_episodic"
+SET "TGQ4=DefaultDQNAgent.learner.replay_ratio=4 DefaultDQNAgent.model.hard_update_interval=125 DefaultDQNAgent.learner.per_alpha=0.5 DefaultDQNAgent.learner.per_beta.start=0.5 DefaultDQNAgent.learner.per_beta.end=0.5"
+SET "TGEV4=run.eval_schedule.[eval].interval=31264 run.eval_schedule.[greedy].interval=15625 run.eval_schedule.[greedy_single].interval=0"
+SET "PL1R4=metrics.scalar.[34_agent_plasticity/41_probe_dormant_ratio]=$agent plasticity_probe_dormant_ratio @learn $learn_step interval:2500"
+SET "PL2R4=metrics.scalar.[34_agent_plasticity/42_probe_dead_ratio]=$agent plasticity_probe_dead_ratio @learn $learn_step interval:2500"
+SET "PL3R4=metrics.scalar.[34_agent_plasticity/43_probe_feature_norm]=$agent plasticity_probe_feature_norm @learn $learn_step interval:2500"
+SET "PL4R4=metrics.scalar.[34_agent_plasticity/44_probe_srank]=$agent plasticity_probe_srank @learn $learn_step interval:2500"
+SET "PL5R4=metrics.scalar.[34_agent_plasticity/45_probe_srank_ratio]=$agent plasticity_probe_srank_ratio @learn $learn_step interval:2500"
+SET "N10=DefaultDQNAgent.learner.n_step=10"
+SET "BURDA=DefaultDQNAgent.intrinsic.rnd.error_norm.mode=none DefaultDQNAgent.intrinsic.rnd.error_norm.none.warmup_steps=200000 DefaultDQNAgent.intrinsic.use_done_mask=false DefaultDQNAgent.intrinsic.reward_scaler.use_dynamic_scaling=true DefaultDQNAgent.intrinsic.reward_scaler.dynamic_mode=return_std DefaultDQNAgent.intrinsic.beta=0.5"
+SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "ELIFE=E1.episodic_life=true"
+SET "TOPM=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TDN=DefaultDQNAgent.learner.top_episode.td.mode=none"
+SET "LBON=DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true"
+SET "MGON=DefaultDQNAgent.learner.top_episode.margin.enabled=true"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+echo === 107. montezuma_revenge 50m seed 1 in AtariRnd-02: the game score not clipped and scaled by 1/1000, the train env ends the episode at each life loss, the intrinsic reward of Burda et al., plus the top episode memory with the lower bound loss ===
+call :find_done 107_mz_r1kl_lb_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %ELIFE% %TOPM% %TDN% %LBON% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_107_mz_r1kl_lb_s1"
+
+echo === 108. montezuma_revenge 50m seed 1 in AtariRnd-02: same as 107 plus the margin loss on the top episode rows ===
+call :find_done 108_mz_r1kl_lbmg_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %ELIFE% %TOPM% %TDN% %LBON% %MGON% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_108_mz_r1kl_lbmg_s1"
 if "%FAILED_RUNS%"=="0" goto :all_succeeded
 echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
 goto :beep_forever

@@ -4,7 +4,7 @@ title %~nx0
 cd /d "%~dp0runner"
 for %%I in ("%~dp0..\data\workspaces") do SET "DATA_WORKSPACES=%%~fI"
 
-SET "QUEUE=mz_r1k"
+SET "QUEUE=mz_r1kl"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="ll_rnd" goto :skipwait
 if /I "%QUEUE%"=="ll_silx" goto :skipwait
@@ -508,7 +508,11 @@ goto :summary
 :mz_seed2
 :mz_n10
 :mz_rfd0191
+:mz_r1ksil
 SET "MZSRC=bin\%BUILD%\AnetRLRunner.exe"
+goto :mz_copy
+:mz_r1kl
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_s217.exe"
 goto :mz_copy
 :mz_seed3
 :mz_n10c
@@ -574,6 +578,8 @@ if /I "%QUEUE%"=="mz_rfd0191" goto :mz_rfd0191_stages
 if /I "%QUEUE%"=="mz_n10c" goto :mz_n10c_stages
 if /I "%QUEUE%"=="mz_seed3" goto :mz_seed3_stages
 if /I "%QUEUE%"=="mz_r1k" goto :mz_r1k_stages
+if /I "%QUEUE%"=="mz_r1ksil" goto :mz_r1ksil_stages
+if /I "%QUEUE%"=="mz_r1kl" goto :mz_r1kl_stages
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
@@ -816,6 +822,64 @@ echo === 87. montezuma_revenge 30m seed 3: same as 83 (the game score not clippe
 call :find_done mz_noclip_r1k_s3
 if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_r1k_s3"
 
+goto :summary
+
+:mz_r1ksil_stages
+SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "SILLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 93. montezuma_revenge 30m seed 1: same as 84 (the game score not clipped, scaled by 1/1000, the intrinsic reward of Burda et al.) plus the top episode memory with the lower bound loss as in 90 ===
+call :find_done mz_r1k_sillb_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 94. montezuma_revenge 30m seed 2: same as 93 ===
+call :find_done mz_r1k_sillb_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 95. montezuma_revenge 30m seed 3: same as 93 ===
+call :find_done mz_r1k_sillb_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 96. montezuma_revenge 30m seed 3: same as 84 and 86 (the game score not clipped, scaled by 1/1000, the intrinsic reward of Burda et al.), without the top episode memory ===
+call :find_done mz_r1k_burda_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_burda_s3"
+goto :summary
+
+:mz_r1kl_stages
+call :use_ws AtariRnd-02 Atari.txt
+SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "VDMETSA=%VDMET%>metrics.scalar.@sail"
+SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "ELIFE=E1.episodic_life=true"
+SET "SAILALL=DefaultDQNAgent.learner.sail.enabled=true DefaultDQNAgent.learner.sail.truncation_mode=terminal"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 112. montezuma_revenge 50m seed 1: same as 106 but the train env does not end the episode at a life loss (as 84, to 50m) ===
+call :find_done 112_mz_r1k_burda_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_112_mz_r1k_burda_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 113. montezuma_revenge 50m seed 1: same as 109 (the SAIL term on every replay row) but the train env does not end the episode at a life loss ===
+call :find_done 113_mz_r1k_sail_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_113_mz_r1k_sail_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 114. montezuma_revenge 50m seed 2: same as 112 ===
+call :find_done 114_mz_r1k_burda_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_114_mz_r1k_burda_s2"
 goto :summary
 
 :ram_short

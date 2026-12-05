@@ -8,13 +8,14 @@ concepts:
   - "[[docs/wiki/concepts/subjects/kung_fu_master.md|kung_fu_master（KFM）]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
-updated: 2026-11-28
+  - "[[docs/wiki/concepts/subjects/montezuma_revenge.md|Montezuma's Revenge]]"
+updated: 2026-12-05
 ---
 # エピソード内の新しさ・RND と複数の方策
 
 ## 元の材料
 
-[RFD0173　エピソード内の新しさ・RND と複数の方策](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) blob:99eb8873b83ad37aaf538f03ac49c3b0c77ea4e8
+[RFD0173　エピソード内の新しさ・RND と複数の方策](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) blob:9c48aaa22ed7401186fcfba5e0e50fd7b659ddc2
 
 ## 要点
 
@@ -54,6 +55,10 @@ NGU 付録 F の Table 6 は Embedding の target update をエピソードご�
 研究者として、NGU の k 近傍方式と E3B を、Q 学習や RND を組み直さずに比較したい。
 研究者として、観測がベクトルの Env と画像の Env で、観測仕様に合わせた NN 設定を使いたい。
 
+### グリルの材料（2026-12-05）
+
+決定ではない材料として、Montezuma の段 118 で部屋 22 と部屋 23 のあいだの往復が消えないことから、開発者が RNN 系の考慮が要ることを記録するよう求めた。AI の読みは、往復の損は 1 step ごとの割引の分（V の約 0.3%）しか TD に届かず、直前の行動や 4 フレームの履歴は避ける理由を足さないこと、往復に値段を付けうるエピソード内の新しさは今の観測だけでは決まらず、履歴を持たない価値の網には読めないこと、部屋 22 の青い横線の 32 step の周期は 4 フレームでは数えられないこと、である。グリルで決める候補は、RNN／Transformer を NGU の段に入れるか、エピソード内の記憶の要約を網の入力にする形を比べるか、再帰の系列の持ち方を本書で扱うか、の 3 つ。
+
 ### 精査時に使う計算・既存接続の参考
 
 となる。逆行列を毎回取り直す代わりに rank-1 更新が使える。特徴が状態の one-hot なら、その状態の既訪問回数 n に対して \(b=1/(\lambda_{\rm E3B}+n)\) になる。NGU のボーナスと尺度は一致しない。λ の正則化、特徴次元、数値精度と合成後の尺度を別に確認する。
@@ -74,3 +79,4 @@ Env step と ALE frames を区別し、経験予算・学習比率・seed を揃
 - [kung_fu_master（KFM）](../../concepts/subjects/kung_fu_master.md)
 - [324 Agent個別実装 DQN系列](../../concepts/framework/324_dqn.md)
 - [報酬尺度と割引率](../../concepts/methods/reward_scale_discount.md)
+- [Montezuma's Revenge](../../concepts/subjects/montezuma_revenge.md)

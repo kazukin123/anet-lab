@@ -27,7 +27,7 @@ aliases:
   - 外的の Head
   - 内的の Head
 description: NGU 型ボーナスと E3B の比較は、環境・学習器・ほかのボーナスとの組み合わせに依存する。MiniHack の結果から Atari での順位は決められない。
-updated: 2026-11-30
+updated: 2026-12-05
 ---
 # 内的報酬による探索の比較
 
@@ -316,6 +316,7 @@ Montezuma と KFM では RND の尺度や warm-up に応じて探索の経過が
 - NGU の論文は predictor の補助損失への重要度の補正を書いておらず、anet の補助学習は Replay から引かない。PER の優先度（Q の TD 誤差）で Replay から引いた観測で predictor を学ぶと、新しさの判定はどの状態に偏り、補正を掛けるとその偏りは消えるか（出典: [0191_rnd_raw_error_and_recent_learning_10rfd.md](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md)、§1.4・§3.3。開発者の発言（2026-11-21））。
 - 価値の分解は、1 本の Q で外的と内的の大きさの釣り合いに結果が大きく左右される問題を受けて、Q = Q_外 ＋ β·Q_内 の 2 つの Head に分ける。Montezuma の vd（効く重みは β 0.01 と同じ）は、β 1 の Greedy で選んだ行動が外的の Q の 1 位と違う割合が 0.98 で、β 0 にすると 16 本とも部屋 1 を出なかった。Head を分けても、行動を選ぶときに β で合わせる限り、外的と内的の大きさの釣り合いの問題は β の選び方として残るか（出典: [0121_extrinsic_intrinsic_value_decomposition_10rfd.md](../../../memo/0121_extrinsic_intrinsic_value_decomposition_10rfd.md)、§1.1・§1.2；[2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 22・24。開発者の発言（2026-11-13））。
 - DQN 系の Agent は、内的報酬を外的報酬に足した 1 つの報酬で 1 つの Q を学び、Montezuma の RND では、β 0.01・Munchausen 無効の Run の Greedy の 2500 点が 99/160 で、β 0.1 の Run は Munchausen の有無によらず 0 本だった。内的報酬を報酬に足さず、TD 誤差や PER の優先度への重みとして探索だけに使う形は、外的の目的と違う方策を一時的に作る害を避けて、探索を促せるか（出典: [0121_extrinsic_intrinsic_value_decomposition_10rfd.md](../../../memo/0121_extrinsic_intrinsic_value_decomposition_10rfd.md)、§1.1。開発者の発言（2026-11-06））。
+- エピソード内の新しさは、そのエピソードで何を見たかで決まり、今の観測だけでは決まらない。再帰を持たない anet の DQN 系の価値の網で、NGU 型のエピソード内の新しさが働くか。NGU は R2D2 を基盤に内的報酬を入力に与え、Atari で frame stack を使わない。開発者は 2026-12-05 に、Montezuma の部屋 22 と部屋 23 のあいだの往復を受けて、RNN 系の考慮が要ることを記録するよう求めた（出典: [内的報酬の RFD](../../../memo/0173_intrinsic_reward_novelty_10rfd.md)、§2.7 と「グリルの材料（2026-12-05）」、[RNN 系のサーベイ](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.4）
 
 ## 撤回・更新
 

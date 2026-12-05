@@ -301,13 +301,17 @@ Step結果の`ram_metric.[n]`は通常Stepのsnapshotまたは実ゲーム完了
 | breakout | `1:wall_clear` = `0x9E inc_count` | `score_ge600` = `0xCC reach_count:6` |
 | beam_rider | `1:sector_clear` = `0x80 inc_count`、`2:boss_kill` = `0x94 reach_count:141`、`4:torpedo_fired` = `0xD3 dec_count` | なし |
 | freeway | `4:car_hit` = `0xEA reach_count:91` | なし |
-| montezuma_revenge | `1:room_max` = `0x83 max_seen`、`2:rooms_visited` = `0x83 distinct_seen`、`3:key_get` = `0xC1 bit_rise_count:30`、`4:sword_kill` = `0xC1 bit_fall_count:32`、`5:sword_get` = `0xC1 bit_rise_count:32`、`6:door_open` = `0xC1 bit_fall_count:30`、`7:lives_lost` = `0xBA dec_count` | `x_min` = `0xAA min_seen`、`room_up` = `0x83 inc_count` |
+| montezuma_revenge | `1:room_max` = `0x83 max_seen`、`2:rooms_visited` = `0x83 distinct_seen`、`3:key_get` = `0xC1 bit_rise_count:30`、`4:sword_kill` = `0xC1 bit_fall_count:32`、`5:sword_get` = `0xC1 bit_rise_count:32`、`6:door_open` = `0xC1 bit_fall_count:30`、`7:lives_lost` = `0xBA dec_count`、`8:torch_get` = `0xC1 bit_rise_count:128`、`9:amulet_get` = `0xC1 bit_rise_count:1`、`10:sword2_get` = `0xC1 bit_rise_count:64`、`11:sword2_kill` = `0xC1 bit_fall_count:64`、`12:lives_gain` = `0xBA inc_count`、`13:level_max` = `0xB9 max_seen`、`100:room00_in`〜`123:room23_in` = `0x83 reach_count:0`〜`0x83 reach_count:23` | `x_min` = `0xAA min_seen`、`room_up` = `0x83 inc_count` |
 
 kung_fu_master の 4 の `player_hp_dec` は、自機の体力（`0xCB`、満タン 39）が減ったフレームの数で、被弾の量の目安に使う。面の出口で残りの体力を点に換算する間も 4 フレームに 1 単位ずつ減るので、`floor_clear` が 1 以上のゲームは換算の分を含む。被弾だけを比べるときは `floor_clear` が 0 のゲームで比べる。
 
 montezuma_revenge には面の区切りが無いので、1 には到達した最大の部屋番号を使う。回数ではなく部屋番号で、開始の部屋が 1 なので、どこにも進まなかったゲームも 1 になる。部屋番号は先へ進むほど大きくなる傾向だが、開始の左の部屋は 0 なので、最大値の増加だけで進みを読む。ボスがいないので 2 と 3 も共通の意味から外す。2 の `rooms_visited` は訪れた部屋の数で、開始の部屋を含むので、どこにも進まなかったゲームは 1 になる。部屋の行き来では増えないが、左の扉から部屋 0 へ入ったゲームも、右の扉から部屋 2 へ入ったゲームも 2 になる。`room_up` は部屋番号が増えた回数で、部屋の行き来でも増えるので番号を付けない。`x_min` は x 座標の最小で、開始は 77、鍵は部屋 1 の x=12 付近にある。別の部屋に入るとその部屋の座標になるので、鍵までの進みとして読めるのは部屋 1 にいる間だけである。
 
 3〜6 は持ち物を追う。`0xC1` は持ち物のビットで、鍵は 2、部屋 6 の剣は 32 である（OC_Atari の注釈では、鍵は 2・4・8・16、剣は 32・64）。3 の `key_get` は鍵のビット（マスク 30）が 0→1 になった数で、鍵を拾った回数である。6 の `door_open` は同じビットが 1→0 になった数で、扉で鍵を使った回数である。5 の `sword_get` は剣のビット 32 が 0→1 になった数で、剣を拾った回数である。4 の `sword_kill` は同じビットが 1→0 になった数で、剣で敵を倒した回数である。剣で敵を倒すと剣が消えて得点が入る（敵によって 2,000 点か 3,000 点）。部屋 14 までに入る得点（鍵 100・扉 300・剣 100・倒した敵）は、`key_get`・`door_open`・`sword_get`・`sword_kill` の数で説明できる。ビットごとに数えるので、鍵と剣を同時に持っていても両方を数える。剣のビット 64 は数えない。7 の `lives_lost` は残機（`0xBA`、開始 5）が減った回数で、ゲームオーバーで終わったゲームは 5 になる（最後の命を失うときは減らない）。残機は `30_lives_mean` でもグラフに出るので、7 は 5・6 と同じく trace とログ行で読む。
+
+8〜13 は、まだ届いていない場面に備えて置く。8 の `torch_get` はたいまつ（持ち物のビット 128）を拾った回数で、たいまつがあると暗い部屋の壁・床・梯子・敵が描かれる（ビットを立てて描画が変わることは確かめた。ゲームの中で拾ったときは確かめていない）。9 の `amulet_get`（ビット 1）と、10・11 の `sword2_get`・`sword2_kill`（ビット 64 の 0→1・1→0）は OC_Atari の注釈によるもので、確かめていない。12 の `lives_gain` は残機が増えた回数で、ランダムな動きの 60 ゲーム（命を失うこと 300 回）では 0 だった。13 の `level_max` は `0xB9` の最大で、1 面のあいだは 0 だった。`0xB9` がレベルを表すかは確かめていない。どれも trace とログ行で読む。
+
+100〜123 は、部屋 N（0〜23）に入った回数で、番号は 100＋部屋番号である。部屋 14 なら 114 を読む。`reach_count` は開始の値を数えないので、開始の部屋 1 は、ほかの部屋から入り直したときだけ数える。命を失って同じ部屋の中に戻るときは部屋番号が変わらないので数えず、部屋の行き来は入るたびに数える。レベルをまたぐと同じ部屋番号が重なるので、別のレベルの同じ番号の部屋は合わせて数える。1 の `room_max` に出ない部屋 0 と、手前の部屋へ戻る動きも、この回数で読める。同梱の `Atari.txt` は 100〜123 を trace の列にだけ置き、scalar の tag は置かない。
 
 番号付き定義の進行中の値は AuxData の `ram_metric.<label>` に int64 で載せる。Step結果の番号キーは同じsnapshotへ問い合わせる。こちらのラベルキーはAtariViewの観戦表示にも使う。詳細な調査根拠と既知の限界は [RFD0082](../memo/done/0082_atari_ram_progress_metrics_10rfd.md) と [ADR 0046](../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md) を参照する。
 

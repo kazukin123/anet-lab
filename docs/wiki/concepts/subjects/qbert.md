@@ -6,7 +6,7 @@ aliases:
   - qbert
   - Q*bert
 description: サンプル効率優先の1 seedでは初期値をPyTorch既定へ戻すと序盤の評価がBTRの帯に入り、50Mで第8面の突破が増えた。実時間優先では改善しなかった。第9面で長く点を重ねるゲームがあり、高得点を面の進行と分けて読む。TempoRLの評価時の固定・ノイズの差は学習への効果と区別する。
-updated: 2026-11-27
+updated: 2026-12-05
 ---
 # Qbert
 
@@ -23,7 +23,7 @@ updated: 2026-11-27
 
 - 初期値を PyTorch の既定へ戻した比較では、サンプル効率優先では序盤の評価が上がり、実時間優先では上がらなかった → 詳しくは [重みの初期値](../methods/weight_init.md)（出典: [BTRとの比較と初期値の記録](../../../experiments/default-dqn/atari/2026-10-23_btr-qbert-repro-init.md)、探索ブロック06・07）。
 - 初期値・εの経過・Munchausenのlog πをBTRへ寄せた50M（seed1）のtrainの第8面突破は47.5〜50Mに86.8%、ε=0評価の40.6Mは100本すべて突破した。一方、第9面の突破はtrainの37.5〜50Mで各窓0.9%以下で、後半の点と長さの伸びは第9面で終わるゲームの増加と、その面で重ねる点の増加に対応した。BTRの2本も第9面で止まる形だった。BTRの評価は先に終わった20本を採るため、平均点の直接比較には長いゲームの採用の偏りが入る（出典: [BTRとの比較と初期値の記録](../../../experiments/default-dqn/atari/2026-10-23_btr-qbert-repro-init.md)、メタデータ・探索ブロック08・09。Run: `run_20261025-231207_a5_qb_aln_btreps_s1` / `run_20261023-174528_btr_qbert_r0_wsl` / `run_20261024-235540_btr_qbert_r1_wsl`）。
-- TempoRLの評価を各200ゲームで数え直すと、第9面の突破はsingleでも4〜15本、fullでは0〜2本だった。合算singleで第9面に終わったゲームの長さの中央値は9,080 step、得点の中央値は43,850で、3本は27,000 stepの上限まで続いた。同条件のEvaluation Traceでは中央付近のキューブの色を付けたり戻したりして点を重ねていた。平均点の改善を次の面への進行と同一視しない（出典: [行動固定を評価時だけ外す比較](../../../experiments/default-dqn/atari/2026-10-29_temporl-auxiliary-only-stage0.md)、探索ブロック04。評価Run: `run_20261029-105620_t104_stage0_merge`、Trace: `run_20261029-223411_tmp_trace_mrg_s`、ほか同ブロックの対象Run）。
+- TempoRLの評価を各200ゲームで数え直すと、第9面の突破はsingleでも4〜15本、fullでは0〜2本だった。合算singleで第9面に終わったゲームの長さの中央値は9,080 step、得点の中央値は43,850で、3本は27,000 stepの上限まで続いた。同条件のEvaluation Traceでは中央付近のキューブの色を付けたり戻したりして点を重ねていた。平均点の改善を次の面への進行と同一視しない（出典: [行動固定を評価時だけ外す比較](../../../experiments/default-dqn/atari/2026-10-29_temporl-auxiliary-only-stage0.md)、探索ブロック04。評価Run: `run_20261029-105620_t104_stage0_merge`、ほか同ブロックの対象Run）。
 - TempoRL合算の50M終了checkpoint（full、学習seed1、評価400ゲーム）も、Q側だけノイズありで突破率75.00%、skip側だけと両方はともに58.50%だった。skip側を切った差は+16.50 [10.00, 22.75]ポイント。集中する面5を除いた通過率の比h_Q=0.342 [0.157, 0.536]は0.5を含み、分割と同じく主因は「決めきれない」だった。学習への効果はまだ確かめていない（出典: [Q側・skip側のノイズとτを分けた評価](../../../experiments/default-dqn/atari/2026-10-29_temporl-skip-forward-stage0.md)、合算の「ノイズ（実装後）」・「G4の判断に使う差」。Run: `run_20261029-230354_t106_eval_new_mrg_NQ_s2` / `run_20261029-231809_t106_eval_new_mrg_NB_s2`ほか同記録）。
 - TempoRLの分割の50M終了checkpoint（full、学習seed1、評価400ゲーム）は、Q側だけノイズありで突破率60.75%、skip側だけ39.75%、両方42.25%だった。skip側だけノイズを切る差は+18.50 [11.50, 25.00]ポイント。skip側のτだけ固定にする差も、分割+7.50 [0.75, 14.50]・合算+10.25 [4.50, 16.25]ポイントだった（τも各400ゲーム）。主因の比h（分割ノイズ）とk・k'（両checkpointのτ）は「決めきれない」。学習への効果と別の学習seedへの一般化は未確認（出典: [Q側・skip側のノイズとτを分けた評価](../../../experiments/default-dqn/atari/2026-10-29_temporl-skip-forward-stage0.md)、分割・合算と「G4の判断に使う差」。Run: `run_20261029-222256_t106_eval_new_spl_NQ_s2` / `run_20261029-223216_t106_eval_new_spl_NB_s2` / `run_20261029-214530_t106_eval_old_mrg_TQ_s2` / `run_20261029-220252_t106_eval_old_mrg_TB_s2`ほか同記録）。
 - サンプル効率優先の50Mの合算のcheckpoint（seed1）を、`[greedy]`の評価sessionと同じ条件のEvaluation Traceで見ると（3ゲーム）、最後でない残機を失った前後で`V_s`はほとんど変わらず（4回で−0.4〜+0.0）、最後の1機のときだけ0へ崩れた。最上段から外へ出る飛び降りが、価値の上で最善の行動として選ばれた例があった。同じcheckpointのGreedyの評価200ゲームでは、45本が5面で終わり、そのうち43本が14,550点・ゲームの長さ1,063〜1,066 stepにそろっていた。（出典: [0184_eval_session_step_trace_10rfd.md](../../../memo/0184_eval_session_step_trace_10rfd.md)、§1）。

@@ -4,7 +4,7 @@ title %~nx0
 cd /d "%~dp0runner"
 for %%I in ("%~dp0..\data\workspaces") do SET "DATA_WORKSPACES=%%~fI"
 
-SET "QUEUE=mz_sil"
+SET "QUEUE=mz_r1kl"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="ll_rnd" goto :skipwait
 
@@ -364,6 +364,15 @@ goto :summary
 :mz_sil
 SET "MZSRC=bin\%BUILD%\AnetRLRunner.exe"
 goto :mz_copy
+:mz_ext50
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_ext50.exe"
+goto :mz_copy
+:mz_sail
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_sail.exe"
+goto :mz_copy
+:mz_r1kl
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_s217.exe"
+goto :mz_copy
 :mz_n10b
 :mz_tbo
 SET "MZSRC=bin\%BUILD%\AnetRLRunner_ab12.exe"
@@ -425,6 +434,9 @@ if /I "%QUEUE%"=="mz_lrpl" goto :mz_lrpl_stages
 if /I "%QUEUE%"=="mz_n10b" goto :mz_n10b_stages
 if /I "%QUEUE%"=="mz_tbo" goto :mz_tbo_stages
 if /I "%QUEUE%"=="mz_sil" goto :mz_sil_stages
+if /I "%QUEUE%"=="mz_ext50" goto :mz_ext50_stages
+if /I "%QUEUE%"=="mz_sail" goto :mz_sail_stages
+if /I "%QUEUE%"=="mz_r1kl" goto :mz_r1kl_stages
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
@@ -602,6 +614,186 @@ call :wait_disk
 echo === 92. montezuma_revenge 30m seed 3: same as 90 ===
 call :find_done mz_burda_sillb_s3
 if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_burda_sillb_s3"
+goto :summary
+
+:mz_ext50_stages
+SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "SILLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 101. montezuma_revenge 20m more from the 30m weights of 93 (seed 1, the game score not clipped, scaled by 1/1000, the top episode memory with the lower bound loss); the replay and the memory start empty ===
+call :find_done mz_r1k_sillb_s1_c50m
+call :find_ckpt run_*_mz_r1k_sillb_s1
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_r1k_sillb_s1_c50m"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 94. montezuma_revenge 30m seed 2: same as 93 ===
+call :find_done mz_r1k_sillb_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 95. montezuma_revenge 30m seed 3: same as 93 ===
+call :find_done mz_r1k_sillb_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 96. montezuma_revenge 30m seed 3: same as 84 and 86 (the game score not clipped, scaled by 1/1000, the intrinsic reward of Burda et al.), without the top episode memory ===
+call :find_done mz_r1k_burda_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_burda_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 97. montezuma_revenge 20m more from the 30m weights of 90 (seed 1, the top episode memory with the lower bound loss); the replay and the memory start empty ===
+call :find_done mz_sillb_s1_c50m
+call :find_ckpt run_*_mz_burda_sillb_s1
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_sillb_s1_c50m"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 98. montezuma_revenge 20m more from the 30m weights of 91 (seed 2, as 97) ===
+call :find_done mz_sillb_s2_c50m
+call :find_ckpt run_*_mz_burda_sillb_s2
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_sillb_s2_c50m"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 99. montezuma_revenge 20m more from the 30m weights of 92 (seed 3, as 97) ===
+call :find_done mz_sillb_s3_c50m
+call :find_ckpt run_*_mz_burda_sillb_s3
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_sillb_s3_c50m"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 100. montezuma_revenge 20m more from the 30m weights of 51 (seed 2, the intrinsic reward of Burda et al., no top episode memory); the replay starts empty ===
+call :find_done mz_burda_s2_c50m
+call :find_ckpt run_*_mz_n10_burda_s2
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_burda_s2_c50m"
+goto :summary
+
+:mz_sail_stages
+SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "SILLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TOPM=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TDN=DefaultDQNAgent.learner.top_episode.td.mode=none"
+SET "TDP=DefaultDQNAgent.learner.top_episode.td.mode=plain"
+SET "TDS=DefaultDQNAgent.learner.top_episode.td.mode=sail"
+SET "LBON=DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true"
+SET "MGON=DefaultDQNAgent.learner.top_episode.margin.enabled=true"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 102. montezuma_revenge 30m seed 1: same as 90 but the top episode rows get the SAIL term in the TD target instead of the lower bound loss ===
+call :find_done mz_burda_sail_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %TOPM% %TDS% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_burda_sail_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 103. montezuma_revenge 30m seed 1: same as 90 (the lower bound loss) plus the margin loss on the top episode rows ===
+call :find_done mz_burda_lbmg_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %TOPM% %TDN% %LBON% %MGON% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_burda_lbmg_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 104. montezuma_revenge 30m seed 1: same as 90 but the top episode rows get the plain TD loss and the margin loss ===
+call :find_done mz_burda_tdmg_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %TOPM% %TDP% %MGON% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_burda_tdmg_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 105. montezuma_revenge 30m seed 1: same as 90 but the top episode rows get the SAIL term in the TD target and the margin loss ===
+call :find_done mz_burda_sailmg_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %TOPM% %TDS% %MGON% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_burda_sailmg_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 95b. montezuma_revenge 30m seed 3: same as 93 (the game score not clipped, scaled by 1/1000, the top episode memory with the lower bound loss); 95 ran without the memory ===
+call :find_done mz_r1k_sillb_s3b
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s3b"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 97. montezuma_revenge 20m more from the 30m weights of 90 (seed 1, the top episode memory with the lower bound loss); the replay and the memory start empty ===
+call :find_done mz_sillb_s1_c50m
+call :find_ckpt run_*_mz_burda_sillb_s1
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_sillb_s1_c50m"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 98. montezuma_revenge 20m more from the 30m weights of 91 (seed 2, as 97) ===
+call :find_done mz_sillb_s2_c50m
+call :find_ckpt run_*_mz_burda_sillb_s2
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_sillb_s2_c50m"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 99. montezuma_revenge 20m more from the 30m weights of 92 (seed 3, as 97) ===
+call :find_done mz_sillb_s3_c50m
+call :find_ckpt run_*_mz_burda_sillb_s3
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_sillb_s3_c50m"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 100. montezuma_revenge 20m more from the 30m weights of 51 (seed 2, the intrinsic reward of Burda et al., no top episode memory); the replay starts empty ===
+call :find_done mz_burda_s2_c50m
+call :find_ckpt run_*_mz_n10_burda_s2
+if not defined DONE_DIR if defined CKPT call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" "DefaultDQNAgent.auto_load_file=%CKPT%" app.batchrun.exp_exit_step=20000000 "app.run_name=run_{t}_mz_burda_s2_c50m"
+goto :summary
+
+:mz_r1kl_stages
+call :use_ws AtariRnd-02 Atari.txt
+SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "VDMETSA=%VDMET%>metrics.scalar.@sail"
+SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "ELIFE=E1.episodic_life=true"
+SET "SAILALL=DefaultDQNAgent.learner.sail.enabled=true DefaultDQNAgent.learner.sail.truncation_mode=terminal"
+SET "MEMLBTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "VDMETSAT=%VDMETSA%>metrics.scalar.@top_episode"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+REM 2026-12-04 night: the life-loss episode end (E1.episodic_life) is dropped from the base (it hurt the eval side beyond the run-to-run spread).
+REM 113 (12 bat, SAIL term on every replay row, no life-loss end) settled in room 23 at 32-35M, the first run of the r1k base to do so.
+REM This queue takes over from the 12 bat after 113: SAIL seeds 2 and 3 against the plain base (114 as planned, 117 new), alternating.
+REM 109, 106, 110 and 111 (with the life-loss end) were removed from this list; their runs are in AtariRnd-02.
+REM 2026-12-04 20:15: 118 goes first. In 113 the third jewel of room 23 was taken in only 2 of about 6,650 room-23 games (35.3M, 39.3M),
+REM both 13-16k steps long and already overwritten in the replay (16,384 steps per lane). 118 is 113 plus the top episode memory
+REM (lower bound and TD on memory rows, 16,384 steps, truncated episodes as terminal), seed 1, so such rare games stay in memory.
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 118. montezuma_revenge 50m seed 1: same as 113 plus the top episode memory (lower bound and TD on memory rows, 16,384 steps, truncated episodes as terminal) ===
+call :find_done 118_mz_r1k_sail_memlbtd_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %MEMLBTD% "%VDMETSAT%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_118_mz_r1k_sail_memlbtd_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 115. montezuma_revenge 50m seed 2: same as 113 (the SAIL term on every replay row, no life-loss end) ===
+call :find_done 115_mz_r1k_sail_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_115_mz_r1k_sail_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 114. montezuma_revenge 50m seed 2: same as 112 (no top episode memory, no life-loss end) ===
+call :find_done 114_mz_r1k_burda_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_114_mz_r1k_burda_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 116. montezuma_revenge 50m seed 3: same as 113 ===
+call :find_done 116_mz_r1k_sail_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_116_mz_r1k_sail_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 117. montezuma_revenge 50m seed 3: same as 112 ===
+call :find_done 117_mz_r1k_burda_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_117_mz_r1k_burda_s3"
+
 goto :summary
 
 
