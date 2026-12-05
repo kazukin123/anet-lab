@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # step trace の近似優先度は Agent が出す step 部品が計算し、Actor の設定キーで eval_panel にだけヒントを作らせることはしない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0058](../../../adr/0058-approx-priority-column-computed-by-agent-step-diagnostics.md) blob:765d6d883be85a99ee355b3bbfbb6c0dff13528b

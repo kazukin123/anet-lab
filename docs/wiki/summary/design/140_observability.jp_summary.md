@@ -13,6 +13,8 @@ updated: 2026-12-02
 ---
 # 可観測性
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [可観測性](../../../design/140_observability.jp.md) blob:0f9564e7ac8792652d41a5a0bfa0384f8468f9ca

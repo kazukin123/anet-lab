@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # TQL: Scaling Q-Functions with Transformers by Preventing Attention Collapse — 詳細解説
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#論文解説)
+
 ## 元の材料
 
 [TQL: Scaling Q-Functions with Transformers by Preventing Attention Collapse — 詳細解説](../../../../../reports/paper/dong2026_tql_paper_2026-10-05.md) blob:63baba033b56481ee623754d371fd6c548e588e6

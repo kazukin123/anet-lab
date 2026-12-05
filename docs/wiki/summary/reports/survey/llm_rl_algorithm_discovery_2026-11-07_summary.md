@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # LLMでRLの更新則を発見する研究
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMでRLの更新則を発見する研究](../../../../../reports/survey/llm_rl_algorithm_discovery_2026-11-07.md) blob:3e7d39c6f14476681ecafaa156ee23f5c1691dff

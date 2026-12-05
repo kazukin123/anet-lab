@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # レビューエージェントとレビュー観点の導入（プロセス契約の共有コア）
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [レビューエージェントとレビュー観点の導入（プロセス契約の共有コア）](../../../memo/done/0087_review_agent_quality_viewpoints_10rfd.md) blob:776dc9c9f640ba9a1ffd730c45eb161567f97e0a

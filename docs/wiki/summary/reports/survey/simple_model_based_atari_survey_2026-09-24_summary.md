@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: SimPLe(Model-Based Reinforcement Learning for Atari)の受容・批判・後続研究
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: SimPLe(Model-Based Reinforcement Learning for Atari)の受容・批判・後続研究](../../../../../reports/survey/simple_model_based_atari_survey_2026-09-24.md) blob:855dd470e3bcb56ad243ab3defa4bb8160c10515

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 飛び飛びのカウンタに対する interval を bucket-crossing で定義する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0028](../../../adr/0028-interval-fires-on-bucket-crossing.md) blob:a0c2549d53b483910674e1d9e4e31ecacea8f020

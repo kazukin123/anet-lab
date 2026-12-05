@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # クラスの宣言は、種類の切れ目でアクセス指定を書き直して見出しにし、アクセス指定の前に空行を入れない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0076](../../../adr/0076-class-declarations-repeat-access-specifiers-as-kind-headings-without-blank-lines.md) blob:8879e87ba2583b9cbf8d79211ce051e98e9b5029

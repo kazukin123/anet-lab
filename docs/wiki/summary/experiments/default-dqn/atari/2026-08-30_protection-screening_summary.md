@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Atari / 可塑性の保護機構 screening（新バンドル・RR8 アッセイ）
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [Atari / 可塑性の保護機構 screening（新バンドル・RR8 アッセイ）](../../../../../experiments/default-dqn/atari/2026-08-30_protection-screening.md) blob:1f4bb8aedb82c4118abb1ff65665ad05483192ad

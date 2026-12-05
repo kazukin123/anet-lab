@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Notifier の Detach は進行中の通知を待たず、Observer はロックの外で呼ぶ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0082](../../../adr/0082-notifier-detach-does-not-wait-for-in-flight-notifications.md) blob:4c12cf3de750c3148e526498056200b286d064c4

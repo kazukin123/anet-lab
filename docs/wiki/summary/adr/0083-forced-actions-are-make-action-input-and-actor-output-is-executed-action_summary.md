@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 強制行動は `MakeAction` の入力とし、Actor の出力を実行された行動にする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0083](../../../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md) blob:a153c4018746702b869becb009984539eddcca89

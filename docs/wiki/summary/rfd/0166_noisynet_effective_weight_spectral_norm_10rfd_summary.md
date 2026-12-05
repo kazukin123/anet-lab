@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # NoisyNet のノイズ込み重みを正規化する案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0166　NoisyNet のノイズ込み重みを正規化する案](../../../memo/0166_noisynet_effective_weight_spectral_norm_10rfd.md) blob:ebe92631978428441cf40c3c941ac60473d3dafb

@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # ProfiledValue の定数は裸のスカラー 1 行で書き、root の `.value` 記法は置かない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0064](../../../adr/0064-profiledvalue-bare-scalar-reads-as-value-field.md) blob:8fb5162294486b89cd6ae759deeb4a520960e371

@@ -42,6 +42,225 @@ class WikiScanTest(unittest.TestCase):
                                          cwd=self.root, env=self.env, encoding="utf-8")
         return json.loads(result)
 
+    def summaries(self, *args, check=True):
+        return subprocess.run([sys.executable, "-B", str(HELPER), "summaries", *args],
+                              cwd=self.root, env=self.env, encoding="utf-8",
+                              capture_output=True, check=check)
+
+    def test_summaries_generates_grouped_readme(self):
+        path = "docs/wiki/summary/rfd/0001 a_10rfd_summary.md"
+        self.write(path, "---\ntitle: 古い題名\n---\n# 表 | [角] < `a|[b`\n")
+        self.write("docs/memo/0001 a_10rfd.md", "# 別の資料\n")
+        self.write("docs/wiki/summary/adr/probe.md", "# 材料なし\n")
+        self.write("docs/experiments/game/play.md", "# 実験\n")
+        self.write("docs/wiki/summary/experiments/game/play_summary.md", "# プレイ\n")
+        self.write("docs/wiki/log.md", f"2026-11-26 start rev:{self.start}\n"
+                   "2026-12-05 fix 試用 → docs/wiki/summary/experiments/game/play_summary.md\n")
+
+        result = self.summaries()
+
+        self.assertEqual(json.loads(result.stdout), {"written": True, "rows": 3})
+        data = (self.root / "docs/wiki/summary/README.md").read_bytes()
+        self.assertNotIn(b"\r", data)
+        body = data.decode("utf-8")
+        self.assertTrue(body.startswith("# サマリの一覧\n\n"
+                                       "[anet-lab](../../../README.md) › [wiki の目録](../index.md) › サマリの一覧\n"))
+        self.assertIn("最後に作り直したあとに足したサマリはまだ載らず", body)
+        kinds = ["実験記録", "サーベイ", "論文解説", "作業ノート", "RFD", "設計文書", "ADR"]
+        self.assertEqual([line[3:] for line in body.splitlines() if line.startswith("## ")], kinds)
+        self.assertIn("・".join(f"[{kind}](#{kind.lower()})" for kind in kinds), body)
+        self.assertIn("## サーベイ\n\n0 本。\n\n## 論文解説", body)
+        self.assertIn("| [プレイ](experiments/game/play_summary.md) | "
+                      "[game/play](../../experiments/game/play.md) | 2026-12-05 |", body)
+        self.assertIn(r"| [表 \| \[角\] \< `a\|[b`](<rfd/0001 a_10rfd_summary.md>) | "
+                      "[0001 a_10rfd](<../../memo/0001 a_10rfd.md>) |  |", body)
+        self.assertIn("| [材料なし](adr/probe.md) | （材料なし） |  |", body)
+
+    def test_summaries_keeps_identical_file_and_uses_recomputed_values(self):
+        summary = "docs/wiki/summary/adr/probe.md"
+        self.write(summary, "---\ntitle: 古い題名\n---\n# 現在の題名\n")
+        self.assertTrue(json.loads(self.summaries().stdout)["written"])
+        page = self.root / "docs/wiki/summary/README.md"
+        original = page.read_bytes()
+        self.assertIn("現在の題名", original.decode("utf-8"))
+        self.assertTrue((self.root / summary).read_bytes().startswith(b"---\ntitle: "))
+        os.utime(page, (1000000000, 1000000000))
+        modified = page.stat().st_mtime_ns
+
+        self.headers()
+        result = self.summaries()
+
+        self.assertEqual(json.loads(result.stdout), {"written": False, "rows": 1})
+        self.assertEqual(page.read_bytes(), original)
+        self.assertEqual(page.stat().st_mtime_ns, modified)
+
+    def test_summaries_distinguishes_escaped_backticks_from_code_spans(self):
+        self.write("docs/wiki/summary/adr/probe.md",
+                   r"# 記号 \` と [角] <q> \`、\[済\]、``内`[角]|``" + "\n")
+
+        self.summaries()
+
+        body = (self.root / "docs/wiki/summary/README.md").read_text(encoding="utf-8")
+        self.assertIn(r"[記号 \` と \[角\] \<q> \`、\[済\]、``内`[角]\|``](adr/probe.md)", body)
+
+    def test_summaries_encodes_url_delimiters_in_paths(self):
+        self.write("docs/experiments/probe #25%.md", "# 材料\n")
+        self.write("docs/wiki/summary/experiments/probe #25%_summary.md", "# サマリ\n")
+
+        self.summaries()
+
+        body = (self.root / "docs/wiki/summary/README.md").read_text(encoding="utf-8")
+        self.assertIn("[サマリ](<experiments/probe %2325%25_summary.md>)", body)
+        self.assertIn("[probe #25%](<../../experiments/probe %2325%25.md>)", body)
+
+    def test_summaries_sorts_by_posix_path_spelling(self):
+        self.write("docs/wiki/summary/experiments/alpha_summary.md", "# バッチ\n")
+        self.write("docs/wiki/summary/experiments/README_summary.md", "# 規約\n")
+
+        self.summaries()
+
+        body = (self.root / "docs/wiki/summary/README.md").read_text(encoding="utf-8")
+        rows = [line.partition("]")[0] for line in body.splitlines() if line.startswith("| [")]
+        self.assertEqual(rows, ["| [規約", "| [バッチ"])
+
+    def test_summaries_rejects_invalid_input_without_writing(self):
+        valid = "docs/wiki/summary/adr/valid.md"
+        valid_body = b"---\ntitle: Old title\n---\n# Current title\n"
+        self.write(valid, valid_body.decode("utf-8"))
+        output = self.root / "docs/wiki/summary/README.md"
+        for invalid in ("docs/wiki/summary/adr/bad.md", "docs/wiki/concepts/methods/bad.md"):
+            with self.subTest(page=invalid):
+                self.write(invalid, "---\ntitle: [broken\n---\n# 題名\n")
+                invalid_body = (self.root / invalid).read_bytes()
+                for existing in (False, True):
+                    if existing:
+                        self.write("docs/wiki/summary/README.md", "先にあった一覧\n")
+                    result = self.summaries(check=False)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(invalid, result.stderr)
+                    self.assertIn("invalid YAML header", result.stderr)
+                    self.assertEqual((self.root / valid).read_bytes(), valid_body)
+                    self.assertEqual((self.root / invalid).read_bytes(), invalid_body)
+                    if existing:
+                        self.assertEqual(output.read_bytes(), "先にあった一覧\n".encode("utf-8"))
+                        output.unlink()
+                    else:
+                        self.assertFalse(output.exists())
+                (self.root / invalid).unlink()
+
+        for required in ("docs/wiki/index.md", "docs/wiki/log.md"):
+            with self.subTest(required=required):
+                page = self.root / required
+                original = page.read_bytes()
+                page.unlink()
+                result = self.summaries(check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{required}: required file is missing", result.stderr)
+                self.assertFalse(output.exists())
+                page.write_bytes(original)
+
+        for option in ("--pending-subject=", "--pending-files="):
+            with self.subTest(option=option):
+                self.assertNotEqual(self.summaries(option, check=False).returncode, 0)
+                self.assertFalse(output.exists())
+
+        (self.root / valid).unlink()
+        result = self.summaries()
+        self.assertEqual(json.loads(result.stdout), {"written": True, "rows": 0})
+        self.assertEqual(output.read_text(encoding="utf-8").count("0 本。"), 7)
+
+    def test_summaries_reports_page_path_for_invalid_utf8(self):
+        for path in ("docs/wiki/summary/adr/bad.md", "docs/wiki/concepts/methods/bad.md"):
+            with self.subTest(page=path):
+                self.write(path, "")
+                file = self.root / path
+                file.write_bytes(b"\xff")
+
+                result = self.summaries(check=False)
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{path}: invalid UTF-8", result.stderr)
+                self.assertEqual(file.read_bytes(), b"\xff")
+                self.assertFalse((self.root / "docs/wiki/summary/README.md").exists())
+                warnings = [w for w in self.scan()["warnings"] if w["page"] == path]
+                self.assertEqual([w["rule"] for w in warnings if w["rule"] in {"YAML ヘッダ", "導線"}],
+                                 ["YAML ヘッダ"])
+                file.unlink()
+
+    def test_headers_repairs_summary_breadcrumbs_at_each_depth(self):
+        summaries = [
+            ("rfd/probe.md", "\n\n[anet-lab](wrong.md)\n\n", "\n",
+             "[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)"),
+            ("reports/survey/probe.md", "", "\r\n",
+             "[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)"),
+            ("experiments/game/config/seed/probe.md", "[anet-lab](wrong.md)\n[anet-lab](old.md)\n", "\n",
+             "[anet-lab](../../../../../../../README.md) › [wiki の目録](../../../../../index.md) › [サマリの一覧](../../../../README.md#実験記録)"),
+        ]
+        remainder = "最初の段落\n\n次の段落\n\n[anet-lab](kept.md)\n\n## 本文\n"
+        for name, before, newline, _ in summaries:
+            path = "docs/wiki/summary/" + name
+            self.write(path, "")
+            body = ("# サマリ\n" + before + remainder).replace("\n", newline)
+            (self.root / path).write_bytes(body.encode("utf-8"))
+
+        self.headers()
+
+        for name, _, newline, breadcrumb in summaries:
+            with self.subTest(path=name):
+                content = (self.root / "docs/wiki/summary" / name).read_bytes().decode("utf-8")
+                body = content.split("\n---\n", 1)[1]
+                self.assertEqual(body, ("# サマリ\n\n" + breadcrumb + "\n\n" + remainder).replace("\n", newline))
+        self.assertEqual(json.loads(self.headers().stdout)["updated"], [])
+
+    def test_scan_checks_summary_breadcrumbs_without_counting_generated_lines(self):
+        material = "docs/experiments/README.md"
+        summary = "docs/wiki/summary/experiments/README_summary.md"
+        nested_readme = "docs/wiki/summary/experiments/README.md"
+        readme = "docs/wiki/summary/README.md"
+        concept = "docs/wiki/concepts/methods/probe.md"
+        self.write(material, "# 原本\n")
+        blob = self.git("hash-object", "--", material)
+        self.write("docs/wiki/log.md", f"2026-11-26 start rev:{self.start}\n"
+                   f"2026-11-27 ingest {material} blob:{blob} → {summary}\n")
+        self.write(readme, "生成された一覧\n" + "字" * 8001)
+        self.write(nested_readme, "# サマリ\n")
+        self.write(concept, "# 概念\n\n[anet-lab](../../index.md)\n")
+        body = f"# サマリ\n## 元の材料\n\nblob:{blob}\n\n## 本文\n\n"
+        self.write(summary, body + "字" * (8000 - len(body)))
+
+        self.headers()
+        before = self.scan()
+        for page in (summary, concept):
+            original = (self.root / page).read_text(encoding="utf-8")
+            self.write(page, "".join(line for line in original.splitlines(keepends=True)
+                                     if not line.startswith("[anet-lab](")))
+        self.write(nested_readme, "# サマリ\n")
+        after = self.scan()
+
+        self.assertFalse(before["eligible"])
+        self.assertEqual(after["eligible"], before["eligible"])
+        for result in (before, after):
+            self.assertFalse(any(w["page"] == readme for w in result["warnings"]))
+            self.assertFalse(any(w["rule"] == "サマリの長さ" for w in result["warnings"]))
+        self.assertEqual([w["page"] for w in after["warnings"] if w["rule"] == "導線"],
+                         [nested_readme, summary])
+        self.assertEqual([w["page"] for w in after["warnings"] if w["rule"] == "YAML ヘッダ"],
+                         [nested_readme])
+        self.assertIn({"page": nested_readme, "rule": "材料の無いサマリ"}, after["warnings"])
+
+    def test_scan_keeps_title_only_summary_length_at_the_boundary(self):
+        limit = "docs/wiki/summary/adr/limit.md"
+        over = "docs/wiki/summary/adr/over.md"
+        self.write(limit, "# " + "字" * 7998)
+        self.write(over, "# " + "字" * 7999)
+
+        before = self.scan()
+        self.headers()
+        after = self.scan()
+
+        for result in (before, after):
+            self.assertEqual([w["page"] for w in result["warnings"] if w["rule"] == "サマリの長さ"], [over])
+
     def test_scan_recognizes_work_note_and_its_summary(self):
         material = "reports/notes/probe.md"
         summary = "docs/wiki/summary/reports/notes/probe_summary.md"
@@ -116,11 +335,14 @@ class WikiScanTest(unittest.TestCase):
 
         self.headers()
 
+        expected_summary_body = summary_body.replace(
+            "\n\n", "\n\n[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › "
+            "[サマリの一覧](../../README.md#サーベイ)\n\n", 1)
         self.assertEqual((self.root / summary).read_text(encoding="utf-8"),
                          "---\ntitle: サマリの題名\npage_kind: サマリ\n"
                          'material: "[[reports/survey/probe.md|probe]]"\nmaterial_kind: サーベイ\n'
                          'concepts:\n  - "[[docs/wiki/concepts/methods/probe.md|ページの題名]]"\n'
-                         "updated: 2026-11-27\n---\n" + summary_body)
+                         "updated: 2026-11-27\n---\n" + expected_summary_body)
         self.assertEqual((self.root / concept).read_text(encoding="utf-8"),
                          "---\ntitle: ページの題名\npage_kind: 手法\n"
                          "aliases:\n  - 別名 A\n  - 別名 B\ndescription: 説明\n"
@@ -327,8 +549,9 @@ class WikiScanTest(unittest.TestCase):
         self.assertEqual(after["pending"], before["pending"])
         self.assertEqual(after["pending"], [])
         self.assertEqual(after["broken_links"], before["broken_links"])
-        self.assertEqual([w for w in after["warnings"] if w["rule"] != "YAML ヘッダ"],
-                         [w for w in before["warnings"] if w["rule"] != "YAML ヘッダ"])
+        generated_rules = {"YAML ヘッダ", "導線"}
+        self.assertEqual([w for w in after["warnings"] if w["rule"] not in generated_rules],
+                         [w for w in before["warnings"] if w["rule"] not in generated_rules])
 
     def test_scan_reports_links_from_summary_that_do_not_point_to_concept_pages(self):
         summary = "docs/wiki/summary/reports/survey/probe_summary.md"

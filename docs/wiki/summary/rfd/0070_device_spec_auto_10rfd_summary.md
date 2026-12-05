@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # device 指定の auto 対応とキー体系統一
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [device 指定の auto 対応とキー体系統一](../../../memo/done/0070_device_spec_auto_10rfd.md) blob:f2ec043304405ecca345770ca1feceacfedab842

@@ -14,6 +14,8 @@ updated: 2026-11-28
 ---
 # Survey: Montezuma's Revenge の公開の成績と、その測り方
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: Montezuma's Revenge の公開の成績と、その測り方](../../../../../reports/survey/montezuma_published_scores_survey_2026-11-27.md) blob:ee7bdebdeaed7cda93dd29a1a64e30bcd45983e5

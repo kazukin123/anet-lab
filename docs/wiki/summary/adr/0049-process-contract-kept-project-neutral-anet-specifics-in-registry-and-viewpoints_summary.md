@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # プロセス契約とレビューエージェントの定義は、プロジェクトに依存しない文面に保ち、anet 固有のことはレジストリと観点に置く
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0049](../../../adr/0049-process-contract-kept-project-neutral-anet-specifics-in-registry-and-viewpoints.md) blob:750b34c405a200a10ced78e6ec566dfffe6c8de7

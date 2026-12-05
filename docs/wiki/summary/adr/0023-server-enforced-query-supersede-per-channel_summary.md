@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # metrics query の latest-wins をサーバ側で強制し、その単位を query channel（ブラウザタブ）とする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0023](../../../adr/0023-server-enforced-query-supersede-per-channel.md) blob:eba3321dbe6c9e0d837e4378fd08d088d77f2bd2

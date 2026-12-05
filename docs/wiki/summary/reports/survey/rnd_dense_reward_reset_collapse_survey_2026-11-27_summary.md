@@ -15,6 +15,8 @@ updated: 2026-11-28
 ---
 # Survey: RND の効き方と崩れ（密な報酬のゲームでの結果、predictor の初期化し直し、内的報酬の崩れと可塑性）
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: RND の効き方と崩れ（密な報酬のゲームでの結果、predictor の初期化し直し、内的報酬の崩れと可塑性）](../../../../../reports/survey/rnd_dense_reward_reset_collapse_survey_2026-11-27.md) blob:cf6023701bdbdfa958f8da9d6aaa8c06d869ebc8

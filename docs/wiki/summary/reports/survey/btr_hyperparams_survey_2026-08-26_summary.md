@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # Survey: BTR (Beyond The Rainbow) — ハイパーパラメータと Atari 評価プロトコル
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: BTR (Beyond The Rainbow) — ハイパーパラメータと Atari 評価プロトコル](../../../../../reports/survey/btr_hyperparams_survey_2026-08-26.md) blob:7f0f1101cf0c54a534980d005b8d0350228b1cf8

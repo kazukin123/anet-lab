@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # RunnerFrame の dock サイズ制御は構造化シリアライザ往復と遷移時同期で行う
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0016](../../../adr/0016-runnerframe-aui-layout-roundtrip.md) blob:9aec75ab434e483f7d72faf5a75d32ebb02f2043

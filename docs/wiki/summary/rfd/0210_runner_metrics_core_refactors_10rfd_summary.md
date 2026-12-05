@@ -13,6 +13,8 @@ updated: 2026-12-02
 ---
 # Runner・メトリクスの宣言・Env 基盤の、挙動を変えない整理 10 件の案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0210　Runner・メトリクスの宣言・Env 基盤の、挙動を変えない整理 10 件（設定の記録のファイル名、RunManager と EvalRunner の分割、episode group の対応、メトリクスの宣言の語と定義、Evaluation Trace の列、probe、観測のキー、テストの文字列）](../../../memo/0210_runner_metrics_core_refactors_10rfd.md) blob:4a1a01e495071a3bc25d716eed234c69b31a1f45

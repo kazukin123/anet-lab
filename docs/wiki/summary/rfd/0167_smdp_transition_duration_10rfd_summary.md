@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 遷移ごとの経過時間を使う SMDP 割引案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0167　遷移ごとの経過時間を使う SMDP 割引案](../../../memo/0167_smdp_transition_duration_10rfd.md) blob:ba85e249e38b6bd9b58f011ff95709d13974f88a

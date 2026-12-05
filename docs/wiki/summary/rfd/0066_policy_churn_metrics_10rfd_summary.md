@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Policy churn メトリクス（35_agent_churn）PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Policy churn メトリクス（35_agent_churn）PRD](../../../memo/done/0066_policy_churn_metrics_10rfd.md) blob:834d18c5d10c7407fa573188defd47d05cdc40a7

@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # 課題が prd 欄で PRD を指し（N:1）、PRD の実装済みは課題から導く
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0069](../../../adr/0069-issues-point-to-prds-n-to-1-and-prd-completion-is-derived.md) blob:22f594cdc1a7ef49defe3913e7ee36dd47cbd549

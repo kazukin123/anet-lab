@@ -13,7 +13,7 @@
 | anet-housekeeping | 残トークンと残時間の予算内で、下の定常整備を自動選定して順に回す。予算は `auto` / `S` / `M` / `L` / `NN%`。Codex は残量 API が無いので予算引数が必須 | `/anet-housekeeping S dry-run`、`$anet-housekeeping M` | `reports/housekeeping/runs.jsonl` |
 | anet-stats | git 履歴とローカル Run フォルダから定点統計を再生成し、digest を追記する。分類の正本は `reports/tools/categories.json` | `/anet-stats` | `reports/stats/` |
 | anet-ingest-wiki | 正本のサマリを作り、概念のページへ主張と横断的知見を取り込む。トピック別まとめの新設時は課題区画も生成する | `$anet-ingest-wiki` | `docs/wiki/`、INDEX |
-| anet-lint-wiki | サマリの鮮度・撤回・リンク・実装済み RFD と見立てを点検し、派生一覧を再生成する | `$anet-lint-wiki` | `docs/wiki/`、INDEX |
+| anet-lint-wiki | サマリの鮮度・撤回・リンク・実装済み RFD と見立てを点検し、サマリの一覧などの派生一覧を再生成する | `$anet-lint-wiki` | `docs/wiki/`、INDEX |
 | anet-query-wiki | anet の問いを wiki と正本で調べ、見立てや調べた答えを同じ応答で記録する | `$anet-query-wiki`、`/anet-query-wiki` | 該当する正本、`docs/wiki/` |
 | anet-audit | 観点 1 つ×範囲 1 つで定点監査し、指摘を issue へ記録する。既存課題は AI の判定を更新し、本文へは追記だけを行う（足す節は anet-create-issue の「起票のあとの追記」） | `$anet-audit lens=refactor scope=318_rl_core` | `docs/management/issues/`、INDEX、wiki の課題区画 |
 | anet-translate-docs | `docs/design/*.jp.md` を 1 本ずつ英訳して `.en.md` を隣に置く。訳元の blob hash を 1 行目に持つ | `/anet-translate-docs 010_framework_overview.jp.md` | `docs/design/*.en.md`、`reports/translate/glossary.json` |
@@ -37,7 +37,7 @@ anet- スキル共通の約束(対象は定常整備系。anet-housekeeping と�
 
 `wiki_support.py maps` は INDEX とトピック別まとめの課題区画、ファイルと RFD 一覧を作り直す。全入力と目印を検証してから書き、区画外と wiki ログを保つ。
 
-`wiki_support.py headers` はサマリと概念のページの YAML ヘッダを作り直す。wiki のページと作業の記録を書いたあとに実行する。
+`wiki_support.py headers` はサマリと概念のページの YAML ヘッダと、サマリの導線を作り直す。wiki のページと作業の記録を書いたあとに実行する。
 
 ## 汎用(導入済み)
 

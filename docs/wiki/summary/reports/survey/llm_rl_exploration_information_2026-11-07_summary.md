@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # 探索を補助する LLM に何を渡すか
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [探索を補助する LLM に何を渡すか](../../../../../reports/survey/llm_rl_exploration_information_2026-11-07.md) blob:8aecdf0e10b1fd384b362c01dc18e742b9c5b408

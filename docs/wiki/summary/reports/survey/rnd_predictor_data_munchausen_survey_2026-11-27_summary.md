@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # Survey: RND の倍率の統計・predictor が学ぶデータ・Munchausen と内的報酬の組
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: RND の倍率の統計・predictor が学ぶデータ・Munchausen と内的報酬の組](../../../../../reports/survey/rnd_predictor_data_munchausen_survey_2026-11-27.md) blob:a84122eda8446bca07b37277d50b7f4c723b920a

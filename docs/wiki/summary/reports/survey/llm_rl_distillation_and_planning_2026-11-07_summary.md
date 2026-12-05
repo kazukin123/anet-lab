@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # LLMの助言を方策へ蒸留する方法と、世界モデルの先読みに使う方法
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMの助言を方策へ蒸留する方法と、世界モデルの先読みに使う方法](../../../../../reports/survey/llm_rl_distillation_and_planning_2026-11-07.md) blob:1d038dfe4ad97aeca9eb6a0ef1a0dd91cb5c2987

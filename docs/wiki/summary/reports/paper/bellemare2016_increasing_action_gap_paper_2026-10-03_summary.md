@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Increasing the Action Gap: New Operators for Reinforcement Learning — 詳細解説
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#論文解説)
+
 ## 元の材料
 
 [Increasing the Action Gap: New Operators for Reinforcement Learning — 詳細解説](../../../../../reports/paper/bellemare2016_increasing_action_gap_paper_2026-10-03.md) blob:e4b0fb98daf3d419c135134b0e837735219abcca

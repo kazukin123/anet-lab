@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # RFD0203: wiki のページに YAML ヘッダを付け、Obsidian で一覧にする RFD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0203 wiki のページに YAML ヘッダを付け、Obsidian で一覧にする](../../../memo/0203_wiki_page_yaml_header_10rfd.md) blob:a5aa8c1773bfdc7f937e8b4bd781cde4018866ed

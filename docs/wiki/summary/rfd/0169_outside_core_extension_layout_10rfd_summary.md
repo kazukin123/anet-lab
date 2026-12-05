@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # anet-core 外の拡張点と公開ヘッダの配置
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0169　anet-core 外の拡張点と公開ヘッダの配置](../../../memo/0169_outside_core_extension_layout_10rfd.md) blob:665340f89ed729562cf2a3c0006bd492978b4bd9

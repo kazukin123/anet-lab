@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # GitHub Actions リリースパッケージング(実行用 bin パッケージ)
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [GitHub Actions リリースパッケージング(実行用 bin パッケージ)](../../../memo/done/0043_release_packaging_10rfd.md) blob:51ef7c557b014cba75e101111e1b446ea727d3a6

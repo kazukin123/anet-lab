@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # LLMを活用したRLの再サーベイ
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMを活用したRLの再サーベイ](../../../../../reports/survey/llm_assisted_rl_resurvey_2026-11-07.md) blob:be5c54403ff44ae6687a207954a36bee2453910a

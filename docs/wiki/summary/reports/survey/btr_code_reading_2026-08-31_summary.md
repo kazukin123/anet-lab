@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # Code Reading: BTR 公開実装 — PER・ネットワーク結線・評価系と anet-lab 現行差分
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Code Reading: BTR 公開実装 — PER・ネットワーク結線・評価系と anet-lab 現行差分](../../../../../reports/survey/btr_code_reading_2026-08-31.md) blob:d8e85f5f9c6e557dd76b0c791cbac185796db64a

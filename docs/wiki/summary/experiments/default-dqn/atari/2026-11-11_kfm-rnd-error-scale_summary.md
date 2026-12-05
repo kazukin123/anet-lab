@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # kung_fu_master の RND の内的報酬の尺度（PRD123 の既定・誤差の統計の取り方・β）
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [kung_fu_master の RND の内的報酬の尺度（PRD123 の既定・誤差の統計の取り方・β）](../../../../../experiments/default-dqn/atari/2026-11-11_kfm-rnd-error-scale.md) blob:9bcb7dfa372c70d799d7a34f63c2c1212e2ceb58

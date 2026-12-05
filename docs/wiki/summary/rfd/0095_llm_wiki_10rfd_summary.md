@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # 実験・設計の知見とトピック別まとめを引く wiki
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [LLM-Wiki 型のまとめの層（PRD の上流で、知見を題材と機構ごとに、実装の地図をアプリケーションと機能カテゴリごとにまとめる）PRD](../../../memo/done/0095_llm_wiki_10rfd.md) blob:0a19cbc1eba7fd8d043ff5dd067f0d51c9342613

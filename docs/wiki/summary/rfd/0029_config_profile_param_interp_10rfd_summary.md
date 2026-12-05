@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # net.config_profile によるブロック群パラメータ補間機構
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [net.config_profile によるブロック群パラメータ補間機構](../../../memo/done/0029_config_profile_param_interp_10rfd.md) blob:91bbc4f3df2a3d2ff045ac2314c38ce858bf7820

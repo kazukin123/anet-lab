@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 起動中の Runner でライト・ダークテーマを切り替える
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0186　起動中の Runner でライト・ダークテーマを切り替える](../../../memo/0186_runner_theme_switch_10rfd.md) blob:86c9fc179d26a0ebc5b378f5eb7aedff6fb65fd0

@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # wiki に資料ごとのサマリのページと、確かめていない見立てを置く
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0097](../../../adr/0097-wiki-keeps-per-source-summaries-and-unverified-conjectures.md) blob:3190abfdce0fc8f6e60c6c893707e11ad3cf8456

@@ -13,6 +13,8 @@ updated: 2026-12-02
 ---
 # SAIL項を Replay の全行に掛ける
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0217　SAIL項を Replay の全行に掛ける（各遷移の割引収益と、負の部分を含む形）](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md) blob:c43f9e84a18ef74ba5403d2aa09225d4bb742f88

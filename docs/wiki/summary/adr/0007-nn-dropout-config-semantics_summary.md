@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # NN dropout 設定名と `Drop.p` 改名
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0007](../../../adr/0007-nn-dropout-config-semantics.md) blob:b5e5f6d197f6c39457a6728e895725c3ebdcf96a

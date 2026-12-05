@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # AI向けRun解析CLI `inspect_run.py`
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [AI向けRun解析CLI `inspect_run.py`](../../../memo/done/0054_inspect_run_10rfd.md) blob:1089863dbdf448dd511396d3695869deeb177955

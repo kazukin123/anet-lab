@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Auto Recolor は選択中だった Run の色を変えず、新しく選んだ Run へ毎回最良の色を配る
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0050](../../../adr/0050-auto-recolor-colors-only-newly-selected-runs.md) blob:dd73288b5d1b4490a72cdddfc79d56ed07039a12

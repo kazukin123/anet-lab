@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 共有 Network と Actor 専用コピーの排他監査
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0134　共有 Network と Actor 専用コピーの排他監査](../../../memo/0134_network_lock_audit_10rfd.md) blob:9a1b2d974922ea270ae13b12902ff063212c6ffa

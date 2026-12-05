@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # タグセットは追跡する作業用ファイルと jar 同梱の初期値に分け、初期値は作業用が無いときだけ写す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0067](../../../adr/0067-tag-sets-split-tracked-working-file-and-bundled-initial-copied-only-when-absent.md) blob:074d068d1fc1360a27ced67c92df2011b790c582

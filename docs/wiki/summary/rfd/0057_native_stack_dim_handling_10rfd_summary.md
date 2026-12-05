@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Stack 次元のネイティブ対応(Reshape ハックを廃する根本対応)
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Stack 次元のネイティブ対応(Reshape ハックを廃する根本対応)](../../../memo/done/0057_native_stack_dim_handling_10rfd.md) blob:206050a5fc624e56b95a28a65d94d7e4ba3a88a9

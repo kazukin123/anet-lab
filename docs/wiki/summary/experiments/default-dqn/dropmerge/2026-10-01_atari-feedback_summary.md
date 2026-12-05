@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # DropMerge への Atari 知見のフィードバック実験（FB シリーズ）の探索履歴
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [DropMerge への Atari 知見のフィードバック実験（FB シリーズ）の探索履歴](../../../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md) blob:f8b8f1af83e143d10ff7b3adcb9c431576e6f530

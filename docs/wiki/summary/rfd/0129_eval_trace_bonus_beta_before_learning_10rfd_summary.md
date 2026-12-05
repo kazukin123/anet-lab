@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 学習前の Evaluation Trace に表示する RND の β
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0129　学習前の Evaluation Trace に表示する RND の β](../../../memo/0129_eval_trace_bonus_beta_before_learning_10rfd.md) blob:5937f3da3e76890d4038d903b27c5cf051fff70a

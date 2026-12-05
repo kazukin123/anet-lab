@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # Perception の stack の対象のキーは、1 枚でも必ず stack 軸を持つ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0086](../../../adr/0086-perception-stack-target-keys-always-carry-stack-axis.md) blob:22fd741595a09d49b79147f45d0abac91b803f61

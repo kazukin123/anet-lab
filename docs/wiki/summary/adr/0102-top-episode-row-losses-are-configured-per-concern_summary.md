@@ -10,6 +10,8 @@ updated: 2026-12-02
 ---
 # 上位エピソードの学習設定を関心ごとに分ける
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0102](../../../adr/0102-top-episode-row-losses-are-configured-per-concern.md) blob:b6636e93f80873fc085e16925aa9ac79cdd3a3e3

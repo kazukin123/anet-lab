@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # batchrun の致命エラー処理（ダイアログ抑止・終了コード・bat 検出）
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [batchrun の致命エラー処理（ダイアログ抑止・終了コード・bat 検出）](../../../memo/done/0068_batchrun_fatal_error_handling_10rfd.md) blob:000a8e1127a715d4c87122dc94d32a93c7c3174f

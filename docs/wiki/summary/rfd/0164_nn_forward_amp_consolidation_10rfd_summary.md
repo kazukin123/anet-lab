@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 全 Agent の AMP 指定を NN 実行設定に置く案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0164　全 Agent の AMP 指定を NN 実行設定に置く案](../../../memo/0164_nn_forward_amp_consolidation_10rfd.md) blob:631dc5b64aa7b110aacc8adad998f0bbce7071bc

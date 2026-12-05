@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # リリース zip 直下にプロジェクトのライセンス文書を置く
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0020](../../../adr/0020-release-archives-carry-project-license.md) blob:b3bc54104b0bf31fce44e95e046b4171a91168f5

@@ -13,6 +13,8 @@ updated: 2026-12-02
 ---
 # 実行基盤と設定
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md) blob:217af283d1ea56b32fb6cccb632b3c4beb29d626

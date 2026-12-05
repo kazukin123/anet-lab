@@ -1,9 +1,10 @@
 """wikiとissueの機械処理。本文の意味判断はskillを実行するエージェントが行う。"""
 from io import StringIO
+from os.path import relpath
 from pathlib import Path
 import json
 import re
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import yaml
 
@@ -61,12 +62,16 @@ def misplaced_report_warnings(root):
 
 
 SUMMARY_DIR = Path('docs/wiki/summary')
+SUMMARY_README = SUMMARY_DIR / 'README.md'
+PAGE_TITLE = re.compile(r'^# ([^\r\n]+)(\r?\n)?', re.M)
+SUMMARY_LEAD = re.compile(r'(?:(?:[ \t]*\r?\n|[ \t]+\Z)|\[anet-lab\]\([^\r\n]*(?:\r?\n|\Z))*')
 CONCEPTS_DIR = Path('docs/wiki/concepts')
 KNOWLEDGE_FOLDERS = ('subjects', 'methods', 'measurement', 'phenomena', 'harness')
 MAP_FOLDERS = ('apps', 'framework')
 KNOWLEDGE_HEADINGS = ('今の結論', '分かっていること', '横断的知見', '見立て', '分かっていないこと', '撤回・更新', '関連')
-SUMMARY_KINDS = {'experiments': '実験記録', 'rfd': 'RFD', 'design': '設計文書', 'adr': 'ADR',
-                 **{f'reports/{folder}': kind for folder, kind in REPORT_KINDS.items()}}
+SUMMARY_KINDS = {'experiments': '実験記録',
+                 **{f'reports/{folder}': kind for folder, kind in REPORT_KINDS.items()},
+                 'rfd': 'RFD', 'design': '設計文書', 'adr': 'ADR'}
 CONCEPT_KINDS = {'subjects': '題材', 'methods': '手法', 'measurement': '測り方', 'phenomena': '現象', 'harness': 'ハーネス',
                  'apps': 'アプリケーション', 'framework': 'フレームワーク'}
 HEADER_KEYS = {'title', 'page_kind', 'material', 'material_kind', 'concepts', 'aliases', 'description', 'updated'}
@@ -194,8 +199,8 @@ def split_header(text):
 
 
 def read_page_body(page):
-    # 閉じていないヘッダは scan で別途警告し、既存の本文点検も続ける。
-    text = page.read_text(encoding='utf-8-sig')
+    # UTF-8 やヘッダの不備は別途警告し、読み取れる本文の点検も続ける。
+    text = page.read_text(encoding='utf-8-sig', errors='replace')
     try:
         return split_header(text)[1]
     except ValueError:
@@ -352,9 +357,26 @@ def render_header(properties, custom):
     return '\n'.join(lines + ['']) + ''.join(custom) + '---\n'
 
 
+def summary_paths(root):
+    pages = (path for path in (root / SUMMARY_DIR).rglob('*.md')
+             if path != root / SUMMARY_README and path.is_file())
+    # OS ごとの Path の比較規則を使わず、相対パスを文字列として並べる。
+    return sorted(pages, key=lambda path: path.relative_to(root).as_posix())
+
+
+def render_summary_breadcrumb(root, page, body, title, kind):
+    # 題の直後で最初の段落か見出しに達したら、そこから先の本文を保つ。
+    end = SUMMARY_LEAD.match(body, title.end()).end()
+    newline = title[2] or '\n'
+    breadcrumb = (f'[anet-lab]({summary_link_path(root / "README.md", page)}) › '
+                  f'[wiki の目録]({summary_link_path(root / "docs/wiki/index.md", page)}) › '
+                  f'[サマリの一覧]({summary_link_path(root / SUMMARY_README, page)}#{kind.lower()})')
+    return body[:title.end(1)] + newline * 2 + breadcrumb + newline * 2 + body[end:]
+
+
 def page_headers(root, materials, index, log):
     # サマリの置き場は scan と共有する。概念リンクの表示名には本文の題名を使う。
-    summaries = {p: [] for p in sorted((root / SUMMARY_DIR).rglob('*.md'))}
+    summaries = {page: [] for page in summary_paths(root)}
     for material in materials:
         page = root / get_summary_path(material)
         if page in summaries:
@@ -373,9 +395,9 @@ def page_headers(root, materials, index, log):
     for page in [*summaries, *sorted(concepts)]:
         if not page.is_file():
             continue
-        text = page.read_bytes().decode('utf-8')
-        bom = '\ufeff' if text.startswith('\ufeff') else ''
         try:
+            text = page.read_bytes().decode('utf-8')
+            bom = '\ufeff' if text.startswith('\ufeff') else ''
             old_header, body = split_header(text.removeprefix(bom))
             if page in summaries:
                 section = re.search(r'(?ms)^## 主要な概念[ \t]*\r?\n(.*?)(?=^## |\Z)', body)
@@ -389,7 +411,7 @@ def page_headers(root, materials, index, log):
                         warnings.append(dict(page=page.relative_to(root).as_posix(), target=target,
                                              rule='主要な概念のリンク'))
                 concept_links[page] = links
-            title = re.search(r'(?m)^# ([^\r\n]+)', body)
+            title = PAGE_TITLE.search(body)
             if title and title[1].strip():
                 titles[page] = title[1].strip()
             custom = custom_header_entries(old_header)
@@ -401,24 +423,29 @@ def page_headers(root, materials, index, log):
                 raise ValueError('missing title')
             if folder not in kinds:
                 raise ValueError('unrecognized page folder')
-            if len(summaries.get(page, [])) > 1:
+            if len(summaries.get(page, ())) > 1:
                 raise ValueError('multiple materials map to this summary')
             if len(entries.get(page, [])) > 1:
                 raise ValueError('multiple index entries point to this page')
+        except UnicodeDecodeError as error:
+            errors[page] = f'invalid UTF-8: {error}'
+        except OSError as error:
+            errors[page] = f'cannot read page: {error.strerror}'
         except yaml.YAMLError as error:
             errors[page] = f'invalid YAML header: {error}'
         except ValueError as error:
             errors[page] = str(error)
         else:
-            pages[page] = (text, bom, body, custom, kinds[folder])
+            pages[page] = (text, bom, body, title, custom, kinds[folder])
 
     changes = {}
-    for page, (text, bom, body, custom, kind) in pages.items():
+    summary_rows = []
+    for page, (text, bom, body, title, custom, kind) in pages.items():
         properties = {'title': titles[page]}
         name = page.relative_to(root).as_posix()
         if page in summaries:
-            materials_for_page = summaries[page]
-            material = materials_for_page[0] if materials_for_page else None
+            material = summaries[page][0] if summaries[page] else None
+            label = None
             material_link = None
             if material:
                 material_path = Path(material)
@@ -434,6 +461,8 @@ def page_headers(root, materials, index, log):
             properties.update(page_kind=kind, aliases=aliases, description=description)
         # 末尾から照合し、区切りと後ろの注記に依存せず更新日を決める。
         properties['updated'] = next((date for date, targets in log_rows if name in targets), None)
+        if page in summaries:
+            summary_rows.append((page, kind, properties['title'], material, label, properties['updated']))
         header = render_header(properties, custom)
         if custom:
             # 管理キーに結び付いた YAML のアンカーなどを失う場合、壊れた出力を書かない。
@@ -442,26 +471,92 @@ def page_headers(root, materials, index, log):
             except yaml.YAMLError as error:
                 errors[page] = f'invalid generated YAML header: {error}'
                 continue
-        after = bom + header + body
+        updated_body = render_summary_breadcrumb(root, page, body, title, kind) if page in summaries else body
+        header_reason = None
+        if text != bom + header + body:
+            has_header = re.match(r'^---[ \t]*\r?\n', text.removeprefix(bom))
+            header_reason = 'YAML header differs from generated content' if has_header else 'missing YAML header'
+        after = bom + header + updated_body
         if text != after:
-            changes[page] = (after, bool(re.match(r'^---[ \t]*\r?\n', text.removeprefix(bom))))
-    return changes, errors, warnings
+            changes[page] = (after, header_reason, updated_body != body)
+    return changes, errors, warnings, summary_rows
 
 
-def regenerate_headers(root):
-    # 全ページを作ってから書き込み、差分のないページは開かない。
-    root = root.resolve()
+def validated_page_headers(root):
     try:
         index = (root / 'docs/wiki/index.md').read_text(encoding='utf-8-sig')
         log = (root / 'docs/wiki/log.md').read_text(encoding='utf-8-sig')
     except FileNotFoundError as error:
         raise ValueError(f'{Path(error.filename).relative_to(root).as_posix()}: required file is missing') from error
-    changes, errors, _ = page_headers(root, material_paths(root), index, log)
+    changes, errors, _, summary_rows = page_headers(root, material_paths(root), index, log)
     if errors:
         raise ValueError('\n'.join(f'{page.relative_to(root).as_posix()}: {reason}' for page, reason in errors.items()))
-    for page, (after, _) in changes.items():
+    return changes, summary_rows
+
+
+def regenerate_headers(root):
+    # 全ページを作ってから書き込み、差分のないページは開かない。
+    root = root.resolve()
+    changes, _ = validated_page_headers(root)
+    for page, (after, _, _) in changes.items():
         page.write_bytes(after.encode('utf-8'))
     return {'updated': [page.relative_to(root).as_posix() for page in changes]}
+
+
+def summary_link_path(target, page):
+    path = Path(relpath(target, page.parent)).as_posix()
+    # ファイル名の文字をURLやMarkdownの区切りとして解釈させない。
+    path = re.sub(r'[?#%<>|()]', lambda match: quote(match[0], safe=''), path)
+    return f'<{path}>' if any(char.isspace() for char in path) else path
+
+
+def escape_summary_label(label):
+    # エスケープ済みの記号と閉じていない区切りは、コードの外として扱う。
+    markers = re.finditer(r'\\[\\`]|(`+)(?!`).*?(?<!`)\1(?!`)|`+', label)
+    escaped = []
+    position = 0
+    outside_code = re.compile(r'(?<!\\)((?:\\\\)*)([|\[\]<])')
+    for marker in markers:
+        if not marker[1]:
+            continue
+        escaped.append(outside_code.sub(r'\1\\\2', label[position:marker.start()]))
+        escaped.append(marker[0].replace('|', r'\|'))
+        position = marker.end()
+    escaped.append(outside_code.sub(r'\1\\\2', label[position:]))
+    return ''.join(escaped)
+
+
+def regenerate_summaries(root):
+    # ヘッダと同じ入力を全件検査し、その値から書き込む前に一覧を組み立てる。
+    root = root.resolve()
+    _, rows = validated_page_headers(root)
+    page = root / SUMMARY_README
+    groups = {kind: [] for kind in SUMMARY_KINDS.values()}
+    for summary, kind, title, material, label, updated in rows:
+        summary_link = f'[{escape_summary_label(title)}]({summary_link_path(summary, page)})'
+        source_link = (f'[{escape_summary_label(label)}]({summary_link_path(root / material, page)})'
+                       if material else '（材料なし）')
+        groups[kind].append(f'| {summary_link} | {source_link} | {updated or ""} |')
+
+    toc = '・'.join(f'[{kind}](#{kind.lower()})' for kind in groups)
+    sections = [
+        '# サマリの一覧',
+        '[anet-lab](../../../README.md) › [wiki の目録](../index.md) › サマリの一覧',
+        'wiki のサマリを材料の種類ごとに並べる。点検とブランチの取り込みのときに道具が作り直すので、'
+        '最後に作り直したあとに足したサマリはまだ載らず、題名と日付も最後に作り直したときのものである。手で直さない。',
+        toc,
+    ]
+    for kind, table_rows in groups.items():
+        sections.extend([f'## {kind}', f'{len(table_rows)} 本。'])
+        if table_rows:
+            sections.append('\n'.join(['| サマリ | 材料 | 最後に直した日 |',
+                                       '| --- | --- | --- |', *table_rows]))
+    content = ('\n\n'.join(sections) + '\n').encode('utf-8')
+    written = not page.exists() or page.read_bytes() != content
+    if written:
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_bytes(content)
+    return {'written': written, 'rows': len(rows)}
 
 
 def find_incoming_link_warnings(root):
@@ -527,7 +622,7 @@ def scan(root):
     materials = material_paths(root)
     expected = {root / get_summary_path(path) for path in materials}
     warnings = [dict(page=p.relative_to(root).as_posix(), rule='材料の無いサマリ')
-                for p in sorted((root / SUMMARY_DIR).rglob('*.md')) if p not in expected]
+                for p in summary_paths(root) if p not in expected]
     warnings.extend(misplaced_report_warnings(root))
     warnings.extend(find_incoming_link_warnings(root))
     for path in materials:
@@ -559,10 +654,14 @@ def scan(root):
     unindexed = [p for p in pages if p.removeprefix('docs/wiki/') not in index]
     links = broken_links(root)
     warnings.extend(check_page_format(root, index))
-    # ヘッダの書式に関する警告は、点検を回す条件には加えない。
-    header_changes, header_errors, concept_warnings = page_headers(root, materials, index, log)
-    for page, (_, has_header) in header_changes.items():
-        header_errors[page] = 'YAML header differs from generated content' if has_header else 'missing YAML header'
+    # ヘッダと導線の警告は、点検を回す条件には加えない。
+    header_changes, header_errors, concept_warnings, _ = page_headers(root, materials, index, log)
+    for page, (_, reason, breadcrumb_changed) in header_changes.items():
+        if reason:
+            header_errors[page] = reason
+        if breadcrumb_changed:
+            warnings.append(dict(page=page.relative_to(root).as_posix(), rule='導線',
+                                 reason='summary breadcrumb differs from generated content'))
     warnings.extend(dict(page=page.relative_to(root).as_posix(), rule='YAML ヘッダ', reason=reason)
                     for page, reason in sorted(header_errors.items()))
     warnings.extend(concept_warnings)
@@ -619,8 +718,17 @@ def check_page_format(root, index):
         description = line.partition(' — ')[2]
         if len(re.split(r'[（(]別名[:：]', description)[0].strip()) > 200:
             warn(root / 'docs/wiki/index.md', number, '目録の説明の長さ')
-    for page in sorted((root / SUMMARY_DIR).rglob('*.md')):
-        if len(read_page_body(page)) > 8000:
+    for page in summary_paths(root):
+        body = read_page_body(page)
+        title = PAGE_TITLE.search(body)
+        # 導線を付ける前後で、道具が置き直す行は長さに含めない。
+        length = len(body)
+        if title:
+            end = SUMMARY_LEAD.match(body, title.end()).end()
+            # 題だけのページでは、題を導線から区切る改行も生成に必要な分とする。
+            start = title.end(1) if end == len(body) else title.end()
+            length -= end - start
+        if length > 8000:
             warn(page, 1, 'サマリの長さ')
     return warnings
 
@@ -1198,11 +1306,13 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stderr.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(description='Internal mechanical support for wiki skills')
-    parser.add_argument('action', choices=['scan', 'maps', 'headers'])
+    parser.add_argument('action', choices=['scan', 'maps', 'headers', 'summaries'])
     parser.add_argument('--pending-subject', help='maps: これから作るコミットの件名（コミットメッセージ案）')
     parser.add_argument('--pending-files', nargs='+', default=[], metavar='PATH',
                         help='maps: そのコミットの対象ファイル（repo 相対）')
     args = parser.parse_args()
+    if args.action == 'summaries' and (args.pending_subject is not None or args.pending_files):
+        parser.error('summaries does not take arguments')
     if (args.pending_subject or args.pending_files) and (args.action != 'maps' or not args.pending_subject
                                                          or not args.pending_files):
         parser.error('--pending-subject と --pending-files は maps で組にして渡す')
@@ -1212,6 +1322,8 @@ def main():
             result = scan(root)
         elif args.action == 'headers':
             result = regenerate_headers(root)
+        elif args.action == 'summaries':
+            result = regenerate_summaries(root)
         else:
             result = regenerate_maps(root, args.pending_subject, args.pending_files)
         print(json.dumps(result, ensure_ascii=False, indent=2))

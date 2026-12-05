@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Sample+To プリフェッチ（ReplayBuffer サンプリング + H2D を GPU 学習と overlap）仕様書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Sample+To プリフェッチ（ReplayBuffer サンプリング + H2D を GPU 学習と overlap）仕様書](../../../memo/done/0013_sample_prefetch_10rfd.md) blob:648db2e9c49f0c586ce5b0b333112dc1afe44c8c

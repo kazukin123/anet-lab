@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Agent と機能ごとの設定ファイルの配置案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0181　Agent と機能ごとの設定ファイルの配置案](../../../memo/0181_config_file_layout_10rfd.md) blob:f9a0d1ff2bce0da9bd9c4012815b230f5a1c81d0

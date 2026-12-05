@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # RFD の判断に要る前提の共有
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0189　RFD の判断に要る前提の共有](../../../memo/0189_grill_premise_understanding_10rfd.md) blob:b2a5994ea0487411ea16c596dbaf4df269e79c9e

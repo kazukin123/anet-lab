@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # Actor network方針の既定値解決をAgentへ戻す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0013](../../../adr/0013-actor-network-resource-policy.md) blob:7e85430388bf120234851804411ab3f92680f733

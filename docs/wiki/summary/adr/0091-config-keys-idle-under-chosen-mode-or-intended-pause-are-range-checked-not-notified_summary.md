@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # 選んだモードや意図した休止で値が結果を変えない設定キーは、知らせずに値域だけを検証する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0091](../../../adr/0091-config-keys-idle-under-chosen-mode-or-intended-pause-are-range-checked-not-notified.md) blob:59a47ae19fd9c3f5fa8edaa1a30d039a386fe218

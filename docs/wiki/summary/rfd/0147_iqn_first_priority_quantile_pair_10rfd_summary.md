@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # IQN の初回 Learner 優先度を分位点対から求める案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0147　IQN の初回 Learner 優先度を分位点対から求める案](../../../memo/0147_iqn_first_priority_quantile_pair_10rfd.md) blob:eca94d16d41147cbbf027760c8b9724abffe42ae

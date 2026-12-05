@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # LLMの小目標・行動の制約・失敗の振り返りをRLへ渡す
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMの小目標・行動の制約・失敗の振り返りをRLへ渡す](../../../../../reports/survey/llm_rl_goals_and_reflection_2026-11-07.md) blob:b51aa85838d5613bc6030f474daa89b7d51bc326

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # episode_start と stack・n-step の境界についての旧草案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0149　episode_start と stack・n-step の境界についての旧草案](../../../memo/dropped/0149_episode_start_stack_contract_10rfd.md) blob:6fce910bcb8ccaf6a4666d5d9fe92b3a2cd7c569

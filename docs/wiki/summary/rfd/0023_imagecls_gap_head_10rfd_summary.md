@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ImageCls 過学習対策②: 最終段 Flatten → Global Average Pooling 2D（GAP2D）
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ImageCls 過学習対策②: 最終段 Flatten → Global Average Pooling 2D（GAP2D）](../../../memo/done/0023_imagecls_gap_head_10rfd.md) blob:0281aea43b7fc3d20f39be8413fa4495442a42a9

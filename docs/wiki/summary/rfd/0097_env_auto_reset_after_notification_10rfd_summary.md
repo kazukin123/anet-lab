@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 遷移の結果を Step の結果で運ぶ — 通知の中で読む遷移の結果を、終端の lane でもリセット前の値にする PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [遷移の結果を Step の結果で運ぶ — 通知の中で読む遷移の結果を、終端の lane でもリセット前の値にする PRD](../../../memo/done/0097_env_auto_reset_after_notification_10rfd.md) blob:db007ff5e2700618033d51761840a3f06cf1a66a

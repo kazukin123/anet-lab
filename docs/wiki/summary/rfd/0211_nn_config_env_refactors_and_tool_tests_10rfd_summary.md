@@ -15,6 +15,8 @@ updated: 2026-12-02
 ---
 # NN・設定・Env 個別の挙動を変えない整理と道具のテストの案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0211　NN と設定の部品・Env 個別の、挙動を変えない整理と、道具のテストの追加](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md) blob:f3354bbb00429b749803c68d223c92d82ad89d7d

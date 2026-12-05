@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: 外的と内的の価値を分ける位置と、内的の n-step の和をエピソードの境でどう扱うか
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: 外的と内的の価値を分ける位置と、内的の n-step の和をエピソードの境でどう扱うか](../../../../../reports/survey/value_decomposition_head_nstep_survey_2026-11-27.md) blob:d662c588da2f0a3d3dcb04d39c5509aa433f73db

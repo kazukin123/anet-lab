@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # PrefetchingReplayBuffer リファクタ（Learner 埋め込み prefetch を decorator へ分離 + 再現性修正）仕様書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [PrefetchingReplayBuffer リファクタ（Learner 埋め込み prefetch を decorator へ分離 + 再現性修正）仕様書](../../../memo/done/0014_async_loader_prefetch_10rfd.md) blob:3fa979c818c186ba5e848e806a4631cab0481fff

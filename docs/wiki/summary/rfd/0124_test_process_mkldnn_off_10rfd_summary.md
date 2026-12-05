@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # anet-core-test の oneDNN 初期化条件
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0124　anet-core-test の oneDNN 初期化条件](../../../memo/0124_test_process_mkldnn_off_10rfd.md) blob:ff77749c460ad6f1ba4a66aee4bf97f626664b8b

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ReplayBuffer サンプリング + H2D を 1ステップ stale で先読みし GPU 学習と overlap する（AsyncLoader 方式）
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0005](../../../adr/0005-sample-prefetch-stale-per.md) blob:332ed2b763b971f3893b37f153d9aeee2282b7a4

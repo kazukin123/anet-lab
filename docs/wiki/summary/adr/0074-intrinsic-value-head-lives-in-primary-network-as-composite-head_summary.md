@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 価値の分解の内的の Head は、補助 Network ではなく、primary の Network の合成 Head に置く
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0074](../../../adr/0074-intrinsic-value-head-lives-in-primary-network-as-composite-head.md) blob:f4330765070fc481d2ff06209dd3eb6dbeb244fd

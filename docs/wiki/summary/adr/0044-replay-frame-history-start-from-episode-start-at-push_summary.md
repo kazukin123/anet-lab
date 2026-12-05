@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ReplayBufferのframe履歴開始はPush時のepisode_startで確定し、n-step確定metadataから導出しない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0044](../../../adr/0044-replay-frame-history-start-from-episode-start-at-push.md) blob:3b760196eca2de4c677e8a5f955c769efdb66b4d

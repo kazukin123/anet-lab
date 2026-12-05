@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # エピソード終了時に読むメトリクスの対象
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0177　エピソード終了時に読むメトリクスの対象](../../../memo/0177_episode_end_read_semantics_10rfd.md) blob:4532a7dd66c5cb36969550586ad6ca3b55f78e7d

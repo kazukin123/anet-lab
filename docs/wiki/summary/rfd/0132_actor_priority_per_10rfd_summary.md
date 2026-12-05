@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Actor が見積もる PER 初期優先度の旧草案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0132　Actor が見積もる PER 初期優先度の旧草案](../../../memo/dropped/0132_actor_priority_per_10rfd.md) blob:a2ff078f678205c2789293c59989110576765f6b

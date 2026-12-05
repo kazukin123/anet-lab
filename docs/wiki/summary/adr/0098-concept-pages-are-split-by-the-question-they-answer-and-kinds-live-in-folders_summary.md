@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # wiki の概念のページを、答える問いで分け、種類をフォルダで持つ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0098](../../../adr/0098-concept-pages-are-split-by-the-question-they-answer-and-kinds-live-in-folders.md) blob:a87fb4e7fba63545a34e7da83bd1dc44ff0a755c

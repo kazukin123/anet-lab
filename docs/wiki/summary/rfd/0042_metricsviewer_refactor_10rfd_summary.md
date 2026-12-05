@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # MetricsViewer 構造リファクタリング(挙動不変) — 取り込み/照会経路の可読性改善
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [MetricsViewer 構造リファクタリング(挙動不変) — 取り込み/照会経路の可読性改善](../../../memo/done/0042_metricsviewer_refactor_10rfd.md) blob:673f2193dc8c182d69279c72bb528ae333d1c721

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 勾配ノイズスケールは更新自身の batch を小バッチに分けて学習経路の中で測り、BF16 も対象にする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0054](../../../adr/0054-gradient-noise-scale-in-band-microbatch-split-includes-bf16.md) blob:b8cccc2e9eb1ceccd85235628ffd15934986f503

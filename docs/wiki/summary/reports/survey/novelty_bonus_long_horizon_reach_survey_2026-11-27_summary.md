@@ -14,6 +14,8 @@ updated: 2026-11-28
 ---
 # Survey: 新しさのボーナスで、長い移動の先や、ふだん通らない状態へ届くか
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: 新しさのボーナスで、長い移動の先や、ふだん通らない状態へ届くか](../../../../../reports/survey/novelty_bonus_long_horizon_reach_survey_2026-11-27.md) blob:88c6deac294a9b940a817189d6bcfb267f3e3921

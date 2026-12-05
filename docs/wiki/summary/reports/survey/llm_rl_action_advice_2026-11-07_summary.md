@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # LLMの行動助言をRLのどこへ接続するか
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMの行動助言をRLのどこへ接続するか](../../../../../reports/survey/llm_rl_action_advice_2026-11-07.md) blob:3ab948f65b7b09a4dd394380d755f6e60dc29f0b

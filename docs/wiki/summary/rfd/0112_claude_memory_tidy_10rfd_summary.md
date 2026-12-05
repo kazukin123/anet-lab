@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # Claude Code の memory の定期整備
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0112　Claude Code の memory の定期整備](../../../memo/0112_claude_memory_tidy_10rfd.md) blob:3ff2b927fedb0fdd2b9b87f4e5a1e76df952384f

@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: replay バッファの「1 アクターあたりの履歴窓」とエピソード長の比
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: replay バッファの「1 アクターあたりの履歴窓」とエピソード長の比](../../../../../reports/survey/replay_lane_window_survey_2026-09-17.md) blob:6417e26e070905ac901f22e6cbd92f2b85bab504

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # NN 設定ツリーは Agent config prefix 配下に置く
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0030](../../../adr/0030-nn-config-tree-under-agent-prefix.md) blob:766ac376b4e544a7357379bba12edc6a4d01d0da

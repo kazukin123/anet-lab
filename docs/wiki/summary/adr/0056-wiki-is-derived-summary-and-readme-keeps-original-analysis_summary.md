@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # wiki と実験記録 README の役割
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [wiki は正本を持たない派生のまとめとし、実験記録の README は要約の部分だけを畳んで独自の分析は正本として残す](../../../adr/0056-wiki-is-derived-summary-and-readme-keeps-original-analysis.md) blob:b0ae21715df676a3db5ac0f4289f8430e3c9cba2

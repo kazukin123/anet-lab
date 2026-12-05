@@ -15,6 +15,8 @@ updated: 2026-11-28
 ---
 # サンプル効率優先プロファイルの Atari-5 展開 探索履歴
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [サンプル効率優先プロファイルの Atari-5 展開 探索履歴](../../../../../experiments/default-dqn/atari/2026-09-25_sample-efficiency-profile-atari5.md) blob:ab22bcac4a97c53ce7a5183b12309ae9678c46bd

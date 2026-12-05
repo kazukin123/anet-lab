@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ImageCls BF16(AMP)対応 + 汎用 LinearHead による Head 化
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ImageCls BF16(AMP)対応 + 汎用 LinearHead による Head 化](../../../memo/done/0033_imagecls_bf16_head_10rfd.md) blob:ce2243bfab72c313866691bd7f1746067b9ecde1

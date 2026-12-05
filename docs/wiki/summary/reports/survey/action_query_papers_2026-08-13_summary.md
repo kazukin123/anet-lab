@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Action Query 関連論文サーベイ
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Action Query 関連論文サーベイ](../../../../../reports/survey/action_query_papers_2026-08-13.md) blob:7cdf6b745c861545ac9d5eda92fda0b8787d83d9

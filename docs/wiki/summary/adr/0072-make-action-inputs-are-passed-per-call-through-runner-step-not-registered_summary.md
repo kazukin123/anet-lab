@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 行動選択に添える入力は Runner の step と MakeAction の引数で都度渡し、core に要求の登録を持たない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0072](../../../adr/0072-make-action-inputs-are-passed-per-call-through-runner-step-not-registered.md) blob:b8f63d16b72e4e6da52045634c5224e1b4dbe29a

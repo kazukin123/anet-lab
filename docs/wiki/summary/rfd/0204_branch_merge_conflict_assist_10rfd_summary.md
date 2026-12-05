@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # ブランチを main へ取り込むときの衝突を解く支援の案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0204　ブランチを main へ取り込むときの衝突を、両側の内容と文脈を読んで解く支援の RFD](../../../memo/0204_branch_merge_conflict_assist_10rfd.md) blob:ad3d3daf23774efacc0b3c8e20209d25e1f584b1

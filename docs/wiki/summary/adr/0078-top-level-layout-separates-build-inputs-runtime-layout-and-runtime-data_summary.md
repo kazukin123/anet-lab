@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # トップの階層は、ビルドの入力（src）・実行時の配置（apps）・実行時にできるもの（data）で分け、ビルドは apps へ直接出す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0078](../../../adr/0078-top-level-layout-separates-build-inputs-runtime-layout-and-runtime-data.md) blob:6ccd4a6e3871be156e5c6eb38f75876690489017

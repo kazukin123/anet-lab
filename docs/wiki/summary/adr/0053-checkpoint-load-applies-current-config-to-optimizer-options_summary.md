@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # checkpoint 引き継ぎでは optimizer の options を現在の設定で置き換える
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0053](../../../adr/0053-checkpoint-load-applies-current-config-to-optimizer-options.md) blob:9e141d47e2c680a802bd28e917f51601b8ae06d5

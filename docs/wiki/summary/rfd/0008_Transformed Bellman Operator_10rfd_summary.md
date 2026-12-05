@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Transformed Bellman Operator (TBO) 導入 仕様書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Transformed Bellman Operator (TBO) 導入 仕様書](<../../../memo/done/0008_Transformed Bellman Operator_10rfd.md>) blob:657910e3edeef89b85c2ac0999ec9f2c86650d2f

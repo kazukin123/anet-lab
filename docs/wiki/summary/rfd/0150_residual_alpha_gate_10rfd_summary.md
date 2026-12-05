@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Spectral Normalization と残差分岐の α ゲート
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0150　Spectral Normalization と残差分岐の α ゲート](../../../memo/0150_residual_alpha_gate_10rfd.md) blob:1d3c0e65718d69db496474820ec80535649c410c

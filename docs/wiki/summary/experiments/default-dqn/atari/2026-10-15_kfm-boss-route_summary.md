@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # kung_fu_master のボス行きの定着 探索履歴
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [kung_fu_master のボス行きの定着 探索履歴](../../../../../experiments/default-dqn/atari/2026-10-15_kfm-boss-route.md) blob:bdce724731884ed0f16634a1d6e35fd9fbac0d20

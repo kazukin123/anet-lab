@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # configured eval の定義と定期駆動を別 namespace に分離し、生成は schedule エントリが駆動する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0027](../../../adr/0027-eval-definition-schedule-separation.md) blob:f4c9b12f7e6636c3fa895d6c1dba8f0c398e11f0

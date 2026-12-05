@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Forwarder は依頼ごとに作り、作る側（並びと部品）は Forwarder を兼ねない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0094](../../../adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders.md) blob:5afbb9ca977ae1a1d1a48a538a2e3225f2faa491

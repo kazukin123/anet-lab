@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 設定キーの root と値の所有者の対応
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0155　設定キーの root と値の所有者の対応](../../../memo/0155_config_root_ownership_alignment_10rfd.md) blob:483f0ecad9203bebe33dee46bb4036b3914ed4c9

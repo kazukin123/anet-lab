@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 鏡写し eval インスタンスは dormant タグの trace を後から購読し、trace 行は時刻を持つ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0047](../../../adr/0047-mirror-eval-instance-subscribes-dormant-trace-and-trace-rows-carry-timestamp.md) blob:6ac7e98136726a2af7ed031df459473c8c52406e

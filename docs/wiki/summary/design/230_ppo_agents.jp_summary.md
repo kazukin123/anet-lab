@@ -14,6 +14,8 @@ updated: 2026-11-28
 ---
 # PPO系Agent
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [PPO系Agent](../../../design/230_ppo_agents.jp.md) blob:3305198a9c288889ad6e2e719da3f54da092186d

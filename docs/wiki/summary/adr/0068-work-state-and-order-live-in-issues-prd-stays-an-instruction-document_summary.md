@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # 作業の状態と順序は issue が持ち、PRD は指示文書としてフォルダを動かさない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0068](../../../adr/0068-work-state-and-order-live-in-issues-prd-stays-an-instruction-document.md) blob:e022f3a2cc557e464b01384eb3d93e376bff003a

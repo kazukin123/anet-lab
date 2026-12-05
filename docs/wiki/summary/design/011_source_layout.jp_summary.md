@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # ソース配置とライブラリの境界
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [ソース配置とライブラリの境界](../../../design/011_source_layout.jp.md) blob:8d2d2b8f50fd6f8933ee39c6e0b909a5b02f5ad8

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # IQN+UQE の Q 系値は同一 forward の risk-biased action score を使う
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0019](../../../adr/0019-iqn-uqe-score-without-extra-forward.md) blob:3d9fc733570b9cae51d9e5a8b2cefc35c40db2d4

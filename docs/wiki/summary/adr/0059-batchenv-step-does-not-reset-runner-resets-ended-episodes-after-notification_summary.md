@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # BatchEnv の終端リセットを通知後に行う案と、ADR 0060 による撤回
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0059](../../../adr/0059-batchenv-step-does-not-reset-runner-resets-ended-episodes-after-notification.md) blob:d009e4d51e7c00059da2416714e2989def155a20

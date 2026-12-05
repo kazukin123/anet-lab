@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # 基盤とアプリの小さい直し 12 件の案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0206　基盤とアプリの小さい直し 12 件（設定の値域と数の読み取り、Replay の n-step と先読み、行動の device の控え、テストと検査の道具、名前の整理、bat の題）](../../../memo/0206_core_and_app_small_fixes_10rfd.md) blob:e1a85980c8bc3bb61dc68de1dae70253b880c13b

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 勾配ノイズの観測と対処に関するサーベイ
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [勾配ノイズの観測と対処に関するサーベイ](../../../../../reports/survey/gradient_noise_observation_and_control_survey_2026-10-15.md) blob:ade524ebdfa865424def5f52d6a82cd193becc50

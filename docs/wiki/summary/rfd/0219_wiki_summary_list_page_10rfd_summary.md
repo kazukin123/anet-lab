@@ -9,6 +9,8 @@ updated: 2026-12-05
 ---
 # RFD0219: wiki のサマリの一覧のページを道具が作り、点検のときに作り直す RFD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0219　wiki のサマリの一覧のページを道具が作り、点検のときに作り直す](../../../memo/0219_wiki_summary_list_page_10rfd.md) blob:8309a74733b198adf74f0f3a7f119b0d3d1c72f6

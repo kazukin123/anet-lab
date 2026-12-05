@@ -15,6 +15,8 @@ updated: 2026-11-28
 ---
 # 実時間優先プロファイルの Atari-5 と評価予算
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [実時間優先プロファイルの Atari-5 と評価予算](../../../../../experiments/default-dqn/atari/2026-09-21_realtime-profile-atari5.md) blob:02ef8a673202c1bfa4a8aa297f6c9a7fb95890fa

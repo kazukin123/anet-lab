@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Atari Breakout: UQE 探索方策の掃引 — 2026-09-07
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [Atari Breakout: UQE 探索方策の掃引 — 2026-09-07](../../../../../experiments/default-dqn/atari/2026-09-07_uqe-exploration.md) blob:264dc1f2e7ac2ee99949356d364e33140985738e

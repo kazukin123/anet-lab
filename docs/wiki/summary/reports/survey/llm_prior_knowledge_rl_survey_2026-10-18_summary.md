@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: LLM の事前知識で RL の探索と報酬を補助する手法
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: LLM の事前知識で RL の探索と報酬を補助する手法](../../../../../reports/survey/llm_prior_knowledge_rl_survey_2026-10-18.md) blob:4357d167329e14c7d1a4a4738d72e6732e6346d9

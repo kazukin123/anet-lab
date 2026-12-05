@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # MetricsViewer 複数 Run の表示粒度: 再現調査と対応方針
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#作業ノート)
+
 ## 元の材料
 
 [MetricsViewer 複数 Run の表示粒度: 再現調査と対応方針](../../../../../reports/notes/metrics_viewer_resolution_investigation_2026-10-10.md) blob:eed8d15a516a892f0f8810519fed2aa2c8d12dfb

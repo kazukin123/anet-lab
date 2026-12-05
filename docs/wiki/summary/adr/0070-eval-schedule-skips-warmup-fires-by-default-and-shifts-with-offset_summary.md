@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # eval schedule は既定で学習直後に評価せず、発火の時点を offset でずらす
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0070](../../../adr/0070-eval-schedule-skips-warmup-fires-by-default-and-shifts-with-offset.md) blob:f8e9add0885560e446341d20ad48ca25f85398ff

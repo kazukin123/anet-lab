@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # query channel の単位を、ブラウザタブと問い合わせの種類の組にする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0090](../../../adr/0090-query-channel-is-per-tab-and-query-kind.md) blob:f8ee4c10eab8f19a61ce7d3749054d5ad4c2522b

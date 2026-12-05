@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 学習の同 seed 再現性のため `setDeterministicAlgorithms` をグローバル既定で有効化する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0006](../../../adr/0006-deterministic-algorithms.md) blob:a8984bfa96d08fa6a2efd40b6b617ff1d51953d2

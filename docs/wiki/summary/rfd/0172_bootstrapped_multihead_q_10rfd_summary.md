@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 共有 Body と複数の Q Head による探索案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0172　共有 Body と複数の Q Head による探索案](../../../memo/0172_bootstrapped_multihead_q_10rfd.md) blob:78ee4405b191186431285e68661a0771e2d7387e

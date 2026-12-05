@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # 方策ベースの学習の共通部品
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md) blob:06589448c3cd8d992a1794454f373605a39d30a7

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 遷移の結果は Step の結果で運び、速報値か確定値かは読むイベントで分ける
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0060](../../../adr/0060-transition-results-travel-in-step-result-and-event-decides-provisional-or-final.md) blob:5ad93c9e1d179e8a4f32048ff5cd1b92c3975729

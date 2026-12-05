@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # replay の slot に 1 step の reward と終わり方を持ち、サンプル時に差し替え可能な窓の規則で可変長の区間を組む
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0063](../../../adr/0063-replay-slot-keeps-per-step-reward-and-end-and-samples-variable-windows.md) blob:f5a6b6bc169a50afd29f9dc6f36cb61a333acae3

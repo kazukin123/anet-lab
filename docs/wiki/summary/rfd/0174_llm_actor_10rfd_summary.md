@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # LLM の事前知識を使うゲーム Actor の候補
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0174　LLM の事前知識を使うゲーム Actor の候補](../../../memo/0174_llm_actor_10rfd.md) blob:32c6974c9983bea90d2697f788c4941863650550

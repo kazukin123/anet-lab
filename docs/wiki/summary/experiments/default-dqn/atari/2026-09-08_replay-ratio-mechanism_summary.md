@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Atari Breakout: 高 replay_ratio で成績が落ちる機序 — 2026-09-08
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [Atari Breakout: 高 replay_ratio で成績が落ちる機序 — 2026-09-08](../../../../../experiments/default-dqn/atari/2026-09-08_replay-ratio-mechanism.md) blob:5109f7fd720a54aa1db406d8248d787daa988264

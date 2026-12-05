@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # BTR 公開実装の qbert 再現と、序盤の学習の遅れ（初期値） 探索履歴
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [BTR 公開実装の qbert 再現と、序盤の学習の遅れ（初期値） 探索履歴](../../../../../experiments/default-dqn/atari/2026-10-23_btr-qbert-repro-init.md) blob:fc14c4651561af14f3cdfcb23b9d9ef79000ad1f

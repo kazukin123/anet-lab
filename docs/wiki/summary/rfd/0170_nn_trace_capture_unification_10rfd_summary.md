@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # NN の名前付き出力と要求時の nn_trace 生成
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0170　NN の名前付き出力と要求時の nn_trace 生成](../../../memo/0170_nn_trace_capture_unification_10rfd.md) blob:15ddeca6accd78480f380596f5bf402a49c03ddc

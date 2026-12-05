@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # optimizer step を ATen `_fused_adamw_` 直接呼び出しの FusedAdamW に置き換える
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0003](../../../adr/0003-fused-adamw-via-aten.md) blob:119ebbc434761fb0b2fa04b4eb3d5637ac32443e

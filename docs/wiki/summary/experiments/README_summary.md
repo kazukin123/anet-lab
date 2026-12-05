@@ -10,6 +10,8 @@ updated: 2026-11-30
 ---
 # 実験記録
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#実験記録)
+
 ## 元の材料
 
 [実験記録](../../../experiments/README.md) blob:4c6e1dfa9975308dd0dc7c75bf10b45285f1bced

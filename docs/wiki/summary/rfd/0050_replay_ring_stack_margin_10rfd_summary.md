@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ReplayBuffer ring折り返し時のframe stack sampleability
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ReplayBuffer ring折り返し時のframe stack sampleability](../../../memo/done/0050_replay_ring_stack_margin_10rfd.md) blob:0fba57f1b9f4b4fa8c028d0391db487766d6cecd

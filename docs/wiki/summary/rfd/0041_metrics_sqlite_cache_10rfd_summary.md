@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # MetricsViewer SQLite キャッシュ化(Phase 1: OOM 解消・LOD・viewport API)
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [MetricsViewer SQLite キャッシュ化(Phase 1: OOM 解消・LOD・viewport API)](../../../memo/done/0041_metrics_sqlite_cache_10rfd.md) blob:8555b0e57495ec4bcdafd06eb85e8e5954f57ab1

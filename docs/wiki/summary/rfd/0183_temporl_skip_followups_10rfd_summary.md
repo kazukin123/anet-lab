@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # TempoRL の長いスキップの不確かさと割り込み候補
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0183　TempoRL の長いスキップの不確かさと割り込み候補](../../../memo/0183_temporl_skip_followups_10rfd.md) blob:0de905fd99064dd06ec75e074ddbbabb08419f80

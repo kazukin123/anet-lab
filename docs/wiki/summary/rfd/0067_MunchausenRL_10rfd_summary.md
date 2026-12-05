@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Munchausen RL（M-DQN / M-QR / M-IQN）PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Munchausen RL（M-DQN / M-QR / M-IQN）PRD](../../../memo/done/0067_MunchausenRL_10rfd.md) blob:f80006429ecc8e0013e68d46d23c5ab9f488aedc

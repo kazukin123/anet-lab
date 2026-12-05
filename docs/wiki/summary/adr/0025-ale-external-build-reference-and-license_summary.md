@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ALE は外部ビルド木を ALE_ROOT で参照し、Atari env はオプショナルビルドにする（GPL 隔離）
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0025](../../../adr/0025-ale-external-build-reference-and-license.md) blob:0703a4c883f64d0f542eb85441081ccf76f4d1c4

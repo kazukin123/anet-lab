@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # WeightInitConfig.mode の文字列化
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0008](../../../adr/0008-weight-init-mode-string.md) blob:2b6ea3e16a071dcd4db668b84dd0482bc3583ec4

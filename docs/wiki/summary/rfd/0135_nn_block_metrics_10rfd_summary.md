@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # NN ブロック別の勾配と更新量を測る案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0135　NN ブロック別の勾配と更新量を測る案](../../../memo/0135_nn_block_metrics_10rfd.md) blob:f9dbea5674649f13ad0c920a74375ffdee45a185

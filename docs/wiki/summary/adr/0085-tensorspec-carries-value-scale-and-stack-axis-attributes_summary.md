@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # TensorSpec に、値の尺度と stack 軸の 2 つの属性を持たせる
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0085](../../../adr/0085-tensorspec-carries-value-scale-and-stack-axis-attributes.md) blob:8bf46b2994aac204368e0ce0df27d7995ce0819e

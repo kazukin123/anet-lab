@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ReplayBuffer PER priority 転送境界整理 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ReplayBuffer PER priority 転送境界整理 PRD](../../../memo/done/0021_replay_per_priority_transfer_10rfd.md) blob:bf21ba56f86a0ff98fffd4f40bc7cceb94964fbf

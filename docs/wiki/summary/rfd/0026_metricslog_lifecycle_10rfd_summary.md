@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # MetricsLogger シングルトン・ライフサイクル堅牢化 — null-safe 静的ログ API と Reset 順序 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [MetricsLogger シングルトン・ライフサイクル堅牢化 — null-safe 静的ログ API と Reset 順序 PRD](../../../memo/frozen/0026_metricslog_lifecycle_10rfd.md) blob:da47c27a8639694e127771b5a48807df392c3056

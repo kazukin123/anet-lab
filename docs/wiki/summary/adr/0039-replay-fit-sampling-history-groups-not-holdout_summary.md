@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # replay 当てはまり診断は held-out 分割ではなく既存の抽選履歴フラグで群分けし、評価条件を学習条件から独立させる
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0039](../../../adr/0039-replay-fit-sampling-history-groups-not-holdout.md) blob:d753d4f2b57692f00aade94a18584322865d76f2

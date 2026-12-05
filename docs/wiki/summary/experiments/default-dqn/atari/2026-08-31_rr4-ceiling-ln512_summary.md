@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Atari Breakout: RR4 天井と LayerNorm — 2026-08-31
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [Atari Breakout: RR4 天井と LayerNorm — 2026-08-31](../../../../../experiments/default-dqn/atari/2026-08-31_rr4-ceiling-ln512.md) blob:fdf8fc13ff53fc97a8cd39c226ee3cffe481492f

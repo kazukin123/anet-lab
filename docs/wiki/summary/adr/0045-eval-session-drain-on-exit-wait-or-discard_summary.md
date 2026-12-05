@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 終了時の背景評価セッションは完走を既定とし、設定または上限時間による協調キャンセルで抜けられるようにして、部分集計は設けない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0045](../../../adr/0045-eval-session-drain-on-exit-wait-or-discard.md) blob:acdf0d4865e8bdad6df997f5c0a6db4cee9bafec

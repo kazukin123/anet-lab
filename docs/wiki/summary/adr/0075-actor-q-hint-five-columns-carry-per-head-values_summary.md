@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Actor Q ヒントを常時 5 列にし、価値の分解の Head ごとの値を運ぶ。列の数はモードで変えない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0075](../../../adr/0075-actor-q-hint-five-columns-carry-per-head-values.md) blob:13e14b4bc24e8db0a07fb16b2dcd22057c2bdedd

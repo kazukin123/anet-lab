@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 終了時の評価セッション排水
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [終了時の評価セッション排水](../../../memo/done/0076_eval_session_drain_on_exit_10rfd.md) blob:87f9be9a091c4e63c933b1ad83cb2571f7b449a8

@@ -12,6 +12,8 @@ updated: 2026-12-02
 ---
 # Metrics Viewer
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:b1b60e7c094bef359a3303e5750015f23b2799fd

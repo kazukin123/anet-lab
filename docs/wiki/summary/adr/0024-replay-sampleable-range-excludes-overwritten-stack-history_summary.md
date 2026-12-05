@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ReplayBufferのsample可能範囲は、ring上書きで失われたstack履歴を必要とするtransitionを除外する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0024](../../../adr/0024-replay-sampleable-range-excludes-overwritten-stack-history.md) blob:ba3d00cd53bd31b5c2a2659105a105e67a9a9b0d

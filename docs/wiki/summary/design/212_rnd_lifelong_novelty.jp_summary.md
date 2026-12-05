@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # RND による新しさの評価と内的報酬
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md) blob:15e0599a079bdcf962f39332f82a0349422f4304

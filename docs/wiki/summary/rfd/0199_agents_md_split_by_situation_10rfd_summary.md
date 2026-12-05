@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # AGENTS.md を作業状況別に分ける案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0199　AGENTS.md を作業状況別に分ける案](../../../memo/0199_agents_md_split_by_situation_10rfd.md) blob:d2153979cea60ed1d3ac684e368895856582623f

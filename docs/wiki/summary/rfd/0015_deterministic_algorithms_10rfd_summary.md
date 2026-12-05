@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # `backend.deterministic_algorithms` 導入（学習の同 seed 再現性確保）仕様書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [`backend.deterministic_algorithms` 導入（学習の同 seed 再現性確保）仕様書](../../../memo/done/0015_deterministic_algorithms_10rfd.md) blob:ec4a49268f1ccb193eadd798fc2372448a7ef166

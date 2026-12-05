@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # LLMが制御・世界モデル・探索・学習環境を作る研究
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMが制御・世界モデル・探索・学習環境を作る研究](../../../../../reports/survey/llm_generated_control_and_environments_2026-11-07.md) blob:64a5175c5c8cd24ff0fd8a8212119303df77834e

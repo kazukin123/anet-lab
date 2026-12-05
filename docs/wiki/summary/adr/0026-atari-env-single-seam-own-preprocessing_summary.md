@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # AtariEnv は SingleDiscreteEnv として登録し、前処理は env 内自前・frame stack は既存 stucker/RB に委ねる
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0026](../../../adr/0026-atari-env-single-seam-own-preprocessing.md) blob:e790eb5a3934b2d1f9ac37005cd0d4eca5f23f84

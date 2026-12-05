@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # AttachScoped が返す Observer の解除ハンドル
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0146　AttachScoped が返す Observer の解除ハンドル](../../../memo/0146_notifier_scoped_detach_10rfd.md) blob:1b99a4ea1451d942d924ee6d27c46f7fc9493813

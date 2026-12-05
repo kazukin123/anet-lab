@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # WeightInitConfig.mode の int→string 化
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [WeightInitConfig.mode の int→string 化](../../../memo/done/0027_weight_init_mode_string_10rfd.md) blob:ac8bbbbd1ab4739efeb203a0ceef64eaa39f5c74

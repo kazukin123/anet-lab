@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 次の判断時点で打ち切る可変長 n-step 案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0162　次の判断時点で打ち切る可変長 n-step 案](../../../memo/0162_decision_aligned_nstep_10rfd.md) blob:852c63cc295d4fd159b56f3a7357ff3db9968594

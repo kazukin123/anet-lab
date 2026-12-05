@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 小さなリファクタリングと学習契約の回帰試験
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0122　小さなリファクタリングと学習契約の回帰試験](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md) blob:3e66ec3cd146a95f565383979c936ba5b58b4458

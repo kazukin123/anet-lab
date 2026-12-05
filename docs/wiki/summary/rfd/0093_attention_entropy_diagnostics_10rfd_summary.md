@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # TransformerEncoder の attention エントロピー診断 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [TransformerEncoder の attention エントロピー診断 PRD](../../../memo/done/0093_attention_entropy_diagnostics_10rfd.md) blob:dd4ca3534b37455871fa70a0117917baa6ace7c0

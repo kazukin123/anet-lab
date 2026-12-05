@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Policy churn は fixed probe で optimizer 前後を測り、target は sync 後の不一致を測る
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0033](../../../adr/0033-policy-churn-fixed-probe-and-target-lag.md) blob:f837fea09355dae8de9a0783b832ce9d58335268

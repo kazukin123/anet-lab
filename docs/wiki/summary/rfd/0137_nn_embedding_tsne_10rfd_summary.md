@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # NN 内部表現を2次元へ投影する可視化案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0137　NN 内部表現を2次元へ投影する可視化案](../../../memo/frozen/0137_nn_embedding_tsne_10rfd.md) blob:351cf4ede1cdc860c5ee8a3507321b97d949ca50

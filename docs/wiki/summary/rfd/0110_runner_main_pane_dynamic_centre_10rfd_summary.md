@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Runner の主 pane の配置と Train View の表示
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0110　Runner の主 pane の配置と Train View の表示](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md) blob:76e6cadf040b361d13421aa55e4eba1fd9860c2a

@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # reports の下は、記録を作った流れでフォルダに分け、直下に報告を置かない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0099](../../../adr/0099-reports-are-split-into-folders-by-the-flow-that-made-them.md) blob:cddfe724ed5ca94ed6876ad3be3f850effa361bd

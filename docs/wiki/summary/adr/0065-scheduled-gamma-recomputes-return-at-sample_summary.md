@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # 時間で変わる割引率は、schedule のときだけ抽選時に保存済みの step 報酬から収益を作り直す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0065](../../../adr/0065-scheduled-gamma-recomputes-return-at-sample.md) blob:0c7a8161047982e4ccc8586fa51aa312b46a1a3a

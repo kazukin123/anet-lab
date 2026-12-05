@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 設定の選択は参照先の最終値を読み、Run プロファイルの設定キーは CLI と同じ第 2 相で選択の後に勝つ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0040](../../../adr/0040-config-selection-final-value-and-run-profile-tier.md) blob:fd436b095227c07ad415780a4832f96beeb97939

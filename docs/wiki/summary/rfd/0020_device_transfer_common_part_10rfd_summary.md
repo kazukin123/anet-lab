@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Device 転送共通部品 `anet/transfer.hpp` と PrefetchingReplayBuffer 適用 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Device 転送共通部品 `anet/transfer.hpp` と PrefetchingReplayBuffer 適用 PRD](../../../memo/done/0020_device_transfer_common_part_10rfd.md) blob:58aa17f3553a8142c020ac85fddab1d1a4c03f5b

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # DropMerge のマクロ行動（落ち着くまで待つ・繰り返し回数の離散化）暫定 RFD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [DropMerge のマクロ行動（落ち着くまで待つ・繰り返し回数の離散化）暫定 RFD](../../../memo/0086_dropmerge_macro_actions_10rfd.md) blob:b032dae868b05d75c2a1dd0ca297e4a49c07d2e9

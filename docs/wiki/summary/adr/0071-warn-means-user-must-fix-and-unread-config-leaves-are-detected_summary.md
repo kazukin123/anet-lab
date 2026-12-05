@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # WARN は利用者が直すべき状態に限り、読まれない設定キーは NoCare にせず検出する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0071](../../../adr/0071-warn-means-user-must-fix-and-unread-config-leaves-are-detected.md) blob:c3513f3c9041010151f4c0e4af2cd3b2633ae337

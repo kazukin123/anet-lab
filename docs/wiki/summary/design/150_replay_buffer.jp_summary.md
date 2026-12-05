@@ -14,6 +14,8 @@ updated: 2026-12-02
 ---
 # ReplayBuffer
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:30bb0de3a47c78172cb12144bb7dce38505ee790

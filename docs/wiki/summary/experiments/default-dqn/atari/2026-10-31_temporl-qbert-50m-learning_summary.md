@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # qbert で TempoRL を学習した 50M Run の比較
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [qbert で TempoRL を学習した 50M Run の比較](../../../../../experiments/default-dqn/atari/2026-10-31_temporl-qbert-50m-learning.md) blob:1da7e5203283452843132538969d7b4e94302dde

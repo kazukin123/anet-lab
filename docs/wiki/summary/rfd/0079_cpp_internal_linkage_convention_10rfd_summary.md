@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # RFD0079: .cpp の内部リンケージと namespace インデント規約
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0079: .cpp の内部リンケージと namespace インデント規約](../../../memo/0079_cpp_internal_linkage_convention_10rfd.md) blob:bb9e22910849cda29eac0bd5a19427880c5cbc92

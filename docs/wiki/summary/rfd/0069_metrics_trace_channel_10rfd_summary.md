@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # メトリクス trace チャネル: 統計（scalar）とは別に「1 件 = 1 レコード」を識別子付きで出す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [メトリクス trace チャネル: 統計（scalar）とは別に「1 件 = 1 レコード」を識別子付きで出す](../../../memo/done/0069_metrics_trace_channel_10rfd.md) blob:90de8911a4868fb96f1b4a1f2c054b46579fdd5d

@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # LLMの言葉をRLの出来事と行動へ結び付ける
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMの言葉をRLの出来事と行動へ結び付ける](../../../../../reports/survey/llm_rl_language_grounding_2026-11-07.md) blob:4c1723780d23aa43a33a0857834f8a8de2ef7e05

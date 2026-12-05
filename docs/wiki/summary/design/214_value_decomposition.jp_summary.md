@@ -12,6 +12,8 @@ updated: 2026-12-02
 ---
 # 外的と内的の価値の分解
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:a534f0f4e337b69e51e57dde43f7e4ae199b413c

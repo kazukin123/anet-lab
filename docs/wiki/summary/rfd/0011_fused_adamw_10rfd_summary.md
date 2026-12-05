@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # FusedAdamW（ATen `_fused_adamw_` 直接呼び出し）導入 仕様書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [FusedAdamW（ATen `_fused_adamw_` 直接呼び出し）導入 仕様書](../../../memo/done/0011_fused_adamw_10rfd.md) blob:52239363dbbaa9ad23a521d4612b1b75cc53cbff

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Actor 設定は名前付きカタログ参照とし、Agent インタフェースから RunMode を外す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0038](../../../adr/0038-actor-config-catalog-without-runmode.md) blob:63d6a534e3626c0d025db107d9ec1bc27e1724d8

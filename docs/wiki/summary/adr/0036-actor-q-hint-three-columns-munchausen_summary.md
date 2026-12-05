@@ -11,6 +11,8 @@ updated: 2026-12-02
 ---
 # Actor Qヒントを3列へ拡張し、近似Actor初期優先度をMunchausenターゲットと同型にする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0036](../../../adr/0036-actor-q-hint-three-columns-munchausen.md) blob:0f419159fbcfe0ff8ae660d17a44a869688c7e74

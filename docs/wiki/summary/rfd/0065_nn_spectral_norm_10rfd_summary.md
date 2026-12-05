@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # NN Spectral Normalization（weight_norm.mode）PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [NN Spectral Normalization（weight_norm.mode）PRD](../../../memo/done/0065_nn_spectral_norm_10rfd.md) blob:097d0a6c60e900a97089eed9312d83a1f82b18c9

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # FrameStack の設定と Sample の仕様を決める責務
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [重ねる枚数とキーの設定は Agent 全体に置き、Sample の束の spec は ReplayBuffer が答える](../../../adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md) blob:3f449170ccae149d30e34454a61b1b6b372e9819

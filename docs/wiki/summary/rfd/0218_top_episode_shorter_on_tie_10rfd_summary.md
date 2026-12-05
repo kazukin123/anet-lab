@@ -12,6 +12,8 @@ updated: 2026-12-05
 ---
 # 上位エピソード記憶で、同じ点なら短いエピソードを残す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0218　上位エピソード記憶で、同じ点なら短いエピソードを残す](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) blob:544453330b7eb8c18831019e44de9907be2c163a

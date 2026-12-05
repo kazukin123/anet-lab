@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 解析用メタデータは Runner が出力し、解析側は設定から再導出しない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0029](../../../adr/0029-analysis-metadata-emitted-by-runner.md) blob:2260e330814c288c2ff0ad0a63090ef53bb6b049

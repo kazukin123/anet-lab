@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Survey: 少数 seed での比較と報告(ゲーム単位の seed ブレ、max 報告の偏り、IQM・信頼区間、必要な seed 数)
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: 少数 seed での比較と報告(ゲーム単位の seed ブレ、max 報告の偏り、IQM・信頼区間、必要な seed 数)](../../../../../reports/survey/few_seed_comparison_reporting_survey_2026-11-04.md) blob:380b56f7a2e762a3a3d32434d2ece195eaec099f

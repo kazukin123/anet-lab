@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # sampleable index 列の確保を持続バッファへ移す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [sampleable index 列の確保を持続バッファへ移す](../../../memo/done/0077_valid_index_scratch_reuse_10rfd.md) blob:f497f3ced8c7fbdb683db58a73f3d7fbacb7d440

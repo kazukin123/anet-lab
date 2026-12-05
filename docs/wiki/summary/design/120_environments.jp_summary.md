@@ -13,6 +13,8 @@ updated: 2026-12-02
 ---
 # 環境
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [環境](../../../design/120_environments.jp.md) blob:462384d6f89cdc95e5deb0c9f9d6a9a433832ab0

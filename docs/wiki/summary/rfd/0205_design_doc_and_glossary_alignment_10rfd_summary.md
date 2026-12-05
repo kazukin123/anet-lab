@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 用語集と設計 140・160 を今のコードと ADR に合わせる小さい直しの案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0205　用語集と設計 140・160 を、今のコードと ADR に合わせる小さい直しをまとめて行う](../../../memo/0205_design_doc_and_glossary_alignment_10rfd.md) blob:4c5a7ed0f332899d8686a6fedf636d1798e3a2da

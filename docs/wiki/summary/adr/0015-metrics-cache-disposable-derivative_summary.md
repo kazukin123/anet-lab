@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # Metricsキャッシュは破棄可能な従属導出物とする(マスタ=JSONL、PK=序数)
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0015](../../../adr/0015-metrics-cache-disposable-derivative.md) blob:9d2081e60f3e237fab47d2376334345376f65f4f

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # DropMerge の評価スコア（本家互換スコアほか複数の軸）暫定 RFD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [DropMerge の評価スコア（本家互換スコアほか複数の軸）暫定 RFD](../../../memo/0085_dropmerge_eval_score_axes_10rfd.md) blob:8241bc1f23a97692b0d5fe9c71c0ce91e4eb98d8

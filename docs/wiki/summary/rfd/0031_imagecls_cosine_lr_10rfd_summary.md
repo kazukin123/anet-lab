@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ProfiledValue による ImageCls learning_rate 制御
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ProfiledValue による ImageCls learning_rate 制御](../../../memo/done/0031_imagecls_cosine_lr_10rfd.md) blob:839a03e03df878b2a6e56e07c287b691f1a0f34c

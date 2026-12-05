@@ -9,6 +9,8 @@ updated: 2026-12-05
 ---
 # 作業ノート: 自己模倣の記憶の持ち方の事例
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#作業ノート)
+
 ## 元の材料
 
 [作業ノート: 自己模倣の記憶の持ち方の事例](../../../../../reports/notes/self_imitation_memory.md) blob:8b47b9b5d3d7491c4963eb860cf51e5fbfe50794

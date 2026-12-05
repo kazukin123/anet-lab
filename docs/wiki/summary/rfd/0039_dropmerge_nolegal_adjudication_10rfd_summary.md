@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # DropMerge NoLegal 裁定の blocked-persistence 化
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [DropMerge NoLegal 裁定の blocked-persistence 化](../../../memo/done/0039_dropmerge_nolegal_adjudication_10rfd.md) blob:e7745bcf00223a7a49ba9f73b850769f4c264a35

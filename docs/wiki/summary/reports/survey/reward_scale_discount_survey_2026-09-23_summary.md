@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: 報酬のスケール処理と割引率(報酬クリップの代替、h(x)・Pop-Art、γ の設定とスケジュール)
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: 報酬のスケール処理と割引率(報酬クリップの代替、h(x)・Pop-Art、γ の設定とスケジュール)](../../../../../reports/survey/reward_scale_discount_survey_2026-09-23.md) blob:f3ccd16e2f96c0c64b5f39ac812a79a27bca98cc

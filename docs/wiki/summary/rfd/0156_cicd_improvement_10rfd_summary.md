@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # CI のビルド・テストと定点ジョブの改善案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0156　CI のビルド・テストと定点ジョブの改善案](../../../memo/0156_cicd_improvement_10rfd.md) blob:efef69bd6768bb025998714908996affae0f5d23

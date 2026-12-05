@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 勾配ノイズの大きさ（gradient noise scale）の計測 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [勾配ノイズの大きさ（gradient noise scale）の計測 PRD](../../../memo/done/0092_gradient_noise_scale_10rfd.md) blob:19d1262838e14f27ee7c9b03ec150eb56a84ec73

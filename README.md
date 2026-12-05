@@ -64,7 +64,7 @@ Windows 11 x64とNVIDIA CUDAを主な実行環境とする、個人の学習・�
 | 場所 | 役割 |
 |---|---|
 | [docs/experiments/](docs/experiments/README.md) | 実験記録。Env別の一覧は[DefaultDQNAgent](docs/experiments/default-dqn/README.md)と[ImageClsAgent](docs/experiments/image-cls/README.md) |
-| [docs/wiki/](docs/wiki/index.md) | LLM-Wiki。AIエージェントが実験記録・RFD・設計文書などを取り込んで書く、資料ごとのサマリと、知見の問い・コードの区分ごとに束ねたまとめ（正本は各出典） |
+| [docs/wiki/](docs/wiki/index.md) | LLM-Wiki。AIエージェントが実験記録・RFD・設計文書などを取り込んで書く、[資料ごとのサマリ](docs/wiki/summary/README.md)と、知見の問い・コードの区分ごとに束ねたまとめ（正本は各出典） |
 | [reports/](reports/INDEX.md) | サーベイ、論文解説の索引と[作業ノート](reports/notes/INDEX.md) |
 | [reports/stats/](reports/stats/summary.md) | コード、テスト、RFD、Runなどの統計 |
 

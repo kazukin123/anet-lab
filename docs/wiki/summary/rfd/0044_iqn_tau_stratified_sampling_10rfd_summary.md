@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # IQN tau sampling modes(stratified / systematic / antithetic)
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [IQN tau sampling modes(stratified / systematic / antithetic)](../../../memo/done/0044_iqn_tau_stratified_sampling_10rfd.md) blob:f02ad5d46c7c0b4c818651163cd76147c62720d1

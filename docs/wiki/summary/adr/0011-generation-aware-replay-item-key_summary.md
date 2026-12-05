@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Replay優先度更新にはgeneration付きreplay item keyを使用する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0011](../../../adr/0011-generation-aware-replay-item-key.md) blob:d9d7dfd9721fbff47d64c6ab2fc50273eebd9b55

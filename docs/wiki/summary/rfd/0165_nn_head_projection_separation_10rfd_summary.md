@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # NN Head の最終射影と出力変換の分担
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0165　NN Head の最終射影と出力変換の分担](../../../memo/0165_nn_head_projection_separation_10rfd.md) blob:269c028cc0d6b9d553be57f668fd43b3b55550d8

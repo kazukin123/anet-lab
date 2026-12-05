@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 観測 sweep / 可視化の NN 呼び出しを TensorDictFunction に一本化する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0002](../../../adr/0002-tensordict-function-unify.md) blob:08c8ecf818f0695e170af5ff4ee6024d8f29a749

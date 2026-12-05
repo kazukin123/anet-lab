@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Replay は報酬を成分ごとに記録し、成分ごとの割引率で収益を作る。成分の意味は持たない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0073](../../../adr/0073-replay-keeps-reward-components-and-builds-returns-per-component-discount.md) blob:291226406e3d19669cf040592de59c923087ba74

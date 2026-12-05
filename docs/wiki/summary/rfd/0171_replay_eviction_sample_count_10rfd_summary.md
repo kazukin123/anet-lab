@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Replay から消えるまでの抽選回数を経験の種類別に測る案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0171　Replay から消えるまでの抽選回数を経験の種類別に測る案](../../../memo/0171_replay_eviction_sample_count_10rfd.md) blob:5de828716dec9e1a448fd501d3d3bb074d310341

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Atari の本流 Run プロファイルの整理
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0118　Atari の本流 Run プロファイルの整理](../../../memo/0118_atari_run_profile_flatten_10rfd.md) blob:30129ea28fd795cb1de993795bef18ceb56d3268

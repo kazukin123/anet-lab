@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # CNBlock（ConvNeXt v1）導入
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [CNBlock（ConvNeXt v1）導入](../../../memo/done/0028_cnblock_convnext_10rfd.md) blob:9c3ff5088db13d91c8e79a08b67f1eb153aa9fc7

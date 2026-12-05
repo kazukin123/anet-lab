@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # Metrics表示は共通Step区間、保存LODはfactor4とする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0052](../../../adr/0052-metrics-display-uses-common-step-bins-and-factor4-storage.md) blob:afa61b0fcdebdeb935d4c4ab44c911a8bd10d93e

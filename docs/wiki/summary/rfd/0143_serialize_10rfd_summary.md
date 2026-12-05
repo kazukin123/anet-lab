@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Run 全体の保存と再開の契約案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0143　Run 全体の保存と再開の契約案](../../../memo/0143_serialize_10rfd.md) blob:bcc0071583a6d91575d12c5f3d06e3dae07b4d82

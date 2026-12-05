@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Learning Uncertainty-Aware Temporally-Extended Actions — 詳細解説
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#論文解説)
+
 ## 元の材料
 
 [Learning Uncertainty-Aware Temporally-Extended Actions — 詳細解説](../../../../../reports/paper/lee2024_uncertainty_aware_temporally_extended_actions_paper_2026-11-04.md) blob:9bf84574df3ab063fb380f071e0e269a3dcb0a9e

@@ -15,6 +15,8 @@ updated: 2026-12-05
 ---
 # Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md) blob:669b798cb3bfc6be228ccde4b159fa4ec690da9a

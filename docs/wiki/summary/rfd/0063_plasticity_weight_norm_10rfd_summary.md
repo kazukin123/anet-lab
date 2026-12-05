@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 可塑性 weight norm（feature/readout 分割）PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [可塑性 weight norm（feature/readout 分割）PRD](../../../memo/done/0063_plasticity_weight_norm_10rfd.md) blob:2c260764400cf4e418c22d5b2f902ebf64adad84

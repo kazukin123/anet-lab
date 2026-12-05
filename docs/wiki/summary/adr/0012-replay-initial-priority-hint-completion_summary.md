@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Replay初期優先度ヒントを単一packed carrierとし、completionを専用coordinatorへ分離する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0012](../../../adr/0012-replay-initial-priority-hint-completion.md) blob:4b7ae73dd1f978542fc1cecbbbdbd3536b508983

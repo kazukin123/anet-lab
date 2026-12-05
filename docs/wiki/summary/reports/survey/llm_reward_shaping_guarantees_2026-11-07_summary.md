@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # LLMの採点を報酬へ加えるときの保証と目標切り替え
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMの採点を報酬へ加えるときの保証と目標切り替え](../../../../../reports/survey/llm_reward_shaping_guarantees_2026-11-07.md) blob:4427843e1633ebaee4c22c8a60f7418d197fb12b

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 設定体系再設計: 概念ツリー整合・素材宣言・ConfigResolver PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [設定体系再設計: 概念ツリー整合・素材宣言・ConfigResolver PRD](../../../memo/done/0059_config_concept_tree_alignment_10rfd.md) blob:07c191239b258b905c527f393ccb622e5793e78a

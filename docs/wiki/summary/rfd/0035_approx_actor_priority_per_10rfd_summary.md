@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 追加 forward なしの近似 Actor PER 初期優先度 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [追加 forward なしの近似 Actor PER 初期優先度 PRD](../../../memo/done/0035_approx_actor_priority_per_10rfd.md) blob:c3089243802f69efb2e1e7afc4625de6925e5400

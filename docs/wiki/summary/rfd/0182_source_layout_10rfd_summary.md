@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # ソース配置と Agent の系統別ライブラリ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0182　ソース配置と Agent の系統別ライブラリ](../../../memo/0182_source_layout_10rfd.md) blob:4d15cc13753955018b55e44f83f70c9a47875b99

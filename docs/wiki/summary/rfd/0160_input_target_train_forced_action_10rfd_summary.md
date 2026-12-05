@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 操作入力を Eval と Train の間で切り替える案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0160　操作入力を Eval と Train の間で切り替える案](../../../memo/0160_input_target_train_forced_action_10rfd.md) blob:e5bf23386d8309a0625c21432bbb30093ef7dc6e

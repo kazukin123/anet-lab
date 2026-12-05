@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Metrics Viewer の LOD 集約数の説明
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0188　Metrics Viewer の LOD 集約数の説明](../../../memo/0188_metrics_viewer_lod_documentation_consistency_10rfd.md) blob:a94eabe4851c1cc969a345d8d0724e36d04f62be

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # forward の持ち帰りは鍵要求型の capture 1 つに統一し、module の診断も同じ器で運ぶ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0055](../../../adr/0055-forward-capture-request-keyed-carries-module-diagnostics.md) blob:ea94e81b3bafbb2aa9bced226636ce21f506b085

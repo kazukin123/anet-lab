@@ -9,6 +9,8 @@ updated: 2026-11-30
 ---
 # ImageClsAgent / ImageCls 実験記録
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [ImageClsAgent / ImageCls 実験記録](../../../../../experiments/image-cls/imagecls/README.md) blob:72bc5f13dcd1ee1edea9cefa296bf2cb0d6d0d84

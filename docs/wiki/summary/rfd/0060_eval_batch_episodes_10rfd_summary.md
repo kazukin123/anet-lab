@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 評価セッション契約: eval_batch_size（lane 数）と eval_episodes（本数）で N 本平均を 1 点として記録する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [評価セッション契約: eval_batch_size（lane 数）と eval_episodes（本数）で N 本平均を 1 点として記録する](../../../memo/done/0060_eval_batch_episodes_10rfd.md) blob:a13e70100e9432cd1e7a4fa915d2eee7c8cd838b

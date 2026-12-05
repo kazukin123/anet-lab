@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Atari の RAM 指標で値の種類数とビット遷移を数える
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0126　Atari の RAM 指標で値の種類数とビット遷移を数える](../../../memo/0126_atari_ram_metric_distinct_and_bit_reducers_10rfd.md) blob:a1f1cb8846bf5478f2311f0eaf057e8170248450

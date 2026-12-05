@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Offline Actor-Critic Reinforcement Learning Scales to Large Models — 詳細解説
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#論文解説)
+
 ## 元の材料
 
 [Offline Actor-Critic Reinforcement Learning Scales to Large Models — 詳細解説](../../../../../reports/paper/springenberg2024_offline_actor_critic_large_models_paper_2026-11-04.md) blob:913f11185359e5615143bfaf4403e5f0aea27aba

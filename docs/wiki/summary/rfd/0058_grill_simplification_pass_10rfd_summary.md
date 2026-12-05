@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # grill スキル拡張: goal anchor と簡素化パス PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [grill スキル拡張: goal anchor と簡素化パス PRD](../../../memo/done/0058_grill_simplification_pass_10rfd.md) blob:36f54470c420260c2d60a6a4defa61472c92a247

@@ -13,6 +13,8 @@ updated: 2026-12-02
 ---
 # ニューラルネットワーク
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:13b5645857915efe6018655d81373fdd515c20ec

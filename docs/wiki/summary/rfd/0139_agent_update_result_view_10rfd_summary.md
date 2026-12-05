@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Agent の更新結果を表示する View の案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0139　Agent の更新結果を表示する View の案](../../../memo/frozen/0139_agent_update_result_view_10rfd.md) blob:02e71ad7492c1f4287170c8a1ee980137e50371a

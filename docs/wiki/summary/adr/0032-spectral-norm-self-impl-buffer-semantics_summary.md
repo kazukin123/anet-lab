@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Spectral Normalization は自前 power iteration + u/v named buffer で実装し、σ は毎 forward その場の W で再計算する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0032](../../../adr/0032-spectral-norm-self-impl-buffer-semantics.md) blob:b78dfbd4759684c0e8fc6977c34a514df9698385

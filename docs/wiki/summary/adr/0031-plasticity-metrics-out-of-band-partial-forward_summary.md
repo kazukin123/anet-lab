@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 可塑性メトリクスは実 forward の branch capture と学習経路外の部分 forward の2系統で測る
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0031](../../../adr/0031-plasticity-metrics-out-of-band-partial-forward.md) blob:feeaccd7819292f854dba9e7029b2212f2538f62

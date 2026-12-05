@@ -9,6 +9,8 @@ updated: 2026-12-04
 ---
 # 作業ノート：強化学習実験向けの GPU レンタル
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#作業ノート)
+
 ## 元の材料
 
 [強化学習実験向けの GPU レンタル](../../../../../reports/notes/rl_experiment_gpu_rental.md) blob:2dc443d3c3242535ba48b018e02a4a79dfd699da

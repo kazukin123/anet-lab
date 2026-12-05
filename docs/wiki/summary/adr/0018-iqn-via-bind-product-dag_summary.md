@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # IQN を bind `*` DAG 汎用化と最小 Head で表現する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0018](../../../adr/0018-iqn-via-bind-product-dag.md) blob:fa13041fb5aece46670d8a90db1167648ad94b3a

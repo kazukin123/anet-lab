@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Metrics Viewer 定常取り込み I/O 抑制 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Metrics Viewer 定常取り込み I/O 抑制 PRD](../../../memo/done/0064_metricsviewer_idle_ingest_io_10rfd.md) blob:6b86811c088a65d5fbd8bece8404d26f9c89890c

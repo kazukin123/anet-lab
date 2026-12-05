@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: エピソード内の新しさのボーナスを価値ベース（DQN・Replay）に載せるときの論点
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: エピソード内の新しさのボーナスを価値ベース（DQN・Replay）に載せるときの論点](../../../../../reports/survey/episodic_bonus_value_based_survey_2026-11-18.md) blob:1f37d213578a0387a7ec48beb4b196868df0bf23

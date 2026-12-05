@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Unifying Task Specification in Reinforcement Learning — 詳細解説
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#論文解説)
+
 ## 元の材料
 
 [Unifying Task Specification in Reinforcement Learning — 詳細解説](../../../../../reports/paper/white2017_unifying_task_specification_paper_2026-11-04.md) blob:7ad23ae02b3e25f15ac8ed7487ace06e698fd4a7

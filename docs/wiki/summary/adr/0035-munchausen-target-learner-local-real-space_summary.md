@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # MunchausenターゲットはDQN Learnerに局所化し、実空間で計算し、3つのlog-policy modeを持つ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0035](../../../adr/0035-munchausen-target-learner-local-real-space.md) blob:c38cd7ee19fc5f5e5badeabb3769b30d49832dc6

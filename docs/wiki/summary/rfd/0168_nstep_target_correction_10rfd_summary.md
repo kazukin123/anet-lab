@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 窓の途中の Munchausen 項と方策差を補う n-step 案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0168　窓の途中の Munchausen 項と方策差を補う n-step 案](../../../memo/0168_nstep_target_correction_10rfd.md) blob:1d4184f28e994d080c01a3244d64422eb80e116d

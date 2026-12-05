@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Atari / 可塑性メトリクスの較正と保護機構の初回評価
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [Atari / 可塑性メトリクスの較正と保護機構の初回評価](../../../../../experiments/default-dqn/atari/2026-08-28_plasticity.md) blob:c630b33f8d5a3e435afe6e5222e54378104b3d26

@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # Viewer の設定表は config_data.txt をフレームワークの読み込み側の規則で読む
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0089](../../../adr/0089-run-config-table-reads-config-data-txt-by-framework-reader-rules.md) blob:88e3bb3d5008e02fd681364cadc30bbc93a8c5a5

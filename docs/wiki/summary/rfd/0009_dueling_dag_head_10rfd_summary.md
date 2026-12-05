@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # DefaultDQNAgent Dueling: V/A ストリームを body DAG で分岐できるようにする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [DefaultDQNAgent Dueling: V/A ストリームを body DAG で分岐できるようにする](../../../memo/done/0009_dueling_dag_head_10rfd.md) blob:9f9426d907aeef1ff9d13f7dd65af784fd4b63d4

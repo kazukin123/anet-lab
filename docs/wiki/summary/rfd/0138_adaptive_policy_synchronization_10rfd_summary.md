@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Train Actor の方策同期を適応させる案
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0138　Train Actor の方策同期を適応させる案](../../../memo/frozen/0138_adaptive_policy_synchronization_10rfd.md) blob:ca94ae9563793ca873f957c3e701f224c255addf

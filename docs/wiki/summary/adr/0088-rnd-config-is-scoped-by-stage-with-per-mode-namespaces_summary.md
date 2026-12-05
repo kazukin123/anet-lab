@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # RND の設定は、段階ごとのスコープとモード別の名前空間で持ち、被るキーは割り切る
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0088](../../../adr/0088-rnd-config-is-scoped-by-stage-with-per-mode-namespaces.md) blob:8b6a8da68873b2ab8429018143b00bbcd650ebdd

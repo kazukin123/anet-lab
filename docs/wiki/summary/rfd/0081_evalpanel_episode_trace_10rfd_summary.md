@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る RFD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る RFD](../../../memo/0081_evalpanel_episode_trace_10rfd.md) blob:ed64102dd1075a4a1c031e9a15343db9b0271138

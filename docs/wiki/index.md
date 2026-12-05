@@ -2,7 +2,7 @@
 
 [anet-lab](../../README.md) › wiki の目録
 
-[規約](README.md)・[作業の記録](log.md)。出典は各ページから正本をたどる。
+[規約](README.md)・[作業の記録](log.md)・[サマリの一覧](summary/README.md)。出典は各ページから正本をたどる。
 
 ## 題材
 

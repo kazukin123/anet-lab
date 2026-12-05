@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Runner のモニター別 DPI とログの字下げ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0113　Runner のモニター別 DPI とログの字下げ](../../../memo/0113_runner_per_monitor_dpi_10rfd.md) blob:9841782d1da93c4025d2781aea2f59f5aa843019

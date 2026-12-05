@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # 通知が示す設定キーは完全キーで書き、完全キーは読み口が読むときに記録して部品へ運ぶ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0087](../../../adr/0087-messages-name-config-keys-by-full-key-recorded-at-read-time.md) blob:ffd64f482a04a397fc7f042657f7c9d2883a21f6

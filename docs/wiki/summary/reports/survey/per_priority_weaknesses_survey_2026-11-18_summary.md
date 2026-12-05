@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: PER の優先度の弱点と代替
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: PER の優先度の弱点と代替](../../../../../reports/survey/per_priority_weaknesses_survey_2026-11-18.md) blob:b4e82a6d386768a49c86756f42a9c15c82ee311f

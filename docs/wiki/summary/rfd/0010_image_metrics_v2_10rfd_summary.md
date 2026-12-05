@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # V2: 可視化層（metrics_image / HeatMap / 状態スイープ）の TensorDict 復旧 実装指示書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [V2: 可視化層（metrics_image / HeatMap / 状態スイープ）の TensorDict 復旧 実装指示書](../../../memo/done/0010_image_metrics_v2_10rfd.md) blob:cf474586830e898bc781ea6fba0e92d180b9a65f

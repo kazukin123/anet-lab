@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # interval 発火の bucket-crossing 化 と perf メトリクスの時間重み EMA 化
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [interval 発火の bucket-crossing 化 と perf メトリクスの時間重み EMA 化](../../../memo/done/0053_interval_gate_perf_ema_10rfd.md) blob:a188d005c1d443ac7f68557a37ebffbe6bbfad20

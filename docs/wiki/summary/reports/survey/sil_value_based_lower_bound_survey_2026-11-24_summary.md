@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](../../../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md) blob:eedbb4fe4bbfd824329d77b0778b8e74b43e5ec6

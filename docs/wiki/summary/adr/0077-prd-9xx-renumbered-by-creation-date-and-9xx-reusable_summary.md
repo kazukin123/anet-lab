@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # PRD の 9xx の番号を、起票の日の順に 900 未満の連番へ振り直し、9xx を再び使える番号に戻す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0077](../../../adr/0077-prd-9xx-renumbered-by-creation-date-and-9xx-reusable.md) blob:2105e3cc5f5270fee3b9976cbf0fa121ada67fe5

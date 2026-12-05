@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # TempoRL: Learning When to Act — 詳細解説
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#論文解説)
+
 ## 元の材料
 
 [TempoRL: Learning When to Act — 詳細解説](../../../../../reports/paper/biedenkapp2021_temporl_paper_2026-10-03.md) blob:c5b7991d43786e39d379ba5944d1d1f692da5f0e

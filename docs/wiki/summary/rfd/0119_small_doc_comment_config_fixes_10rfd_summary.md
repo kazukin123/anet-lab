@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 文書・コメント・出荷設定の食い違い
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0119　文書・コメント・出荷設定の食い違い](../../../memo/0119_small_doc_comment_config_fixes_10rfd.md) blob:01a93a2a66b5792cced6390fa989bcd73f120195

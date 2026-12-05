@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Actor初期優先度は平均Q空間の近似とし、Learner target-network評価/UQE targetの再現を見送る
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0010](../../../adr/0010-actor-priority-mean-q-approx.md) blob:1de9a00614ab0f636b96da04c473ee65685f8313

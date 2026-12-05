@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # RND による一生の新しさと内的報酬
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0116　RND による一生の新しさと内的報酬](../../../memo/0116_rnd_lifelong_novelty_10rfd.md) blob:2f6696f53d4b6395dd7c0117b19069c08502b271

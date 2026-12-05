@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Atari のゲーム固有イベントを RAM メトリクスとして取る — 番号付き汎用キーへゲーム別に紐づける PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Atari のゲーム固有イベントを RAM メトリクスとして取る — 番号付き汎用キーへゲーム別に紐づける PRD](../../../memo/done/0082_atari_ram_progress_metrics_10rfd.md) blob:5c83241a1bed08a1a4cfb9ebefc2a6f18bba1521

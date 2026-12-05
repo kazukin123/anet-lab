@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # EpisodeEvalObserver の Eval メトリクス強化 — 構造分析と修正方針
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [EpisodeEvalObserver の Eval メトリクス強化 — 構造分析と修正方針](../../../memo/done/0003_eval_10rfd.md) blob:7bf28eec7d6c0574b741b9ca57e649d89503e19d

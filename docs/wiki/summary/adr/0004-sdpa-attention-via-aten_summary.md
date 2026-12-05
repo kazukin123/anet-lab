@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # self-attention を ATen `scaled_dot_product_attention` 直接呼び出しに置き換える
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0004](../../../adr/0004-sdpa-attention-via-aten.md) blob:b1995c7e29f7f1447bae1890127ae5fe996a8ca1

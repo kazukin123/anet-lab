@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Atari の観測の縮小方式を設定で切り替える PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [Atari の観測の縮小方式を設定で切り替える PRD](../../../memo/done/0099_atari_resize_mode_10rfd.md) blob:b306131b9bce313a597bcb51e4f9cf142ccad8a9

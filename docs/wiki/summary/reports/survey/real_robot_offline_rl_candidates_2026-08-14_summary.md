@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 実ロボットでサンプル効率・オフライン学習を行う候補サーベイ
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [実ロボットでサンプル効率・オフライン学習を行う候補サーベイ](../../../../../reports/survey/real_robot_offline_rl_candidates_2026-08-14.md) blob:4b53970627027e42f6cb77ecea32a58c46bd8bd1

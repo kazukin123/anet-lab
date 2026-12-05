@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Atari / 設定修正後の新バンドル再ベースラインと RR の勾配軸決着
 
+[anet-lab](../../../../../../README.md) › [wiki の目録](../../../../index.md) › [サマリの一覧](../../../README.md#実験記録)
+
 ## 元の材料
 
 [Atari / 設定修正後の新バンドル再ベースラインと RR の勾配軸決着](../../../../../experiments/default-dqn/atari/2026-08-29_bundle-fix-rebaseline.md) blob:eb24abb7c41428c7e1ae48f608bd1361e2258b06

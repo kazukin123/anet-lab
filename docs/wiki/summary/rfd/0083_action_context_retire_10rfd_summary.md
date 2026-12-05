@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ActionContext の廃止（Actor が RNG と frame stacker を直接持つ）
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ActionContext の廃止（Actor が RNG と frame stacker を直接持つ）](../../../memo/done/0083_action_context_retire_10rfd.md) blob:db3345bf9bae73ac9e74c7ceac2aac999ae58773

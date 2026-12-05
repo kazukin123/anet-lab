@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 可塑性メトリクス（srank / dormant unit 率）PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [可塑性メトリクス（srank / dormant unit 率）PRD](../../../memo/done/0062_plasticity_metrics_10rfd.md) blob:9b1ad312091153993265fb76fa3fcb2d66d68478

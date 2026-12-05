@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # checkpoint 引き継ぎで optimizer の設定（学習率ほか）を効かせる PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [checkpoint 引き継ぎで optimizer の設定（学習率ほか）を効かせる PRD](../../../memo/done/0091_checkpoint_load_optimizer_options_10rfd.md) blob:877c1769e7f4afbbb31c7bdbc79753241fdbd518

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ReplayBuffer の観測履歴・bootstrap stack 整合性修復 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ReplayBuffer の観測履歴・bootstrap stack 整合性修復 PRD](../../../memo/done/0078_replay_frame_history_integrity_10rfd.md) blob:2e8b80b62dbace3973a5280e2d0472315aae6896

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 評価セッションの N 本集約は BatchEnv デコレータと開始時動的グラントで行う
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0034](../../../adr/0034-eval-session-aggregation-in-batchenv-decorator.md) blob:419502c8258980d8c69d9c637221d81d646a3eec

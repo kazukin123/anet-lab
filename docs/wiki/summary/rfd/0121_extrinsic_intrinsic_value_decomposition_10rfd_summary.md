@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 外的報酬と内的報酬の価値分解
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0121　外的報酬と内的報酬の価値分解](../../../memo/0121_extrinsic_intrinsic_value_decomposition_10rfd.md) blob:9a9fa9d4c51ccb754fd48c1654ba71a9abafba2e

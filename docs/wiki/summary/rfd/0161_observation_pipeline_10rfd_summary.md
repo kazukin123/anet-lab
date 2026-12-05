@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 観測加工の定義と強制行動の Actor 入力
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0161　観測加工の定義と強制行動の Actor 入力](../../../memo/0161_observation_pipeline_10rfd.md) blob:419aeaecae765166bc245d38868765cd19aaf177

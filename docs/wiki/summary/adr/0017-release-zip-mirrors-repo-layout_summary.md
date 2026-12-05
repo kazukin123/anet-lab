@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # リリース zip はリポジトリ配置のミラーサブセットとする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0017](../../../adr/0017-release-zip-mirrors-repo-layout.md) blob:196d4e303055ac39c0bb462d07b4fd2d4d084245

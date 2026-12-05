@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 個体メトリクスは trace チャネルで出し、評価セッションは採用 episode ごとの EpisodeEndEvent と SessionEndEvent を分けて発火する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0037](../../../adr/0037-metrics-trace-channel-and-session-end-event.md) blob:341c051a17d8e06e913bcb999392bb842feccac5

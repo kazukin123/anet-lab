@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # LLMでRLを補助する公開実装の再現条件
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMでRLを補助する公開実装の再現条件](../../../../../reports/survey/llm_assisted_rl_reproducibility_2026-11-07.md) blob:74e00e7fc6458e48b5fe3104ffd60a36ab95291a

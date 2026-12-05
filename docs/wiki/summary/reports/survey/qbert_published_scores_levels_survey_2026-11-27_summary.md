@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Survey: Atari の Q*bert の公開の値は何面まで進んだ点か
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: Atari の Q*bert の公開の値は何面まで進んだ点か](../../../../../reports/survey/qbert_published_scores_levels_survey_2026-11-27.md) blob:d27905b48fe963147306891f4f6f77216e79f874

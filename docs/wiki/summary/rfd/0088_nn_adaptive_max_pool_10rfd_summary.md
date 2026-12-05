@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 出力の大きさで指定する max pooling（AdaptiveMaxPool2d）暫定 RFD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [出力の大きさで指定する max pooling（AdaptiveMaxPool2d）暫定 RFD](../../../memo/0088_nn_adaptive_max_pool_10rfd.md) blob:10e1c8c28616a66a6cf6c5bf9cac6eaf56932ae6

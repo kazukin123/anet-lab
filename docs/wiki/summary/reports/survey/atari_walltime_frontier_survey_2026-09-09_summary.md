@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Survey: Atari の実時間効率フロンティア — 単一 GPU / デスクトップ 1 台という制約下で
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: Atari の実時間効率フロンティア — 単一 GPU / デスクトップ 1 台という制約下で](../../../../../reports/survey/atari_walltime_frontier_survey_2026-09-09.md) blob:08b08c34ddc28445c08238d97eb14d949f77aaf4

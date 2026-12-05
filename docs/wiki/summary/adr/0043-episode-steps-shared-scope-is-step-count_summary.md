@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # エピソード長は SHARED でも Step() 回数とし、episode return の総和とは非対称にする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0043](../../../adr/0043-episode-steps-shared-scope-is-step-count.md) blob:c8465333c6a17cf6033c9cd36963dde9cf3cf4bd

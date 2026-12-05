@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # Runner の主 pane は Centre を動的に占有し、Centre を空にする操作を導線に持たない
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0066](../../../adr/0066-main-panes-occupy-centre-dynamically-and-no-flow-empties-centre.md) blob:14aec6a5a2d4b53c888b4bac6c1161bea19937c2

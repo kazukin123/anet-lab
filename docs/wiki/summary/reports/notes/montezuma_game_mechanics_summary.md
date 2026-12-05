@@ -8,6 +8,8 @@ updated: 2026-12-04
 ---
 # 作業ノート：Montezuma's Revenge のゲームの仕組み
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#作業ノート)
+
 ## 元の材料
 
 [Montezuma's Revenge のゲームの仕組み](../../../../../reports/notes/montezuma_game_mechanics.md) blob:2e9831a5ee0676b52fcdafa6653da86f0944c814

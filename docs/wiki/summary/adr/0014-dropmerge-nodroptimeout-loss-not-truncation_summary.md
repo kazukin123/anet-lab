@@ -10,6 +10,8 @@ updated: 2026-11-28
 ---
 # DropMergeのNoDropTimeoutをtruncationではなく敗着(done+罰)とする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0014](../../../adr/0014-dropmerge-nodroptimeout-loss-not-truncation.md) blob:647e8556c463dc3af36ab7089fa595de148c1237

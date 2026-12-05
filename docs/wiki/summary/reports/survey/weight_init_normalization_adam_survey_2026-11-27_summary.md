@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # 正規化付きの層と Adam での、重みの初期値の大きさの効き方（短い調査）
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [正規化付きの層と Adam での、重みの初期値の大きさの効き方（短い調査）](../../../../../reports/survey/weight_init_normalization_adam_survey_2026-11-27.md) blob:49349f2af50d3ff54cca6e4a57b8b45d2311c7eb

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # ImageCls 過学習対策①: train 専用データ拡張（水平フリップ + RandomResizedCrop）
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [ImageCls 過学習対策①: train 専用データ拡張（水平フリップ + RandomResizedCrop）](../../../memo/done/0022_imagecls_augmentation_10rfd.md) blob:088978d489ac753b179a4a3f321fe3374c7e39fc

@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 小型モデルと計算費用から見たLLMとRL
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [小型モデルと計算費用から見たLLMとRL](../../../../../reports/survey/llm_rl_small_models_and_costs_2026-11-07.md) blob:b4999a19c9a8888a6767d3a77aad62a2915dbfbd

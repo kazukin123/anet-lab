@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Survey: モンテカルロ積分の分散低減サンプリング理論と quantile/τ サンプリングへの適用
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [Survey: モンテカルロ積分の分散低減サンプリング理論と quantile/τ サンプリングへの適用](../../../../../reports/survey/_survey_tau_mc_theory.md) blob:96aaa9bcc63155c962e005c12a8d8f824af68857

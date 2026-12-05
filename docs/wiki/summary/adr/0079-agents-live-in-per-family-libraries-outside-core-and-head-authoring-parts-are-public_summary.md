@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # Agent は基盤の外の系統ごとのライブラリに置き、Head を書くための部品を基盤が公開する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0079](../../../adr/0079-agents-live-in-per-family-libraries-outside-core-and-head-authoring-parts-are-public.md) blob:f7b656f32e19cb8ffc77008549f9f414844f6076

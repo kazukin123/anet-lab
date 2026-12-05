@@ -11,6 +11,8 @@ updated: 2026-12-04
 ---
 # 直前に実行した行動を観測へ加える
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0142　直前に実行した行動を観測へ加える](../../../memo/0142_agent_prev_action_obs_10rfd.md) blob:90bb33fdcf595090de06644c7c7437530647e18f

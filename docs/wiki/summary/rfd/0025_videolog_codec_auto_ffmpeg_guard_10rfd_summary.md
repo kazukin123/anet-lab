@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # VideoLogger 堅牢化 — ffmpeg 異常の fail-fast 検出 と コーデック `auto` 選択 PRD
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [VideoLogger 堅牢化 — ffmpeg 異常の fail-fast 検出 と コーデック `auto` 選択 PRD](../../../memo/done/0025_videolog_codec_auto_ffmpeg_guard_10rfd.md) blob:7bddcbcd11eaf95cde1e37b765cbc9d5bb448856

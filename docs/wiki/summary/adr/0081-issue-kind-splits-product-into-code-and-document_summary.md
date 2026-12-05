@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # 課題の kind は成果物をコードと文書に分け、実装の課題か文書の課題かを kind で表す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0081](../../../adr/0081-issue-kind-splits-product-into-code-and-document.md) blob:e47c0d1700467419efb0638d64d98c14a0d0de2b

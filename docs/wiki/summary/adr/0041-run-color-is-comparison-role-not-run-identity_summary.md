@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Run 色は比較ごとの役割とし、分離は選択中 Run の集合に対してだけ保証する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0041](../../../adr/0041-run-color-is-comparison-role-not-run-identity.md) blob:ff7b8c8e6b2b3461781fc529af705f94e9bd3ed1

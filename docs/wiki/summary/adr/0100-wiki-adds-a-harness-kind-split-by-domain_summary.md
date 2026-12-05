@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # wiki の知見のページに、分野で分ける種類「ハーネス」を足す
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0100](../../../adr/0100-wiki-adds-a-harness-kind-split-by-domain.md) blob:f37d91a77c623b9c87c67043ddaa95192df03921

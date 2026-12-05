@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # DropMerge Optuna 対応 仕様書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [DropMerge Optuna 対応 仕様書](../../../memo/done/0016_dropmerge_optuna_10rfd.md) blob:f87e221e5f914674fc2c36ac6fdd47078ec7ed64

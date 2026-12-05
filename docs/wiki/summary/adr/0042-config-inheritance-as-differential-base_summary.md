@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 設定継承は最終値の差分合成とし、個別指定をベースより優先する
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0042](../../../adr/0042-config-inheritance-as-differential-base.md) blob:7553ef3fb6c0d5cf038af06cc76e8f212424dc32

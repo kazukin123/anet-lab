@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # SDPA / FlashAttention 化（`CustomTransformerEncoderLayer` の self-attention 経路差し替え）仕様書
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [SDPA / FlashAttention 化（`CustomTransformerEncoderLayer` の self-attention 経路差し替え）仕様書](../../../memo/done/0012_sdpa_attention_10rfd.md) blob:e0e370089fe4ceef26bec9156d471fa2354c8d99

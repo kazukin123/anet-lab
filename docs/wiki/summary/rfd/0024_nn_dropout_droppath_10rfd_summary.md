@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # NN モジュール dropout / DropPath サポート
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [NN モジュール dropout / DropPath サポート](../../../memo/done/0024_nn_dropout_droppath_10rfd.md) blob:1b78cb275875f590217a4593a523ea8f9f610422

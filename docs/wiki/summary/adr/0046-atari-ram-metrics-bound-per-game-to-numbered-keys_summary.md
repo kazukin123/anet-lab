@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # AtariEnv のゲーム固有 RAM メトリクスは番号付き汎用キーで参照し、意味はゲーム別の RAM 定義が持つ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0046](../../../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md) blob:ba45ce06980a972bb8cc4b2810050f647a5b3804

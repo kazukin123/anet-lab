@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # 分位tail探索診断メトリクス
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [分位tail探索診断メトリクス](../../../memo/done/0048_quantile_tail_metrics_10rfd.md) blob:5ffb555ebd1156e022e58e600545d9891315c930

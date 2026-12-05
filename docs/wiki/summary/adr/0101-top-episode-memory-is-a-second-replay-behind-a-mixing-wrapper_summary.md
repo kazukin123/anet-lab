@@ -11,6 +11,8 @@ updated: 2026-12-02
 ---
 # 上位エピソード記憶と Replay の混合
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0101](../../../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md) blob:437e2466d152d9e25f96098a8aa8f157af232ff5

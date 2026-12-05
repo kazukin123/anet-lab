@@ -13,6 +13,8 @@ updated: 2026-11-28
 ---
 # TempoRL の著者実装との比較と評価条件
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0103　TempoRL の著者実装との比較と評価条件](../../../memo/done/0103_temporl_reference_alignment_10rfd.md) blob:cf3d9bca2a2d5bfdfe87523d1ba52817b2cdc073

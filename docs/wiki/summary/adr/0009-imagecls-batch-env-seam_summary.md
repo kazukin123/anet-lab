@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # ImageCls batch-native env の seam：EnvRepository を single/batch variant 化＋Factory/Builder 再レイヤ
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0009](../../../adr/0009-imagecls-batch-env-seam.md) blob:0904d60522ccaa97e780f1c1399ccaf83c04f069

@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # fan_in に基づく一様分布の重み初期化
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0193　fan_in に基づく一様分布の重み初期化](../../../memo/0193_variance_scaling_weight_init_10rfd.md) blob:2771046412b10fd0808317d927c369a25d42c4e0

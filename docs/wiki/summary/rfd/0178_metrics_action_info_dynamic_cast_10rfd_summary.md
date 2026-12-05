@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # メトリクスから action_info の値を読む境界
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0178　メトリクスから action_info の値を読む境界](../../../memo/done/0178_metrics_action_info_dynamic_cast_10rfd.md) blob:3832c554585b6c790327e1a1f2437d6c69b83963

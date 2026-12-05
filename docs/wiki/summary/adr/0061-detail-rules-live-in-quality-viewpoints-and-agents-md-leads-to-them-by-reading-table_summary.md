@@ -9,6 +9,8 @@ updated: 2026-11-28
 ---
 # 作業の種類でだけ要る規約の細則は品質確認観点を正本にし、AGENTS.md からは「作業ごとに読むもの」の表で導く
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0061](../../../adr/0061-detail-rules-live-in-quality-viewpoints-and-agents-md-leads-to-them-by-reading-table.md) blob:88ec703ded616a5d4d5c4da2355af5ff6ca1a7f2

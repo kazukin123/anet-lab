@@ -12,6 +12,8 @@ updated: 2026-11-28
 ---
 # アプリケーションとツール
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:3f8a20c092465c4096f60fd59b545fe3e8e69444

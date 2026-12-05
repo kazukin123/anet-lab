@@ -15,6 +15,8 @@ updated: 2026-12-02
 ---
 # ANET フレームワーク全体概要
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#設計文書)
+
 ## 元の材料
 
 [ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:a4a32d9002fa43c5fce284ac644110e39a0b4f52

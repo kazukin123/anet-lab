@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # LLMを活用したRL：47論文の読み方と研究上の問い
 
+[anet-lab](../../../../../README.md) › [wiki の目録](../../../index.md) › [サマリの一覧](../../README.md#サーベイ)
+
 ## 元の材料
 
 [LLMを活用したRL：47論文の読み方と研究上の問い](../../../../../reports/survey/llm_rl_reading_guide_2026-11-07.md) blob:bec083bbbe03f95b3a76134748d22117194a409a

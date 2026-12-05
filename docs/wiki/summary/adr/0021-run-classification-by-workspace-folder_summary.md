@@ -11,6 +11,8 @@ updated: 2026-11-28
 ---
 # Run 分類は物理 workspace フォルダで行い、workspace を自己完結の箱とする
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#adr)
+
 ## 元の材料
 
 [ADR 0021](../../../adr/0021-run-classification-by-workspace-folder.md) blob:82b725fd4f1029d318710743d8e4745ce60044f9

@@ -14,6 +14,8 @@ updated: 2026-11-28
 ---
 # PPO 系と方策ベースの学習の共通部品
 
+[anet-lab](../../../../README.md) › [wiki の目録](../../index.md) › [サマリの一覧](../README.md#rfd)
+
 ## 元の材料
 
 [RFD0209　PPO 系（方策ベースの Agent の系統）と、方策ベースの学習に要る core の共通部品](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md) blob:b9be7ca2cdd7d7ede1a4b468dd0e9079ced627f0
