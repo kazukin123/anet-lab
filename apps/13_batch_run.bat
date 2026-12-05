@@ -132,9 +132,10 @@ SET "RNDRL=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsi
 SET "TGRW=DefaultDQNAgent.intrinsic.beta=0.00005 DefaultDQNAgent.intrinsic.rnd.statistics.mode=variance_feedback DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=false"
 SET "TGLN=DefaultDQNAgent.intrinsic.observation=state DefaultDQNAgent.intrinsic.learn.intake.ratio=1 DefaultDQNAgent.intrinsic.learn.intake.batch_size=1 DefaultDQNAgent.intrinsic.rnd.adam_eps=1e-5"
 
-SET "QUEUE=mz_r1kl"
+SET "QUEUE=ll_sail"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="mz_r1kl" goto :mz_r1kl_stages
+if /I "%QUEUE%"=="ll_sail" goto :ll_sail_stages
 
 call :use_ws AtariSub-01 Atari.txt
 
@@ -293,6 +294,231 @@ if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGR
 echo === 108. montezuma_revenge 50m seed 1 in AtariRnd-02: same as 107 plus the margin loss on the top episode rows ===
 call :find_done 108_mz_r1kl_lbmg_s1
 if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %ELIFE% %TOPM% %TDN% %LBON% %MGON% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_108_mz_r1kl_lbmg_s1"
+if "%FAILED_RUNS%"=="0" goto :all_succeeded
+echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
+goto :beep_forever
+
+:ll_sail_stages
+call :use_ws LunarLander-01 LunarLander.txt
+SET "LLAPP=app.$=app.batchrun>P1"
+SET "LL2M=app.batchrun.exp_exit_step=2000000"
+SET "LSX=run.$=run.@skip>run.@sil"
+SET "LSXM=run.$=run.@munch>run.@skip>run.@sil"
+SET "LMET=metrics.scalar.$=metrics.scalar.@baseline>metrics.scalar.@iqn_search_p0>M1>metrics.scalar.@skip>metrics.scalar.@top_episode>metrics.scalar.@sail"
+SET "LMETM=metrics.scalar.$=metrics.scalar.@baseline>metrics.scalar.@iqn_search_p0>metrics.scalar.@munchausen>M1>metrics.scalar.@skip>metrics.scalar.@top_episode>metrics.scalar.@sail"
+SET "LNONE=DefaultDQNAgent.learner.top_episode.enabled=false"
+SET "LLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.margin.enabled=false"
+SET "LTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=false DefaultDQNAgent.learner.top_episode.margin.enabled=false"
+SET "LSAIL=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=sail DefaultDQNAgent.learner.top_episode.lower_bound.enabled=false DefaultDQNAgent.learner.top_episode.margin.enabled=false"
+SET "LTDMG=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=false DefaultDQNAgent.learner.top_episode.margin.enabled=true"
+SET "LLBTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.margin.enabled=false"
+SET "LLBMG=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.margin.enabled=true"
+SET "LMG01=DefaultDQNAgent.learner.top_episode.margin.width=0.01"
+SET "LALL=DefaultDQNAgent.learner.sail.enabled=true"
+
+echo === L01. lunarlander 2m seed 1, group D: TempoRL, fixed reward scale 0.015, no top episode memory ===
+call :find_done L01_ll_d_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LNONE% "app.run_name=run_{t}_L01_ll_d_s1"
+
+echo === L02. lunarlander 2m seed 1, group E: TempoRL, fixed reward scale 0.015, memory rows with the lower bound only ===
+call :find_done L02_ll_e_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LLB% "app.run_name=run_{t}_L02_ll_e_s1"
+
+echo === L03. lunarlander 2m seed 1, group G: TempoRL, fixed reward scale 0.015, memory rows with TD ===
+call :find_done L03_ll_g_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LTD% "app.run_name=run_{t}_L03_ll_g_s1"
+
+echo === L04. lunarlander 2m seed 1, group S: TempoRL, fixed reward scale 0.015, memory rows with the SAIL term in TD ===
+call :find_done L04_ll_s_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LSAIL% "app.run_name=run_{t}_L04_ll_s_s1"
+
+echo === L05. lunarlander 2m seed 1, group K: TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.1) ===
+call :find_done L05_ll_k_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LTDMG% "app.run_name=run_{t}_L05_ll_k_s1"
+
+echo === L06. lunarlander 2m seed 1, group W: TempoRL, fixed reward scale 0.015, no memory, the SAIL term on every replay row ===
+call :find_done L06_ll_w_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LNONE% %LALL% "app.run_name=run_{t}_L06_ll_w_s1"
+
+echo === L07. lunarlander 2m seed 1, group B: Munchausen + TempoRL, fixed reward scale 0.015, no top episode memory ===
+call :find_done L07_ll_b_s1
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=1 %LL2M% "%LMETM%" %LNONE% "app.run_name=run_{t}_L07_ll_b_s1"
+
+echo === L08. lunarlander 2m seed 1, group C: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with TD ===
+call :find_done L08_ll_c_s1
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=1 %LL2M% "%LMETM%" %LTD% "app.run_name=run_{t}_L08_ll_c_s1"
+
+echo === L09. lunarlander 2m seed 1, group Em: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the lower bound only ===
+call :find_done L09_ll_em_s1
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=1 %LL2M% "%LMETM%" %LLB% "app.run_name=run_{t}_L09_ll_em_s1"
+
+echo === L10. lunarlander 2m seed 1, group Sm: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the SAIL term in TD ===
+call :find_done L10_ll_sm_s1
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=1 %LL2M% "%LMETM%" %LSAIL% "app.run_name=run_{t}_L10_ll_sm_s1"
+
+echo === L11. lunarlander 2m seed 1, group Km: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.1) ===
+call :find_done L11_ll_km_s1
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=1 %LL2M% "%LMETM%" %LTDMG% "app.run_name=run_{t}_L11_ll_km_s1"
+
+echo === L12. lunarlander 2m seed 1, group Wm: Munchausen + TempoRL, fixed reward scale 0.015, no memory, the SAIL term on every replay row ===
+call :find_done L12_ll_wm_s1
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=1 %LL2M% "%LMETM%" %LNONE% %LALL% "app.run_name=run_{t}_L12_ll_wm_s1"
+
+echo === L13. lunarlander 2m seed 2, group D: TempoRL, fixed reward scale 0.015, no top episode memory ===
+call :find_done L13_ll_d_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LNONE% "app.run_name=run_{t}_L13_ll_d_s2"
+
+echo === L14. lunarlander 2m seed 2, group E: TempoRL, fixed reward scale 0.015, memory rows with the lower bound only ===
+call :find_done L14_ll_e_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LLB% "app.run_name=run_{t}_L14_ll_e_s2"
+
+echo === L15. lunarlander 2m seed 2, group G: TempoRL, fixed reward scale 0.015, memory rows with TD ===
+call :find_done L15_ll_g_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LTD% "app.run_name=run_{t}_L15_ll_g_s2"
+
+echo === L16. lunarlander 2m seed 2, group S: TempoRL, fixed reward scale 0.015, memory rows with the SAIL term in TD ===
+call :find_done L16_ll_s_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LSAIL% "app.run_name=run_{t}_L16_ll_s_s2"
+
+echo === L17. lunarlander 2m seed 2, group K: TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.1) ===
+call :find_done L17_ll_k_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LTDMG% "app.run_name=run_{t}_L17_ll_k_s2"
+
+echo === L18. lunarlander 2m seed 2, group W: TempoRL, fixed reward scale 0.015, no memory, the SAIL term on every replay row ===
+call :find_done L18_ll_w_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LNONE% %LALL% "app.run_name=run_{t}_L18_ll_w_s2"
+
+echo === L19. lunarlander 2m seed 2, group B: Munchausen + TempoRL, fixed reward scale 0.015, no top episode memory ===
+call :find_done L19_ll_b_s2
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=2 %LL2M% "%LMETM%" %LNONE% "app.run_name=run_{t}_L19_ll_b_s2"
+
+echo === L20. lunarlander 2m seed 2, group C: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with TD ===
+call :find_done L20_ll_c_s2
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=2 %LL2M% "%LMETM%" %LTD% "app.run_name=run_{t}_L20_ll_c_s2"
+
+echo === L21. lunarlander 2m seed 2, group Em: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the lower bound only ===
+call :find_done L21_ll_em_s2
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=2 %LL2M% "%LMETM%" %LLB% "app.run_name=run_{t}_L21_ll_em_s2"
+
+echo === L22. lunarlander 2m seed 2, group Sm: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the SAIL term in TD ===
+call :find_done L22_ll_sm_s2
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=2 %LL2M% "%LMETM%" %LSAIL% "app.run_name=run_{t}_L22_ll_sm_s2"
+
+echo === L23. lunarlander 2m seed 2, group Km: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.1) ===
+call :find_done L23_ll_km_s2
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=2 %LL2M% "%LMETM%" %LTDMG% "app.run_name=run_{t}_L23_ll_km_s2"
+
+echo === L24. lunarlander 2m seed 2, group Wm: Munchausen + TempoRL, fixed reward scale 0.015, no memory, the SAIL term on every replay row ===
+call :find_done L24_ll_wm_s2
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=2 %LL2M% "%LMETM%" %LNONE% %LALL% "app.run_name=run_{t}_L24_ll_wm_s2"
+
+echo === L25. lunarlander 2m seed 3, group D: TempoRL, fixed reward scale 0.015, no top episode memory ===
+call :find_done L25_ll_d_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LNONE% "app.run_name=run_{t}_L25_ll_d_s3"
+
+echo === L26. lunarlander 2m seed 3, group E: TempoRL, fixed reward scale 0.015, memory rows with the lower bound only ===
+call :find_done L26_ll_e_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LLB% "app.run_name=run_{t}_L26_ll_e_s3"
+
+echo === L27. lunarlander 2m seed 3, group G: TempoRL, fixed reward scale 0.015, memory rows with TD ===
+call :find_done L27_ll_g_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LTD% "app.run_name=run_{t}_L27_ll_g_s3"
+
+echo === L28. lunarlander 2m seed 3, group S: TempoRL, fixed reward scale 0.015, memory rows with the SAIL term in TD ===
+call :find_done L28_ll_s_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LSAIL% "app.run_name=run_{t}_L28_ll_s_s3"
+
+echo === L29. lunarlander 2m seed 3, group K: TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.1) ===
+call :find_done L29_ll_k_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LTDMG% "app.run_name=run_{t}_L29_ll_k_s3"
+
+echo === L30. lunarlander 2m seed 3, group W: TempoRL, fixed reward scale 0.015, no memory, the SAIL term on every replay row ===
+call :find_done L30_ll_w_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LNONE% %LALL% "app.run_name=run_{t}_L30_ll_w_s3"
+
+echo === L31. lunarlander 2m seed 3, group B: Munchausen + TempoRL, fixed reward scale 0.015, no top episode memory ===
+call :find_done L31_ll_b_s3
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=3 %LL2M% "%LMETM%" %LNONE% "app.run_name=run_{t}_L31_ll_b_s3"
+
+echo === L32. lunarlander 2m seed 3, group C: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with TD ===
+call :find_done L32_ll_c_s3
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=3 %LL2M% "%LMETM%" %LTD% "app.run_name=run_{t}_L32_ll_c_s3"
+
+echo === L33. lunarlander 2m seed 3, group Em: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the lower bound only ===
+call :find_done L33_ll_em_s3
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=3 %LL2M% "%LMETM%" %LLB% "app.run_name=run_{t}_L33_ll_em_s3"
+
+echo === L34. lunarlander 2m seed 3, group Sm: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the SAIL term in TD ===
+call :find_done L34_ll_sm_s3
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=3 %LL2M% "%LMETM%" %LSAIL% "app.run_name=run_{t}_L34_ll_sm_s3"
+
+echo === L35. lunarlander 2m seed 3, group Km: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.1) ===
+call :find_done L35_ll_km_s3
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=3 %LL2M% "%LMETM%" %LTDMG% "app.run_name=run_{t}_L35_ll_km_s3"
+
+echo === L36. lunarlander 2m seed 3, group Wm: Munchausen + TempoRL, fixed reward scale 0.015, no memory, the SAIL term on every replay row ===
+call :find_done L36_ll_wm_s3
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=3 %LL2M% "%LMETM%" %LNONE% %LALL% "app.run_name=run_{t}_L36_ll_wm_s3"
+
+echo === L37. lunarlander 2m seed 1, group F: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD ===
+call :find_done L37_ll_f_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LLBTD% "app.run_name=run_{t}_L37_ll_f_s1"
+
+echo === L38. lunarlander 2m seed 1, group Fm: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD ===
+call :find_done L38_ll_fm_s1
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=1 %LL2M% "%LMETM%" %LLBTD% "app.run_name=run_{t}_L38_ll_fm_s1"
+
+echo === L39. lunarlander 2m seed 1, group WF: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD, the SAIL term on every replay row ===
+call :find_done L39_ll_wf_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LLBTD% %LALL% "app.run_name=run_{t}_L39_ll_wf_s1"
+
+echo === L40. lunarlander 2m seed 1, group EK: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and the margin loss (width 0.1) ===
+call :find_done L40_ll_ek_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LLBMG% "app.run_name=run_{t}_L40_ll_ek_s1"
+
+echo === L41. lunarlander 2m seed 1, group K01: TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.01) ===
+call :find_done L41_ll_k01_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LTDMG% %LMG01% "app.run_name=run_{t}_L41_ll_k01_s1"
+
+echo === L42. lunarlander 2m seed 2, group F: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD ===
+call :find_done L42_ll_f_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LLBTD% "app.run_name=run_{t}_L42_ll_f_s2"
+
+echo === L43. lunarlander 2m seed 2, group Fm: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD ===
+call :find_done L43_ll_fm_s2
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=2 %LL2M% "%LMETM%" %LLBTD% "app.run_name=run_{t}_L43_ll_fm_s2"
+
+echo === L44. lunarlander 2m seed 2, group WF: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD, the SAIL term on every replay row ===
+call :find_done L44_ll_wf_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LLBTD% %LALL% "app.run_name=run_{t}_L44_ll_wf_s2"
+
+echo === L45. lunarlander 2m seed 2, group EK: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and the margin loss (width 0.1) ===
+call :find_done L45_ll_ek_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LLBMG% "app.run_name=run_{t}_L45_ll_ek_s2"
+
+echo === L46. lunarlander 2m seed 2, group K01: TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.01) ===
+call :find_done L46_ll_k01_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LTDMG% %LMG01% "app.run_name=run_{t}_L46_ll_k01_s2"
+
+echo === L47. lunarlander 2m seed 3, group F: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD ===
+call :find_done L47_ll_f_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LLBTD% "app.run_name=run_{t}_L47_ll_f_s3"
+
+echo === L48. lunarlander 2m seed 3, group Fm: Munchausen + TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD ===
+call :find_done L48_ll_fm_s3
+if not defined DONE_DIR call :run_exe "%LSXM%" "%LLAPP%" run.seed=3 %LL2M% "%LMETM%" %LLBTD% "app.run_name=run_{t}_L48_ll_fm_s3"
+
+echo === L49. lunarlander 2m seed 3, group WF: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and TD, the SAIL term on every replay row ===
+call :find_done L49_ll_wf_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LLBTD% %LALL% "app.run_name=run_{t}_L49_ll_wf_s3"
+
+echo === L50. lunarlander 2m seed 3, group EK: TempoRL, fixed reward scale 0.015, memory rows with the lower bound and the margin loss (width 0.1) ===
+call :find_done L50_ll_ek_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LLBMG% "app.run_name=run_{t}_L50_ll_ek_s3"
+
+echo === L51. lunarlander 2m seed 3, group K01: TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.01) ===
+call :find_done L51_ll_k01_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LTDMG% %LMG01% "app.run_name=run_{t}_L51_ll_k01_s3"
 if "%FAILED_RUNS%"=="0" goto :all_succeeded
 echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
 goto :beep_forever
