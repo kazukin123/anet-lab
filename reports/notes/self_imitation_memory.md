@@ -152,3 +152,15 @@
   - 手本は人が遊んだ記録で、Replay に消さずに持ち続ける。学習の前に手本だけで 75 万回更新する（p.4、補足 p.10）。報酬は切らず、sign(r)·log(1+|r|) に変える（p.5）。
   - 自分で集めた上位のエピソードに幅つきの損を掛けた事例は、この論文に無い。
 - 出典: Hester ほか "Deep Q-learning from Demonstrations." AAAI 2018（arXiv 1704.03732）。https://arxiv.org/abs/1704.03732
+
+## 14. Reverb は、抽選された回数が上限に達した項目を消す。年齢で消す設定は見当たらない
+
+- 確かめた日: 2026-12-05
+- 確かめた手段: google-deepmind/reverb の README と `reverb/server.py` の `Table.__init__` の説明を web 取得で読んだ。C++ の実装（`table.cc`）と rate limiter の実装は読んでいない。RFD0218（同じ点なら短いエピソードを残す）のグリルで、記憶の枠に寿命を置く案の事例を確かめるために調べた。
+- 分かったこと:
+  - `Table` は `max_times_sampled`（既定 0）を持つ。項目が抽選された回数がこの値に達すると、その項目を表から消す。1 未満は上限なしを表す。`Table.queue()` と `Table.stack()` はこの値を 1 にして、1 回引いたら消える形を作る（`server.py`）。
+  - 抽選に使う選び方と、満ちたときに取り除く選び方は、どちらも同じ selector の中から選ぶ。Uniform、Prioritized、Fifo、Lifo、MinHeap、MaxHeap がある（README）。優先度の最小のものを取り除く形は MinHeap で作る。
+  - 項目が表に入ってからの時間や step 数で取り除く引数は、README と `server.py` には見当たらなかった。古さで取り除く形は、取り除く選び方に Fifo を選ぶことで作る。
+  - README は `max_times_sampled` を rate limiter の説明の中で述べ、`server.py` は表の引数として述べる。持ち主がどちらかは、C++ の実装を読んでいないので未確認である。
+  - 抽選の回数の上限と、同じ優先度の中で短い軌跡を残す規則を組み合わせた例は、ここには無い。
+- 出典: google-deepmind/reverb の README。https://github.com/google-deepmind/reverb ／ `reverb/server.py`。https://github.com/google-deepmind/reverb/blob/master/reverb/server.py

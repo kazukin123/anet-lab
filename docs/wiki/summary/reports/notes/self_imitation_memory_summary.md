@@ -5,13 +5,13 @@ material: "[[reports/notes/self_imitation_memory.md|self_imitation_memory]]"
 material_kind: 作業ノート
 concepts:
   - "[[docs/wiki/concepts/methods/self_imitation.md|自己模倣による価値学習]]"
-updated: 2026-12-02
+updated: 2026-12-05
 ---
 # 作業ノート: 自己模倣の記憶の持ち方の事例
 
 ## 元の材料
 
-[作業ノート: 自己模倣の記憶の持ち方の事例](../../../../../reports/notes/self_imitation_memory.md) blob:5a281c38b4b05b571447be9bf0bf0cca378e06b7
+[作業ノート: 自己模倣の記憶の持ち方の事例](../../../../../reports/notes/self_imitation_memory.md) blob:8b47b9b5d3d7491c4963eb860cf51e5fbfe50794
 
 ## 要点
 
@@ -30,6 +30,7 @@ updated: 2026-12-02
 - SAIL の Montezuma の比較は、RND を Taiga らの設定のまま使い、SAIL-IQN に RND と n-step 3 を足した版が最終 5,180（RND-IQN 161、SAIL-IQN 833）。期間の平均と seed の数は書いていない。
 - SAIL の公式実装（IQN 版）は、足す値を target の網の今の状態の Q から作り、切ってから α を掛け、n-step でまとめた報酬に 1 回だけ足す。
 - DQfD は、手本の遷移にだけ、手本の行動の Q をほかの行動より幅 0.8 以上高くする損を掛ける。自分の上位エピソードに掛けた事例は無い。
+- Reverb の Table は、抽選された回数が上限（`max_times_sampled`）に達した項目を消す。入ってからの時間や step 数で消す引数は、読んだ範囲に見当たらなかった。
 
 ## 内容
 
@@ -84,6 +85,10 @@ IQN 版は、target の網で今の状態を評価した Q から、取った行
 ### 13. DQfD の margin 損失
 
 損は、ほかの行動の Q に幅を足した値と手本の行動の Q の最大から、手本の行動の Q を引いた値で、幅 0.8、重み 1.0。手本の遷移にだけ掛け、TD は両方に掛ける。外すと Montezuma's Revenge と Q-Bert で学習中の報酬が下がった（値は図だけ）。手本は人の記録で、自分の上位エピソードの事例は無い。
+
+### 14. Reverb の、抽選の回数で消す設定
+
+`Table` の `max_times_sampled`（既定 0。1 未満は上限なし）は、項目が抽選された回数がこの値に達すると、その項目を表から消す。`Table.queue()` と `Table.stack()` はこの値を 1 にする。入ってからの時間や step 数で取り除く引数は、README と `server.py` には見当たらず、古さで取り除く形は、取り除く選び方に Fifo を選んで作る。C++ の実装は読んでいない。抽選の回数の上限と、同じ優先度の中で短い軌跡を残す規則を組み合わせた例は無い。
 
 ## 主要な概念
 
