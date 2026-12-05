@@ -389,20 +389,20 @@ void RunnerFrame::SetupMenuBar()
 void RunnerFrame::CreateStatusBar()
 {
     // ステータスバーを作成し、頻繁に変わる表示欄の幅を固定する。
-    wxStatusBar* statusBar = wxFrame::CreateStatusBar(3);
+    wxStatusBar* statusBar = wxFrame::CreateStatusBar(4);
     const int rate_width =
         statusBar->GetTextExtent(FormatStepRates("1,234,567", "1,234,567")).GetWidth() + 16;
     const int elapsed_width = statusBar->GetTextExtent("999:59:59").GetWidth() + 16;
-    const int widths[] = {-1, rate_width, elapsed_width};
-    statusBar->SetStatusWidths(3, widths);
+    const int widths[] = {-1, 0, rate_width, elapsed_width};
+    statusBar->SetStatusWidths(4, widths);
 
     // wxAuiToolBar の hover は wxFrame::DoGiveHelp 経由で help pane を書き換え、tool から
     // 離れるときに hover 直前の文字列へ戻す (auibar.cpp:1519-1528)。この復元が toolbar 操作で
     // 出した pause/resume メッセージを消すため、help pane を無効化して field 0 を操作結果専用にする。
     SetStatusBarPane(-1);
     statusBar->SetStatusText("Ready", 0);
-    statusBar->SetStatusText(FormatStepRates("-", "-"), 1);
-    statusBar->SetStatusText("--:--:--", 2);
+    statusBar->SetStatusText(FormatStepRates("-", "-"), 2);
+    statusBar->SetStatusText("--:--:--", 3);
 }
 
 void RunnerFrame::SetupToolBars()
@@ -639,6 +639,32 @@ void RunnerFrame::DetachTrainStatusObserver()
     train_status_notifier_.reset();
 }
 
+void RunnerFrame::UpdateEvalEpisodeStatus()
+{
+    if (!eval_panel_) return;
+    const auto episode = eval_panel_->IsShowingTrace() ? std::nullopt : eval_panel_->GetLastEpisode();
+    if (episode == displayed_eval_episode_) return;
+    displayed_eval_episode_ = episode;
+
+    auto* bar = GetStatusBar();
+    wxString text;
+    int width = 0;
+    if (episode) {
+        const auto values = wxString::Format("Last Eval: %lld steps  R %+.4g  ",
+            static_cast<long long>(episode->steps), static_cast<double>(episode->episode_return));
+        const wxString reason = episode->truncated ? (episode->done ? "DONE+TRUNC" : "TRUNCATED") : "DONE";
+        text = values + reason;
+        // 終了理由を末尾に置き、長さの差で見出し・数値の位置が動かない幅を取る。
+        const int needed = bar->GetTextExtent(values + "DONE+TRUNC").x + bar->FromDIP(12);
+        width = std::max(bar->GetStatusWidth(1), needed);
+    }
+    if (width != bar->GetStatusWidth(1)) {
+        const int widths[] = {-1, width, bar->GetStatusWidth(2), bar->GetStatusWidth(3)};
+        bar->SetStatusWidths(4, widths);
+    }
+    bar->SetStatusText(text, 1);
+}
+
 void RunnerFrame::UpdateTrainStatus()
 {
     // 最新 snapshot を取り込み、同じ断面から toolbar と status bar を更新する。
@@ -668,11 +694,11 @@ void RunnerFrame::UpdateTrainStatus()
     if (train_step_text_ && train_step_text_->GetValue() != train_step_text) {
         train_step_text_->ChangeValue(train_step_text);
     }
-    if (GetStatusBar()->GetStatusText(1) != rate_text) {
-        SetStatusText(rate_text, 1);
+    if (GetStatusBar()->GetStatusText(2) != rate_text) {
+        SetStatusText(rate_text, 2);
     }
-    if (GetStatusBar()->GetStatusText(2) != elapsed_text) {
-        SetStatusText(elapsed_text, 2);
+    if (GetStatusBar()->GetStatusText(3) != elapsed_text) {
+        SetStatusText(elapsed_text, 3);
     }
 }
 
@@ -1696,6 +1722,7 @@ void RunnerFrame::OnOpenRunFolder(wxCommandEvent& WXUNUSED(event))
 void RunnerFrame::OnUpdateTrainStatus(wxUpdateUIEvent& WXUNUSED(event))
 {
     UpdateTrainStatus();
+    UpdateEvalEpisodeStatus();
     ApplyAlwaysOnTopMode();
     const bool maximized = HasMaximizedPane();
     // floatのpaneをdockへ落とすと、wxはrestoreのイベントを出さずに最大化を解く。

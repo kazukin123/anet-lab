@@ -81,6 +81,7 @@ private:
     void UpdateLogAlertBadge();
 private:
     void UpdateTrainStatus();
+    void UpdateEvalEpisodeStatus();
 private:
     bool TrySaveAgent(const std::filesystem::path& file_path);
     void ShowEvalPaneIfHidden();
@@ -149,6 +150,7 @@ private:
     wxAuiToolBar* panel_toolbar_ = nullptr;
     wxTextCtrl* exp_step_text_ = nullptr;
     wxTextCtrl* train_step_text_ = nullptr;
+    std::optional<EvalEpisodeSummary> displayed_eval_episode_;
 private:
     // toggle bitmap へ反映済みの実行状態 (未反映は nullopt)。再生/一時停止の差し替え判定に使う。
     std::optional<bool> train_toggle_running_;

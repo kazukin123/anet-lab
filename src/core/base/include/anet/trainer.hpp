@@ -138,6 +138,8 @@ namespace anet::rl {
             std::string name = "eval");
     public:
         void Sync(const StepCounts& source_counts);
+        /// 直近の DoStep で、指定 lane の属するエピソードが完了した場合の集計値。
+        std::optional<CompletedEpisodeResult> GetCompletedEpisode(int64_t lane) const;
         void Shutdown() override { }
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;

@@ -1660,7 +1660,8 @@ int main(int argc, char** argv)
             || argument.find("[rfd0170_startup]") != std::string_view::npos
             || argument.find("[rfd0194]") != std::string_view::npos
             || argument.find("[rfd0194_codec]") != std::string_view::npos;
-        starts_runner_app |= argument.find("eval_steps_menu") != std::string_view::npos
+        starts_runner_app |= argument.find("[eval_panel_end]") != std::string_view::npos
+            || argument.find("eval_steps_menu") != std::string_view::npos
             || argument.find("rfd0105_ui_keys") != std::string_view::npos
             || argument.find("[rfd0109_") != std::string_view::npos
             || argument.find("[rfd0110_") != std::string_view::npos

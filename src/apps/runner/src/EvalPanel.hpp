@@ -3,6 +3,7 @@
 #pragma once
 
 #include <chrono>
+#include <optional>
 #include <memory>
 #include <mutex>
 #include <wx/wx.h>
@@ -33,8 +34,18 @@ struct EvalPanelConfig {
 	float fps = 30.0f;
 	int step_per_frame = 3;
 	bool auto_start = true;
+	bool episode_end_border = true;
 	std::string eval_config_tag;
 	EvalPanelModelSyncConfig model_sync;
+};
+
+struct EvalEpisodeSummary {
+    bool operator==(const EvalEpisodeSummary&) const = default;
+
+    bool done;
+    bool truncated;
+    int64_t steps;
+    float episode_return;
 };
 
 class EvalPanel final : public wxPanel, public anet::rl::gui::TraceFollower {
@@ -47,6 +58,8 @@ public:
 public:
 	const EvalPanelConfig& GetConfig() const { return config_; }
 	bool IsPaused() const { return is_pause_; }
+    const std::optional<EvalEpisodeSummary>& GetLastEpisode() const { return last_episode_; }
+    bool IsShowingTrace() const { return showing_trace_; }
 	void SetFps(float fps);
 	int GetStepsPerFrame() const { return current_step_per_frame_; }
 	void SetStepsPerFrame(int steps);
@@ -69,6 +82,9 @@ protected:
 	void OnTimer(wxTimerEvent& event);
 	void OnClose(wxCloseEvent& event);
 private:
+    class EndObserver;
+    void OnEpisodeEnd(const anet::rl::EpisodeEndEvent& event);
+    void PaintEpisodeBorder(wxPaintEvent& event);
     anet::rl::MakeActionOptions GetMakeActionOptions() const;
 private:
 	void SyncBeforeFrame();
@@ -86,6 +102,10 @@ private:
 	std::shared_ptr<anet::rl::gui::View> view_ = nullptr;
 	std::shared_ptr<anet::rl::TrainObserver> observer_ = nullptr;
 	wxWindow* view_window_ = nullptr;
+    std::shared_ptr<anet::rl::EpisodeEndObserver> episode_observer_;
+    std::optional<EvalEpisodeSummary> last_episode_;
+    bool showing_trace_ = false;
+    wxTimer border_timer_;
 	wxTimer update_timer_;
 	int frames_since_model_sync_ = 0;
 	int episodes_since_model_sync_ = 0;
@@ -95,6 +115,6 @@ private:
     int current_step_per_frame_;
     std::function<void()> before_live_action_;
     const std::function<anet::rl::MakeActionOptions()> make_action_options_;
-    wxStaticText* no_data_label_ = nullptr;
+    wxPanel* no_data_panel_ = nullptr;
     std::string resumed_status_;    // 最後にstatus barへ出したresumedの文。pause中は空
 };

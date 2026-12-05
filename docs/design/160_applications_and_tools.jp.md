@@ -90,6 +90,14 @@ Metrics Viewerの内部仕様（cache schema、設定一覧、HTTP API、依存�
 
 離散の強制行動は、EvalPanelが初期化時に保持したActionSpecで有効範囲を確認する。範囲外なら指定値と有効範囲をstatus field 0へ英語で表示し、Runログには出さない。Live復帰・model同期より前に戻るため、環境、step数、Trace選択は変わらない。EvalRunnerも両コンストラクタで対象環境のActionSpecを保持し、直接渡された範囲外の強制行動はReset・Actor実行・Stepより前にfail-fastする。判定時にEnvSpecを再取得しない。
 
+#### EvalPanel の終端表示
+
+EvalPanel は lane 0 のエピソードが終わると、View の外側の余白に約 0.5 秒間、3 DIP の枠を表示する。Done は暗い背景では明るい水色、明るい背景では濃い青、Truncated と両フラグ成立は琥珀色を使う。`app.eval_panel.episode_end_border = false` で枠を無効にできる（既定は有効）。
+
+Runner のステータスバーに直近 1 件の結果を `Last Eval: 184 steps  R +92.5  DONE` のように表示する。`Last Eval:` に続けて長さ、合計報酬、終了理由（`DONE`、`TRUNCATED`、`DONE+TRUNC`）の順に左詰めで並べる。文字色とフォントは隣の速度欄と同じステータスバー標準のものを使う。終了理由の長さの差は行末の余白で吸収する。長さと報酬には終端ステップを含む。複数 lane が共有するエピソードでは Runner が集計したグループ全体の報酬を表示する。
+
+初回終端以降、Live の自動再生中も一時停止中も最新結果を表示する。Trace の過去ステップ表示中は結果欄を隠し、Live に戻ると最新結果を再表示する。Trace に画像がないステップでは View と同じ位置・大きさに `no data for this step` を表示する。Eval と Train の View は上下左右とも同じ余白を使う。
+
 ### 3.2 Metrics Viewer
 
 | 領域 | 主なファイル |
@@ -432,6 +440,8 @@ sequenceDiagram
 - PyYAML 6.0.3をreports/tools/requirements.txtで明示する。repoの.venvへ導入して使う。
 
 ## 8. テストと変更時の確認事項
+
+- [LunarLander の GUI テスト](../../src/apps/runner/src/RunnerFrame_test.cpp)を `[eval_panel_end]` で単独実行する。自動再生・一時停止中の最新結果、狭い幅での Trace 往復、暗い背景・明るい背景の枠、消灯と購読解除を確認する。`ANET_TEST_EPISODE_BORDER_OFF=1` の別プロセスでは枠を無効にして同じ操作を検証する。[完了集計のテスト](../../src/core/base/src/episode_end_test.cpp)は同じタグで lane ごとと共有エピソードの報酬を確認する。
 
 - [RFD0122検証資材](../../src/core/base/testdata/rfd0122/README.md): windowを作らないQ-Values加工の単体テスト、Panelのキー転送の特性テスト、coreの9箇所の破壊検査と4環境の全scalar比較。GUIの表示・フォーカス・実キーの動作は人が確認する。
 

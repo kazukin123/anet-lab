@@ -215,6 +215,18 @@ EvalRunner::EvalRunner(
     session_env_ = std::move(env);
 }
 
+std::optional<CompletedEpisodeResult> EvalRunner::GetCompletedEpisode(int64_t lane) const
+{
+    const auto spec = env_->GetBatchSpec();
+    ANET_CHECK_MSG(lane >= 0 && lane < spec.num_envs, "Invalid episode lane=" << lane << " expected=[0," << spec.num_envs << ").");
+    // 共有エピソードでは、どの lane も同じ完了結果を参照する。
+    const auto group = spec.GroupOfLane(lane);
+    for (const auto& episode : last_completed_episodes_) {
+        if (episode.group_index == group) return episode;
+    }
+    return std::nullopt;
+}
+
 std::optional<float> EvalRunner::GetScalar(const std::string& key, int64_t index) const
 {
     // 強制の有無はlane単位の遷移の事実で、集約値は持たない。

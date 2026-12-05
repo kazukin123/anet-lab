@@ -1429,6 +1429,143 @@ void CheckPausedViewResize(MainPaneFixture& ui)
 
 } // namespace
 
+TEST_CASE("LunarLander episode ends use the frame status bar without moving the View", "[.][eval_panel_end]")
+{
+    MainPaneFixture ui;
+    const bool border = std::getenv("ANET_TEST_EPISODE_BORDER_OFF") == nullptr;
+    ui.Start(std::string("env.class_id = LunarLanderEnv\nrun.eval.[panel].env.limit_step = 2\n")
+        + (border ? "" : "app.eval_panel.episode_end_border = false\n"));
+    auto* eval = dynamic_cast<EvalPanel*>(ui.Eval().window);
+    REQUIRE(eval);
+    auto* view = eval->GetSizer()->GetItem(size_t{0})->GetWindow();
+    auto* placeholder = eval->GetSizer()->GetItem(size_t{1})->GetWindow();
+    auto runner = wxGetApp().GetRunManager().GetEvalRunner("EvalPanel");
+    auto* bar = ui.frame->GetStatusBar();
+    CHECK(ui.MenuId("Eval Episode Summary") == wxNOT_FOUND);
+    const auto summary = [&]() {
+        ui.frame->UpdateWindowUI();
+        return bar->GetStatusText(1);
+    };
+    const auto capture = [&](const char* file) {
+        eval->Refresh();
+        eval->Update();
+        ui.frame->Update();
+        const wxRect rect(ui.frame->ClientToScreen({0, 0}), bar->GetScreenRect().GetBottomRight());
+        const auto offset = rect.GetPosition() - ui.frame->GetScreenPosition();
+        wxBitmap bitmap(rect.width, rect.height, 24);
+        wxMemoryDC output(bitmap);
+        // ウィンドウ自身の DC は、画面の DPI 仮想化や他ウィンドウの位置に依存しない。
+        wxWindowDC source(ui.frame);
+        output.Blit(0, 0, rect.width, rect.height, &source, offset.x, offset.y);
+        output.SelectObject(wxNullBitmap);
+        const auto image = bitmap.ConvertToImage();
+        REQUIRE(image.SaveFile((ui.output / file).wstring(), wxBITMAP_TYPE_PNG));
+        const auto region = view->GetRect();
+        const auto point = eval->ClientToScreen({region.x - 2, region.y + region.height / 2}) - rect.GetPosition();
+        return wxColour(image.GetRed(point.x, point.y), image.GetGreen(point.x, point.y), image.GetBlue(point.x, point.y));
+    };
+    INFO("captures: " << ui.output.string());
+    ui.frame->SetClientSize(1060, 640);
+    ui.frame->Centre();
+    ui.frame->Raise();
+    ui.Settle();
+    const auto natural_view = view->GetRect();
+    CHECK(summary().empty());
+    eval->DoStep();
+    CHECK(summary().empty());
+    eval->DoStep(0);
+    REQUIRE(summary().StartsWith("Last Eval: 2 steps  R "));
+    CHECK(summary().EndsWith("  TRUNCATED"));
+    CHECK(bar->GetStatusText(0).StartsWith("Forced action:"));
+    CHECK(view->GetRect() == natural_view);
+    wxRect field_rect;
+    REQUIRE(bar->GetFieldRect(1, field_rect));
+    CHECK(bar->GetTextExtent(summary()).x <= field_rect.width);
+    const bool dark = eval->GetBackgroundColour().GetLuminance() < 0.5;
+    const wxColour amber = dark ? wxColour(255, 191, 80) : wxColour(196, 125, 12);
+    CHECK((capture("episode-status.png") == amber) == border);
+
+    const auto paused_summary = summary();
+    eval->TogglePause();
+    CHECK(summary() == paused_summary);
+
+    const auto frame_start = runner->GetCounts().train_step;
+    eval->SetStepsPerFrame(4);
+    eval->SetFps(10);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (runner->GetCounts().train_step == frame_start && std::chrono::steady_clock::now() < deadline) {
+        ui.Pump();
+        wxMilliSleep(2);
+    }
+    REQUIRE(runner->GetCounts().train_step == frame_start + 4);
+    eval->SetFps(0);
+    const auto episode = runner->GetCompletedEpisode(0);
+    REQUIRE(episode.has_value());
+    const auto auto_summary = summary();
+    CHECK(auto_summary == wxString::Format("Last Eval: 2 steps  R %+.4g  TRUNCATED", static_cast<double>(episode->episode_return)));
+    eval->TogglePause();
+    CHECK(summary() == auto_summary);
+
+    for (int width : {480, 200}) {
+        eval->SetSize(width, 260);
+        eval->Layout();
+        const auto rect = view->GetRect();
+        const auto live = summary();
+        eval->ShowTraceSnapshot(nullptr);
+        CHECK(summary().empty());
+        CHECK_FALSE(view->IsShown());
+        CHECK(placeholder->IsShown());
+        CHECK(placeholder->GetRect() == rect);
+        const auto text_rect = placeholder->GetChildren().front()->GetRect();
+        CHECK(std::abs(text_rect.y + text_rect.height / 2 - rect.height / 2) <= 2);
+        capture(width == 200 ? "episode-trace-narrow.png" : "episode-trace.png");
+        eval->ReturnToLive();
+        CHECK(summary() == live);
+        CHECK_FALSE(placeholder->IsShown());
+        CHECK(view->GetRect() == rect);
+        CHECK(capture("episode-live.png") != amber);
+    }
+
+    const auto notify = [&](int lane, bool done, bool truncated) {
+        using namespace anet::rl;
+        BatchState state{anet::TensorDict{}, torch::tensor({done}), torch::tensor({truncated}), torch::zeros({1}, torch::kBool)};
+        auto result = std::make_shared<PlainBatchStepResult>(torch::zeros({1}), state, state, 1, 1, std::vector<AuxData>(1));
+        runner->GetNotifier()->Notify(EpisodeEndEvent{runner, runner->GetCounts(), runner->GetAgent(),
+            runner->GetBatchEnv(), lane, result});
+    };
+    const auto before = summary();
+    notify(1, true, false);
+    CHECK(summary() == before);
+    // 対象のパネル背景を切り替え、両テーマの発色を実際に描いた画素で照合する。
+    ui.Toggle("Train View", true);
+    const auto train_view = ui.TrainView().GetSizer()->GetItem(size_t{0})->GetWindow()->GetRect();
+    REQUIRE(train_view.y == view->GetRect().y);
+    REQUIRE(ui.TrainView().GetClientSize().y - train_view.GetBottom() ==
+        eval->GetClientSize().y - view->GetRect().GetBottom());
+    eval->SetBackgroundColour(wxColour(35, 35, 35));
+    notify(0, true, false);
+    CHECK(summary().EndsWith("  DONE"));
+    wxRect done_rect;
+    REQUIRE(bar->GetFieldRect(1, done_rect));
+    CHECK((capture("episode-dark-done.png") == wxColour(120, 207, 255)) == border);
+    eval->SetBackgroundColour(*wxWHITE);
+    notify(0, true, false);
+    CHECK((capture("episode-light-done.png") == wxColour(36, 108, 190)) == border);
+    notify(0, true, true);
+    REQUIRE(summary().EndsWith("  DONE+TRUNC"));
+    REQUIRE(bar->GetFieldRect(1, field_rect));
+    CHECK(field_rect == done_rect);
+    CHECK(bar->GetTextExtent(summary()).x <= field_rect.width);
+    CHECK((capture("episode-both.png") == wxColour(196, 125, 12)) == border);
+    wxMilliSleep(550);
+    ui.Pump();
+    CHECK(capture("episode-expired.png") != wxColour(196, 125, 12));
+    const auto last = summary();
+    eval->DoClose();
+    notify(0, true, false);
+    CHECK(summary() == last);
+}
+
 TEST_CASE("Paused LunarLander View repaints cleanly after resizing", "[.][rfd0110_main_pane][rfd0110_resize_paint]")
 {
     MainPaneFixture ui;

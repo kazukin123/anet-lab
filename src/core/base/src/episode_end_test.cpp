@@ -594,6 +594,28 @@ TEST_CASE("EvalRunner emits the completed step with the caller's counts", "[epis
     }
 }
 
+TEST_CASE("EvalRunner reads completed returns for the requested lane and shared group", "[episode_end][eval_panel_end]")
+{
+    const bool shared = GENERATE(false, true);
+    auto env = std::make_shared<SessionRunnerEnv>(shared);
+    auto agent = std::make_shared<TestAgent>();
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, std::make_shared<rl::Notifier>(),
+        rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+            .device = agent->GetDevice(), .seed = 123, .actor_key = "eval"});
+
+    // 各 lane の既知の報酬を独立に、共有時は 1 群の和として読む。
+    CHECK_FALSE(runner->GetCompletedEpisode(0).has_value());
+    runner->DoStep();
+    runner->DoStep();
+    const auto first = runner->GetCompletedEpisode(0);
+    const auto second = runner->GetCompletedEpisode(1);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(first->episode_steps == 1);
+    CHECK(first->episode_return == (shared ? 7.0f : 3.0f));
+    CHECK(second->episode_return == (shared ? 7.0f : 4.0f));
+}
+
 constexpr const char* kScheduleActorKey = "eval";
 constexpr const char* kScheduleRunnerName = "eval1";
 constexpr anet::seed_t kScheduleSeed = 123;

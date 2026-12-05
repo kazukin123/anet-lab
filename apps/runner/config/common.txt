@@ -125,6 +125,7 @@ app.log_flush_interval_ms ?= 500  # 0で定期flushを無効化。
 app.train_auto_start ?= true
 
 app.eval_panel.auto_start ?= false
+app.eval_panel.episode_end_border ?= true
 
 #app.eval_panel.model_sync.mode ?= frame
 app.eval_panel.model_sync.mode ?= time
