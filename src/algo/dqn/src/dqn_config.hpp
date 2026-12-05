@@ -297,6 +297,9 @@ namespace anet::rl::dqn {
             static constexpr char kTopEpisodeSail[] = "sail";
             static constexpr char kTopEpisodeExclude[] = "exclude";
             static constexpr char kTopEpisodeTerminal[] = "terminal";
+            static constexpr char kTopEpisodeNewer[] = "newer";
+            static constexpr char kTopEpisodeShorter[] = "shorter";
+            static constexpr char kTopEpisodeFreshShorter[] = "fresh_shorter";
             static constexpr char kSailAdvantageOnly[] = "advantage_only";
             static constexpr char kSailZero[] = "zero";
 
@@ -364,6 +367,12 @@ namespace anet::rl::dqn {
                 int episodes = 16;
                 int max_episode_length = 4096;
                 std::string truncation_mode = kTopEpisodeExclude;
+                struct {
+                    std::string mode = kTopEpisodeNewer;
+                    struct {
+                        int64_t lifetime_steps = 8'000'000;
+                    } fresh_shorter;
+                } tie;
                 ProfiledValueConfig<int> batch_size{.value = 32, .min_value = 0};
                 struct {
                     bool enabled = false;

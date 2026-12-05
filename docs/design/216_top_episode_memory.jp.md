@@ -4,7 +4,17 @@
 
 ## 1. 何を保存するか
 
-`EpisodeCapturingReplayBuffer` は `Push` を通常の Replay に渡し、lane ごとに学習用の外的報酬を足していく。学習上の終端では、Replay にまだ残る末尾のうち `max_episode_length` までを対象とし、その範囲の割引なしの和で `TopEpisodeMemory` が採用を決める。打ち切りは `exclude` なら除く。和が正で、空きがあるか満杯時の最小値以上なら、ここで初めて末尾の遷移を取り出し、別の Replay に写す。入れ替えるのは最小の経験で、同点なら古いものを外す。コピーの先頭でフレームスタック用の履歴が欠けた遷移は抽選から外す。
+`EpisodeCapturingReplayBuffer` は `Push` を通常の Replay に渡し、lane ごとに学習用の外的報酬を足す。写せる長さは `max_episode_length` と通常の Replay の lane の容量の小さいほうである。打ち切りでは、リセット直前の観測が 1 枠使うため、lane の容量から 1 を引いて上限を求める。`exclude` では打ち切りを採否に掛けない。
+
+`TopEpisodeMemory` は写せる末尾の割引なしの報酬の和で順位を付ける。全モードで、和を 10 進の有効数字 6 桁に丸めて比較する。末尾の和が正なら、空きがある場合はそのまま採用する。満杯時は候補と既存の枠を一緒に順位付けし、最下位が既存の枠なら入れ替える。
+
+- `tie.mode = newer` は同点なら古い枠を外す。
+- `tie.mode = shorter` は同点ならエピソード全体が短いほうを残す。長さも等しければ、新しいほうを残す。
+- `tie.mode = fresh_shorter` は同じ和の中で、期限内を期限切れより上に置く。期限内どうしは `shorter` と同じ順で比べ、期限切れどうしでは最も古い枠を外す。切れた枠も候補に押し出されるまで記憶に残り、引き続き抽選に使える。
+
+長さは lane ごとに前の区切りの次から今回の終端または打ち切りまでに受けた遷移の数。寿命は採用時から次に採否を判定する時点までの exp step の差で測り、設定の値に達したら期限切れになる。Replay 本体へ積む遷移数は `Push` ごとに lane の数だけ増える。同じ `Push` で終わった候補は同じ時刻を持ち、lane 番号の小さいものから判定する。採用順で新しさを決める。
+
+採用したときにだけ末尾の遷移を取り出し、別の Replay に写す。コピーの先頭でフレームスタック用の履歴が欠けた遷移は抽選から外す。[RFD0218](../memo/0218_top_episode_shorter_on_tie_10rfd.md)
 
 候補を選ぶ値と学習の目標は別々に計算する。遅い時刻に報酬を得たエピソードも順位に入る一方、各遷移の目標には、その行動のあとに得た報酬が、遠いほど小さく効く。
 
@@ -52,6 +62,8 @@ TBO が有効なら G を変換し、モデルが出した変換後の Q と比�
 | `episodes` | `16` | 保持するエピソード数の上限 |
 | `max_episode_length` | `4096` | 1本からコピーする末尾の長さの上限 |
 | `truncation_mode` | `exclude` | `exclude`：打ち切りで終わったエピソードを上位の採用候補から外す。<br>`terminal`：打ち切りで終わったエピソードも候補に含める。採用時の割引収益 G は打ち切りまでの報酬で計算する。 |
+| `tie.mode` | `newer` | 同じ点の扱い。第 1 章の `newer`、`shorter`、`fresh_shorter` から選ぶ。 |
+| `tie.fresh_shorter.lifetime_steps` | `8000000` | `fresh_shorter` で使う枠の寿命。1 以上の 64 bit 整数。選んだモードや記憶の有効・無効によらず検査する。 |
 | `batch_size` | `32` | 1回の更新で上位から引く遷移数 |
 | `td.mode` | `plain` | `none`：上位から引いた遷移には TD 損失を掛けない。記憶を有効にするには `lower_bound.enabled` と `margin.enabled` の少なくとも一方を `true` にする。<br>`plain`：上位の遷移にも通常の外的 TD 目標を使う。<br>`sail`：上位の遷移の n-step 収益に、第2章の SAIL 項を1回加えて外的 TD 目標を作る。 |
 | `td.sail.alpha` | `0.9` | クリップ後に掛ける係数（予定可） |
@@ -73,17 +85,27 @@ TBO が有効なら G を変換し、モデルが出した変換後の Q と比�
 
 `episodic_life=true` なら、ゲームが続くライフ終了にも番号付きの行を出す。ゲームも終了した場合はゲーム終了行で1回だけ記録する。`false` ではゲーム終了と打ち切りを記録する。抽選した個々の遷移や勾配を追う Trace は追加しない。
 
-`metrics.scalar.@top_episode` で学習更新ごとに取得する。記憶行が無い更新と該当の損失が無効な更新では、その指標と EMA の行が出ない。下限が有効な更新の `03_lb_active` が 0 なら、記憶から引いた全行で下限の勾配が 0 だったことを表す。状態の指標11〜16は記憶が有効なときに取得する。
+採用・入れ替え行は `suffix_reward_sum` の後ろに全体の `episode_length` を出す。入れ替え行では外れた枠の情報が続き、`replaced_episode_count` の後ろに `replaced_episode_length` と `replaced_expired`（期限切れなら 1、ほかは 0）が並ぶ。採否に掛けたエピソードが写せる長さを超え、全体か末尾の和が正なら、最初の 1 本について WARN が出る。WARN は Run ごとに 1 回で、lane、エピソード番号、全体と写せる長さ、コピーの 2 つの上限を示す。DQN でコピーの上限による順位低下を調べるときは、上記の `38_agent_top_episode/16_rank_lost` を参照する。
+
+`metrics.scalar.@top_episode` で学習更新ごとに取得する。記憶行が無い更新と該当の損失が無効な更新では、その指標と EMA の行が出ない。下限が有効な更新の `03_lb_active` が 0 なら、記憶から引いた全行で下限の勾配が 0 だったことを表す。状態の指標は記憶が有効なときに取得する。`13_return_min` と `14_return_max` は丸める前の和を出し、`16_rank_lost` は丸めた和で順位低下を数える。
 
 | 生値 / EMA（38_agent_top_episode） | 計算と条件 |
 |---|---|
 | `05_sail_bonus` / `06_sail_bonus_ema` | SAIL項の記憶行平均。SAIL 有効時 |
 | `07_sail_active` / `08_sail_active_ema` | G が target の最大外的 Q を上回る割合。SAIL 有効時 |
 | `09_act_match` / `10_act_match_ema` | 記憶の行動がほかの全行動を上回る割合。記憶有効時 |
+| `17_length_min` | 保持するエピソード全体の長さの最小。記憶が空のあいだは出ない |
+| `18_length_mean` | 同じく平均。記憶が空のあいだは出ない |
+| `19_length_max` | 同じく最大。記憶が空のあいだは出ない |
+| `20_length_lost` | 最小の和と同点だが長さで入らなかった累積数。`newer` では 0 |
 | `21_mg_loss` / `22_mg_loss_ema` | 重みを掛ける前の記憶行の margin 損失平均。margin 有効時 |
 | `23_mg_active` / `24_mg_active_ema` | margin 損失が正の記憶行の割合。margin 有効時 |
+| `25_expired_replaced` | 期限が切れていた枠の入れ替えの累積数。`fresh_shorter` 以外では 0 |
+| `26_expired_count` | 直近の採否を済ませた時点で残っている期限切れの枠の数。不採用の場合も数え直す。`fresh_shorter` 以外では 0 |
 
 ## 5. 実装と検証の記録
+
+[RFD0218 の受入検証](../../src/core/base/testdata/rfd0218/README.md) で、Montezuma の試運転とログの照合を再実行できる。
 
 通常の Replay だけで学ぶときは既定の `DefaultDQNAgent.learner.top_episode.enabled = false` を使う。短い Breakout Run では次を指定した。学習中の報酬のスケールと外的 γ を固定し、上位2本の末尾256 stepまでを保存する。
 

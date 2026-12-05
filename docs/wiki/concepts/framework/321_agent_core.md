@@ -361,6 +361,7 @@ updated: 2026-12-02
 - [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) — RFD0212: DQN の Actor・Learner・Replay・RND の、挙動を変えない整理（UQE の問い合わせと探索、行動側の診断の読み出し、Actor の設定の分け方、RND の方式の分岐、合わせた Q、分解の目標値、窓の規則と PER の鍵）
 - [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md) — 上位エピソード記憶を、行動の差を作る形（SAIL の形と margin 損失）でも学べるようにする RFD
 - [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md) — SAIL項を Replay の全行に掛ける（各遷移の割引収益と、負の部分を含む形） RFD
+- [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) — 上位エピソード記憶で、同じ点なら短いエピソードを残す RFD
 
 ## 課題
 

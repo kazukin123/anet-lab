@@ -51,11 +51,16 @@ namespace {
     // 上位エピソードの記憶
     // ======================================================
 
-    enum class TopEpisodeScalar { Count, Transitions, ReturnMin, ReturnMax, Replaced, RankLost };
+    enum class TopEpisodeScalar {
+        Count, Transitions, ReturnMin, ReturnMax, Replaced, RankLost,
+        LengthMin, LengthMean, LengthMax, LengthLost, ExpiredReplaced, ExpiredCount
+    };
 }
-constexpr std::array<const char*, 6> kTopEpisodeStorageKeys{
+constexpr std::array<const char*, 12> kTopEpisodeStorageKeys{
     "top_episode_count", "top_episode_transitions", "top_episode_return_min",
-    "top_episode_return_max", "top_episode_replaced", "top_episode_rank_lost"
+    "top_episode_return_max", "top_episode_replaced", "top_episode_rank_lost",
+    "top_episode_length_min", "top_episode_length_mean", "top_episode_length_max",
+    "top_episode_length_lost", "top_episode_expired_replaced", "top_episode_expired_count"
 };
 
 namespace {
@@ -351,6 +356,12 @@ std::optional<float> Learner::GetScalar(const std::string& key, int64_t index) c
         case TopEpisodeScalar::ReturnMax: return static_cast<float>(stats.max_return);
         case TopEpisodeScalar::Replaced: return static_cast<float>(stats.replaced);
         case TopEpisodeScalar::RankLost: return static_cast<float>(stats.rank_lost);
+        case TopEpisodeScalar::LengthMin: return static_cast<float>(stats.min_length);
+        case TopEpisodeScalar::LengthMean: return static_cast<float>(stats.mean_length);
+        case TopEpisodeScalar::LengthMax: return static_cast<float>(stats.max_length);
+        case TopEpisodeScalar::LengthLost: return static_cast<float>(stats.length_lost);
+        case TopEpisodeScalar::ExpiredReplaced: return static_cast<float>(stats.expired_replaced);
+        case TopEpisodeScalar::ExpiredCount: return static_cast<float>(stats.expired_count);
         }
     }
     if (key == kPerBetaMetricKey) return current_per_beta_;
@@ -1145,12 +1156,22 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
             line << "Top episode " << (admission.replaced ? "replaced" : "admitted")
                 << ": source_lane=" << admission.entry.source_lane << " episode_count=" << admission.entry.episode_count
                 << " slot=" << admission.slot << " episode_reward_sum=" << admission.entry.episode_reward_sum
-                << " suffix_reward_sum=" << admission.entry.suffix_reward_sum;
-            if (admission.replaced) line << " replaced_source_lane=" << admission.replaced->source_lane
-                << " replaced_episode_count=" << admission.replaced->episode_count;
+                << " suffix_reward_sum=" << admission.entry.suffix_reward_sum
+                << " episode_length=" << admission.entry.episode_length;
+            if (admission.replaced) {
+                line << " replaced_source_lane=" << admission.replaced->source_lane
+                    << " replaced_episode_count=" << admission.replaced->episode_count
+                    << " replaced_episode_length=" << admission.replaced->episode_length
+                    << " replaced_expired=" << admission.replaced_expired;
+            }
             LOG::verbose() << line.str();
         };
-        top_episode_memory_ = std::make_shared<TopEpisodeMemory>(top_episode_replay_, top.episodes, 0, report);
+        auto tie_mode = TopEpisodeMemory::TieMode::Newer;
+        if (top.tie.mode == LearnerConfig::kTopEpisodeShorter) tie_mode = TopEpisodeMemory::TieMode::Shorter;
+        else if (top.tie.mode == LearnerConfig::kTopEpisodeFreshShorter) tie_mode = TopEpisodeMemory::TieMode::FreshShorter;
+        const TopEpisodeMemory::TieConfig tie{.mode = tie_mode,
+            .fresh_shorter = {.lifetime_steps = top.tie.fresh_shorter.lifetime_steps}};
+        top_episode_memory_ = std::make_shared<TopEpisodeMemory>(top_episode_replay_, top.episodes, 0, tie, report);
         auto capture = CreateEpisodeCapturingReplayBuffer(std::move(primary_replay), top_episode_memory_, batch_env_spec.num_envs,
             rep_config.capacity / batch_env_spec.num_envs, top.max_episode_length, 0, top.truncation_mode == LearnerConfig::kTopEpisodeTerminal);
         top_episode_count_.emplace(top.batch_size);

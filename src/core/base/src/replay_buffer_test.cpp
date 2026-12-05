@@ -1,5 +1,6 @@
 #include "anet/test/catch.hpp"
 
+#include "anet/log.hpp"
 #include "anet/forwarder.hpp"
 #include "anet/replay_buffer.hpp"
 #include "anet/transfer.hpp"
@@ -1061,7 +1062,8 @@ TEST_CASE("Mixed replay keeps independent episode returns on both sources", "[re
     config.episode_discounted_return = {.enabled = true, .component = 0, .include_truncated = true};
     const auto primary = MakeEpisodeReplay(config, 1);
     const auto control = MakeEpisodeReplay(config, 1);
-    auto memory = std::make_shared<rl::TopEpisodeMemory>(stored, 1, 0, nullptr);
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(stored, 1, 0,
+        rl::TopEpisodeMemory::TieConfig{.mode = rl::TopEpisodeMemory::TieMode::Newer, .fresh_shorter = {}}, nullptr);
     auto capture = rl::CreateEpisodeCapturingReplayBuffer(primary, memory, 1, 32, 12, 0, true);
     auto mixed = rl::CreateMixedReplayBuffer({{.replay = capture, .count = 4, .receives_push = true},
         {.replay = stored, .count = 4, .receives_push = false}});
@@ -1235,7 +1237,8 @@ TEST_CASE("Priority preflight follows capture and nested replay wrappers", "[rfd
     };
     const bool nested = GENERATE(false, true);
     auto native = MakeEpisodeReplay(MakeConfig(24), 1);
-    const auto memory = std::make_shared<rl::TopEpisodeMemory>(native, 1, 0, nullptr);
+    const auto memory = std::make_shared<rl::TopEpisodeMemory>(native, 1, 0,
+        rl::TopEpisodeMemory::TieConfig{.mode = rl::TopEpisodeMemory::TieMode::Newer, .fresh_shorter = {}}, nullptr);
     auto custom = std::make_shared<OpaqueReplay>();
     custom->sample_obs_specs = native->GetSampleObsSpecs();
     std::shared_ptr<rl::ReplayBuffer> wrapped = rl::CreateEpisodeCapturingReplayBuffer(custom, memory, 1, 24, 8, 0, false);
@@ -1322,12 +1325,43 @@ TEST_CASE("Mixed replay rejects incompatible sampled return and info fields", "[
         Catch::Matchers::ContainsSubstring("part=1") && Catch::Matchers::ContainsSubstring(field));
 }
 
+namespace {
+    using TopMemory = rl::TopEpisodeMemory;
+
+    struct EpisodeAdmissionFixture {
+        EpisodeAdmissionFixture(int64_t slots, TopMemory::TieConfig tie)
+            : config(MakeConfig(16 * slots, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM)),
+              destination(MakeEpisodeReplay(config, slots)), memory(destination, slots, 0, tie, nullptr)
+        {
+            const auto source = MakeEpisodeReplay(config, 1);
+            source->Push(MakeBatch({0}, {1}, {1}, {true}, {false}, {true}), std::array{0.997f});
+            copied = source->ExportLastEpisode(0, 1);
+        }
+
+        std::optional<TopMemory::Admission> Admit(double score, int64_t length, int64_t end_step)
+        {
+            auto result = memory.Select({.source_lane = 0, .episode_count = ++episode_count,
+                .episode_reward_sum = score, .suffix_reward_sum = score, .episode_length = length, .end_step = end_step});
+            if (result) memory.Store(*result, copied, 0.997f);
+            return result;
+        }
+
+        TestReplayConfig config;
+        std::shared_ptr<rl::EpisodeReplayBuffer> destination;
+        TopMemory memory;
+        rl::EpisodeExperience copied;
+        int64_t episode_count = 0;
+    };
+}
+
+constexpr TopMemory::TieConfig kNewerTie{.mode = TopMemory::TieMode::Newer, .fresh_shorter = {}};
+
 TEST_CASE("Episode admission ranks copied rewards and replaces the oldest minimum", "[rfd0201][replay_buffer][top_episode]")
 {
     const auto destination = MakeEpisodeReplay(MakeConfig(24, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM), 2);
     const auto source = MakeEpisodeReplay(MakeConfig(16), 1);
     std::vector<rl::TopEpisodeMemory::Admission> events;
-    auto memory = std::make_shared<rl::TopEpisodeMemory>(destination, 2, 0, [&](const auto& e) { events.push_back(e); });
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(destination, 2, 0, kNewerTie, [&](const auto& e) { events.push_back(e); });
     auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 1, 16, 2, 0, false);
     const auto push = [&](const std::vector<float>& rewards, bool truncated = false) {
         for (size_t i = 0; i < rewards.size(); ++i) {
@@ -1356,6 +1390,301 @@ TEST_CASE("Episode admission ranks copied rewards and replaces the oldest minimu
     CHECK(memory->GetStats().count == 2);
 }
 
+TEST_CASE("Episode admission treats equivalent rounded rewards as ties", "[rfd0218][replay_buffer][top_episode]")
+{
+    const auto config = MakeConfig(24, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM);
+    const auto destination = MakeEpisodeReplay(config, 2);
+    const auto source = MakeEpisodeReplay(config, 1);
+    std::vector<rl::TopEpisodeMemory::Admission> events;
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(destination, 2, 0, kNewerTie, [&](const auto& event) {
+        events.push_back(event);
+    });
+    auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 1, 24, 6, 0, false);
+    const auto push = [&](std::initializer_list<float> rewards) {
+        int64_t step = 0;
+        for (const float reward : rewards) {
+            capture->Push(MakeBatch({float(step)}, {float(step + 1)}, {reward},
+                {step + 1 == std::ssize(rewards)}, {false}, {step == 0}), std::array{0.997f});
+            ++step;
+        }
+    };
+
+    push({0.3f});
+    push({0.3f});
+    REQUIRE(events.size() == 2);
+    push({0.1f, 0.1f, 0.1f});
+    REQUIRE(events.size() == 3);
+    REQUIRE(events.back().replaced);
+    CHECK(events.back().replaced->episode_count == 1);
+    CHECK(events.back().entry.suffix_reward_sum == 3 * static_cast<double>(0.1f));
+    CHECK(memory->GetStats().min_return == events.back().entry.suffix_reward_sum);
+    CHECK(memory->GetStats().max_return == static_cast<double>(0.3f));
+    CHECK(memory->GetStats().length_lost == 0);
+    CHECK(memory->GetStats().expired_replaced == 0);
+    CHECK(memory->GetStats().expired_count == 0);
+
+    push({0.29f});
+    CHECK(events.size() == 3);
+
+    push({1e-8f, 0.1f, 0.1f, 0.1f, 0, 0, 0});
+    REQUIRE(events.size() == 4);
+    CHECK(events.back().entry.episode_reward_sum > events.back().entry.suffix_reward_sum);
+    CHECK(memory->GetStats().rank_lost == 0);
+}
+
+TEST_CASE("Shorter top episodes win rounded score ties", "[rfd0218][replay_buffer][top_episode]")
+{
+    constexpr TopMemory::TieConfig tie{.mode = TopMemory::TieMode::Shorter, .fresh_shorter = {}};
+    SECTION("Full memory ranks by score and length, with admission order breaking exact ties") {
+        EpisodeAdmissionFixture fixture(3, tie);
+        const auto empty = fixture.memory.GetStats();
+        CHECK(std::isnan(empty.min_length));
+        CHECK(std::isnan(empty.mean_length));
+        CHECK(std::isnan(empty.max_length));
+        CHECK_FALSE(fixture.Admit(0, 1, 1));
+        CHECK_FALSE(fixture.Admit(-1, 1, 2));
+        REQUIRE(fixture.Admit(6.5, 1100, 1200));
+        REQUIRE(fixture.Admit(6.5, 1100, 2400));
+        REQUIRE(fixture.Admit(6.5, 800, 3300));
+        CHECK_FALSE(fixture.Admit(6.5, 3000, 6500));
+        CHECK_FALSE(fixture.Admit(0, 1, 6501));
+        CHECK_FALSE(fixture.Admit(-1, 1, 6502));
+        CHECK_FALSE(fixture.Admit(3.5, 1, 6503));
+        const auto same_length = fixture.Admit(6.5, 1100, 7700);
+        REQUIRE(same_length);
+        REQUIRE(same_length->replaced);
+        CHECK(same_length->replaced->episode_count == 3);
+        const auto shorter = fixture.Admit(6.5, 900, 8700);
+        REQUIRE(shorter);
+        REQUIRE(shorter->replaced);
+        CHECK(shorter->replaced->episode_count == 4);
+        const auto higher = fixture.Admit(7.5, 20000, 29000);
+        REQUIRE(higher);
+        REQUIRE(higher->replaced);
+        CHECK(higher->replaced->episode_length == 1100);
+        const auto stats = fixture.memory.GetStats();
+        CHECK(stats.min_length == 800);
+        CHECK(stats.mean_length == Catch::Approx((800.0 + 900 + 20000) / 3));
+        CHECK(stats.max_length == 20000);
+        CHECK(stats.length_lost == 1);
+        CHECK(stats.expired_replaced == 0);
+        CHECK(stats.expired_count == 0);
+    }
+    SECTION("Rounded scores compare equal in either order") {
+        EpisodeAdmissionFixture fixture(1, tie);
+        constexpr double single = 0.3f;
+        constexpr double split = 3 * static_cast<double>(0.1f);
+        REQUIRE(fixture.Admit(single, 5, 5));
+        const auto shorter = fixture.Admit(split, 3, 8);
+        REQUIRE(shorter);
+        REQUIRE(shorter->replaced);
+        CHECK(shorter->replaced->episode_length == 5);
+        CHECK_FALSE(fixture.Admit(single, 5, 13));
+        CHECK(fixture.memory.GetStats().length_lost == 1);
+    }
+}
+
+TEST_CASE("Expired top episodes yield only within the lowest score", "[rfd0218][replay_buffer][top_episode]")
+{
+    constexpr TopMemory::TieConfig tie{.mode = TopMemory::TieMode::FreshShorter, .fresh_shorter = {.lifetime_steps = 100}};
+    SECTION("Each candidate follows the same score table with and without an expired slot") {
+        const auto [score, length, admit_when_fresh, admit_when_expired] = GENERATE(
+            std::tuple{6.5, 900, true, true},
+            std::tuple{6.5, 3000, false, true},
+            std::tuple{6.5, 1100, true, true},
+            std::tuple{7.5, 20000, true, true},
+            std::tuple{3.5, 900, false, false});
+        const auto expired = GENERATE(false, true);
+        CAPTURE(score, length, expired);
+        EpisodeAdmissionFixture fixture(3, tie);
+        REQUIRE(fixture.Admit(6.5, 800, 1));
+        REQUIRE(fixture.Admit(6.5, 1100, 10));
+        REQUIRE(fixture.Admit(6.5, 1100, 11));
+        const auto candidate = fixture.Admit(score, length, expired ? 101 : 100);
+        REQUIRE(candidate.has_value() == (expired ? admit_when_expired : admit_when_fresh));
+        if (candidate) {
+            REQUIRE(candidate->replaced);
+            CHECK(candidate->replaced->episode_count == (expired ? 1 : 2));
+            CHECK(candidate->replaced_expired == expired);
+        }
+    }
+    SECTION("The lifetime boundary changes eligibility and counts only the expired entries still present") {
+        EpisodeAdmissionFixture fixture(3, tie);
+        REQUIRE(fixture.Admit(6.5, 800, 1));
+        REQUIRE(fixture.Admit(6.5, 1100, 2));
+        REQUIRE(fixture.Admit(6.5, 1100, 3));
+        CHECK_FALSE(fixture.Admit(6.5, 3000, 100));
+        CHECK(fixture.memory.GetStats().length_lost == 1);
+        CHECK(fixture.memory.GetStats().expired_count == 0);
+        const auto at_boundary = fixture.Admit(6.5, 3000, 101);
+        REQUIRE(at_boundary);
+        REQUIRE(at_boundary->replaced);
+        CHECK(at_boundary->replaced->episode_count == 1);
+        CHECK(at_boundary->replaced_expired);
+        CHECK(fixture.memory.GetStats().expired_count == 0);
+        CHECK_FALSE(fixture.Admit(0, 1, 103));
+        CHECK(fixture.memory.GetStats().expired_count == 2);
+        CHECK(fixture.memory.GetStats().expired_replaced == 1);
+        CHECK_FALSE(fixture.Admit(3.5, 1, 104));
+        const auto higher = fixture.Admit(7.5, 20000, 105);
+        REQUIRE(higher);
+        REQUIRE(higher->replaced);
+        CHECK(higher->replaced->episode_count == 2);
+        CHECK(higher->replaced_expired);
+        const auto stats = fixture.memory.GetStats();
+        CHECK(stats.expired_count == 1);
+        CHECK(stats.expired_replaced == 2);
+        CHECK(stats.length_lost == 1);
+        CHECK(stats.min_length == 1100);
+        CHECK(stats.mean_length == Catch::Approx((1100.0 + 3000 + 20000) / 3));
+        CHECK(stats.max_length == 20000);
+    }
+    SECTION("The shortest fresh candidate takes the lowest slot while a higher expired score remains") {
+        EpisodeAdmissionFixture fixture(3, tie);
+        REQUIRE(fixture.Admit(7.5, 800, 1));
+        REQUIRE(fixture.Admit(6.5, 1100, 10));
+        REQUIRE(fixture.Admit(6.5, 900, 11));
+        const auto shorter = fixture.Admit(6.5, 850, 101);
+        REQUIRE(shorter);
+        REQUIRE(shorter->replaced);
+        CHECK(shorter->replaced->episode_count == 2);
+        CHECK_FALSE(shorter->replaced_expired);
+        CHECK(fixture.memory.GetStats().expired_count == 1);
+        const auto tied_length = fixture.Admit(6.5, 900, 102);
+        REQUIRE(tied_length);
+        REQUIRE(tied_length->replaced);
+        CHECK(tied_length->replaced->episode_count == 3);
+        CHECK_FALSE(tied_length->replaced_expired);
+        CHECK(fixture.memory.GetStats().max_return == 7.5);
+    }
+    SECTION("Expired entries of a lower score rank first for replacement") {
+        EpisodeAdmissionFixture fixture(3, tie);
+        REQUIRE(fixture.Admit(7.5, 800, 1));
+        REQUIRE(fixture.Admit(6.5, 800, 2));
+        REQUIRE(fixture.Admit(6.5, 1100, 5));
+        const auto same = fixture.Admit(6.5, 3000, 102);
+        REQUIRE(same);
+        REQUIRE(same->replaced);
+        CHECK(same->replaced->episode_count == 2);
+        CHECK(same->replaced_expired);
+        CHECK(fixture.memory.GetStats().max_return == 7.5);
+        CHECK(fixture.memory.GetStats().expired_count == 1);
+    }
+}
+
+TEST_CASE("Episode capture counts full lengths and the steps of all lanes", "[rfd0218][replay_buffer][top_episode]")
+{
+    const auto config = MakeConfig(48, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM);
+    const auto source = MakeEpisodeReplay(config, 2);
+    std::vector<TopMemory::Admission> events;
+    const auto report = [&](const auto& event) { events.push_back(event); };
+    SECTION("Terminations and truncations both reset the length of only the ending lane") {
+        const auto include_truncated = GENERATE(false, true);
+        const auto destination = MakeEpisodeReplay(config, 6);
+        const auto memory = std::make_shared<TopMemory>(destination, 6, 0, kNewerTie, report);
+        const auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 2, 24, 2, 0, include_truncated);
+        capture->Push(MakeBatch({0, 0}, {1, 1}, {1, 4}, {false, false}, {false, true}, {true, true}), std::array{0.997f});
+        if (include_truncated) {
+            REQUIRE(events.size() == 1);
+            CHECK(events.back().entry.episode_length == 1);
+            CHECK(events.back().entry.end_step == 2);
+        } else {
+            CHECK(events.empty());
+        }
+        capture->Push(MakeBatch({1, 0}, {2, 1}, {2, 1}, {false, true}, {false, false}, {false, true}), std::array{0.997f});
+        REQUIRE(events.size() == (include_truncated ? 2 : 1));
+        CHECK(events.back().entry.episode_count == 2);
+        CHECK(events.back().entry.source_lane == 1);
+        CHECK(events.back().entry.episode_length == 1);
+        CHECK(events.back().entry.end_step == 4);
+        capture->Push(MakeBatch({2, 0}, {3, 1}, {3, 0}, {true, true}, {false, false}, {false, true}), std::array{0.997f});
+        REQUIRE(events.size() == (include_truncated ? 3 : 2));
+        CHECK(events.back().entry.source_lane == 0);
+        CHECK(events.back().entry.episode_length == 3);
+        CHECK(events.back().entry.end_step == 6);
+        CHECK(events.back().entry.suffix_reward_sum == 5);
+        capture->Push(MakeBatch({0, 0}, {1, 1}, {1, 0}, {true, true}, {false, false}, {true, true}), std::array{0.997f});
+        REQUIRE(events.size() == (include_truncated ? 4 : 3));
+        CHECK(events.back().entry.episode_length == 1);
+        CHECK(events.back().entry.end_step == 8);
+    }
+    SECTION("Same-push admissions share a time and expire in admission order") {
+        const auto destination = MakeEpisodeReplay(config, 2);
+        const TopMemory::TieConfig tie{.mode = TopMemory::TieMode::FreshShorter, .fresh_shorter = {.lifetime_steps = 2}};
+        const auto memory = std::make_shared<TopMemory>(destination, 2, 0, tie, report);
+        const auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 2, 24, 2, 0, false);
+        capture->Push(MakeBatch({0, 0}, {1, 1}, {3, 3}, {true, true}, {false, false}, {true, true}), std::array{0.997f});
+        REQUIRE(events.size() == 2);
+        CHECK(events[0].entry.source_lane == 0);
+        CHECK(events[1].entry.source_lane == 1);
+        CHECK(events[0].entry.end_step == 2);
+        CHECK(events[1].entry.end_step == 2);
+        capture->Push(MakeBatch({0, 0}, {1, 1}, {3, 0}, {true, true}, {false, false}, {true, true}), std::array{0.997f});
+        REQUIRE(events.size() == 3);
+        REQUIRE(events.back().replaced);
+        CHECK(events.back().replaced->source_lane == 0);
+        CHECK(events.back().replaced_expired);
+        CHECK(memory->GetStats().expired_count == 1);
+    }
+}
+
+TEST_CASE("Episode capture warns once when positive rewards meet the copy length limit", "[rfd0218][replay_buffer][top_episode]")
+{
+    struct Scenario {
+        std::vector<float> rewards;
+        int64_t max_length;
+        bool truncated;
+        bool include_truncated;
+        int64_t expected_limit;
+        int expected_warnings;
+    };
+    const auto scenario = GENERATE(
+        (Scenario{.rewards = {1, 1, 1}, .max_length = 2, .truncated = false, .include_truncated = false,
+            .expected_limit = 2, .expected_warnings = 1}),
+        (Scenario{.rewards = {5, -1, -1}, .max_length = 2, .truncated = false, .include_truncated = false,
+            .expected_limit = 2, .expected_warnings = 1}),
+        (Scenario{.rewards = {-5, 1, 1}, .max_length = 2, .truncated = false, .include_truncated = false,
+            .expected_limit = 2, .expected_warnings = 1}),
+        (Scenario{.rewards = {1, 1}, .max_length = 2, .truncated = false, .include_truncated = false,
+            .expected_limit = 2, .expected_warnings = 0}),
+        (Scenario{.rewards = {-1, 0, 0}, .max_length = 2, .truncated = false, .include_truncated = false,
+            .expected_limit = 2, .expected_warnings = 0}),
+        (Scenario{.rewards = {1, 1, 1, 1}, .max_length = 4, .truncated = true, .include_truncated = true,
+            .expected_limit = 3, .expected_warnings = 1}),
+        (Scenario{.rewards = {1, 1, 1, 1}, .max_length = 4, .truncated = true, .include_truncated = false,
+            .expected_limit = 3, .expected_warnings = 0}));
+    CAPTURE(scenario.rewards, scenario.max_length, scenario.truncated, scenario.include_truncated);
+    anet::log::ResetNotifications();
+    anet::test::LogCaptureGuard logs;
+    const auto destination = MakeEpisodeReplay(MakeConfig(8, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM), 1);
+    const auto source = MakeEpisodeReplay(MakeConfig(4), 1);
+    const auto memory = std::make_shared<TopMemory>(destination, 1, 0, kNewerTie, nullptr);
+    const auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 1, 4, scenario.max_length, 0, scenario.include_truncated);
+    for (int episode = 0; episode < 2; ++episode) {
+        for (size_t step = 0; step < scenario.rewards.size(); ++step) {
+            const bool last = step + 1 == scenario.rewards.size();
+            capture->Push(MakeBatch({float(step)}, {float(step + 1)}, {scenario.rewards[step]},
+                {last && !scenario.truncated}, {last && scenario.truncated}, {step == 0}), std::array{0.997f});
+        }
+    }
+    logs.Flush();
+    std::vector<std::string> warnings;
+    for (const auto& record : logs.Records()) {
+        if (record.message.starts_with("Top episode memory:")) {
+            CHECK(record.level == wxLOG_Warning);
+            warnings.push_back(record.message);
+        }
+    }
+    REQUIRE(warnings.size() == scenario.expected_warnings);
+    if (!warnings.empty()) {
+        CHECK(warnings.front() == "Top episode memory: episode length " + std::to_string(scenario.rewards.size())
+            + " exceeds the copyable length " + std::to_string(scenario.expected_limit)
+            + " (source_lane=0 episode_count=1 max_episode_length=" + std::to_string(scenario.max_length)
+            + " source_lane_capacity=4). Ranking and copy use its last " + std::to_string(scenario.expected_limit)
+            + " steps.");
+    }
+}
+
 TEST_CASE("Episode capture exports only admissions and numbers each training lane", "[rfd0201][replay_buffer][top_episode]")
 {
     struct CountingSource : BlockingReplayBufferBase<rl::EpisodeReplayBuffer> {
@@ -1381,7 +1710,7 @@ TEST_CASE("Episode capture exports only admissions and numbers each training lan
     const auto destination = MakeEpisodeReplay(config, 1);
     std::vector<rl::TopEpisodeMemory::Admission> events;
     auto memory = std::make_shared<rl::TopEpisodeMemory>(
-        destination, 1, 0, [&](const auto& entry) {
+        destination, 1, 0, kNewerTie, [&](const auto& entry) {
             CHECK(destination->Size() > 0);
             events.push_back(entry);
         });
@@ -1463,7 +1792,7 @@ TEST_CASE("Copied episode rows match replay through true terminals and truncatio
     config.needs_return_recompute = {false, true};
     const auto destination = MakeEpisodeReplay(config, 1);
     std::vector<rl::TopEpisodeMemory::Admission> accepted;
-    auto memory = std::make_shared<rl::TopEpisodeMemory>(destination, 1, 0,
+    auto memory = std::make_shared<rl::TopEpisodeMemory>(destination, 1, 0, kNewerTie,
         [&](const auto& admission) { accepted.push_back(admission); });
     const std::array gammas{0.997f, 0.75f};
     anet::RandomGenerator random(201);

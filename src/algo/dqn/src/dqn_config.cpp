@@ -22,6 +22,10 @@ void LearnerConfig::ValidateTrainingValues() const
         "top_episode.td.mode", top.td.mode, std::string(kTopEpisodeNone) + ", " + kTopEpisodePlain + " or " + kTopEpisodeSail);
     check(top.truncation_mode == LearnerConfig::kTopEpisodeExclude || top.truncation_mode == LearnerConfig::kTopEpisodeTerminal,
         "top_episode.truncation_mode", top.truncation_mode, "exclude or terminal");
+    check(top.tie.mode == kTopEpisodeNewer || top.tie.mode == kTopEpisodeShorter || top.tie.mode == kTopEpisodeFreshShorter,
+        "top_episode.tie.mode", top.tie.mode, std::string(kTopEpisodeNewer) + ", " + kTopEpisodeShorter + " or " + kTopEpisodeFreshShorter);
+    check(top.tie.fresh_shorter.lifetime_steps > 0, "top_episode.tie.fresh_shorter.lifetime_steps",
+        top.tie.fresh_shorter.lifetime_steps, kPositiveInteger);
     check(top.episodes > 0, "top_episode.episodes", top.episodes, kPositiveInteger);
     check(top.max_episode_length > 0, "top_episode.max_episode_length", top.max_episode_length, kPositiveInteger);
     const auto range = anet::detail::GetProfiledValueActiveRange(top.batch_size);

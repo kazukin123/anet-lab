@@ -144,10 +144,16 @@ metrics.scalar.@top_episode : [38_agent_top_episode/13_return_min] ?= top_episod
 metrics.scalar.@top_episode : [38_agent_top_episode/14_return_max] ?= top_episode_return_max @learn $exp_step $agent
 metrics.scalar.@top_episode : [38_agent_top_episode/15_replaced] ?= top_episode_replaced @learn $exp_step $agent
 metrics.scalar.@top_episode : [38_agent_top_episode/16_rank_lost] ?= top_episode_rank_lost @learn $exp_step $agent
+metrics.scalar.@top_episode : [38_agent_top_episode/17_length_min] ?= top_episode_length_min @learn $exp_step $agent
+metrics.scalar.@top_episode : [38_agent_top_episode/18_length_mean] ?= top_episode_length_mean @learn $exp_step $agent
+metrics.scalar.@top_episode : [38_agent_top_episode/19_length_max] ?= top_episode_length_max @learn $exp_step $agent
+metrics.scalar.@top_episode : [38_agent_top_episode/20_length_lost] ?= top_episode_length_lost @learn $exp_step $agent
 metrics.scalar.@top_episode : [38_agent_top_episode/21_mg_loss] ?= top_episode_mg_loss @learn $exp_step $update_result
 metrics.scalar.@top_episode : [38_agent_top_episode/22_mg_loss_ema] ?= top_episode_mg_loss @learn $exp_step $update_result $ema
 metrics.scalar.@top_episode : [38_agent_top_episode/23_mg_active] ?= top_episode_mg_active @learn $exp_step $update_result
 metrics.scalar.@top_episode : [38_agent_top_episode/24_mg_active_ema] ?= top_episode_mg_active @learn $exp_step $update_result $ema
+metrics.scalar.@top_episode : [38_agent_top_episode/25_expired_replaced] ?= top_episode_expired_replaced @learn $exp_step $agent
+metrics.scalar.@top_episode : [38_agent_top_episode/26_expired_count] ?= top_episode_expired_count @learn $exp_step $agent
 
 metrics.scalar.@baseline : [38_agent_loss/01_loss] ?= loss @learn $update_result
 metrics.scalar.@baseline : [38_agent_loss/02_loss_ema] ?= loss @learn $update_result $ema

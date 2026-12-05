@@ -1,11 +1,21 @@
-<!-- translated-from: 216_top_episode_memory.jp.md blob:459aa4db42a41863492badc8525459d027dbf52c date:2026-12-02 progress:done -->
+<!-- translated-from: 216_top_episode_memory.jp.md blob:7e8d45b60eb6d8f2795cd2e090ec845206a175f6 date:2026-12-05 progress:done -->
 # TD, Lower-Bound and Margin Losses for Top Episode Memory
 
 Top episode memory keeps rare, high-return experiences available for training after ordinary replay overwrites them. RND encourages exploration of unfamiliar states. Top episode memory reuses experience the agent has already collected. DQN enables it with `learner.top_episode.enabled`. [RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) / [RFD0216](../memo/0216_top_episode_sail_form_10rfd.md) / [RND](212_rnd_lifelong_novelty.en.md)
 
 ## 1. What the memory stores
 
-`EpisodeCapturingReplayBuffer` forwards each `Push` to ordinary replay and accumulates the extrinsic training rewards for each lane. At a learning episode boundary, `TopEpisodeMemory` ranks the suffix still in replay, limited to `max_episode_length`, by its undiscounted reward sum. The `exclude` setting skips truncated episodes. A positive sum qualifies if there is a free slot or if the sum equals or exceeds the current minimum. Only then does the capture wrapper read the selected transitions from ordinary replay for copying into the second replay. A replacement evicts the lowest-scoring entry, choosing the oldest among ties. Transitions at the start of a copy are ineligible for sampling if they lack the history needed for frame stacking.
+`EpisodeCapturingReplayBuffer` forwards each `Push` to ordinary replay and accumulates extrinsic training rewards for each lane. The copyable length is the smaller of `max_episode_length` and the lane capacity in ordinary replay. At truncation, the observation immediately before reset uses one slot, so the capacity available for copying is one less. With `exclude`, truncated episodes do not enter admission.
+
+`TopEpisodeMemory` ranks episodes by the undiscounted reward sum of the copyable suffix. Every mode compares sums rounded to six significant decimal digits. A positive suffix sum qualifies whenever there is a free slot. When memory is full, the incoming episode and the stored entries are ranked together. The candidate is admitted if a stored entry ranks last, and that entry is replaced.
+
+- `tie.mode = newer` evicts the oldest among ties.
+- `tie.mode = shorter` keeps the shorter full episode when scores tie. If lengths also tie, it keeps the newer episode.
+- `tie.mode = fresh_shorter` ranks unexpired entries above expired entries with the same score. Two unexpired entries follow the `shorter` order, and the oldest expired entry ranks lowest among expired entries with the same score. Expired entries stay in memory and remain available to sample until a candidate replaces them.
+
+An episode's length is the number of transitions its lane receives from the previous boundary to the current termination or truncation. The lifetime is measured in exp steps from admission to the current admission decision. An entry expires once that difference reaches the configured lifetime. The number of transitions pushed to ordinary replay increases by the lane count on each `Push`. Episodes ending in the same `Push` have the same timestamp and are considered in ascending lane order. Admission order determines which entry is newer.
+
+Only after admission does the capture wrapper read the suffix and copy it into the second replay. Transitions at the start of a copy are ineligible for sampling if they lack the history needed for frame stacking. [RFD0218](../memo/0218_top_episode_shorter_on_tie_10rfd.md)
 
 Episode ranking and training targets use separate calculations. Late rewards still contribute fully to an episode's rank. For the target of an individual transition, rewards further in the future count less.
 
@@ -45,26 +55,28 @@ All-row SAIL applies the same target shift to primary rows and memory rows with 
 
 ## 3. Configuration and truncation
 
-The following design values are under `learner.top_episode.`
+Prefix each key with `learner.top_episode.` For example, `learner.top_episode.td.mode = sail` uses SAIL for TD on memory rows.
 
-| Key | Default | Purpose |
+| Key | Default | Purpose and behavior |
 |---|---|---|
-| `enabled` | `false` | Store and train from top episodes |
+| `enabled` | `false` | `false` uses ordinary replay only.<br>`true` stores top episodes separately and mixes them with ordinary replay for training. |
 | `episodes` | `16` | Maximum episodes retained |
 | `max_episode_length` | `4096` | Maximum suffix length copied per episode |
-| `truncation_mode` | `exclude` | Whether a truncated episode is eligible for admission |
+| `truncation_mode` | `exclude` | `exclude` omits truncated episodes from consideration.<br>`terminal` considers truncated episodes and computes the discounted return G from rewards through truncation. |
+| `tie.mode` | `newer` | How ties are broken. Choose `newer`, `shorter`, or `fresh_shorter` as described in section 1. |
+| `tie.fresh_shorter.lifetime_steps` | `8000000` | Entry lifetime for `fresh_shorter`. A signed 64-bit integer of at least 1. Validated in every mode, even when memory is disabled. |
 | `batch_size` | `32` | Top transitions requested per update |
-| `td.mode` | `plain` | TD on memory rows. Choose none, plain or sail |
+| `td.mode` | `plain` | `none` skips TD loss on memory transitions. With memory enabled, at least one of `lower_bound.enabled` and `margin.enabled` must be `true`.<br>`plain` uses the ordinary extrinsic TD target on memory transitions.<br>`sail` adds the SAIL term from section 2 once to the n-step return to form the extrinsic TD target. |
 | `td.sail.alpha` | `0.9` | Scheduled multiplier after clipping |
 | `td.sail.clip_min` | `0` | Nonpositive lower limit |
 | `td.sail.clip_max` | `1` | Positive upper limit |
-| `lower_bound.enabled` | `false` | Apply the lower-bound loss |
+| `lower_bound.enabled` | `false` | `false` disables lower-bound loss.<br>`true` penalizes the shortfall only when the stored action's predicted value on a memory transition falls below the discounted return G. |
 | `lower_bound.loss_weight` | `1` | Scheduled lower-bound weight |
-| `margin.enabled` | `false` | Apply the margin loss |
+| `margin.enabled` | `false` | `false` disables margin loss.<br>`true` penalizes memory transitions when the stored action's predicted value fails to lead other actions by at least `margin.width`. |
 | `margin.width` | `0.1` | Positive action gap |
 | `margin.loss_weight` | `1` | Scheduled margin weight |
 
-`exclude` discards truncated episodes from consideration. `terminal` admits them as candidates and ends the calculation of G at truncation. Ordinary TD still bootstraps using the original truncation flag and the observation immediately after the final action, before reset. This keeps the lower bound tied to observed rewards and allows TD to estimate the continuation value. If future rewards are negative, G at truncation can exceed the return including the continuation. Use `exclude` when the remaining discounted return cannot be assumed nonnegative.
+When `truncation_mode = terminal` admits a truncated episode, ordinary TD still uses the original truncation flag and adds the continuation value estimated from the observation before reset. The G used by the lower bound and SAIL covers the rewards through truncation. A negative discounted continuation return makes G exceed the full return. Use `exclude` when the remaining discounted return cannot be assumed nonnegative.
 
 With memory enabled, select at least one loss, fix the extrinsic reward scale, and decompose the values if training with intrinsic rewards. The lower bound and SAIL require constant extrinsic γ because stored returns use the admission-time discount. Plain TD and margin allow scheduled γ. All combinations support Munchausen. Mode and range checks also apply while disabled. Weights and α must be finite and nonnegative. Clip limits and width must be finite.
 
@@ -74,17 +86,27 @@ The shared `TopEpisodeMemory` reports each completed admission or replacement. T
 
 With `episodic_life=true`, a life loss that ends a learning episode while the game continues also produces a numbered record. If the game ends as well, the game-end record accounts for that episode once. With `false`, the Env records game ends and truncations. No additional Trace tracks individual draws or gradients.
 
-Use `metrics.scalar.@top_episode` on learning updates. A batch with no memory rows or an inactive loss produces no rows for the corresponding loss metrics and EMAs. A zero `03_lb_active` record means all sampled memory rows met the lower bound. Storage metrics 11–16 apply whenever memory is enabled.
+Admission and replacement records show the full `episode_length` after `suffix_reward_sum`. Replacement records then identify the evicted entry, with `replaced_episode_length` and `replaced_expired` (1 if expired, 0 otherwise) after `replaced_episode_count`. A warning is emitted for the first episode considered for admission that exceeds the copyable length and has a positive full or suffix sum. It appears once per Run and includes the lane, episode number, full and copyable lengths, and both limits on the copy. In DQN, use `38_agent_top_episode/16_rank_lost` above to check for rank loss caused by the copy limit.
+
+Use `metrics.scalar.@top_episode` on learning updates. A batch with no memory rows or an inactive loss produces no rows for the corresponding loss metrics and EMAs. A zero `03_lb_active` record means all sampled memory rows met the lower bound. Storage metrics apply whenever memory is enabled. `13_return_min` and `14_return_max` report unrounded sums. `16_rank_lost` uses rounded sums for rank comparisons.
 
 | Raw / EMA (38_agent_top_episode) | Definition and condition |
 |---|---|
 | `05_sail_bonus` / `06_sail_bonus_ema` | Mean SAIL bonus on memory rows, with SAIL enabled |
 | `07_sail_active` / `08_sail_active_ema` | Fraction with G above the maximum target extrinsic Q, with SAIL enabled |
 | `09_act_match` / `10_act_match_ema` | Fraction where the recorded action strictly leads all alternatives, with memory enabled |
+| `17_length_min` | Minimum full episode length among stored entries. Omitted while memory is empty |
+| `18_length_mean` | Mean full episode length among stored entries. Omitted while memory is empty |
+| `19_length_max` | Maximum full episode length among stored entries. Omitted while memory is empty |
+| `20_length_lost` | Cumulative count of episodes that tied the minimum sum and lost on length. Zero for `newer` |
 | `21_mg_loss` / `22_mg_loss_ema` | Mean unweighted margin loss on memory rows, with margin enabled |
 | `23_mg_active` / `24_mg_active_ema` | Fraction of memory rows with positive margin loss, with margin enabled |
+| `25_expired_replaced` | Cumulative count of expired entries replaced. Zero outside `fresh_shorter` |
+| `26_expired_count` | Expired entries remaining after the most recent decision, including when the incoming episode was rejected. Zero outside `fresh_shorter` |
 
 ## 5. Implementation and validation records
+
+[RFD0218 acceptance verification](../../src/core/base/testdata/rfd0218/README.md) shows how to rerun the Montezuma smoke test and verify its logs.
 
 Use the default `DefaultDQNAgent.learner.top_episode.enabled = false` to train from ordinary replay. The short Breakout Run used the settings below. The reward scale and extrinsic discount remain fixed during training. Each of the two slots retains up to 256 steps from the end of an episode.
 

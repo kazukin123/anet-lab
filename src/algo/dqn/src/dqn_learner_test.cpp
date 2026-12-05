@@ -19,7 +19,8 @@ constexpr rl::BatchEnvSpec kTopEpisodeSingleLane{.num_envs = 1, .num_threads = 1
 TEST_CASE("A completed positive episode contributes lower bound loss through DQN replay", "[dqn][top_episode]")
 {
     const bool prefetch = GENERATE(false, true);
-    CAPTURE(prefetch);
+    const bool fresh_shorter = GENERATE(false, true);
+    CAPTURE(prefetch, fresh_shorter);
     auto data = WithDefaultForwardConfig();
     data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
     data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
@@ -29,6 +30,10 @@ TEST_CASE("A completed positive episode contributes lower bound loss through DQN
     data.Set("DefaultDQNAgent.learner.top_episode.episodes", 1);
     data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 32);
     data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    if (fresh_shorter) {
+        data.Set("DefaultDQNAgent.learner.top_episode.tie.mode", dqn::LearnerConfig::kTopEpisodeFreshShorter);
+        data.Set("DefaultDQNAgent.learner.top_episode.tie.fresh_shorter.lifetime_steps", 1);
+    }
     auto config = dqn::DefaultDQNAgentConfig(data).learner;
     config.use_rb_prefetch = prefetch;
     config.use_n_step = false;
@@ -64,7 +69,10 @@ TEST_CASE("A completed positive episode contributes lower bound loss through DQN
                 REQUIRE(before.has_value());
                 const auto update = mixed_replay_->UpdatePriorities({top_keys[0].item<int64_t>()}, {12345.0f});
                 CHECK(update.applied_count == 0);
-                CHECK(replay_buffer_->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+                // 先読み中は別スレッドの Push も合計を更新する。
+                if (!config_.use_rb_prefetch) {
+                    CHECK(replay_buffer_->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+                }
                 saw_top_rows = true;
             }
             return Learner::UpdateFromSamples(samples);
@@ -77,6 +85,12 @@ TEST_CASE("A completed positive episode contributes lower bound loss through DQN
         201, kTestAgentSeed, policy, SelectLearnerForwardResources(data));
     learner.SetupReplayBuffer(env.GetBatchSpec(), spec, 201);
     learner.SetupOptimizer();
+    constexpr std::array length_keys{"top_episode_length_min", "top_episode_length_mean", "top_episode_length_max"};
+    for (const auto* key : length_keys) {
+        const auto value = learner.GetScalar(key);
+        REQUIRE(value.has_value());
+        CHECK(std::isnan(*value));
+    }
     auto state = env.Reset()->state;
     const auto action = std::make_shared<rl::BatchActionInfo>(torch::zeros({2}, torch::kLong));
     bool observed_lower_bound = false;
@@ -95,11 +109,18 @@ TEST_CASE("A completed positive episode contributes lower bound loss through DQN
     logs.Flush();
     std::vector<std::string> admissions;
     for (const auto& record : logs.Records()) {
-        if (record.message.starts_with("Top episode ")) admissions.push_back(record.message);
+        if (record.message.starts_with("Top episode admitted:") || record.message.starts_with("Top episode replaced:")) {
+            admissions.push_back(record.message);
+        }
     }
     CHECK(admissions == (std::vector<std::string>{
-        "Top episode admitted: source_lane=1 episode_count=1 slot=0 episode_reward_sum=1.75 suffix_reward_sum=1.75",
-        "Top episode replaced: source_lane=1 episode_count=7 slot=0 episode_reward_sum=2.4 suffix_reward_sum=2.4 replaced_source_lane=1 replaced_episode_count=1"}));
+        "Top episode admitted: source_lane=1 episode_count=1 slot=0 episode_reward_sum=1.75 suffix_reward_sum=1.75 episode_length=10",
+        std::string("Top episode replaced: source_lane=1 episode_count=7 slot=0 episode_reward_sum=2.4 suffix_reward_sum=2.4 episode_length=3 replaced_source_lane=1 replaced_episode_count=1 replaced_episode_length=10 replaced_expired=")
+            + (fresh_shorter ? "1" : "0")}));
+    for (const auto* key : length_keys) CHECK(learner.GetScalar(key) == 3.0f);
+    CHECK(learner.GetScalar("top_episode_length_lost") == 0.0f);
+    CHECK(learner.GetScalar("top_episode_expired_replaced") == (fresh_shorter ? 1.0f : 0.0f));
+    CHECK(learner.GetScalar("top_episode_expired_count") == (fresh_shorter ? 1.0f : 0.0f));
 }
 
 TEST_CASE("Top episode configuration rejects incompatible settings at construction", "[dqn][top_episode][config]")
@@ -128,6 +149,41 @@ TEST_CASE("Top episode configuration rejects incompatible settings at constructi
     CAPTURE(key, value);
     const auto expected_key = std::string_view(field) == "learner.gamma.type" ? "DefaultDQNAgent.learner.gamma" : key;
     CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(expected_key));
+}
+
+TEST_CASE("Top episode tie settings are validated even when the memory and lifetime are inactive", "[rfd0218][dqn][top_episode][config]")
+{
+    static constexpr char mode_key[] = "DefaultDQNAgent.learner.top_episode.tie.mode";
+    static constexpr char lifetime_key[] = "DefaultDQNAgent.learner.top_episode.tie.fresh_shorter.lifetime_steps";
+    struct InvalidSetting {
+        const char* key;
+        const char* value;
+        bool parse_failure;
+    };
+    const auto setting = GENERATE(
+        (InvalidSetting{.key = mode_key, .value = "", .parse_failure = false}),
+        (InvalidSetting{.key = mode_key, .value = "longer", .parse_failure = false}),
+        (InvalidSetting{.key = lifetime_key, .value = "0", .parse_failure = false}),
+        (InvalidSetting{.key = lifetime_key, .value = "-1", .parse_failure = false}),
+        (InvalidSetting{.key = lifetime_key, .value = "1.5", .parse_failure = true}),
+        (InvalidSetting{.key = lifetime_key, .value = "", .parse_failure = true}),
+        (InvalidSetting{.key = lifetime_key, .value = "9223372036854775808", .parse_failure = true}));
+    const bool enabled = GENERATE(false, true);
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", enabled);
+    data.Set(mode_key, "newer");
+    data.Set(setting.key, setting.value);
+    CAPTURE(setting.key, setting.value, enabled);
+    if (setting.parse_failure) {
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(
+            std::string("key=") + setting.key + " value=\"" + setting.value + "\" expected=int64_t"));
+    } else {
+        const char* expected = std::string_view(setting.key) == mode_key ? "newer, shorter or fresh_shorter" : "integer >= 1";
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(
+            std::string("Invalid ") + setting.key + "=" + setting.value + "; expected " + expected + "."));
+    }
 }
 
 TEST_CASE("Replay SAIL validates modes and numeric domains even when disabled", "[dqn][sail][config]")

@@ -3,6 +3,7 @@
 #include "replay_buffer_impl.hpp"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <deque>
@@ -11,6 +12,7 @@
 #include <numeric>
 #include <optional>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include "anet/metrics_logger.hpp"
@@ -2928,9 +2930,28 @@ namespace anet::rl {
     // Episode Capture
     // ======================================================
 
+    static double RoundEpisodeScore(double score)
+    {
+        // 採用ログと同じ有効数字 6 桁の表記を、数値の順序で比べる。
+        if (!std::isfinite(score)) return score;
+        std::array<char, 32> buffer;
+        const auto encoded = std::to_chars(buffer.data(), buffer.data() + buffer.size(), score, std::chars_format::general, 6);
+        ANET_CHECK(encoded.ec == std::errc{});
+        double rounded = 0;
+        const auto decoded = std::from_chars(buffer.data(), encoded.ptr, rounded);
+        ANET_CHECK(decoded.ec == std::errc{});
+        return rounded;
+    }
+
+    static bool IsEpisodeExpired(const TopEpisodeMemory::TieConfig& tie, const TopEpisodeMemory::Entry& slot, int64_t end_step)
+    {
+        return tie.mode == TopEpisodeMemory::TieMode::FreshShorter
+            && end_step - slot.end_step >= tie.fresh_shorter.lifetime_steps;
+    }
+
     TopEpisodeMemory::TopEpisodeMemory(std::shared_ptr<EpisodeLaneController> destination, int64_t slots,
-        int component, Notification notify)
-        : destination_(std::move(destination)), component_(component), notify_(std::move(notify))
+        int component, TieConfig tie, Notification notify)
+        : destination_(std::move(destination)), component_(component), tie_(tie), notify_(std::move(notify))
     {
         ANET_CHECK_MSG(destination_ && slots > 0 && component >= 0, "Invalid episode memory: slots=" << slots << " component=" << component);
         slots_.resize(slots);
@@ -2939,23 +2960,50 @@ namespace anet::rl {
     std::optional<TopEpisodeMemory::Admission> TopEpisodeMemory::Select(const Entry& entry)
     {
         std::lock_guard lock(mutex_);
+        const auto expired = [&](const Slot& slot) {
+            return IsEpisodeExpired(tie_, slot.entry, entry.end_step);
+        };
+        // 不採用では、記憶に残る枠の期限だけを今回の時刻で数え直す。
+        const auto reject = [&]() -> std::optional<Admission> {
+            if (tie_.mode == TieMode::FreshShorter) {
+                stats_.expired_count = std::ranges::count_if(slots_, [&](const auto& slot) {
+                    return slot && expired(*slot);
+                });
+            }
+            return std::nullopt;
+        };
         // 全体と写せる末尾の順位は同じ在庫に対して比較し、コピーで順位が落ちた場合を数える。
-        const auto rank = [&](double score) {
-            if (score <= 0) return slots_.size();
+        const auto rank = [&](double raw_score, double rounded_score) {
+            if (!(raw_score > 0)) return slots_.size();
             return static_cast<size_t>(std::ranges::count_if(slots_, [&](const auto& slot) {
-                return slot && slot->entry.suffix_reward_sum > score;
+                return slot && slot->rounded_score > rounded_score;
             }));
         };
-        if (rank(entry.episode_reward_sum) < rank(entry.suffix_reward_sum)) ++stats_.rank_lost;
-        if (rank(entry.suffix_reward_sum) == slots_.size()) return std::nullopt;
+        const auto suffix_score = RoundEpisodeScore(entry.suffix_reward_sum);
+        const auto suffix_rank = rank(entry.suffix_reward_sum, suffix_score);
+        if (rank(entry.episode_reward_sum, RoundEpisodeScore(entry.episode_reward_sum)) < suffix_rank) ++stats_.rank_lost;
+        if (suffix_rank == slots_.size()) return reject();
         auto target = std::ranges::find_if(slots_, [](const auto& s) { return !s; });
+        bool replaced_expired = false;
         if (target == slots_.end()) {
-            target = std::ranges::min_element(slots_, {}, [](const auto& s) {
-                return std::pair{s->entry.suffix_reward_sum, s->order};
+            // 和が小さい枠から、同じ和では期限切れ、期限内なら長い枠、最後に古い枠を選ぶ。
+            const bool prefer_shorter = tie_.mode != TieMode::Newer;
+            target = std::ranges::min_element(slots_, {}, [&](const auto& slot) {
+                const bool fresh = !expired(*slot);
+                const auto length_order = prefer_shorter && fresh ? -slot->entry.episode_length : 0;
+                return std::tuple{slot->rounded_score, fresh, length_order, slot->order};
             });
+            const auto& worst = **target;
+            replaced_expired = expired(worst);
+            // 候補は期限内で最も新しい。同点の期限内の枠より長い場合にだけ、長さで負ける。
+            if (prefer_shorter && !replaced_expired && suffix_score == worst.rounded_score
+                && entry.episode_length > worst.entry.episode_length) {
+                ++stats_.length_lost;
+                return reject();
+            }
         }
         return Admission{.slot = target - slots_.begin(), .entry = entry,
-            .replaced = *target ? std::optional((*target)->entry) : std::nullopt};
+            .replaced = *target ? std::optional((*target)->entry) : std::nullopt, .replaced_expired = replaced_expired};
     }
 
     void TopEpisodeMemory::Store(const Admission& admission, const EpisodeExperience& episode, float gamma)
@@ -2979,13 +3027,25 @@ namespace anet::rl {
             auto& slot = slots_.at(admission.slot);
             if (slot) ++stats_.replaced;
             else ++stats_.count;
-            slot = Slot{.entry = admission.entry, .order = ++sequence_};
+            if (admission.replaced_expired) ++stats_.expired_replaced;
+            slot = Slot{.entry = admission.entry, .order = ++sequence_,
+                .rounded_score = RoundEpisodeScore(admission.entry.suffix_reward_sum)};
             stats_.min_return = stats_.max_return = admission.entry.suffix_reward_sum;
+            stats_.min_length = stats_.max_length = static_cast<double>(admission.entry.episode_length);
+            // 格納に成功したあと、外れた枠を除いた記憶の期限を数える。
+            stats_.expired_count = 0;
+            double total_length = 0;
             for (const auto& other : slots_) {
                 if (!other) continue;
                 stats_.min_return = std::min(stats_.min_return, other->entry.suffix_reward_sum);
                 stats_.max_return = std::max(stats_.max_return, other->entry.suffix_reward_sum);
+                const auto length = static_cast<double>(other->entry.episode_length);
+                stats_.min_length = std::min(stats_.min_length, length);
+                stats_.max_length = std::max(stats_.max_length, length);
+                total_length += length;
+                if (IsEpisodeExpired(tie_, other->entry, admission.entry.end_step)) ++stats_.expired_count;
             }
+            stats_.mean_length = total_length / stats_.count;
         }
         if (notify_) notify_(admission);
     }
@@ -3001,7 +3061,7 @@ namespace anet::rl {
         EpisodeCapturingReplayBuffer(std::shared_ptr<EpisodeReplayBuffer> source, std::shared_ptr<TopEpisodeMemory> memory,
             int64_t lanes, int64_t source_capacity, int64_t max_length, int component, bool include_truncated)
             : ReplayDelegate(std::move(source)), memory_(std::move(memory)),
-              source_capacity_(source_capacity), limit_(std::min(max_length, source_capacity)),
+              source_capacity_(source_capacity), max_length_(max_length), limit_(std::min(max_length, source_capacity)),
               component_(component), include_truncated_(include_truncated)
         {
             ANET_CHECK_MSG(primary_ && memory_ && limit_ > 0 && lanes > 0 && component >= 0,
@@ -3019,6 +3079,7 @@ namespace anet::rl {
                 && component_ < static_cast<int64_t>(gammas.size()) && batch.next_state.done.numel() == count
                 && batch.next_state.truncated.numel() == count, "Episode capture batch does not match lanes=" << count << " component=" << component_);
             primary_->Push(batch, gammas);
+            pushed_steps_ += count;
             const auto rewards = (batch.reward.dim() == 1 ? batch.reward : batch.reward.select(1, component_)).to(torch::kCPU).contiguous();
             const auto done = batch.next_state.done.to(torch::kCPU).contiguous();
             const auto truncated = batch.next_state.truncated.to(torch::kCPU).contiguous();
@@ -3027,6 +3088,7 @@ namespace anet::rl {
             const auto* cut = truncated.const_data_ptr<bool>();
             for (size_t i = 0; i < lanes_.size(); ++i) {
                 auto& lane = lanes_[i];
+                ++lane.length;
                 lane.total += step[i];
                 lane.suffix += step[i];
                 lane.rewards.push_back(step[i]);
@@ -3038,11 +3100,21 @@ namespace anet::rl {
                 }
                 if (!ended[i] && !cut[i]) continue;
                 if (!cut[i] || include_truncated_) {
+                    // 全体か末尾に正の報酬の和がある候補について、末尾だけで順位を付けることを知らせる。
+                    if (lane.length > retained && (lane.total > 0 || lane.suffix > 0)) {
+                        LOG::warn_once() << "Top episode memory: episode length " << lane.length
+                            << " exceeds the copyable length " << retained
+                            << " (source_lane=" << i << " episode_count=" << lane.number
+                            << " max_episode_length=" << max_length_ << " source_lane_capacity=" << source_capacity_
+                            << "). Ranking and copy use its last " << retained << " steps.";
+                    }
                     auto admission = memory_->Select({.source_lane = static_cast<int64_t>(i), .episode_count = lane.number,
-                        .episode_reward_sum = lane.total, .suffix_reward_sum = lane.suffix});
+                        .episode_reward_sum = lane.total, .suffix_reward_sum = lane.suffix,
+                        .episode_length = lane.length, .end_step = pushed_steps_});
                     if (admission) memory_->Store(*admission, primary_->ExportLastEpisode(i, limit_), gammas[component_]);
                 }
                 ++lane.number;
+                lane.length = 0;
                 lane.total = lane.suffix = 0;
                 lane.rewards.clear();
             }
@@ -3050,14 +3122,16 @@ namespace anet::rl {
     private:
         struct Lane {
             int64_t number = 1;
+            int64_t length = 0;
             double total = 0, suffix = 0;
             std::deque<float> rewards;
         };
     private:
         std::shared_ptr<TopEpisodeMemory> memory_;
-        int64_t source_capacity_, limit_;
+        int64_t source_capacity_, max_length_, limit_;
         int component_;
         bool include_truncated_;
+        int64_t pushed_steps_ = 0;
         std::vector<Lane> lanes_;
         std::mutex push_mutex_;
     };

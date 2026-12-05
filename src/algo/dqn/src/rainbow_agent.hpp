@@ -76,6 +76,8 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.top_episode.episodes);
             ANET_READ_CONFIG(config_data, learner.top_episode.max_episode_length);
             ANET_READ_CONFIG(config_data, learner.top_episode.truncation_mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.tie.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.tie.fresh_shorter.lifetime_steps);
             ANET_READ_CONFIG(config_data, learner.top_episode.batch_size);
             ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.loss_weight);
             ANET_READ_CONFIG(config_data, learner.update_warmup_steps);

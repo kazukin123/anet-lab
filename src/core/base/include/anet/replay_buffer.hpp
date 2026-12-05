@@ -215,37 +215,57 @@ namespace anet::rl {
 
     class TopEpisodeMemory {
     public:
+        /// 有効数字 6 桁に丸めた報酬の和が等しいときの採用規則。
+        enum class TieMode { Newer, Shorter, FreshShorter };
+        struct TieConfig {
+            TieMode mode;
+            struct FreshShorter {
+                int64_t lifetime_steps;
+            } fresh_shorter;
+        };
         struct Entry {
             int64_t source_lane;
             int64_t episode_count;
             double episode_reward_sum;
             double suffix_reward_sum;
+            int64_t episode_length; ///< 学習エピソード全体の遷移数。
+            int64_t end_step;       ///< 呼び出し側の時刻。単位は寿命と同じで、後戻りしない。
         };
         struct Admission {
             int64_t slot;
             Entry entry;
             std::optional<Entry> replaced;
+            bool replaced_expired;
         };
         struct Stats {
             int64_t count = 0, replaced = 0, rank_lost = 0;
+            int64_t length_lost = 0, expired_replaced = 0, expired_count = 0;
             double min_return = std::numeric_limits<double>::quiet_NaN();
             double max_return = std::numeric_limits<double>::quiet_NaN();
+            double min_length = std::numeric_limits<double>::quiet_NaN();
+            double mean_length = std::numeric_limits<double>::quiet_NaN();
+            double max_length = std::numeric_limits<double>::quiet_NaN();
         };
         using Notification = std::function<void(const Admission&)>;
     public:
         TopEpisodeMemory(std::shared_ptr<EpisodeLaneController> destination, int64_t slots,
-            int component, Notification notify);
+            int component, TieConfig tie, Notification notify);
         /// 同じ書き手が判定と格納を続けて行う。採用時にだけ元の Replay から経験を取り出す。
         std::optional<Admission> Select(const Entry& entry);
         void Store(const Admission& admission, const EpisodeExperience& episode, float gamma);
     public:
         Stats GetStats() const;
     private:
-        struct Slot { Entry entry; int64_t order; };
+        struct Slot {
+            Entry entry;
+            int64_t order;
+            double rounded_score;
+        };
     private:
         std::shared_ptr<EpisodeLaneController> destination_;
         std::vector<std::optional<Slot>> slots_;
         int component_;
+        TieConfig tie_;
         Notification notify_;
         mutable std::mutex mutex_;
         Stats stats_;
