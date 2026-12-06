@@ -600,33 +600,20 @@ TEST_CASE("RFD0109 captures configuration from frozen inputs", "[.][rfd0109_conf
     }
 }
 
-TEST_CASE("Step rate holds the last active window through idle and pause", "[step_rate_window]")
+TEST_CASE("Step rate reports live transitions and zero after the window expires", "[step_rate_window]")
 {
     using namespace std::chrono_literals;
     const Clock::time_point start{};
     StepRateWindow rate;
-    CHECK_FALSE(rate.Sample(start, true).steps_per_second);
+    rate.Add(start, 0);
+    CHECK_FALSE(rate.Sample(start));
     rate.Add(start, 90);
     rate.Add(start + 1s, 30);
-    CHECK(rate.Sample(start + 1s, false).steps_per_second == 40.0);
-    // 古い90件は窓から外れるが、停止前の速度は最後に進んだときの40。
-    const auto tail = rate.Sample(start + 3s, false);
-    CHECK(tail.steps_per_second == 10.0);
-    CHECK_FALSE(tail.held);
-    const auto stopped = rate.Sample(start + 4s, false);
-    CHECK(stopped.steps_per_second == 40.0);
-    CHECK(stopped.held);
+    CHECK(rate.Sample(start + 1s) == 40.0);
+    CHECK(rate.Sample(start + 3s) == 10.0);
+    CHECK(rate.Sample(start + 4s) == 0.0);
     rate.Add(start + 5s, 15);
-    CHECK_FALSE(rate.Sample(start + 5s, false).held);
-    CHECK(rate.Sample(start + 5s, true).held);
-    rate.Add(start + 6s, 3, true);
-    CHECK(rate.Sample(start + 6s, false).steps_per_second == 5.0);
-    rate.Add(start + 6s, 0);
-    CHECK(rate.Sample(start + 6s, false).held);
-    rate.Add(start + 7s, 6);
-    const auto resumed = rate.Sample(start + 7s, false);
-    CHECK_FALSE(resumed.held);
-    CHECK(resumed.steps_per_second == 8.0);
+    CHECK(rate.Sample(start + 5s) == 5.0);
 }
 
 TEST_CASE("Runner status counts live evaluation transitions across runners", "[.][runner_step_status]")
@@ -662,7 +649,7 @@ TEST_CASE("Runner status counts live evaluation transitions across runners", "[.
     // 同じ実通知の合計と、ステータスバーの3秒窓を突き合わせる。
     auto observer = std::make_shared<StepStatusObserver>(train);
     run.GetNotifier()->Attach(observer);
-    REQUIRE_FALSE(observer->SampleRates(true).eval.steps_per_second);
+    REQUIRE_FALSE(observer->SampleRates().current.eval);
     const auto first_possible_step = Clock::now();
     auto background = std::async(std::launch::async, [&] { back->RunSession({}); });
     front->RunSession({});
@@ -685,90 +672,125 @@ TEST_CASE("Runner status counts live evaluation transitions across runners", "[.
     app.frame->UpdateWindowUI();
     const auto display = bar->GetStatusText(RunnerFrame::kStepRateField).ToStdString();
     CAPTURE(display);
-    CHECK(std::regex_match(display, std::regex(R"(eval ([0-9]{1,3}(,[0-9]{3})*|\([0-9]{1,3}(,[0-9]{3})*\)) steps/s    exp - steps/s    train - steps/s)")));
+    CHECK(std::regex_match(display, std::regex(R"(eval ([0-9]{1,3}(,[0-9]{3})*) steps/s    exp \1 steps/s    train - steps/s)")));
     wxRect field;
     REQUIRE(bar->GetFieldRect(RunnerFrame::kStepRateField, field));
-    CHECK(field.width >= bar->GetTextExtent("eval (1,234,567) steps/s    exp (1,234,567) steps/s    train (1,234,567) steps/s").x);
+    const int typical_width = bar->GetTextExtent("eval 9,999 steps/s    exp 99,999 steps/s    train 999.99 steps/s").x;
+    CHECK(field.width >= typical_width);
 
     // 学習の通知を挟んでも評価の合計だけが残る。表示の間引きによる取りこぼしや、バッチ数との取り違えも検出する。
     auto train_only = std::make_shared<StepStatusObserver>(train);
     run.GetNotifier()->Attach(train_only);
     train->DoStep();
-    CHECK_FALSE(train_only->SampleRates(true).eval.steps_per_second);
+    CHECK_FALSE(train_only->SampleRates().current.eval);
     run.GetNotifier()->Detach(train_only);
 
     // 手動Pause後に仕掛かり中の1ステップが完了し、次の画面更新より先にResumeする順序。
     anet::rl::RunnerThread trainer("PauseTest", train);
     anet::rl::StepCounts counts{.train_step = 1, .exp_step = 2};
-    train_only->OnTrainStepCompleted(counts, trainer);
-    trainer.Pause();
-    const auto held = train_only->SampleRates(trainer.IsPaused());
-    REQUIRE(held.exp.held);
-    REQUIRE(held.train.held);
+    train_only->OnTrainStepCompleted(counts);
+    train_only->SetTrainingPaused(trainer, true);
+    const auto held = train_only->SampleRates();
+    REQUIRE(held.at_pause);
+    CHECK(held.at_pause->train == held.current.train);
+    CHECK(held.at_pause->exp == held.current.exp);
     ++counts.train_step;
     counts.exp_step += 2;
-    train_only->OnTrainStepCompleted(counts, trainer);
-    trainer.Resume();
-    const auto before_next_step = train_only->SampleRates(trainer.IsPaused());
-    CHECK(before_next_step.exp.held);
-    CHECK(before_next_step.train.held);
-    CHECK(before_next_step.exp.steps_per_second == held.exp.steps_per_second);
-    CHECK(before_next_step.train.steps_per_second == held.train.steps_per_second);
-    ++counts.train_step;
-    counts.exp_step += 2;
-    train_only->OnTrainStepCompleted(counts, trainer);
-    const auto after_next_step = train_only->SampleRates(trainer.IsPaused());
-    CHECK_FALSE(after_next_step.exp.held);
-    CHECK_FALSE(after_next_step.train.held);
+    train_only->OnTrainStepCompleted(counts);
+    train_only->SetTrainingPaused(trainer, true);
+    const auto later = train_only->SampleRates();
+    REQUIRE(later.at_pause);
+    CHECK(later.at_pause->train == held.at_pause->train);
+    CHECK(later.at_pause->exp == held.at_pause->exp);
+    train_only->SetTrainingPaused(trainer, false);
+    CHECK_FALSE(train_only->SampleRates().at_pause);
 
     REQUIRE(observer->GetTrainStatus().has_value());
-    const auto rate = observer->SampleRates(true).eval;
-    REQUIRE(rate.steps_per_second);
-    CHECK(*rate.steps_per_second > 0);
+    // 同じ Observer に学習側の完了を渡し、評価の実通知との合計を確かめる。
+    observer->OnTrainStepCompleted(counts);
+    const auto combined = observer->SampleRates().current;
+    const auto rate = combined.eval;
+    REQUIRE(combined.exp);
+    REQUIRE(rate);
+    CHECK(*rate >= 0);
     const double all_steps_per_second = static_cast<double>(total) / 3;
     if (Clock::now() - first_possible_step < std::chrono::seconds(3)) {
-        CHECK(*rate.steps_per_second == Catch::Approx(all_steps_per_second));
+        CHECK(*rate == Catch::Approx(all_steps_per_second));
+        CHECK(*combined.exp == Catch::Approx(static_cast<double>(total + counts.exp_step) / 3));
     } else {
-        CHECK(*rate.steps_per_second <= all_steps_per_second);
+        CHECK(*rate <= all_steps_per_second);
     }
     run.GetNotifier()->Detach(observer);
 }
 
-TEST_CASE("Paused training holds its rates while an in-flight evaluation finishes", "[.][paused_step_status]")
+TEST_CASE("Paused training holds total experience while evaluation continues", "[.][paused_step_status]")
 {
     close_drain_probe = std::make_shared<EvalNotifyHoldProbe>();
     StartupFixture app;
+    constexpr int kPauseStep = 11;
+    constexpr int kTrainLanes = 2;
+    const auto start = Clock::now();
     app.Start(std::format("agent.class_id = {0}\napp.train_auto_start = true\n"
-        "app.train_pause_step = 12\nrun.train.num_envs = 2\nrun.train.runner_type = pipeline\n"
+        "app.train_pause_step = {2}\nrun.train.num_envs = {3}\nrun.train.runner_type = pipeline\n"
         "app.save_agent_on_close = false\nrun.eval.[{1}].run_mode = eval\n"
         "run.eval_schedule.[{1}].interval = 1\nrun.eval_schedule.[{1}].warmup_count = 0\n"
-        "run.eval_schedule.[{1}].use_background = true\n", kCloseDrainTestAgentClassId, kCloseDrainEvalTag));
+        "run.eval_schedule.[{1}].use_background = true\n", kCloseDrainTestAgentClassId, kCloseDrainEvalTag,
+        kPauseStep, kTrainLanes));
     REQUIRE(app.Wait([&] { return close_drain_probe->Held() && wxGetApp().IsTrainingPaused(); }));
     const auto display = [&] {
         app.frame->UpdateWindowUI();
         return app.frame->GetStatusBar()->GetStatusText(RunnerFrame::kStepRateField).ToStdString();
     };
-    // 各学習ステップは2遷移。停止直後に表示された2欄を評価終了まで照合する。
+    // 評価未計測で自動 Pause。exp の現在値は背景評価の終了後にゼロへ戻る。
+    const std::regex stopped_training(R"(eval - steps/s    exp [0-9,]+( \(([0-9,]+)\) steps/s    train \(([0-9]+\.[0-9]{2})\) steps/s))");
     const std::string paused = display();
-    const std::regex fields(R"(eval -( steps/s    exp \(([0-9]+)\) steps/s    train \(([0-9]+)\) steps/s))");
     std::smatch match;
-    REQUIRE(std::regex_match(paused, match, fields));
-    const std::string held_train = match[1];
-    CHECK(std::abs(std::stoi(match[2]) - 2 * std::stoi(match[3])) <= 1);
-    const auto shows_eval = [&](const std::regex& prefix) {
+    REQUIRE(std::regex_match(paused, match, stopped_training));
+    const std::string held = match[1];
+    const double train_rate = std::stod(match[3]);
+    constexpr double kAllStepsRate = 3.67; // 11 / 3 を小数第2位まで丸めた表示値。
+    CHECK(std::stoi(match[2]) <= std::lround(kPauseStep * kTrainLanes / 3.0));
+    CHECK(train_rate <= kAllStepsRate);
+    if (Clock::now() - start < std::chrono::seconds(3)) CHECK(train_rate == kAllStepsRate);
+    const auto shows_rates = [&](const std::regex& live) {
         const auto text = display();
-        return text.ends_with(held_train) && std::regex_match(text.substr(0, text.size() - held_train.size()), prefix);
+        return text.ends_with(held) && std::regex_match(text.substr(0, text.size() - held.size()), live);
     };
     close_drain_probe->Release();
-    const std::regex live(R"(eval [0-9][0-9,]*)");
-    REQUIRE(app.Wait([&] { return shows_eval(live); }));
-    const std::regex idle(R"(eval \([0-9][0-9,]*\))");
-    REQUIRE(app.Wait([&] { return shows_eval(idle); }));
-    constexpr char kHeldExp[] = "exp (";
+    const std::regex evaluating(R"(eval [1-9][0-9,]* steps/s    exp [1-9][0-9,]*)");
+    REQUIRE(app.Wait([&] { return shows_rates(evaluating); }));
+    const std::regex idle(R"(eval 0 steps/s    exp 0)");
+    REQUIRE(app.Wait([&] { return shows_rates(idle); }));
+
+    // 次の手動 Pause には評価実績もある。両方の括弧と最新値を実画面で確認する。
+    auto panel = wxGetApp().GetRunManager().GetEvalRunner(RunnerFrame::kEvalPanelRunnerName);
     wxGetApp().ToggleTraining();
-    REQUIRE(app.Wait([&] { return display().find(kHeldExp) == std::string::npos; }));
+    const std::regex running(R"(eval [0-9,]+ steps/s    exp [0-9,]+ steps/s    train [0-9,]+\.[0-9]{2} steps/s)");
+    REQUIRE(app.Wait([&] { return std::regex_match(display(), running); }));
+    auto* bar = app.frame->GetStatusBar();
+    const auto message_rect = [&] {
+        wxRect rect;
+        REQUIRE(bar->GetFieldRect(0, rect));
+        return rect;
+    };
+    for (int i = 0; i < 6; ++i) panel->DoStep();
+    app.frame->UpdateWindowUI();
+    const wxRect before_pause = message_rect();
     wxGetApp().PauseTraining();
-    CHECK(display().find(kHeldExp) != std::string::npos);
+    const std::string manual = display();
+    CHECK(message_rect() == before_pause);
+    const std::regex both(R"(eval [0-9,]+ (\([0-9,]+\)) steps/s    exp [0-9,]+ (\([0-9,]+\) steps/s    train \([0-9,]+\.[0-9]{2}\) steps/s))");
+    REQUIRE(std::regex_match(manual, match, both));
+    const std::string idle_display = "eval 0 " + match[1].str() + " steps/s    exp 0 " + match[2].str();
+    wxRect field;
+    REQUIRE(bar->GetFieldRect(RunnerFrame::kStepRateField, field));
+    CHECK(field.width >= bar->GetTextExtent("eval 9,999 (9,999) steps/s    exp 99,999 (99,999) steps/s    train (999.99) steps/s").x);
+    panel->DoStep();
+    REQUIRE(app.Wait([&] { return display() == idle_display; }));
+    const wxRect before_resume = message_rect();
+    wxGetApp().ToggleTraining();
+    REQUIRE(std::regex_match(display(), running));
+    CHECK(message_rect() == before_resume);
     close_drain_probe.reset();
 }
 

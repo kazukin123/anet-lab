@@ -558,8 +558,8 @@ void RunnerApp::CompleteRunInitialization()
         })};
 
     // Trainer初期化後のUI初期化
-    auto step_status = std::make_shared<StepStatusObserver>(train_runner);
-    frame_->Initialize(run_manager_, step_status);
+    step_status_observer_ = std::make_shared<StepStatusObserver>(train_runner);
+    frame_->Initialize(run_manager_, step_status_observer_);
 
     // ログ
     run_manager_->GetNotifier()->LogObservers();
@@ -589,7 +589,7 @@ void RunnerApp::CompleteRunInitialization()
             // 自動Pause
             if ((config_->train_pause_step > 0) && (train_step >= config_->train_pause_step) && !auto_pause_done_) {
                 auto_pause_done_ = true;    // 一回だけ自動
-                trainer_thread_->Pause();
+                step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
                 LOG::info() << "Training paused automatically";
                 wxGetApp().GetMainFrame()->SetStatusText("Training paused automatically");
                 wxGetApp().FlushRunOutputs();
@@ -597,7 +597,7 @@ void RunnerApp::CompleteRunInitialization()
             }
             if ((config_->exp_pause_step > 0) && (exp_step >= config_->exp_pause_step) && !auto_pause_done_) {
                 auto_pause_done_ = true;    // 一回だけ自動
-                trainer_thread_->Pause();
+                step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
                 LOG::info() << "Training paused automatically";
                 wxGetApp().GetMainFrame()->SetStatusText("Training paused automatically");
                 wxGetApp().FlushRunOutputs();
@@ -606,8 +606,8 @@ void RunnerApp::CompleteRunInitialization()
 
             return anet::rl::ControlSignal::CONTINUE;
         },
-        [this, step_status](const anet::rl::StepCounts& counts) {
-            step_status->OnTrainStepCompleted(counts, *trainer_thread_);
+        [this](const anet::rl::StepCounts& counts) {
+            step_status_observer_->OnTrainStepCompleted(counts);
             return anet::rl::ControlSignal::CONTINUE;
         },
         [this]() {  // exception_func
@@ -622,7 +622,7 @@ void RunnerApp::CompleteRunInitialization()
 
     // Train開始！
     if (!config_->train_auto_start) {
-        trainer_thread_->Pause();
+        step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
         FlushRunOutputs();
     }
     const double elapsed = std::chrono::duration<double>(
@@ -803,12 +803,10 @@ void RunnerApp::SetTrainingPaused(bool paused)
     // pause/resume はログ・status bar・出力 flush まで含めて 1 つの操作として扱う。
     std::string log_str;
     if (paused) {
-        trainer_thread_->Pause();
+        step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
         log_str = "Training paused";
     } else {
-        // 自動 Pause の直後、次の UI 更新より先に再開した場合も学習速度を保持する。
-        GetMainFrame()->UpdateWindowUI();
-        trainer_thread_->Resume();
+        step_status_observer_->SetTrainingPaused(*trainer_thread_, false);
         log_str = "Training resumed";
     }
     LOG::info() << log_str;
@@ -827,11 +825,7 @@ void RunnerApp::RestartTrainingAfterCloseVeto(bool paused)
     if (trainer_thread_ == nullptr || trainer_thread_->IsRunning()) return;
 
     // close 判定前の pause 状態を復元してから、同じ thread object を再始動する。
-    if (paused) {
-        trainer_thread_->Pause();
-    } else {
-        trainer_thread_->Resume();
-    }
+    step_status_observer_->SetTrainingPaused(*trainer_thread_, paused);
     trainer_thread_->Start();
     const std::string status = paused ? "Training remains paused" : "Training resumed";
     LOG::info() << status;

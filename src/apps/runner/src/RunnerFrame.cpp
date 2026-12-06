@@ -175,11 +175,22 @@ wxString FormatFpsConfigLabel(float fps)
     return wxString::Format("Config (%g)", static_cast<double>(fps));
 }
 
-wxString FormatRate(const StepRate& rate)
+wxString FormatRate(const std::optional<double>& rate, bool show_hundredths = false)
 {
-    if (!rate.steps_per_second) return "-";
-    const auto text = wxString::FromUTF8(anet::FormatWithCommas(std::llround(*rate.steps_per_second)));
-    return rate.held ? "(" + text + ")" : text;
+    if (!rate) return "-";
+    const double speed = *rate;
+    wxString text;
+    if (show_hundredths) {
+        // 速度全体を100倍すると整数化であふれうる。小数部だけを丸め、100なら整数部へ繰り上げる。
+        const auto whole = static_cast<uint64_t>(speed);
+        constexpr unsigned kHundred = 100;
+        const auto fraction = static_cast<unsigned>(std::lround((speed - whole) * kHundred));
+        text = wxString::FromUTF8(anet::FormatWithCommas(whole + fraction / kHundred));
+        text += wxString::Format(".%02u", fraction % kHundred);
+    } else {
+        text = wxString::FromUTF8(anet::FormatWithCommas(std::llround(speed)));
+    }
+    return text;
 }
 
 wxString FormatStepRates(const wxString& eval_rate, const wxString& exp_rate, const wxString& train_rate)
@@ -386,10 +397,11 @@ void RunnerFrame::SetupMenuBar()
 
 void RunnerFrame::CreateStatusBar()
 {
-    // ステータスバーを作成し、頻繁に変わる表示欄の幅を固定する。
+    // 下記の代表桁数で Pause 表示の幅を確保し、さらに桁が増えても区切り位置を保つ。
     wxStatusBar* statusBar = wxFrame::CreateStatusBar(4);
-    const wxString rate_sample = "(1,234,567)";
-    const int rate_width = statusBar->GetTextExtent(FormatStepRates(rate_sample, rate_sample, rate_sample)).x + 16;
+    const int padding = statusBar->FromDIP(8);
+    const int rate_width = statusBar->GetTextExtent(
+        FormatStepRates("9,999 (9,999)", "99,999 (99,999)", "(999.99)")).x + padding;
     const int elapsed_width = statusBar->GetTextExtent("999:59:59").GetWidth() + 16;
     const int widths[] = {-1, 0, rate_width, elapsed_width};
     statusBar->SetStatusWidths(4, widths);
@@ -652,7 +664,7 @@ void RunnerFrame::UpdateStepStatus()
     StepStatusObserver::Rates rates;
     if (step_status_observer_) {
         latest_train_status_ = step_status_observer_->GetTrainStatus();
-        rates = step_status_observer_->SampleRates(wxGetApp().IsTrainingPaused());
+        rates = step_status_observer_->SampleRates();
     }
 
     wxString exp_step_text = "-";
@@ -674,7 +686,17 @@ void RunnerFrame::UpdateStepStatus()
     if (train_step_text_ && train_step_text_->GetValue() != train_step_text) {
         train_step_text_->ChangeValue(train_step_text);
     }
-    const wxString rate_text = FormatStepRates(FormatRate(rates.eval), FormatRate(rates.exp), FormatRate(rates.train));
+    auto eval_text = FormatRate(rates.current.eval);
+    auto exp_text = FormatRate(rates.current.exp);
+    auto train_text = FormatRate(rates.at_pause ? rates.at_pause->train : rates.current.train, true);
+    if (rates.at_pause) {
+        // 評価と総速度は現在値に併記する。学習欄には Pause 時の値だけを表示する。
+        const auto& saved = *rates.at_pause;
+        if (saved.eval) eval_text += " (" + FormatRate(saved.eval) + ")";
+        if (saved.exp) exp_text += " (" + FormatRate(saved.exp) + ")";
+        if (saved.train) train_text = "(" + train_text + ")";
+    }
+    const wxString rate_text = FormatStepRates(eval_text, exp_text, train_text);
     if (GetStatusBar()->GetStatusText(kStepRateField) != rate_text) {
         SetStatusText(rate_text, kStepRateField);
     }

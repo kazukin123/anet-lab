@@ -101,6 +101,7 @@ private:
     bool close_requested_ = false;
     bool exiting_ = false;
     std::chrono::steady_clock::time_point run_init_started_;
+    std::shared_ptr<StepStatusObserver> step_status_observer_;
     std::unique_ptr<anet::rl::RunnerThread> trainer_thread_;
     std::unique_ptr<anet::rl::gui::DefaultViewFactory> view_factory_;
     std::unique_ptr<anet::rl::ImageProviderManager> img_prov_mgr_;

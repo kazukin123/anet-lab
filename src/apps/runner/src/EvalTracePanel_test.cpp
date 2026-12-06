@@ -773,9 +773,10 @@ TEST_CASE("Trace grid expands the retained row when delayed diagnostics resolve"
 TEST_CASE("Trace toolbar toggles playback and enters Live-relative frames", "[rfd0094][trace_ui_toggle]")
 {
     TraceUiFixture ui;
+    ui.Add(1); ui.Add(2); ui.Add(3);
+    // 履歴を作った後に登録し、Trace 操作自体が発行した通知だけを検査する。
     auto status = std::make_shared<StepStatusObserver>(ui.run->GetTrainRunner());
     ui.run->GetNotifier()->Attach(status);
-    ui.Add(1); ui.Add(2); ui.Add(3);
     // 速度も実際のtoolイベントから変更し、表示との同期を確認する。
     wxStaticText* speed = nullptr;
     for (auto* child : ui.toolbar->GetParent()->GetChildren())
@@ -809,8 +810,9 @@ TEST_CASE("Trace toolbar toggles playback and enters Live-relative frames", "[rf
     ui.Tool(0);
     CHECK(ui.toolbar->FindToolByIndex(0)->GetShortHelp() == "Play");
     CHECK_FALSE(ui.toolbar->GetToolEnabled(ui.toolbar->FindToolByIndex(0)->GetId()));
-    // 3 件の Live 遷移だけを数え、履歴の再生・コマ送りは加算しない。
-    CHECK(status->SampleRates(false).eval.steps_per_second.value() == Catch::Approx(1.0));
+    const auto rates = status->SampleRates().current;
+    CHECK_FALSE(rates.eval);
+    CHECK_FALSE(rates.exp);
     ui.run->GetNotifier()->Detach(status);
 }
 
