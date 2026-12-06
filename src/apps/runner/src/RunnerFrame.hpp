@@ -13,6 +13,7 @@
 #include <wx/aui/auibar.h>
 #include "anet/rl.hpp"
 #include "anet/gui.hpp"
+#include "StepStatusObserver.hpp"
 #include "LogPanel.hpp"
 #include "TrainPanel.hpp"
 #include "EvalPanel.hpp"
@@ -25,10 +26,13 @@ public:
     enum class MainView { Train, Eval, Both };
 public:
     static constexpr char kEvalPanelRunnerName[] = "EvalPanel";
+    static constexpr char kEvalPaneName[] = "EvalExperiencePanel";
+    static constexpr char kEvalTracePaneName[] = "EvalTracePanel";
+    static constexpr int kStepRateField = 2;
 public:
     RunnerFrame(const wxString& title, const TrainPanelConfig& train_panel_config,
         const EvalPanelConfig& eval_panel_config, MainView main_view);
-    void Initialize(std::shared_ptr<anet::rl::RunManager> run_manager);
+    void Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<StepStatusObserver> step_status);
 protected:
     // アプリ基本イベント
     void OnExit(wxCommandEvent& event);
@@ -52,7 +56,7 @@ protected:
 protected:
     void OnSaveAgent(wxCommandEvent& event);
     void OnOpenRunFolder(wxCommandEvent& event);
-    void OnUpdateTrainStatus(wxUpdateUIEvent& event);
+    void OnUpdateStepStatus(wxUpdateUIEvent& event);
 protected:
     // AuiLayoutFrame フック
     void OnApplyLayoutPolicy() override;
@@ -80,15 +84,16 @@ private:
     void UpdateToolBarBitmaps();
     void UpdateLogAlertBadge();
 private:
-    void UpdateTrainStatus();
+    void UpdateStepStatus();
     void UpdateEvalEpisodeStatus();
 private:
     bool TrySaveAgent(const std::filesystem::path& file_path);
     void ShowEvalPaneIfHidden();
     void ToggleEvalPause();
 private:
-    void AttachTrainStatusObserver(const std::shared_ptr<anet::rl::RunManager>& run_manager);
-    void DetachTrainStatusObserver();
+    void AttachStepStatusObserver(const std::shared_ptr<anet::rl::RunManager>& run_manager,
+        std::shared_ptr<StepStatusObserver> step_status);
+    void DetachStepStatusObserver();
 private:
     bool ApplyMainPaneLayout(bool train_open, bool eval_open, wxWindow* showing = nullptr);
     void RestoreMainPanePosition(wxAuiPaneInfo& pane);
@@ -124,18 +129,9 @@ private:
     bool IsQValuePlacementChanged();
     void ApplyQValueBandHeight();
 private:
-    struct TrainStatusSnapshot {
-        anet::rl::StepCounts counts;
-        std::optional<float> exp_sps;
-        std::optional<float> train_sps;
-        std::optional<float> elapsed_hour;
-        std::chrono::steady_clock::time_point captured_at;
-    };
-private:
     std::shared_ptr<anet::rl::EvalRunner> eval_runner_;
-    std::shared_ptr<anet::rl::Notifier> train_status_notifier_;
-    std::shared_ptr<anet::rl::TrainObserver> train_status_observer_;
-    anet::rl::gui::UIDataStore<TrainStatusSnapshot> train_status_store_{0};
+    std::shared_ptr<anet::rl::Notifier> step_status_notifier_;
+    std::shared_ptr<StepStatusObserver> step_status_observer_;
     std::optional<TrainStatusSnapshot> latest_train_status_;
 private:
     TrainPanel* train_panel_ = nullptr;

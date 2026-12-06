@@ -1,10 +1,13 @@
 #include "anet/test/catch.hpp"
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <regex>
 #include <thread>
@@ -30,6 +33,7 @@
 #include "anet/env/Atari.hpp"
 #endif
 #include "RunnerApp.hpp"
+#include "StepStatusObserver.hpp"
 
 constexpr char kRfd0170TraceInput[] = "nn_trace/main/00_Input";
 
@@ -46,9 +50,9 @@ constexpr char kCloseDrainEvalTag[] = "close_drain";
 class StartupTestActor final : public anet::rl::Actor {
 public:
     std::shared_ptr<anet::rl::BatchActionInfo> MakeAction(
-        const anet::rl::StepCounts&, const anet::rl::BatchState&, const anet::rl::MakeActionOptions& options = {}) const override
+        const anet::rl::StepCounts&, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override
     {
-        auto result = std::make_shared<anet::rl::BatchActionInfo>(torch::zeros({1}, torch::kInt64));
+        auto result = std::make_shared<anet::rl::BatchActionInfo>(torch::zeros({state.done.size(0)}, torch::kInt64));
         if (options.nn_trace) result->GetAuxData()[kRfd0170TraceInput] = torch::ones({1, 1, 2, 2});
         return result;
     }
@@ -127,9 +131,10 @@ public:
         // 排水が probe へ届かない不具合でもテストを止めないよう、GUI test の待機上限で戻る。
         changed_.wait_for(lock, std::chrono::seconds(30), [this] { return released_; });
     }
-    void Shutdown(std::chrono::steady_clock::time_point, anet::rl::ShutdownMode) override
+    void Shutdown(std::chrono::steady_clock::time_point, anet::rl::ShutdownMode) override { Release(); }
+    void Release()
     {
-        // 排水の開始で、止めていた worker を通知の続きへ戻す。
+        // 試験の合図か排水の開始で、止めていた worker を通知の続きへ戻す。
         std::lock_guard lock(mutex_);
         released_ = true;
         changed_.notify_all();
@@ -595,7 +600,179 @@ TEST_CASE("RFD0109 captures configuration from frozen inputs", "[.][rfd0109_conf
     }
 }
 
-TEST_CASE("Runner keeps train observers attached until background Eval drains on close", "[.][runner_close_drain]")
+TEST_CASE("Step rate holds the last active window through idle and pause", "[step_rate_window]")
+{
+    using namespace std::chrono_literals;
+    const Clock::time_point start{};
+    StepRateWindow rate;
+    CHECK_FALSE(rate.Sample(start, true).steps_per_second);
+    rate.Add(start, 90);
+    rate.Add(start + 1s, 30);
+    CHECK(rate.Sample(start + 1s, false).steps_per_second == 40.0);
+    // 古い90件は窓から外れるが、停止前の速度は最後に進んだときの40。
+    const auto tail = rate.Sample(start + 3s, false);
+    CHECK(tail.steps_per_second == 10.0);
+    CHECK_FALSE(tail.held);
+    const auto stopped = rate.Sample(start + 4s, false);
+    CHECK(stopped.steps_per_second == 40.0);
+    CHECK(stopped.held);
+    rate.Add(start + 5s, 15);
+    CHECK_FALSE(rate.Sample(start + 5s, false).held);
+    CHECK(rate.Sample(start + 5s, true).held);
+    rate.Add(start + 6s, 3, true);
+    CHECK(rate.Sample(start + 6s, false).steps_per_second == 5.0);
+    rate.Add(start + 6s, 0);
+    CHECK(rate.Sample(start + 6s, false).held);
+    rate.Add(start + 7s, 6);
+    const auto resumed = rate.Sample(start + 7s, false);
+    CHECK_FALSE(resumed.held);
+    CHECK(resumed.steps_per_second == 8.0);
+}
+
+TEST_CASE("Runner status counts live evaluation transitions across runners", "[.][runner_step_status]")
+{
+    StartupFixture app;
+    constexpr char kForegroundTag[] = "front";
+    constexpr char kBackgroundTag[] = "back";
+    constexpr int kForegroundLanes = 8;
+    constexpr int kBackgroundLanes = 12;
+    const auto eval_settings = [](const char* tag, int lanes) {
+        return std::format("run.eval.[{0}].run_mode = eval\nrun.eval.[{0}].eval_batch_size = {1}\n"
+            "run.eval.[{0}].eval_episodes = {1}\nrun.eval_schedule.[{0}].interval = 1000\n", tag, lanes);
+    };
+    app.Start("agent.construction_delay_ms = 0\napp.save_agent_on_close = false\n"
+        + eval_settings(kForegroundTag, kForegroundLanes) + eval_settings(kBackgroundTag, kBackgroundLanes));
+    auto* bar = app.frame->GetStatusBar();
+    REQUIRE(bar->GetStatusText(RunnerFrame::kStepRateField) == "eval - steps/s    exp - steps/s    train - steps/s");
+    REQUIRE(app.Wait([] { return wxGetApp().IsRunInitialized(); }));
+    REQUIRE(wxGetApp().IsTrainingPaused());
+    auto& run = wxGetApp().GetRunManager();
+    auto train = run.GetTrainRunner();
+    auto front = run.GetEvalRunner(kForegroundTag);
+    auto back = run.GetEvalRunner(kBackgroundTag);
+    auto panel_runner = run.GetEvalRunner(RunnerFrame::kEvalPanelRunnerName);
+    auto* panes = wxAuiManager::GetManager(app.frame);
+    auto* eval = dynamic_cast<EvalPanel*>(panes->GetPane(RunnerFrame::kEvalPaneName).window);
+    auto* trace = dynamic_cast<EvalTracePanel*>(panes->GetPane(RunnerFrame::kEvalTracePaneName).window);
+    REQUIRE(eval);
+    REQUIRE(trace);
+    panes->GetPane(trace).Show();
+    panes->Update();
+
+    // 同じ実通知の合計と、ステータスバーの3秒窓を突き合わせる。
+    auto observer = std::make_shared<StepStatusObserver>(train);
+    run.GetNotifier()->Attach(observer);
+    REQUIRE_FALSE(observer->SampleRates(true).eval.steps_per_second);
+    const auto first_possible_step = Clock::now();
+    auto background = std::async(std::launch::async, [&] { back->RunSession({}); });
+    front->RunSession({});
+    eval->DoStep();
+    background.get();
+    REQUIRE(panel_runner->GetCounts().exp_step == 1);
+    eval->SetFps(60);
+    eval->TogglePause();
+    REQUIRE(app.Wait([&] { return panel_runner->GetCounts().exp_step >= 4; }));
+    eval->TogglePause();
+    const auto live_steps = panel_runner->GetCounts().exp_step;
+    trace->MoveSelection(1);
+    REQUIRE(trace->IsTraceMode());
+    trace->MoveSelection(-1);
+    CHECK(panel_runner->GetCounts().exp_step == live_steps);
+    const auto total = front->GetCounts().exp_step + back->GetCounts().exp_step + live_steps;
+    REQUIRE(front->GetCounts().exp_step >= kForegroundLanes);
+    REQUIRE(back->GetCounts().exp_step >= kBackgroundLanes);
+
+    app.frame->UpdateWindowUI();
+    const auto display = bar->GetStatusText(RunnerFrame::kStepRateField).ToStdString();
+    CAPTURE(display);
+    CHECK(std::regex_match(display, std::regex(R"(eval ([0-9]{1,3}(,[0-9]{3})*|\([0-9]{1,3}(,[0-9]{3})*\)) steps/s    exp - steps/s    train - steps/s)")));
+    wxRect field;
+    REQUIRE(bar->GetFieldRect(RunnerFrame::kStepRateField, field));
+    CHECK(field.width >= bar->GetTextExtent("eval (1,234,567) steps/s    exp (1,234,567) steps/s    train (1,234,567) steps/s").x);
+
+    // 学習の通知を挟んでも評価の合計だけが残る。表示の間引きによる取りこぼしや、バッチ数との取り違えも検出する。
+    auto train_only = std::make_shared<StepStatusObserver>(train);
+    run.GetNotifier()->Attach(train_only);
+    train->DoStep();
+    CHECK_FALSE(train_only->SampleRates(true).eval.steps_per_second);
+    run.GetNotifier()->Detach(train_only);
+
+    // 手動Pause後に仕掛かり中の1ステップが完了し、次の画面更新より先にResumeする順序。
+    anet::rl::RunnerThread trainer("PauseTest", train);
+    anet::rl::StepCounts counts{.train_step = 1, .exp_step = 2};
+    train_only->OnTrainStepCompleted(counts, trainer);
+    trainer.Pause();
+    const auto held = train_only->SampleRates(trainer.IsPaused());
+    REQUIRE(held.exp.held);
+    REQUIRE(held.train.held);
+    ++counts.train_step;
+    counts.exp_step += 2;
+    train_only->OnTrainStepCompleted(counts, trainer);
+    trainer.Resume();
+    const auto before_next_step = train_only->SampleRates(trainer.IsPaused());
+    CHECK(before_next_step.exp.held);
+    CHECK(before_next_step.train.held);
+    CHECK(before_next_step.exp.steps_per_second == held.exp.steps_per_second);
+    CHECK(before_next_step.train.steps_per_second == held.train.steps_per_second);
+    ++counts.train_step;
+    counts.exp_step += 2;
+    train_only->OnTrainStepCompleted(counts, trainer);
+    const auto after_next_step = train_only->SampleRates(trainer.IsPaused());
+    CHECK_FALSE(after_next_step.exp.held);
+    CHECK_FALSE(after_next_step.train.held);
+
+    REQUIRE(observer->GetTrainStatus().has_value());
+    const auto rate = observer->SampleRates(true).eval;
+    REQUIRE(rate.steps_per_second);
+    CHECK(*rate.steps_per_second > 0);
+    const double all_steps_per_second = static_cast<double>(total) / 3;
+    if (Clock::now() - first_possible_step < std::chrono::seconds(3)) {
+        CHECK(*rate.steps_per_second == Catch::Approx(all_steps_per_second));
+    } else {
+        CHECK(*rate.steps_per_second <= all_steps_per_second);
+    }
+    run.GetNotifier()->Detach(observer);
+}
+
+TEST_CASE("Paused training holds its rates while an in-flight evaluation finishes", "[.][paused_step_status]")
+{
+    close_drain_probe = std::make_shared<EvalNotifyHoldProbe>();
+    StartupFixture app;
+    app.Start(std::format("agent.class_id = {0}\napp.train_auto_start = true\n"
+        "app.train_pause_step = 12\nrun.train.num_envs = 2\nrun.train.runner_type = pipeline\n"
+        "app.save_agent_on_close = false\nrun.eval.[{1}].run_mode = eval\n"
+        "run.eval_schedule.[{1}].interval = 1\nrun.eval_schedule.[{1}].warmup_count = 0\n"
+        "run.eval_schedule.[{1}].use_background = true\n", kCloseDrainTestAgentClassId, kCloseDrainEvalTag));
+    REQUIRE(app.Wait([&] { return close_drain_probe->Held() && wxGetApp().IsTrainingPaused(); }));
+    const auto display = [&] {
+        app.frame->UpdateWindowUI();
+        return app.frame->GetStatusBar()->GetStatusText(RunnerFrame::kStepRateField).ToStdString();
+    };
+    // 各学習ステップは2遷移。停止直後に表示された2欄を評価終了まで照合する。
+    const std::string paused = display();
+    const std::regex fields(R"(eval -( steps/s    exp \(([0-9]+)\) steps/s    train \(([0-9]+)\) steps/s))");
+    std::smatch match;
+    REQUIRE(std::regex_match(paused, match, fields));
+    const std::string held_train = match[1];
+    CHECK(std::abs(std::stoi(match[2]) - 2 * std::stoi(match[3])) <= 1);
+    const auto shows_eval = [&](const std::regex& prefix) {
+        const auto text = display();
+        return text.ends_with(held_train) && std::regex_match(text.substr(0, text.size() - held_train.size()), prefix);
+    };
+    close_drain_probe->Release();
+    const std::regex live(R"(eval [0-9][0-9,]*)");
+    REQUIRE(app.Wait([&] { return shows_eval(live); }));
+    const std::regex idle(R"(eval \([0-9][0-9,]*\))");
+    REQUIRE(app.Wait([&] { return shows_eval(idle); }));
+    constexpr char kHeldExp[] = "exp (";
+    wxGetApp().ToggleTraining();
+    REQUIRE(app.Wait([&] { return display().find(kHeldExp) == std::string::npos; }));
+    wxGetApp().PauseTraining();
+    CHECK(display().find(kHeldExp) != std::string::npos);
+    close_drain_probe.reset();
+}
+
+TEST_CASE("Runner keeps step status attached until background Eval drains on close", "[.][runner_close_drain]")
 {
     // 背景評価の worker は学習と同じ Notifier の train observer 列を走査するので、
     // 終了処理が列を変えるのは排水の後でなければならない。

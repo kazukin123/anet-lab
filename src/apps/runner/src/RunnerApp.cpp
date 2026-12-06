@@ -558,7 +558,8 @@ void RunnerApp::CompleteRunInitialization()
         })};
 
     // Trainer初期化後のUI初期化
-    frame_->Initialize(run_manager_);
+    auto step_status = std::make_shared<StepStatusObserver>(train_runner);
+    frame_->Initialize(run_manager_, step_status);
 
     // ログ
     run_manager_->GetNotifier()->LogObservers();
@@ -605,7 +606,10 @@ void RunnerApp::CompleteRunInitialization()
 
             return anet::rl::ControlSignal::CONTINUE;
         },
-        nullptr,    // post_train_step_func
+        [this, step_status](const anet::rl::StepCounts& counts) {
+            step_status->OnTrainStepCompleted(counts, *trainer_thread_);
+            return anet::rl::ControlSignal::CONTINUE;
+        },
         [this]() {  // exception_func
             wxGetApp().StoreCurrentException();
             wxGetApp().CallAfter([] { wxGetApp().RethrowStoredException(); });
@@ -802,11 +806,14 @@ void RunnerApp::SetTrainingPaused(bool paused)
         trainer_thread_->Pause();
         log_str = "Training paused";
     } else {
+        // 自動 Pause の直後、次の UI 更新より先に再開した場合も学習速度を保持する。
+        GetMainFrame()->UpdateWindowUI();
         trainer_thread_->Resume();
         log_str = "Training resumed";
     }
     LOG::info() << log_str;
     GetMainFrame()->SetStatusText(log_str);
+    GetMainFrame()->UpdateWindowUI();
     FlushRunOutputs();
 }
 

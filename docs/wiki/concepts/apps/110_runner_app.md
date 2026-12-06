@@ -228,6 +228,7 @@ updated: 2026-12-04
 - [QValuePanel.cpp](../../../../src/apps/runner/src/QValuePanel.cpp) / [QValuePanel.hpp](../../../../src/apps/runner/src/QValuePanel.hpp) / [QValuePanel_test.cpp](../../../../src/apps/runner/src/QValuePanel_test.cpp)
 - [RunnerApp.cpp](../../../../src/apps/runner/src/RunnerApp.cpp) / [RunnerApp.hpp](../../../../src/apps/runner/src/RunnerApp.hpp) / [RunnerApp_test.cpp](../../../../src/apps/runner/src/RunnerApp_test.cpp)
 - [RunnerFrame.cpp](../../../../src/apps/runner/src/RunnerFrame.cpp) / [RunnerFrame.hpp](../../../../src/apps/runner/src/RunnerFrame.hpp) / [RunnerFrame_test.cpp](../../../../src/apps/runner/src/RunnerFrame_test.cpp)
+- [StepStatusObserver.cpp](../../../../src/apps/runner/src/StepStatusObserver.cpp) / [StepStatusObserver.hpp](../../../../src/apps/runner/src/StepStatusObserver.hpp)
 - [TrainPanel.cpp](../../../../src/apps/runner/src/TrainPanel.cpp) / [TrainPanel.hpp](../../../../src/apps/runner/src/TrainPanel.hpp)
 - [WorkspaceDialog.cpp](../../../../src/apps/runner/src/WorkspaceDialog.cpp) / [WorkspaceDialog.hpp](../../../../src/apps/runner/src/WorkspaceDialog.hpp)
 - [pch.hpp](../../../../src/apps/runner/src/pch.hpp)

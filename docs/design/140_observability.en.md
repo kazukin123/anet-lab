@@ -209,7 +209,7 @@ sequenceDiagram
     UI->>A: DrainBackgroundObservers(mode)
     A->>N: Shutdown(shared deadline, mode)
     N-->>A: background Observer停止
-    UI->>N: Detach(RunnerToolBarのtrain observer)
+    UI->>N: Detach(StepStatusObserver)
     UI->>A: ShutdownRunLogging()
     A->>A: periodic text-log timerを停止
     A->>M: Flush()
@@ -217,7 +217,7 @@ sequenceDiagram
     A->>L: chainをdetachしてclose
 ```
 
-RunnerFrame stops training and drains background evaluation before detaching its status train observer. A notification that started before detachment can still call that Observer, so the Frame is destroyed after notifications finish.
+RunnerFrame stops training and drains background evaluation before detaching its `StepStatusObserver`. A notification that started before detachment can still call that Observer, so the Frame is destroyed after notifications finish.
 
 The periodic timer flushes only `RunName.log`. Metrics, stdout, and stderr are flushed together at explicit `FlushRunOutputs()` boundaries such as pause, save, and shutdown.
 

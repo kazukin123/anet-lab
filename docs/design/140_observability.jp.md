@@ -208,7 +208,7 @@ sequenceDiagram
     UI->>A: DrainBackgroundObservers(mode)
     A->>N: Shutdown(shared deadline, mode)
     N-->>A: background Observer停止
-    UI->>N: Detach(RunnerToolBarのtrain observer)
+    UI->>N: Detach(StepStatusObserver)
     UI->>A: ShutdownRunLogging()
     A->>A: periodic text-log timerを停止
     A->>M: Flush()
@@ -216,7 +216,7 @@ sequenceDiagram
     A->>L: chainをdetachしてclose
 ```
 
-RunnerFrameは学習を停止し、背景評価を排水してから、状態表示用のtrain observerをDetachする。Detach前に始まった通知は解除後もそのObserverを呼びうるため、先に通知を終えてからFrameを破棄する。
+RunnerFrameは学習を停止し、背景評価を排水してから、状態表示用の`StepStatusObserver`をDetachする。Detach前に始まった通知は解除後もそのObserverを呼びうるため、先に通知を終えてからFrameを破棄する。
 
 periodic timerは`RunName.log`だけをflushする。metrics、stdout、stderrはpause、save、shutdownなどの明示的な`FlushRunOutputs()`境界でまとめてflushする。
 

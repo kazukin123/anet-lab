@@ -773,6 +773,8 @@ TEST_CASE("Trace grid expands the retained row when delayed diagnostics resolve"
 TEST_CASE("Trace toolbar toggles playback and enters Live-relative frames", "[rfd0094][trace_ui_toggle]")
 {
     TraceUiFixture ui;
+    auto status = std::make_shared<StepStatusObserver>(ui.run->GetTrainRunner());
+    ui.run->GetNotifier()->Attach(status);
     ui.Add(1); ui.Add(2); ui.Add(3);
     // 速度も実際のtoolイベントから変更し、表示との同期を確認する。
     wxStaticText* speed = nullptr;
@@ -807,6 +809,9 @@ TEST_CASE("Trace toolbar toggles playback and enters Live-relative frames", "[rf
     ui.Tool(0);
     CHECK(ui.toolbar->FindToolByIndex(0)->GetShortHelp() == "Play");
     CHECK_FALSE(ui.toolbar->GetToolEnabled(ui.toolbar->FindToolByIndex(0)->GetId()));
+    // 3 件の Live 遷移だけを数え、履歴の再生・コマ送りは加算しない。
+    CHECK(status->SampleRates(false).eval.steps_per_second.value() == Catch::Approx(1.0));
+    ui.run->GetNotifier()->Detach(status);
 }
 
 TEST_CASE("Trace minimum width keeps playback controls and the action column visible", "[rfd0094][trace_ui_minimum]")
@@ -1654,6 +1659,8 @@ int main(int argc, char** argv)
     for (int i = 1; i < arguments.Argc(); ++i) {
         const std::string_view argument(arguments.Argv()[i]);
         starts_runner_app |= argument.find("[runner_close_drain]") != std::string_view::npos
+            || argument.find("[runner_step_status]") != std::string_view::npos
+            || argument.find("[paused_step_status]") != std::string_view::npos
             || argument.find("[rfd0127]") != std::string_view::npos
             || argument.find("[rfd0127_ui_lifecycle]") != std::string_view::npos;
         starts_runner_app |= argument.find("[rfd0170_gui]") != std::string_view::npos

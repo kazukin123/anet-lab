@@ -2193,3 +2193,5 @@
 2026-12-05 writeback docs/memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md blob:a5c639c34aa6100f426955be6cbfc8d22310d18e → docs/wiki/summary/rfd/0220_atari_stall_metrics_and_ram_conditions_10rfd_summary.md, docs/wiki/concepts/subjects/montezuma_revenge.md, docs/wiki/concepts/measurement/diagnostic_cost.md（グリルとレビューを終えた。概念のページには、部屋の番地の値域と部屋 22 の出入り口、段 118 の記録とログ行の量を書いた。仕組みの説明は実装の前なので書き足さない）
 2026-12-05 writeback docs/memo/0219_wiki_summary_list_page_10rfd.md blob:8309a74733b198adf74f0f3a7f119b0d3d1c72f6 → docs/wiki/summary/rfd/0219_wiki_summary_list_page_10rfd_summary.md（グリルとレビューを終えた本文。暫定の起票のときの要点を、確定事項 D1〜D22 と確かめた事実に書き直した。概念のページは実装の前なので書き足さない）
 2026-12-05 query EvalPanelでDoneとTruncatedを環境共通の表示で見分ける案 → なし（判定: 答えの種がある。根拠: なし）
+2026-12-06 query RunnerのステータスバーにEvalPanelを含む全評価のexp_step速度を表示する仕様案 → なし（判定: 答えの種がある。根拠: なし）
+2026-12-06 query Runnerの評価ステップ速度をどのObserverで集計するか → なし（判定: 答えの種がある。根拠: なし）
