@@ -138,7 +138,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
 | [MetricsViewer 複数 Run の表示粒度: 再現調査と対応方針](reports/notes/metrics_viewer_resolution_investigation_2026-10-10_summary.md) | [metrics_viewer_resolution_investigation_2026-10-10](../../../reports/notes/metrics_viewer_resolution_investigation_2026-10-10.md) | 2026-11-28 |
-| [作業ノート：Montezuma's Revenge のゲームの仕組み](reports/notes/montezuma_game_mechanics_summary.md) | [montezuma_game_mechanics](../../../reports/notes/montezuma_game_mechanics.md) | 2026-12-04 |
+| [作業ノート：Montezuma's Revenge のゲームの仕組み](reports/notes/montezuma_game_mechanics_summary.md) | [montezuma_game_mechanics](../../../reports/notes/montezuma_game_mechanics.md) | 2026-12-05 |
 | [作業ノート：強化学習実験向けの GPU レンタル](reports/notes/rl_experiment_gpu_rental_summary.md) | [rl_experiment_gpu_rental](../../../reports/notes/rl_experiment_gpu_rental.md) | 2026-12-04 |
 | [作業ノート: 自己模倣の記憶の持ち方の事例](reports/notes/self_imitation_memory_summary.md) | [self_imitation_memory](../../../reports/notes/self_imitation_memory.md) | 2026-12-05 |
 

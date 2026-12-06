@@ -330,6 +330,8 @@ Montezuma の滞在と出来事は次の番号で読む。N は部屋番号 0〜
 | 300＋N | `roomNN_lost`。その部屋で残機が減った回数 |
 | 400＋N | `roomNN_kill`。その部屋で剣のビット 32 が落ちた回数 |
 | 500＋N | `roomNN_first`。その部屋を初めて読んだ時点の step 数 |
+| 600〜602 | `room22_from14`・`room22_from21`・`room22_from23`。部屋 22 に、上の梯子（部屋 14）、左（部屋 21）、右（部屋 23）から入った回数（`0x83 change_count:14:22` など） |
+| 603 | `room21_from22`。部屋 22 から左（部屋 21）へ出た回数（`0x83 change_count:22:21`） |
 
 ゲームオーバーで終わったゲームの最後の命は、残機の番地が減らないため `room_last` で場所を読む。`run.@montezuma_columns` を Run プロファイルの末尾に足すと、Evaluation Trace に現在の `room` と `x` の列が出る。
 
