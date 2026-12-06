@@ -6,7 +6,7 @@ aliases:
   - ll
   - ホバリング
 description: 同条件の 3 seed では、ホバリングを抜ける時期に QR と IQN で明確な差はなかった。持続的に T180 に達したのは QR が 1 本、IQN が 3 本だった。
-updated: 2026-12-02
+updated: 2026-12-07
 ---
 # LunarLander
 
@@ -16,7 +16,8 @@ updated: 2026-12-02
 
 同条件の 3 seed では、ホバリングを抜ける時期に QR と IQN で明確な差はなかった。持続的に T180 に達したのは QR が 1 本、IQN が 3 本だった。
 TempoRL の学習中の繰り返しと評価時のスキップは分けて比べている。学習中の設定が同じでも、評価で行動を繰り返すかによって成績が変わる。
-padへの接触で着陸とする編集したEnvでは、Munchausenありで上位エピソード記憶を使わない群に時間切れの打ち切りの局が残った。Munchausenありでも上位エピソード記憶の`td`なら、なしの群と同じ帯に入った。
+padへの接触で着陸とする編集したEnvでは、上位エピソード記憶を使うと（margin 0.1の群を除く）、Munchausenの有無によらず記憶なしより早く立ち上がった。Munchausenありで記憶を使わない群には時間切れの打ち切りの局が多く残り、Munchausenと全行のSAIL項の組はそれより低かった。
+同じEnvで、同じ設定の3 seedが日と機械をまたいで範囲が離れることがあり、3 seedの範囲の差だけでは言い切れない。
 
 ## 分かっていること
 
@@ -58,9 +59,15 @@ padへの接触で着陸とする編集したEnvでは、Munchausenありで上�
 - 起伏0.25・`contact_mode=pad`・`landing_detection_mode=contact`（両足がpadに触れた時点で着陸として局が終わる）のEnvで、IQN・TempoRL分離×合算・3 seed×2Mの場合、Munchausenありで上位エピソード記憶を使わない群には、時間切れ（1,000 step）の打ち切りで終わる局が残った。UQE fullの1,000 stepの局は1.5〜2Mの78点のうち、Munchausenあり・動的なスケールが46／33／26、Munchausenあり・固定のスケールが47／15／36、Munchausenなし（Double DQN有効）・固定のスケールが2／10／4だった。1.5〜2MのUQE fullは、Munchausenあり・固定の127.0〜171.7に対し、なしは182.9〜206.4で範囲が重ならない。Munchausenありの6本のうち4本は、2MまでにUQE fullのEMAが180に届かなかった。Munchausenのprofile（`run.@munch`）はDouble DQNも切るので、どちらによる差かは分けていない（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ3・局の長さと打ち切り。Run: `run_20261130-011834_silx_mh_fix_s1` / `run_20261130-020021_silx_fix_s1`ほか同記録の12本）。
 - 同じEnvと条件で、Munchausenありでも上位エピソード記憶の`td`なら、Munchausenなしの`td`と同じ帯に入った。1.5〜2MのUQE fullはMunchausenありの`td`が205.7〜211.5で、Munchausenありの`none`（127.0〜171.7）と重ならず、Munchausenなしの`td`（205.9〜207.1）と重なる。Greedyも重なる（205.8〜211.8と207.9〜216.7）。Munchausenありの`td`の`37_agent_qtd/17_q_gap`は0.30〜0.32で、Munchausenありの`none`（0.28〜0.55）と同じ水準にあり、Munchausenなしの群（0.042〜0.066）より大きかった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ4・学習側の指標。Run: `run_20261130-014322_silx_mh_td_s1` / `run_20261130-025117_silx_td_s1`ほか同記録の9本）。
 - 同じEnvでは、既定の構成（Munchausenあり・動的なスケール、上位エピソード記憶なし）の1.5〜2MのUQE fullが127.2〜150.0で、Envを編集する前の基準9本（188.6〜225.7、別の実行体）より低かった。Envが違うので参考の比較である（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ8。Run: `run_20261130-005354_silx_mh_dyn_s1`ほか同記録の3本）。
+- 同じEnvと構成の19群×3 seed×2M（2026-12-05〜06、報酬のスケールは固定0.015）では、Munchausenあり（Double DQN無効）でも、上位エピソード記憶を使う5群（記憶の行のTD、下限、記憶の行のSAIL項、TDとmargin 0.1、TDと下限）は記憶なしの群より早く立ち上がった。Run全体のUQE fullは、記憶なしの6本（11/30の3本を含む）が70.0〜89.7、5群の15本が114.2〜164.1だった。UQE fullのEMAが180に届いたのは、記憶なしが6本中2本（1.62M、1.85M）、5群は15本すべてで0.61〜1.44Mだった（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ3・立ち上がりの時期。Run: `run_20261205-234641_L07_ll_b_s1` / `run_20261206-001152_L08_ll_c_s1`ほか同記録の計18本）。
+- 同じ比較で、MunchausenとReplayの全行のSAIL項（α 0.9、[−1, 1]）の組（Wm）は、3 seedとも記憶なしのMunchausen（B）より低かった。Run全体のUQE fullはWmが12.8〜44.5で、Bの6本（70.0〜89.7）と25.5離れた。1.5〜2MのUQE fullはWmが82.5〜135.0、Bの6本が127.0〜187.7で重なった。EMAが150に届いたのはWm s2の1.54Mだけで、1.5〜2MのUQE fullの78点のうち1,000 stepの局は23／9／14だった。全行の項の平均（`37_agent_qtd/51_sail_bonus`、1.5〜2M）はWmが−0.218〜−0.195で、Munchausenなしで全行の項だけの群（0.017〜0.022）と符号が逆だった。`17_q_gap`は1.295〜1.312だった。Wmのlogには、2つの目標の項がどちらもGreedyでない行動を減点するというWARNが1行ずつ出た（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ6・7・条件と判定方法・局の長さと打ち切り。Run: `run_20261206-013219_L12_ll_wm_s1` / `run_20261205-234641_L07_ll_b_s1`ほか同記録の計6本）。
+- 同じ比較で、Munchausenありでも、記憶の行に下限と記憶の行のSAIL項が効いた行の割合は、なしの群の半分を下回らなかった。1.5〜2Mの`38_agent_top_episode/03_lb_active`は、下限だけの群がMunchausenなし0.349〜0.430・あり0.392〜0.434、TDと下限の群がなし0.592〜0.628・あり0.506〜0.661だった。`07_sail_active`は、記憶の行のSAIL項の群がなし0.374〜0.440・あり0.413〜0.474だった。下限とMunchausenの組の損失（`38_agent_loss/01_loss`）は0.0667〜0.0846で、なしの0.0596〜0.0723と同じ帯だった。勾配のノルム（`37_agent_qtd/21_grad_norm`）は0.712〜0.754と0.615〜0.711だった（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ10・11。Run: `run_20261206-003157_L09_ll_em_s1` / `run_20261205-215827_L02_ll_e_s1`ほか同記録の計18本）。
 - 同じEnvで、上位エピソード記憶を使う群は使わない群より早く立ち上がり、2Mの水準で範囲が離れたのは一部の群だけだった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ1・2）。
 - 同じEnvで、報酬のスケールを固定した影響は見えなかった → 詳しくは [報酬尺度と割引率](../methods/reward_scale_discount.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ5）。
 - 同じ設定・同じseedを別の実行体で流した2本は、この記録のseed 1と同じ向きだった → 詳しくは [評価と比較の条件](../measurement/evaluation.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、前夜の同じ設定の2本）。
+- 同じEnvの19群の比較で、margin 0.1の群を除く上位エピソード記憶の群と、Replayの全行にSAIL項を足した記憶なしの群は、記憶なしの群より早く立ち上がった。記憶と全行のSAIL項を重ねても、立ち上がりは記憶だけの群と重なった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ2・4・5）。
+- 同じ比較で、全行のSAIL項とmargin 0.1は行動価値の差を広げ、margin 0.1は記憶の行動をほぼいつもQの最大にした → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ7〜9）。
+- 同じ設定の群が、日と機械を変えた3 seedどうしで範囲が離れた → 詳しくは [評価と比較の条件](../measurement/evaluation.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ1）。
 
 ### 外の事例
 
@@ -82,6 +89,8 @@ padへの接触で着陸とする編集したEnvでは、Munchausenありで上�
 - bonusが続く状態の内的報酬を混ぜたとき、成績は落ちるか（出典: [RNDの害の確認とpredictorの周期リセット](../../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md)、解釈の限界と残る問い）。
 - padへの接触で着陸とするEnvで、Munchausenありで上位エピソード記憶を使わない群は、2Mより長く回すとMunchausenなしの群に追いつくか。終盤にEMAが180を超えた本もある（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い）？
 - 着陸の判定がnot_awake（Envの編集前）のとき、上位エピソード記憶はどう効くか（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い）？
+- padへの接触で着陸とするEnvで、Munchausenありで上位エピソード記憶を使わない群（B）は、なしの群（D）より2Mの水準で低いか。2026-11-30の3本どうしでは、1.5〜2MのUQE fullが127.0〜171.7と182.9〜206.4で範囲が離れた。2026-12-05の3本は142.8／187.7／139.1と148.3／204.6／203.7で、6本どうしでは重なった。1.5〜2Mの1,000 stepの局も、2026-12-05のDのseed 1は78点中37あった（2026-11-30のDは2〜10）（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ3；[上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、UQE full（主指標）・局の長さと打ち切り）？
+- Munchausenと全行のSAIL項を組むとき、全行の項の下側を0に切れば、記憶なしのMunchausenより低くなるのは避けられるか。測ったのは下側を−1に切る形だけである（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、解釈の限界と残る問い）？
 
 ## 撤回・更新
 
@@ -92,6 +101,7 @@ padへの接触で着陸とする編集したEnvでは、Munchausenありで上�
 ## 関連
 
 - [上位エピソードの長さと抽選行の割合についての見立て](../methods/self_imitation.md#見立て)。
+- [全行のSAIL項のMontezumaとの共通点](../methods/self_imitation.md#横断的知見)。
 
 - [atari](atari.md)。
 - [evaluation](../measurement/evaluation.md)。

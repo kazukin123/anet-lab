@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/subjects/lunarlander.md|LunarLander]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
-updated: 2026-11-30
+updated: 2026-12-07
 ---
 # DefaultDQNAgent / LunarLander 実験記録
 
@@ -15,7 +15,7 @@ updated: 2026-11-30
 
 ## 元の材料
 
-[DefaultDQNAgent / LunarLander 実験記録](../../../../../experiments/default-dqn/lunarlander/README.md) blob:f5dd63f1c715cdfdb9c5d1d23e13ff81193dcfb7
+[DefaultDQNAgent / LunarLander 実験記録](../../../../../experiments/default-dqn/lunarlander/README.md) blob:e2b23be6127da03cf2e9cd60d2b4e693f4a1a714
 
 ## 要点
 
@@ -25,6 +25,7 @@ updated: 2026-11-30
 - TempoRL は学習中の繰り返し、評価時の full/single、勾配を遮断した対照を別々に比べる。
 - RND の有無による影響と predictor の周期リセットの検証も、この索引から引ける。
 - 上位エピソード記憶（RFD0201）のモードと Munchausen の組み合わせは、pad への接触で着陸とする編集した Env の campaign にある。
+- 同じ Env で、上位エピソード記憶の行の損失の形（RFD0216）と Replay の全行の SAIL 項（RFD0217）を Munchausen の有無と組んだ 19 群の campaign もある。
 
 ## 主要な概念
 

@@ -2195,3 +2195,5 @@
 2026-12-05 query EvalPanelでDoneとTruncatedを環境共通の表示で見分ける案 → なし（判定: 答えの種がある。根拠: なし）
 2026-12-06 query RunnerのステータスバーにEvalPanelを含む全評価のexp_step速度を表示する仕様案 → なし（判定: 答えの種がある。根拠: なし）
 2026-12-06 query Runnerの評価ステップ速度をどのObserverで集計するか → なし（判定: 答えの種がある。根拠: なし）
+2026-12-07 ingest docs/experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md blob:5cdf444df6e29cf82d8cac51be6392e4d0439d8d → docs/wiki/summary/experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail_summary.md, docs/wiki/concepts/methods/self_imitation.md, docs/wiki/concepts/subjects/lunarlander.md, docs/wiki/concepts/methods/munchausen.md, docs/wiki/concepts/measurement/evaluation.md, docs/wiki/concepts/subjects/montezuma_revenge.md
+2026-12-07 ingest docs/experiments/default-dqn/lunarlander/README.md blob:e2b23be6127da03cf2e9cd60d2b4e693f4a1a714 → docs/wiki/summary/experiments/default-dqn/lunarlander/README_summary.md

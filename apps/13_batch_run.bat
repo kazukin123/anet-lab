@@ -519,6 +519,30 @@ if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET
 echo === L51. lunarlander 2m seed 3, group K01: TempoRL, fixed reward scale 0.015, memory rows with TD and the margin loss (width 0.01) ===
 call :find_done L51_ll_k01_s3
 if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LTDMG% %LMG01% "app.run_name=run_{t}_L51_ll_k01_s3"
+
+echo === L52. lunarlander 2m seed 1, group WE: TempoRL, fixed reward scale 0.015, memory rows with the lower bound only, the SAIL term on every replay row ===
+call :find_done L52_ll_we_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LLB% %LALL% "app.run_name=run_{t}_L52_ll_we_s1"
+
+echo === L53. lunarlander 2m seed 1, group WG: TempoRL, fixed reward scale 0.015, memory rows with TD, the SAIL term on every replay row ===
+call :find_done L53_ll_wg_s1
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=1 %LL2M% "%LMET%" %LTD% %LALL% "app.run_name=run_{t}_L53_ll_wg_s1"
+
+echo === L54. lunarlander 2m seed 2, group WE: TempoRL, fixed reward scale 0.015, memory rows with the lower bound only, the SAIL term on every replay row ===
+call :find_done L54_ll_we_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LLB% %LALL% "app.run_name=run_{t}_L54_ll_we_s2"
+
+echo === L55. lunarlander 2m seed 2, group WG: TempoRL, fixed reward scale 0.015, memory rows with TD, the SAIL term on every replay row ===
+call :find_done L55_ll_wg_s2
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=2 %LL2M% "%LMET%" %LTD% %LALL% "app.run_name=run_{t}_L55_ll_wg_s2"
+
+echo === L56. lunarlander 2m seed 3, group WE: TempoRL, fixed reward scale 0.015, memory rows with the lower bound only, the SAIL term on every replay row ===
+call :find_done L56_ll_we_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LLB% %LALL% "app.run_name=run_{t}_L56_ll_we_s3"
+
+echo === L57. lunarlander 2m seed 3, group WG: TempoRL, fixed reward scale 0.015, memory rows with TD, the SAIL term on every replay row ===
+call :find_done L57_ll_wg_s3
+if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LTD% %LALL% "app.run_name=run_{t}_L57_ll_wg_s3"
 if "%FAILED_RUNS%"=="0" goto :all_succeeded
 echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
 goto :beep_forever

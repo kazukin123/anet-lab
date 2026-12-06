@@ -11,7 +11,7 @@ aliases:
   - log π
   - ma0.7
 description: Munchausen は RND を使わない Breakout と DropMerge では系列で最大の単独の上乗せだったが、RND を足した Montezuma では、有効にした Run が Greedy の 2500 点にほとんど届かなかった。Montezuma の比較は組ごとに 1 本で、無効の群は Double DQN も有効にした 2 変数の比較である。
-updated: 2026-12-02
+updated: 2026-12-07
 ---
 # Munchausen RL
 
@@ -23,7 +23,7 @@ Munchausen は RND を使わない Breakout と DropMerge では系列で最大�
 DropMerge では、Munchausen の bonus と γ × soft gap を足した 1 step あたりの正味の項は全窓で負で、毎 step の加点が NEET を生むという仮説は否定された。
 Munchausen（M-DQN・M-IQN）と RND などの内的報酬を組んだ論文・公開の結果・実装は、2026-11-27 の調査では見つからなかった。
 温度 τ は Q 値差を基準に効く。報酬尺度が違う環境への適用では、clip 率と bonus の平均を確かめ、その環境の Run で採否を決める。
-padへの接触で着陸とするLunarLanderでは、Munchausenありで上位エピソード記憶を使わない群に打ち切りの局が残ったが、上位エピソード記憶の`td`と組むとなしの群と同じ帯に入った。
+padへの接触で着陸とするLunarLanderでは、Munchausenありで上位エピソード記憶を使わない群に打ち切りの局が残ったが、上位エピソード記憶と組むと記憶なしより早く立ち上がった。Replayの全行のSAIL項と組むと、記憶なしのMunchausenより低かった。
 
 ## 分かっていること
 
@@ -36,6 +36,8 @@ padへの接触で着陸とするLunarLanderでは、Munchausenありで上位�
 - Munchausen の温度 τ は Q 値差を基準に効く。報酬尺度が違う環境への適用では 36_agent_munchausen の 03_clip_ratio と 04_bonus_mean を確認し、その環境の Run で採否を決める（出典: [DefaultDQNAgent 実験記録](../../../experiments/default-dqn/README.md)、Munchausenの温度と別Envへの適用）。
 - padへの接触で着陸とするLunarLanderでは、Munchausenあり（Double DQN無効）で上位エピソード記憶を使わない群に時間切れの打ち切りの局が残り、Munchausenなし（Double DQN有効）の群を下回った → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ3）。
 - 同じLunarLanderで、Munchausenありでも上位エピソード記憶の`td`と組むと、Munchausenなしの`td`と同じ帯に入り、行動価値の差はMunchausenありの水準を保った → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ4）。
+- 同じLunarLanderの19群の比較で、Munchausenありでも上位エピソード記憶を使う群は記憶なしより早く立ち上がり、Replayの全行のSAIL項と組むと記憶なしのMunchausenより低かった → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ3・6）。
+- 同じ比較で、Munchausenありでも、上位エピソード記憶の下限と記憶の行のSAIL項が効いた行の割合は大きく減らず、下限との組の損失はMunchausenなしと同じ帯だった → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ10・11）。
 
 ### 外の事例
 
@@ -55,7 +57,7 @@ padへの接触で着陸とするLunarLanderでは、Munchausenありで上位�
 
 - Montezuma の RND で Munchausen を有効にすると Greedy の 2500 点にほとんど届かなかったのは、外的報酬も内的報酬もほぼ 0 の間、Munchausen の soft な bootstrap（方策で重み付けした Q − τ log π）が game over で切られるまで価値を足し続け、死なずに長く続けることを学ぶ向きに働いたためではないか。その効きは内的報酬より桁で大きく、RND の新しさの向きを覆ったのではないか。 状態: 未検証
   - 支える事実: (1) Taiga らの式の RND で Munchausen 有効の Run は、Q の最大の平均が 0.11（0〜0.5M）から 0.80（3.5M〜）へ上がり、3M 台に終わった 49 本はすべて打ち切りだった。同じ式で Munchausen 無効・Double DQN 有効の Run の Q の最大の平均は、0.5M 窓で 0.005〜0.012 だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 5・探索ブロック 08）。 (2) β 0.01・Munchausen 有効の Run は、16〜28M に学習側の終わったゲームの 74〜89% が打ち切りで、β 0.01・Munchausen 無効の seed 1 は 16〜30M に 4〜11%、seed 2 は 24〜30M に 2〜4% だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 8）。 (3) β 0.01・Munchausen 有効の Run の 12〜16M の 4M 窓の平均は、Munchausen の項（`36_agent_munchausen/04_bonus_mean`）が −0.130、内的報酬が 1.6e-03 だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック 09）。 (4) Munchausen の bootstrap は、行動の最大値だけでなく方策で重み付けした `Q − τ log π` を使い、報酬へ足す `α τ log π(a|s)` は一般に非正である（出典: [DQN系Agent](../../../design/200_dqn_agents.jp.md)、§2.1.7）。 (5) padへの接触で着陸とするLunarLander（RNDなし）で、Munchausenあり・上位エピソード記憶なしの2群は、UQE fullの1.5〜2Mの78点のうち15〜47点が時間切れ（1,000 step）の打ち切りの局で、Munchausenなし（Double DQN有効）の群は2〜10点だった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ3・局の長さと打ち切り）。
-  - 合わない事実: (1) β 0.1 では Munchausen 無効・Double DQN 有効の Run も、Greedy の 2500 点が 22.2M まで 0 本だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 1）。 (2) Munchausen 無効で warm-up 200,000 の既定の Run でも、10〜12M の学習側の打ち切りは seed 1 が 49 / 123、seed 2 が 62 / 102 だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック 09）。 (3) Munchausen 無効・β 0.01 の seed 2 の Greedy は、10.2〜29.2M の 320 ゲームのうち打ち切りでないのが 4 本だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 10）。 (4) Taiga らの式で Munchausen 無効の Run は、learn step 6 万前後で probe の dead 率 0.94・`04_srank` 53 に崩れていた（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 5）。
+  - 合わない事実: (1) β 0.1 では Munchausen 無効・Double DQN 有効の Run も、Greedy の 2500 点が 22.2M まで 0 本だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 1）。 (2) Munchausen 無効で warm-up 200,000 の既定の Run でも、10〜12M の学習側の打ち切りは seed 1 が 49 / 123、seed 2 が 62 / 102 だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック 09）。 (3) Munchausen 無効・β 0.01 の seed 2 の Greedy は、10.2〜29.2M の 320 ゲームのうち打ち切りでないのが 4 本だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 10）。 (4) Taiga らの式で Munchausen 無効の Run は、learn step 6 万前後で probe の dead 率 0.94・`04_srank` 53 に崩れていた（出典: [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 5）。 (5) 支える事実の (5) と同じLunarLanderの構成を2026-12-05〜06に流し直すと、Munchausenなし（Double DQN有効）・上位エピソード記憶なしの群のseed 1にも、UQE fullの1.5〜2Mの78点のうち37点の打ち切りの局があった。Munchausenありの同じ群は34／10／40点だった（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、局の長さと打ち切り）。
   - 条件の違い: Munchausen の有効・無効を比べた組は、どれも seed 1 の 1 本どうしで（無効の側には seed 2 の b001_s2 もある）、Munchausen 無効の群は Double DQN を有効にした 2 変数の比較である。Taiga らの式の 2 本は 3.87M と 2.53M で止めた。記録にある Munchausen の値は報酬へ足す項で、bootstrap の中の τ log π の分の大きさは記録に無い。RND を切って Munchausen の有無だけを比べた Run は無い。支える事実の (5) は Montezuma ではなく、報酬が密で RND の無い LunarLander で、Munchausen の群は Double DQN も無効にした 2 変数の比較である。同じ LunarLander で上位エピソード記憶の`td`と組んだ Munchausen ありの群は、打ち切りの局が 0〜1 点だった。
   - 確かめ方: 今ある Run で、β 0.1 と β 0.01 の Munchausen 有効・無効の 4 本の学習側のゲームの長さ、失った命の数、`37_agent_qtd/11_q_max_mean` を同じ 2M 窓で並べる（今ある Run の集計）。分けるには、RND を切って Munchausen の有無だけを変えた Montezuma の Run が要る（新しい Run が要る）。
   - 出どころ: AI（開発者の質問を起点、2026-11-10）
@@ -63,7 +65,7 @@ padへの接触で着陸とするLunarLanderでは、Munchausenありで上位�
 ## 分かっていないこと
 
 - ε ラダーのランダムな DROP は、Munchausen の bonus で大きく負の値を受けて DROP 側の Q を押し下げ、NEET の入口になっているか（出典: [2026-10-01_atari-feedback.md](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、探索ブロック08 考察。候補の機序として挙げられ、検証されていない。Munchausen 無しの QR51 でも NEET が出たので唯一の機序ではない）？
-- padへの接触で着陸とするLunarLanderで、上位エピソード記憶を使わない群に打ち切りの局を残したのは、MunchausenとDouble DQNのどちらか（`run.@munch`は両方を変える。分けるにはMunchausenなしでDouble DQNも切る群が要る）（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い）？
+- padへの接触で着陸とするLunarLanderで、上位エピソード記憶を使わない群に打ち切りの局を残したのは、MunchausenとDouble DQNのどちらか（`run.@munch`は両方を変える。分けるにはMunchausenなしでDouble DQNも切る群が要る）（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い；[上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、解釈の限界と残る問い）？
 
 ## 撤回・更新
 

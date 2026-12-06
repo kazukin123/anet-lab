@@ -56,7 +56,7 @@ aliases:
   - tgln
   - "6600"
 description: n-step 10 の IQN＋RND の 30M では、Greedy が部屋 23 の道（6,115〜6,536 点）に乗る Run と骸骨の道などに留まる Run に分かれ、同じ設定でも seed で入れ替わった。全 Run の最高点は 6,600。
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 # Montezuma's Revenge
 
@@ -243,6 +243,7 @@ n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M
 
 - [Montezuma's Revenge のゲームの仕組みの作業ノート](../../../../reports/notes/montezuma_game_mechanics.md)。
 - [上位エピソードの長さと抽選行の割合についての見立て](../methods/self_imitation.md#見立て)。
+- [全行のSAIL項のLunarLanderとの共通点](../methods/self_imitation.md#横断的知見)。
 
 - [atari](atari.md)。
 - [220 §4.9 RAM メトリクス](../../../design/220_atari_env.jp.md)。

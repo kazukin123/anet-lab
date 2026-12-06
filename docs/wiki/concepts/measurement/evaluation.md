@@ -14,7 +14,7 @@ aliases:
   - IQM
   - 信頼区間
 description: 1 ゲーム 2 seed で確認できるのは観測した方策どうしの差とその幅までである。BTR の公開 CSV では学習中の最良値が最後の 10 回の平均をゲームの中央値で 1.15 倍上回った。
-updated: 2026-11-30
+updated: 2026-12-07
 ---
 # 評価と比較の条件
 
@@ -24,6 +24,7 @@ updated: 2026-11-30
 
 1 ゲーム 2 seed で確認できるのは観測した方策どうしの差とその幅までである。BTR の公開 CSV では学習中の最良値が最後の 10 回の平均をゲームの中央値で 1.15 倍上回った。
 評価時の ε・τ・ノイズや予算で順位が変わる。qbert ではスキップなしと TempoRL 分割で、Greedy と学習中と同じ方策を比べたときの上下が逆になった。
+LunarLanderでは、同じ設定の3 seedが日と機械をまたいで範囲が離れることがあり、その離れ方を群どうしの差を呼ぶ物差しにした。
 
 ## 分かっていること
 
@@ -53,6 +54,7 @@ updated: 2026-11-30
 - `run.eval_schedule.[tag].interval` で組んだ評価は従来、step の値によらず初回に必ず 1 回発火する（learn step 0 の未学習の方策の点が入る）。背景の評価は、次の発火のときに前回が終わっていなければ学習が待つ。Atari-5 の 400 エピソードの ε=0 の評価では、未学習の方策が打ち切り上限に張り付いた 2 ゲームで初回の評価が 1 時間級になり、次の発火で学習が 692.6s・885.5s 止まった（出典: [0158_eval_schedule_first_fire_10rfd.md](../../../memo/0158_eval_schedule_first_fire_10rfd.md)、§1.1・§1.2）。
 - LunarLander の TempoRL 有効の Run に `[greedy]` session（行動もスキップ長も greedy、1009 learn step ごと）を足すと、同じ seed の 10/26 の Run と比べて、`[eval]` の最初の点（8448 step、学習前）は一致し、2 点目（14848 step。最初の学習は 8,448 exp step なので、学習が始まったあとの点）から違い、学習側の報酬の EMA も 37 エピソード目から違った。学習の設定は同じ（差は `[greedy]` の actor と tag、既定値のままの新しいキー、表示だけの列番号）。`[greedy]` の初回のエピソードが 2 点の間に入るので、記録は、評価 session の追加で同じ seed の乱数の系列が変わったとみている（経路は未確認）。GridMaze では `[greedy]` を足す前のビルドの 3 本が 10/26 と完全に一致している（出典: [2026-10-28_temporl-split-kmax-epsilon.md](../../../experiments/default-dqn/lunarlander/2026-10-28_temporl-split-kmax-epsilon.md)、現時点のまとめ 5・探索ブロック 02、[0103_temporl_reference_alignment_10rfd.md](../../../memo/done/0103_temporl_reference_alignment_10rfd.md)、§5.7「振る舞いが変わるもの」。Run: run_20261028-131118_t103_ll_mrg_s1 / run_20261026-020453_t98_ll_mrg_s1）。
 - LunarLander（padへの接触で着陸とするEnv）で、同じ設定・同じseedを別の実行体（2026-11-29 21:48 と 2026-11-30 00:17 の build）で流した2組は、1.5〜2MのUQE fullが112.7と127.2、193.4と202.3、Greedyが104.0と119.4、193.7と203.7だった。どちらの組も、打ち切りの局が残るか、早く着陸に移るかの向きは同じだった（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、前夜の同じ設定の2本。Run: run_20261129-221137_ll_sil_none-mh / run_20261130-005354_silx_mh_dyn_s1 / run_20261129-223522_ll_sil_lower / run_20261130-022038_silx_lb_s1）。
+- 同じLunarLanderのEnvと構成で、2026-11-30と2026-12-05〜06に同じ設定の6群を3 seedずつ流した（共通のキーの設定の値は一致し、機械と実行体は別）。Munchausenと上位エピソード記憶の行のTDの群（C）は、Run全体のUQE fullが141.9〜150.4と114.2〜132.7、1.5〜2MのUQE fullが205.7〜211.5と188.0〜200.0、UQE fullのEMAが180に届いたのが0.93〜0.98Mと1.01〜1.44Mで、どれも範囲が離れた。記憶の行のTDだけの群（G）は逆向きで、Run全体のUQE fullが128.6〜154.1から148.4〜163.5になった。残る4群は重なった。2026-12-05の記録は、Cの離れ方（Run全体のUQE fullで9.2、1.5〜2Mで5.7、EMA 180で0.03M）より大きく離れたときだけを差と呼び、同じ設定の群は2日の6本で比べた。2026-12-05のCのseed 1と、seed 2・3は、学習の経路のソースが同じ別の実行体で走った（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ1・条件と判定方法・2026-11-30の同じ設定との比較。Run: run_20261206-001152_L08_ll_c_s1 / run_20261206-113346_L20_ll_c_s2 / run_20261205-222226_L03_ll_g_s1ほか同記録の計18本）。
 - BeamRiderのサンプル効率優先50Mで、設定の差がseedとRun名だけのスキップなし2本のGreedyの35.55〜45.65Mの3回平均は22,914と85,872だった。5.25〜45.65Mの9回で、同じ重みの`53_evalg`と`54_evalgs`の差の平均はスキップなしs1が1,639、s2が2,542、補助学習のみが3,949で、隣の評価（約5.05M後）との差の平均は4,379、16,035、22,027だった（出典: [2026-11-04_temporl-freeway-beamrider.md](../../../experiments/default-dqn/atari/2026-11-04_temporl-freeway-beamrider.md)、現時点のまとめ1・探索ブロック01「session の揺れ」。Run: run_20261031-232353_a5_br_aln_btreps_s1 / run_20261103-080630_a5_br_aln_btreps_s2 / run_20261103-220328_a5_br_aln_t104ac_s1）。
 - Montezumaのサンプル効率優先＋RNDの30M（seed 1）で、ε=0.01・τ乱数の評価は14.21Mから400点が続いたが、Greedy（ε=0・τ固定）は20.4Mまで0点、25.45Mに9/16が400点で、5.25M以降のGreedyのゲームは1本を除いて打ち切りで終わった。30Mの重みを4条件・各32ゲームで測ると、ε=0・τ固定が400点以上19/32で、ε=0・τ乱数が29/32、ε=0.01はτ固定・乱数とも32/32だった。exp step 20,066,688で保存した重みは4条件とも全ゲーム400点で、学習Runの中で0/16だったGreedyのsession（exp step 20,400,384）はこの重みより約5,200 learn stepあとだった（出典: [2026-11-08_montezuma-rnd-se-30m.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-se-30m.md)、現時点のまとめ1・2・5・6・探索ブロック01・04。Run: run_20261108-003056_mz_se_rnd_k32_s1 / run_20261108-110233_mz_se_ev30m_2x2 / run_20261108-111508_mz_se_ev20m_2x2）。
 - MontezumaのTaigaら寄せの構成＋RND（β 0.01・Munchausen無効、seed 1）で、14.2〜29.2Mの2500点はGreedy（ε=0・τ固定、16ゲーム）が`53_evalg` 170/256・`54_evalgs` 172/256で、回ごとに0/16〜16/16と揺れた。同じ期間のε=0.01の評価（10ゲーム）は74/80だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ1・2・探索ブロック02・03。Run: run_20261110-003002_mz_tg_nmdd_b001_s1）。
@@ -172,6 +174,7 @@ updated: 2026-11-30
 - 評価 session を足すと同じ seed の軌跡が `[eval]` の 2 点目（14848 step）から変わるのは、どの乱数の系列（評価の方策の τ の抽選、env の seed、Actor の乱数）を学習側や既存の評価 slot と共有しているためか。同じ設定の 2 本が一致するかも確かめていない（出典: [2026-10-28_temporl-split-kmax-epsilon.md](../../../experiments/default-dqn/lunarlander/2026-10-28_temporl-split-kmax-epsilon.md)、pending）。
 - 評価 session の追加で乱数の系列が変わったという読みは、2 点目が学習前の点であることを前提にしていたが、2026-11-05 の訂正で、最初の学習は 8,448 exp step とされた。記録の探索ブロック 02 の 3 つ目の箇条は、訂正の前の「学習前に 2 点目が変わる」のままである。訂正のあとも、この読みは立つか（出典: [2026-10-28_temporl-split-kmax-epsilon.md](../../../experiments/default-dqn/lunarlander/2026-10-28_temporl-split-kmax-epsilon.md)、探索ブロック 02 の結果の 1 つ目と 3 つ目の箇条）。
 - qbertのスキップなしseed1で、終了checkpointを学習中と同じ選び方で評価した8面突破率（60.0%）が、学習中の最後の区切り（87.0%）より大きく低いのはなぜか（出典: [qbertの行動固定を評価時だけ外す比較](../../../experiments/default-dqn/atari/2026-10-29_temporl-auxiliary-only-stage0.md)、探索ブロック03）。
+- LunarLanderの同じ設定のC（Munchausenと上位エピソード記憶の行のTD）が、2026-11-30と2026-12-05の3本どうしで範囲が離れたのはなぜか。機械・実行体・日の違いか、3 seedのぶれか。2026-11-30の記録は、同じ設定・同じseedを別の実行体で流した2組が同じ向きだったと書く（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、前夜の同じ設定の2本；[上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ1・解釈の限界と残る問い）？
 - TorchRL の論文が報告した Atari のスコアは、どの版・sticky actions・評価手順で再現されるか。調査した公開資料では条件がそろわなかった。（出典: [Survey: TorchRL の設計と現状 ― Transforms、実装の参考、実験結果の比較元](../../../../reports/survey/torchrl_survey_2026-11-20.md)、13. 調査の限界）。
 
 ## 撤回・更新
