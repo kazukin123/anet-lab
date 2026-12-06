@@ -25,12 +25,13 @@ DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2
 #agent.device = cpu    # NNが小さいのでCPUのほうが早い場合がある
 
 #run.$ = run.@repro     # 同 seed 再現検証 Run はこの 1 行だけ有効化する
-run.$ = run.@munch > run.@skip
 #run.$ = run.@munch     # TempoRL 無効（比較用）
-# run.@skip・run.@rfit・run.@noisy は metrics.scalar.$ を上書きし合うので、重ねると後ろの profile の連鎖だけが残る
+#run.@skip・run.@rfit・run.@noisy は metrics.scalar.$ を上書きし合うので、重ねると後ろの profile の連鎖だけが残る
 #run.$ = run.@rfit
 #run.$ = run.@munch > run.@rfit     # 両方使うときは @rfit を後ろに置く
 #run.$ = @rnd
+#run.$ = run.@munch > run.@skip
+run.$ = run.@skip > run.@sil > run.@sail   # 2026-12-05 の 19 群で最も速い帯の WF（記憶の行の TD と下限＋全行の SAIL 項）
 #run.$ = run.@cpu
 #run.$ = run.@cpu > run.@noisy      # @noisy は metrics を上書きするので後ろに置く
 
@@ -74,7 +75,7 @@ run.@repro : DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2
 run.@repro : LunarLanderEnv.$ = LunarLanderEnv.@trunk > E1
 
 # TempoRL: 既定で有効（分離×合算）。2026-10-26 の評価（RFD0098 §7 の段 2）で無効を 3 seed のブレ幅を超えて上回ったため。
-# 無効にするときは CLI で "run.$=run.@munch" を渡す。ほかの変種は CLI の設定キーで指定する。
+# 無効にするときは CLI で "run.$=run.@munch" を渡す（Munchausen あり・上位エピソード記憶なしの構成になる）。ほかの変種は CLI の設定キーで指定する。
 DefaultDQNAgent.skip.max_length ?= 4
 DefaultDQNAgent.net.body.output.[skip_context] = fusion
 DefaultDQNAgent.learner.skip.feature_gradient = merge   # 合算（agent.txt の既定は stop）。段 2 で最も速く 200 に届いた
@@ -122,13 +123,17 @@ run.@noisy : A2.head.projection.noisy.enabled = true
 run.@noisy : A2.head.projection.noisy.sigma0 = 0.5
 run.@noisy : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > metrics.scalar.@munchausen > metrics.scalar.@noisy > M1
 
-# SIL（上位エピソード記憶と下限の損失、216）。報酬のスケールを固定し、run.@skip の後ろに置く
+# SIL（上位エピソード記憶の行に通常の TD と下限の損失、216）。報酬のスケールを固定し、run.@skip の後ろに置く
 run.@sil : DefaultDQNAgent.learner.top_episode.enabled = true
-run.@sil : DefaultDQNAgent.learner.top_episode.td.mode = none
+run.@sil : DefaultDQNAgent.learner.top_episode.td.mode = plain
 run.@sil : DefaultDQNAgent.learner.top_episode.lower_bound.enabled = true
 run.@sil : DefaultDQNAgent.reward_scaler.use_dynamic_scaling = false
 run.@sil : DefaultDQNAgent.reward_scaler.use_auto_post_scale = false
 run.@sil : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1 > metrics.scalar.@skip > metrics.scalar.@top_episode
+
+# 全行の SAIL 項（200 §6.6）。Replay 本体の行と、td.mode = plain の記憶の行の目標に足す。metrics を上書きするので run.@sil の後ろに置く
+run.@sail : DefaultDQNAgent.learner.sail.enabled = true
+run.@sail : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1 > metrics.scalar.@skip > metrics.scalar.@top_episode > metrics.scalar.@sail
 
 
 # ==============================================================================

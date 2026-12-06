@@ -16,7 +16,7 @@ updated: 2026-12-07
 
 ## 元の材料
 
-[上位エピソード記憶の行の損失の形と全行のSAIL項](../../../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md) blob:5cdf444df6e29cf82d8cac51be6392e4d0439d8d
+[上位エピソード記憶の行の損失の形と全行のSAIL項](../../../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md) blob:c8fc60696539539ba89f35e85226a9086d6a24d4
 
 ## 要点
 
@@ -27,6 +27,7 @@ updated: 2026-12-07
 - Munchausenと全行のSAIL項の組（Wm）は、3 seedともBより低かった。全行の項の平均は負で、行動価値の差が大きく広がった。
 - margin 0.1では記憶の行動がQの最大になる割合がほぼ1になり、立ち上がりはK01や記憶の行のTDより遅かった。
 - Munchausenありでも、下限と記憶の行のSAIL項が効いた行の割合は半分を下回らず、下限との組の損失は同じ帯だった。
+- Run全体のUQE fullの3 seedの平均で並べると、上位7群（WF・WG・G・S・F・K01・W）は3 seedの範囲がどの2群でも重なり、下位はD・B・Wmだった。終盤の点は、この3群を除いて同じ帯だった。
 
 ## 内容
 
