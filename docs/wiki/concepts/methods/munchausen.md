@@ -23,7 +23,7 @@ Munchausen は RND を使わない Breakout と DropMerge では系列で最大�
 DropMerge では、Munchausen の bonus と γ × soft gap を足した 1 step あたりの正味の項は全窓で負で、毎 step の加点が NEET を生むという仮説は否定された。
 Munchausen（M-DQN・M-IQN）と RND などの内的報酬を組んだ論文・公開の結果・実装は、2026-11-27 の調査では見つからなかった。
 温度 τ は Q 値差を基準に効く。報酬尺度が違う環境への適用では、clip 率と bonus の平均を確かめ、その環境の Run で採否を決める。
-padへの接触で着陸とするLunarLanderでは、Munchausenありで上位エピソード記憶を使わない群に打ち切りの局が残ったが、上位エピソード記憶と組むと記憶なしより早く立ち上がった。Replayの全行のSAIL項と組むと、記憶なしのMunchausenより低かった。
+padへの接触で着陸とするLunarLanderでは、Munchausenありで上位エピソード記憶を使わない群に打ち切りの局が残ったが、上位エピソード記憶と組むと記憶なしより早く立ち上がった。Replayの全行のSAIL項と組むと、項の下側を−1に切る形では記憶なしのMunchausenより低く、0に切る形では上回った。
 
 ## 分かっていること
 
@@ -38,6 +38,7 @@ padへの接触で着陸とするLunarLanderでは、Munchausenありで上位�
 - 同じLunarLanderで、Munchausenありでも上位エピソード記憶の`td`と組むと、Munchausenなしの`td`と同じ帯に入り、行動価値の差はMunchausenありの水準を保った → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、現時点のまとめ4）。
 - 同じLunarLanderの19群の比較で、Munchausenありでも上位エピソード記憶を使う群は記憶なしより早く立ち上がり、Replayの全行のSAIL項と組むと記憶なしのMunchausenより低かった → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ3・6）。
 - 同じ比較で、Munchausenありでも、上位エピソード記憶の下限と記憶の行のSAIL項が効いた行の割合は大きく減らず、下限との組の損失はMunchausenなしと同じ帯だった → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ10・11）。
+- 同じLunarLanderで、Munchausenと組む全行のSAIL項の下側を0に切ると崩れず、記憶なしのMunchausenを上回った。記憶の行のTD・下限・全行のSAIL項の組にMunchausenを戻して0に切ると、Munchausenなしの同じ組と同じ帯だった → 詳しくは [LunarLander](../subjects/lunarlander.md)（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ12・13）。
 
 ### 外の事例
 
@@ -66,10 +67,11 @@ padへの接触で着陸とするLunarLanderでは、Munchausenありで上位�
 
 - ε ラダーのランダムな DROP は、Munchausen の bonus で大きく負の値を受けて DROP 側の Q を押し下げ、NEET の入口になっているか（出典: [2026-10-01_atari-feedback.md](../../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md)、探索ブロック08 考察。候補の機序として挙げられ、検証されていない。Munchausen 無しの QR51 でも NEET が出たので唯一の機序ではない）？
 - padへの接触で着陸とするLunarLanderで、上位エピソード記憶を使わない群に打ち切りの局を残したのは、MunchausenとDouble DQNのどちらか（`run.@munch`は両方を変える。分けるにはMunchausenなしでDouble DQNも切る群が要る）（出典: [上位エピソード記憶のモードとMunchausenの組み合わせ](../../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md)、解釈の限界と残る問い；[上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、解釈の限界と残る問い）？
+- LunarLanderにRND（β 0.1、同じ値）を混ぜたとき、Munchausenあり・Double DQNなし（2026-11-08）では基準と同じ帯で、Munchausenなし・Double DQNあり（2026-12-07）では成績が下がったのは、MunchausenとDouble DQNによるか。報酬のスケール（動的と固定）とEnvも同時に違う（出典: [RNDの害の確認とpredictorの周期リセット](../../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md)、現時点のまとめ1；[RNDとTempoRLの2×2](../../../experiments/default-dqn/lunarlander/2026-12-07_rnd-temporl-2x2.md)、2026-11-08の記録との条件の差）？
 
 ## 撤回・更新
 
-なし
+- 2026-12-07: 今の結論の「Replayの全行のSAIL項と組むと、記憶なしのMunchausenより低かった」→ 項の下側を−1に切る形に限定した。0に切る形（Wm0）は、記憶なしのMunchausenとRun全体のUQE fullで22.8離れて上回った（出典: [上位エピソード記憶の行の損失の形と全行のSAIL項](../../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md)、現時点のまとめ12）。
 
 ## 関連
 

@@ -8,7 +8,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## 実験記録
 
-51 本。
+52 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -59,6 +59,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [RNDの害の確認とpredictorの周期リセット](experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset_summary.md) | [default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset](../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md) | 2026-11-28 |
 | [上位エピソード記憶のモードとMunchausenの組み合わせ](experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen_summary.md) | [default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen](../../experiments/default-dqn/lunarlander/2026-11-30_sil-top-episode-and-munchausen.md) | 2026-11-30 |
 | [上位エピソード記憶の行の損失の形と全行のSAIL項](experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail_summary.md) | [default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail](../../experiments/default-dqn/lunarlander/2026-12-05_top-episode-forms-and-all-row-sail.md) | 2026-12-07 |
+| [RNDとTempoRLの2×2](experiments/default-dqn/lunarlander/2026-12-07_rnd-temporl-2x2_summary.md) | [default-dqn/lunarlander/2026-12-07_rnd-temporl-2x2](../../experiments/default-dqn/lunarlander/2026-12-07_rnd-temporl-2x2.md) | 2026-12-07 |
 | [DefaultDQNAgent / LunarLander 実験記録](experiments/default-dqn/lunarlander/README_summary.md) | [default-dqn/lunarlander/README](../../experiments/default-dqn/lunarlander/README.md) | 2026-12-07 |
 | [ImageClsAgent 実験記録](experiments/image-cls/README_summary.md) | [image-cls/README](../../experiments/image-cls/README.md) | 2026-11-30 |
 | [Food-101 スクラッチ学習の構成探索 探索履歴](experiments/image-cls/imagecls/2026-06-25_food101-scratch_summary.md) | [image-cls/imagecls/2026-06-25_food101-scratch](../../experiments/image-cls/imagecls/2026-06-25_food101-scratch.md) | 2026-11-28 |
