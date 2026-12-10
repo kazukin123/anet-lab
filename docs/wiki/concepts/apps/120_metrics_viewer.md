@@ -7,7 +7,7 @@ aliases:
   - 範囲統計
   - Run比較
 description: MetricsマスタをRunごとのSQLiteキャッシュへ取り込み、range queryとブラウザ描画を通して長いRunを比較する。
-updated: 2026-12-02
+updated: 2026-12-10
 ---
 # Metrics Viewer
 
@@ -17,6 +17,7 @@ updated: 2026-12-02
 
 - MetricsマスタをRunごとのSQLiteキャッシュへ取り込み、range queryとブラウザ描画を通して長いRunを比較する。（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§1.1・§2.1）。
 - JSONL/gzipをstreaming parseし、L0・factor4のLOD・TagStatsを同一transactionで更新する（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§2.2 Metrics Viewer）。
+- 追記中のRunの書き込み量は、行の量よりcommitの回数で決まる。このため末尾まで追いついたRunへの追記は、選択Runで約5〜6秒、ほかのRunで約10秒の間隔を空けてまとめて取り込む。間隔を空けない版との比較では、書き込みが選択Runで4.67MB/sから1.61MB/sになった（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§10.4 性能特性・§10.5 全workspace保守とresource予算）。
 - タグセットはTagSetStoreが起動時の検証と保存を、TagSetControllerがAPIを、TagSetMenuが選択・編集の操作を受け持つ。Workspaceをまたぐ保存済みの集合と、ブラウザの未保存の選択を分けて持ち、未保存の変更は選択中でないセットの分もセットごとにブラウザへ残す（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§3.1・§3.2・§7.4・§8・§9.6）。
 - Runを比べるために、serverではRunConfigServiceとConfigTextReaderがRunの設定TXTをフレームワークの行規則で読み、RangeStatsQueryが表示範囲の統計をL0から計算する。browserではMainTabBarがGraphsとConfigを切り替え、ConfigTableViewが選んだRunの設定の差分を、KeywordMatcherがRun名・tagキー・設定キーの文字の絞り込みを、TagInfoPanelがtagの全期間と表示範囲の統計を受け持つ（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§3.1・§3.2・§9.7・§9.8）。
 - PlotlyはjarのWebJarから配信し、ブラウザが外部へ接続できない環境でもグラフを描ける（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§11.5；[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§6）。

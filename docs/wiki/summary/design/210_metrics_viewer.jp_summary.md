@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-02
+updated: 2026-12-10
 ---
 # Metrics Viewer
 
@@ -16,7 +16,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:b1b60e7c094bef359a3303e5750015f23b2799fd
+[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:219c7eaf9f040b085967ff020b5bccae263a1777
 
 ## 要点
 
@@ -91,6 +91,8 @@ updated: 2026-12-02
 - gzip変換中のRunは展開済みstreamを`GzipInputSessions`がblock間で保持する。未選択workspaceの背景変換中にも、そのRun folderの移動をサポートしない。`ready`到達、失敗、登録対象からの消失、shutdownで解放する。
 - 1点だけの異常（`null`、非数値、非finite、float32外）はその点をskipし、`(run, tag, 理由)`ごとに1回WARNする。
 - 完全検証済みの`ready` / `error` Runはprocess memoryにsource/cache属性を保持し、属性不変のpollではfingerprint、Metricsマスタ本文、SQLite connectionへ入らない。観測はRun消失とprocess restartで失われ、表示snapshotの切替だけでは失われない。
+- 末尾まで追いついたRunへの追記は、前のblockの終わりから5秒を過ぎてから次の検査で拾う。選択Runは約5〜6秒間隔、ほかのRunは約10秒間隔の取り込みになる。`converting`と`error`のRun、Metricsマスタの入れ替え・切り詰め、キャッシュの削除・入れ替えは間隔を待たせない。追記を溜めている間のキャッシュとWALの属性変化は、画面の読み取りでも起きるため、待ちを解かない。
+- 追記中の書き込み量は、行の量よりcommitの回数で決まる。210 tagのRunの追記4分ぶん（毎秒約81KB）の再生では、0.12秒間隔で9.75MB/s、1秒で4.28MB/s、5秒で1.75MB/s、10秒で1.09MB/s、30秒で0.53MB/sだった。0.12秒間隔のまま接続を開いたままにすると7.16MB/sだった。間隔を空けない版と空ける版のViewerの比較では、選択Runで4.67MB/sから1.61MB/s、選択していないRunで2.99MB/sから1.12MB/sになった。
 - gzip streamは全体16本まで。新しい非優先Runは、非優先の開始済みstreamが4本未満の場合だけ開始する。選択Runは全体上限まで開始できる。選択を外れた開始済みstreamも継続する。sourceがgzipからrawへ変更された場合は、旧gzip streamを取り込み前に解放する。枠待ちはevictionせず、理由の状態遷移でINFOを出し、再開時に`waitMs`を出す。
 
 ### 11. ビルドと依存ライブラリ

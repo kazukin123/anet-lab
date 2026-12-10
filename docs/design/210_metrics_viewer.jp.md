@@ -260,7 +260,7 @@ HTTP応答とbrowser DataCacheはこの世代を突き合わせ、古い世代�
 | `GzipInputSessions` | process単位でgzip streamと64KiBの未消費展開bufferを保持し、完了・失敗・消失・shutdownで解放する |
 | `MetricsIngestor` | 1 blockのJSONL parse、L0書込み、LOD追記、`TagStats`、source位置を同一transactionで確定する |
 | `LodIngestWriter` / `LodBucket` | 子4件がそろうたびに親bucketを合成して`scalars_lod`へ書く追記専用writerとbucket値 |
-| `IngestScheduler` | 全workspaceを軽量検査し、処理可能なRunへpriority 3 : background 1で配分するprocess scheduler。背景はworkspace間・各Run間で巡回し、失敗Runの再試行を属性変化まで停止する |
+| `IngestScheduler` | 全workspaceを軽量検査し、処理可能なRunへpriority 3 : background 1で配分するprocess scheduler。背景はworkspace間・各Run間で巡回し、失敗Runの再試行を属性変化まで停止する。末尾まで追いついたRunへの追記は、間隔を空けて拾う（§10.5） |
 | `LoadingThread` | `WorkspaceManager.runIngestCycle()`を回す単一writer thread。即時処理可能なbacklogもworkspace切替も残らないときだけidle sleepする |
 | `MetricsQueryCoordinator` | process-globalなfair permit、query channelごとの最新sequence、live ticket、workspace epoch、terminal shutdownを一体管理し、supersede時にcheckpointと実行中SQLを停止する |
 | `MetricsRepository` | Runごとに1本のread snapshotを開き、Run metadataとseries queryを解決する |
@@ -1038,6 +1038,9 @@ TXTはフレームワークの `Properties::Load` の行規則で読む。UTF-8�
 
 - 取り込みは1 block最大1,000,000行のstreaming parseで、中間Listを作らない。64KiB bufferと4096件のSQL batchを使い、1秒または優先変更・切替・停止要求で完全行境界から短いblockを確定する。非scalarの保留文字列は1MiB（UTF-16文字数×2）でもflushし、単独の長い行は単独で処理する。例外時のcloseではbatchを実行しない。L0、LOD、`TagStats`、source位置はどちらも同一commit境界で確定する。
 - 完全検証済みの`ready` / `error` Runはprocess memoryにsource/cache属性を保持し、属性不変のpollではfingerprint、Metricsマスタ本文、SQLite connectionへ入らない。観測はRun消失とprocess restartで失われ、表示snapshotの切替だけでは失われない。
+- 追記中のRunの書き込み量は、行の量よりcommitの回数で決まる。L0とLODは`tag_id`が主キーの先頭なので、1点の追加でもtagごとに別の4KiB pageを書き換え、そのpageをWALと本体へ1回ずつ書くためである。このため、末尾まで追いついたRunへの追記は間隔を空けてまとめて取り込む（§10.5）。
+  2026-12-10に、210 tagのRunへ毎秒約81KBで届く追記4分ぶんを、キャッシュの写しへcommitの間隔を変えて再生した。processの書き込みは、0.12秒間隔（間隔を空けずに取り込む場合に近い）で9.75MB/s、1秒で4.28MB/s、5秒で1.75MB/s、10秒で1.09MB/s、30秒で0.53MB/sだった。0.12秒間隔のまま接続を開いたままにすると7.16MB/sだった。
+  同じ日に、1.5GBのMetricsマスタを持つRunへ毎秒約70KBの追記を2分ずつ流し、間隔を空けない版と空ける版のViewerを比べた。書き込みは、選択Runで4.67MB/sから1.61MB/s、選択していないRunで2.99MB/sから1.12MB/sになった。行が届いてからcommitされるまでの待ちは、間隔を空ける版のp95で選択Runが5.3秒、選択していないRunが9.9秒だった。
 - range queryのコストはstep二分探索、bucket読み出し、部分bucketの再集約に分かれる。下位への読み出しが必要なのは、保存bucketが表示Step区間を跨ぐ部分と、range端・未完成末尾である。
 - step境界がtagのstep範囲（`min_step`〜`max_step`）の外側にある端は、序数が0または点数に決まるので二分探索を省く。autorangeのwindowは左右へ1画面広げるため、全域表示では両端ともこの経路になる。
 - LOD pageは1024 bucket単位で読み、末尾pageも含めてheapに残す。levelごとの完成bucket数は、同じsnapshotのtag点数から`点数 / 4^level`（切り捨て）で決まる。子4件がそろった瞬間に親を書くためである。
@@ -1051,6 +1054,11 @@ TXTはフレームワークの `Properties::Load` の行規則で読む。UTF-8�
 ### 10.5 全workspace保守とresource予算
 
 起動直後と前回全走査完了から10秒周期で全workspaceを検査する。1区間は最大128 Runまたは50msとし、残りのiteratorを次区間へ引き継ぐ。directory列挙自体は原子的で、別途時間を記録する。属性が不変ならSQLite・fingerprint・本文へ入らない。初回またはsource/cache/WALの属性変更時だけ短いread connectionでheaderを検査し、旧schemaでは旧tableを読まず待ち行列へ登録する。削除と完全検証は実際のblock開始時に行う。優先Runはblock境界で属性だけを追加確認する。選択Runがある場合のidle待ちは最大1秒とし、全workspaceの10秒検査周期を短縮せずに反映待ちを抑える。
+
+末尾まで追いついたRun（`ready`）への追記は、前のblockの終わりから5秒を過ぎてから次の検査で拾う。選択Runは1秒ごとの追加確認で拾うので約5〜6秒間隔、ほかのRunは全workspaceの検査で拾うので約10秒間隔の取り込みになる。しばらく追記が無かったRunへの追記は、この間隔を過ぎているので次の検査ですぐ拾う。
+block中に伸びた分も同じ間隔で拾う。観測には読む前のsource属性を残すので、そのあと追記が止まっても、残りの行は次の検査で取り込まれる。
+`converting`のRunは間隔を空けずに続けて読む。`error`のRunの属性変化、Metricsマスタの種別の変化・入れ替え・切り詰め、キャッシュの削除・入れ替えも、間隔を待たせない。追記が無いときのキャッシュとWALだけの変化も同じである。
+追記を溜めている間のキャッシュとWALの属性変化では、待ちを解かない。画面の読み取り接続が閉じるときのcheckpointでも起きるためである。溜めた追記が残っていれば、間隔のあとの検査で取り込みへ進み、その際に通常のキャッシュ検証を行う。
 
 gzip streamは全体16本まで。新しい非優先Runは、非優先の開始済みstreamが4本未満の場合だけ開始する。選択Runは全体上限まで開始できる。選択を外れた開始済みstreamも継続する。sourceがgzipからrawへ変更された場合は、旧gzip streamを取り込み前に解放する。枠待ちはevictionせず、理由の状態遷移でINFOを出し、再開時に`waitMs`を出す。
 
@@ -1122,7 +1130,7 @@ Plotlyはjarに含むWebJarから配信するため、ブラウザが外部へ�
 | 取り込み（block、gzip、error、隔離） | `MetricsIngestorIntegrationTest` |
 | 数列を分割した Base64 への符号化 | `MetricTraceEncoderTest` |
 | LODの構築と射影 | `MetricsLodIntegrationTest`、`LodPageCacheTest` |
-| scheduling / workspace lifetime | `IngestSchedulerTest`、`LoadingThreadTest`、`WorkspaceManagerTest`、`WorkspaceSnapshotIntegrationTest` |
+| scheduling / workspace lifetime | `IngestSchedulerTest`、`CacheMaintenanceTest`、`LoadingThreadTest`、`WorkspaceManagerTest`、`WorkspaceSnapshotIntegrationTest` |
 | query計画とsnapshot | `MetricsQueryPlannerTest`、`MetricsRepositorySnapshotIntegrationTest`、`MetricsRepositoryStepRangeIntegrationTest`、`MetricsQueryConcurrencyTest` |
 | HTTP API | `MetricsApiIntegrationTest`、`WorkspaceApiIntegrationTest`、`SeriesAvailabilityTest`、`HttpAccessLogFilterTest` |
 | 走査・設定 | `RunScannerTest`、`MetricsViewerSettingsTest`、`ConfigTextReaderTest` |
