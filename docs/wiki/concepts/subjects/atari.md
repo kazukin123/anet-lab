@@ -8,7 +8,7 @@ aliases:
   - Atari5
   - BTR比
 description: 学習中最良のAtari-5回帰で、実時間優先のBTR比は50M・seed1で66.8%、100M・seed2で83.8%だった。サンプル効率優先50Mは458.3、BTR比82.5%に達した。BTR比は評価回数とseed数がそろわず、公開CSVを評価10回のmaxで取ると92%（90〜96%）になる。観測縮小のarea表記は数値一致を意味しない。
-updated: 2026-11-27
+updated: 2026-12-11
 ---
 # Atari横断
 
@@ -65,6 +65,7 @@ updated: 2026-11-27
 ## 横断的知見
 
 - 補完: サンプル効率優先 50M の Atari-5 で BTR の Table A2 に届かなかったのは battle_zone（68%）と qbert（60%）だった。qbert は、その後に初期値を PyTorch の既定に戻し ε を BTR と同じ経過にした 50M で、train の第 8 面の突破が BTR の 2 本と同じ帯になり、ε=0 の評価（40.6M、100 本）は平均 43,621（Table A2 は 42,927）だった。battle_zone は、ε ラダーを 1e-4〜0.05 に下げても ε=0 の最良が 115,533 から 118,388 で、64 env・容量 1M の 2 seed も 40-50M の ε=0.01 評価が 94,621・86,616（128 env・2M は 106,389）で、差は埋まらなかった。条件の違い: Table A2 は 3 seed の値で、手元はどれも 1 seed（64 env・1M は 2 seed）である。qbert の 50M は初期値・ε の経過・Munchausen の log π を同時に変え、初期値の効果が qbert 以外でも出るかは確かめていない（出典: [2026-09-25_sample-efficiency-profile-atari5.md](../../../experiments/default-dqn/atari/2026-09-25_sample-efficiency-profile-atari5.md)、現時点のまとめ 3・探索ブロック 01；[2026-10-23_btr-qbert-repro-init.md](../../../experiments/default-dqn/atari/2026-10-23_btr-qbert-repro-init.md)、現時点のまとめ 8・pending；[2026-09-27_btr-gap-qbert-bz.md](../../../experiments/default-dqn/atari/2026-09-27_btr-gap-qbert-bz.md)、現時点のまとめ 3・11）。
+- 対立点: 学習側の Env だけを命で区切る（`episodic_life`）効き方は、ゲームで違った。Breakout（sticky 0.25、27M）は train の生スコアが 42.0 対 41.9 で差がなかった。Kung-Fu Master（50M、seed 1）は序盤の点が高く（10〜15M の ε=0.01 の評価が 52,315、区切らない 2 seed は 30,081・24,163）、ボスには 50M まで 1 度も当てなかった。Montezuma（r1k_burda、50M 予算）は、30M 以降の Greedy の 0 点のゲームが 40%・47%（seed 1・2）で、区切らない 112 の 3% より多かった。条件の違い: 比べた予算と指標が違い、Montezuma だけが RND を載せている。Breakout と Kung-Fu Master の区切った Run は 1 本ずつである（出典: [2026-08-17_baseline.md](../../../experiments/default-dqn/atari/2026-08-17_baseline.md)、現時点のまとめ2；[KFM 2026-10 の実験記録](../../../experiments/default-dqn/atari/2026-10-15_kfm-boss-route.md)、現時点のまとめ3；[Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ64、探索ブロック36）。
 
 ## 見立て
 

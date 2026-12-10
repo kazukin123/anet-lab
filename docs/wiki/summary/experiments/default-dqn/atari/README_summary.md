@@ -16,7 +16,7 @@ updated: 2026-12-11
 
 ## 元の材料
 
-[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:095e002123e78a729fb6052ab07c3fe981854f23
+[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:c9926d25a3d4d5278151143b308530086f843058
 
 ## 要点
 

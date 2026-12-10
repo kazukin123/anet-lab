@@ -58,6 +58,9 @@ aliases:
   - UQE
   - eps05
   - SAIL
+  - r1k_sillb
+  - r1kl
+  - episodic_life
 description: n-step 10 の IQN＋RND の 30M では、Greedy が部屋 23 の道（6,115〜6,536 点）に乗る Run と骸骨の道などに留まる Run に分かれ、同じ設定でも seed で入れ替わった。全 Run の最高点は 6,600。
 updated: 2026-12-11
 ---
@@ -139,6 +142,7 @@ n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M
 - 外的の割引率を 0.999 にした g999 は、学習側の 28〜30M の 71% が部屋 23 に入ったが、Greedy の最後の 5 回は 600.0〜2,618.8 で、ε 0.01 の評価の 20〜30M の平均は 4,556.0 だった。n-step 20 の n20 は骸骨の道のままだった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ46、探索ブロック26）。
 - ゲームの点を切らずに 1/1000 倍した 5 本（r1k の 3 本、burda の RND と組んだ 2 本）は、学習側の 28〜30M に 2500〜2700 点で終わったゲームが 0 本で、72〜79% が 3,000 点の敵を倒す 3500〜3700 点だった。部屋 23 は同じ窓で 0〜1%、Greedy の最後の 5 回の平均は 1,372.5〜3,172.5。点をそのまま使った noclip は 2,500 点に留まり、TBO を足した noclip_tbo は Greedy の最後の 5 回が 2,291.2、さらに β を 1000 にした tbo_b1k は 500 点以下だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ47、探索ブロック27）。
 - 上位エピソード記憶と下限の損失（RFD0201）を burda に足した sillb（seed 1）は、学習側で 13.88M から部屋 23 のゲームが出て、記憶は 14M 以降、部屋 23 のゲームで埋まったが、Greedy は 20.2〜29.2M に 593.8〜3,687.5（最後の 5 回の平均 2,601.2）で、26〜30M の 64 本中 39 本が部屋 22・3,500 点で 27,000 step の打ち切りまで続いた。学習側の部屋 23 は 28〜30M に 47%（burda の 3 本は 86%・0%・75%）。学習側の 1 ゲームの長さの平均は 16〜30M の 2M 窓で 3,011〜5,728 step（burda の 3 本は 1,099〜3,010）だった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ48、探索ブロック28）。
+- 上位エピソード記憶と下限の損失を足した 5 本は、同じ seed の記憶なしの Run より Greedy の打ち切りが多く、学習側のゲームが長かった。25〜30M の Greedy が 100 点以上高かったのは 1 組だけで、その Run を通算 50M まで延ばしても Greedy は伸びなかった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ61・62、探索ブロック34）。
 - 上位エピソード記憶の行だけに負を出さない SAIL項を掛けた Run（seed 1）は、評価の報酬と Greedy の打ち切りの割合が、下限だけの群の幅の中だった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md)、§2.2）。
 - 段 118（seed 1）の上位エピソード記憶は 22.1M から 6,500 点のゲームだけで埋まり、同点では古い枠を外すので、記憶の長さは 6,500 点のゲームの長さの散らばり（766〜27,000 step）に引きずられた → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md)、§2.2）。
 - 段 118（seed 1、50M）では、16,384 step を超えた学習側のゲーム 1,178 本（6.4%。うち 3,500 点が 1,075 本）が、上位エピソード記憶に 1 本も入らなかった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md)、§2.8）。
@@ -153,6 +157,7 @@ n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M
 - UQE の Run のターゲットの行動も UQE（τ 0.8 で一定）で選ぶ Run（124、seed 1）は、学習側の半分以上が部屋 22 以上に入ったのは 13M で、ターゲットを変えない 122 と同じだったが、部屋 23 は 32M で、122 の 24M より遅かった。45〜50M の Greedy の平均は 6,425.0（122 は 6,262.5）（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ56、探索ブロック32。Run: `run_20261208-045519_124_mz_uqe_opt_s1`）。
 - 上位エピソード記憶の形を変えた 3 本（seed 1、50M）では、学習側のゲームの半分以上が部屋 23 に入ったのは、同点の扱いを変えた Run だけで、margin 損失を足した Run は Greedy が 50M まで 0 点だった → 詳しくは [自己模倣による価値学習](../methods/self_imitation.md)（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ57、探索ブロック32）。
 - 外的価値のターゲットの行動を外的の Q だけで選ぶ Run（120、seed 1、50M）は、45〜50M の Greedy が 80 本中 72 本の打ち切りで、平均 3,625.0 だった → 詳しくは [内的報酬による探索の比較](../methods/intrinsic_novelty.md)（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ57、探索ブロック32）。
+- 効かなかった条件: 学習側の Env だけを episodic_life（命を失うと終端。評価はゲームの終わりまで）にした 4 本（50M 予算）は、30M 以降の Greedy で、開始の部屋のまま 0 点で終わるゲームが多かった。r1k_burda の seed 1・2（106・110）が 40%・47%、SAIL項を足した 109 が 31%、記憶と下限を足した 107 が 59% で、episodic_life なしの 112（106 と同じ構成）・113（109 と同じ構成）は 3%・1% だった。0 点を除いた Greedy の平均は、106・110 が 2,906.7・2,860.0 で 112 の 3,093.9 に近く、109 は 2,168.3 で 113 の 4,902.5 より低かった。学習側の半分以上が 400 点以上になった時期は、106・110 が 8M・16M、112 が 7M、109 が 13M、113 が 5M で、早まっていない。どれも部屋 23 に定着しなかった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ64、探索ブロック36。Run: `run_20261203-104205_106_mz_r1kl_burda_s1` / `run_20261203-195303_110_mz_r1kl_burda_s2` / `run_20261203-010734_109_mz_r1kl_sail_s1` / `run_20261203-103649_107_mz_r1kl_lb_s1`）。
 - Taiga ら寄せの基準（rbw_tg_s2）の網の形と初期値を Dopamine にそろえた rbwtg_shape は、22.5M まで評価がすべて 0 点で、学習側も部屋 1 から出なかった。RND を本線の r123 の形に替えた rbwrnd_shape は、学習側で 17.22M に部屋 23 に入り（最高 5,600 点）、Greedy は 20M に 2,900.0 だった。内的報酬を Taiga らの形（`variance_feedback`）にした 4 本は、β 5e-05・5e-4・5e-3 と倍率を 1〜5 に切った形のどれも、16M まで学習側の最高が 100〜400 点だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ49、探索ブロック29）。
 - 記録した全 Run の最高点は 6,600 で、6,600 点のゲームは学習側 22,623 本・Greedy 1,895 本・ε 0.01 の評価 540 本あった。学習側の 6,600 点のゲームは 22,610 本が命を全部失って終わり（打ち切りは 13 本）、1 ゲームの長さの中央値は 924 step、Greedy は 729 step。ほぼすべてが鍵 2 本・扉 1 枚で、入った部屋の数は 8〜10 だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ50、探索ブロック30）。
 - 部屋 22 は、たいまつを持たないと、壁・床・梯子と蛇が描かれない。描かれるのは、得点、残機、Joe、青い横線、下の金色の台だけである。ALE を単体で動かし（sticky 0、frame skip 1）、梯子の下に立って 16 フレーム続けて見ても、蛇の位置には 1 画素も描かれなかった。持ち物のバイト（0xC1）に 128 のビットを立てると、青い横線の左端のすぐ左に白い蛇が描かれ、直近 2 フレームの最大と 84×84 への縮小を通しても残った（出典: [Montezuma's Revenge のゲームの仕組みの作業ノート](../../../../reports/notes/montezuma_game_mechanics.md)、2026-12-04 部屋 22 の暗さ・蛇・青い横線）。
@@ -231,8 +236,8 @@ n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M
 
 - 命を失ったときに負の報酬を与え（エピソードは続ける）と、序盤の立ち上がり（開始の部屋で落ちて死ぬのを避けるまで）が縮み、1 本の Run に要る総ステップを減らせるのではないか。どちらの道へ行くか（Run ごとのぶれ）は狙わず、seed の本数を稼ぐための短縮である。 状態: 未検証
   - 支える事実: (1) 方策で探索する形の Go-Explore は、命を失っても罰が無いので命を捨てることを覚え、宝の部屋に命を残さずに着いて先へ進めなかった（出典: [Atari の学習で命を失うことの扱いの作業ノート](../../../../reports/notes/atari_life_loss_handling.md)、2026-12-09 命を失うことの扱いの事例）。 (2) Taiga ら寄せの価値の分解の Run の学習側のゲームは、どの 2M 窓でも平均 4.94〜5.00 個の命を失って終わった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ27・探索ブロック20）。
-  - 合わない事実: (1) 学習で命を失うとエピソードを終える形は成績を下げうると報告されている（Machado ら §3.1 が引く Bellemare ら 2016b。終える形の報告で、負の報酬の形ではない）（出典: [Atari の学習で命を失うことの扱いの作業ノート](../../../../reports/notes/atari_life_loss_handling.md)、2026-12-09 命を失うことの扱いの事例）。 (2) 部屋 22 の青い横線の上に立ったまま線が消えると、落ちて命を失う。部屋 22 を渡る試しには命を失う危険がある（出典: [Montezuma's Revenge のゲームの仕組みの作業ノート](../../../../reports/notes/montezuma_game_mechanics.md)、2026-12-04 部屋 22 の暗さ・蛇・青い横線）。
-  - 条件の違い: Go-Explore は負の報酬ではなく、最初に命を失った時点でエピソードを終えた。学習器も anet の IQN＋RND と違う。エピソードを続けたまま負の報酬を与えて比べた報告は見つかっていない。
+  - 合わない事実: (1) 学習で命を失うとエピソードを終える形は成績を下げうると報告されている（Machado ら §3.1 が引く Bellemare ら 2016b。終える形の報告で、負の報酬の形ではない）（出典: [Atari の学習で命を失うことの扱いの作業ノート](../../../../reports/notes/atari_life_loss_handling.md)、2026-12-09 命を失うことの扱いの事例）。 (2) 部屋 22 の青い横線の上に立ったまま線が消えると、落ちて命を失う。部屋 22 を渡る試しには命を失う危険がある（出典: [Montezuma's Revenge のゲームの仕組みの作業ノート](../../../../reports/notes/montezuma_game_mechanics.md)、2026-12-04 部屋 22 の暗さ・蛇・青い横線）。 (3) 学習側だけを episodic_life にした 106・110・109 は、学習側の半分以上が 400 点以上になった時期が 8M・16M・13M で、しない 112・113 の 7M・5M より早くなく、30M 以降の Greedy の 31〜47% が開始の部屋のまま 0 点だった（出典: [Montezuma's Revenge の RND（Taiga ら寄せ）の記録](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック36）。
+  - 条件の違い: Go-Explore は負の報酬ではなく、最初に命を失った時点でエピソードを終えた。学習器も anet の IQN＋RND と違う。エピソードを続けたまま負の報酬を与えて比べた報告は見つかっていない。 (3) の Run も、命を失うとエピソードを終える形で、負の報酬は与えていない。
   - 確かめ方: 今の土台（r1k の IQN＋RND）に、外的の報酬にだけ命を失ったときの負の報酬を足す Run を流し、同じ seed の Run と、0.5M ごとの 1 ゲームの手数・鍵と扉に届いたゲームの割合・開始の部屋で命を失った数（`room01_lost`）を並べ、扉に届くゲームが 8〜9 割になる時期を比べる。あわせて、部屋 22 から 23 へ抜けた割合が遅れないかを見る（コードと新しい Run が要る）。開始の部屋での死に方が落下かどうかは、Evaluation Trace で確かめる。
   - 出どころ: 開発者の発言（2026-12-09）。開発者は、ゲームの情報を報酬に入れる恣意性を認めたうえでの案と述べ、狙いは道の選びではなく立ち上がりの短縮だと補った（序盤はどの Run も落下死の回避に費やしているはず、という見立て）。支える事実・合わない事実・条件の違い・確かめ方は AI が足した。
 
@@ -277,6 +282,7 @@ n-step 10・replay ratio 4 の IQN に RND を載せた構成では、30M（120M
 
 ## 関連
 
+- [学習側の episodic_life の効き方のゲームごとの違い](atari.md#横断的知見)。
 - [Montezuma's Revenge のゲームの仕組みの作業ノート](../../../../reports/notes/montezuma_game_mechanics.md)。
 - [上位エピソードの長さと抽選行の割合についての見立て](../methods/self_imitation.md#見立て)。
 - [全行のSAIL項のLunarLanderとの共通点](../methods/self_imitation.md#横断的知見)。
