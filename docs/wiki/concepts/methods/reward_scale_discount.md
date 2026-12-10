@@ -11,7 +11,7 @@ aliases:
   - 遷移ごとの割引
   - transition-based discounting
 description: 調査ではDQN系・約200M framesで報酬clipだけを外した整ったA/Bは確認できなかった。DropMergeのγ0.999は100Mで基準とほぼ同点だったが、序盤と中盤の推移は異なった。遷移ごとの割引でエピソード型と継続型を統一する定式化の保証は固定方策の評価と線形近似までだった。
-updated: 2026-11-30
+updated: 2026-12-11
 ---
 # 報酬尺度と割引率
 
@@ -82,11 +82,11 @@ updated: 2026-11-30
   - 条件の違い: DropMerge の NOOP は物理を 1 frame 進める待ちで、Montezuma の止まりは進まない行動の繰り返しである。DropMerge の値は評価の UQE のスコアの差、Montezuma は EvalPanel（Greedy、sticky 0）の Q である。γ はどちらも 0.997 である。
   - 確かめ方: Montezuma の Greedy の止まった局面を EvalPanel か step trace で集めて、選んだ行動と進む行動の差を (1−γ)·V と並べる。外的の γ を下げた Run で、Greedy の打ち切りの割合を比べる（新しい Run が要る）。
   - 出どころ: AI
-- Montezuma で命が残っている間に危ない動きで命を失い続けるのは、最後でない命を失う損が、ゲームオーバーか打ち切りの先にしか出ず、価値にほとんど現れないためではないか。 状態: 未検証
-  - 支える事実: (1) Montezuma の r123 の exp step 29,892,992 の重みを EvalPanel（Greedy、sticky 0）で見ると、部屋 1 で鍵を取って右の扉から出る間に落下で命を 1 つ失い、部屋 2 で敵を避けて動き回る間に命を 2 つ失った（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック11）。 (2) Montezuma の g99ne_split の学習側のゲームは、どの 2M 窓でも平均で 4.94〜5.00 個の命を失って終わった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 27）。
+- Montezuma で Life が残っている間に危ない動きで Life を失い続けるのは、最後でない Life を失う損が、ゲームオーバーか打ち切りの先にしか出ず、価値にほとんど現れないためではないか。 状態: 未検証
+  - 支える事実: (1) Montezuma の r123 の exp step 29,892,992 の重みを EvalPanel（Greedy、sticky 0）で見ると、部屋 1 で鍵を取って右の扉から出る間に落下で Life を 1 つ失い、部屋 2 で敵を避けて動き回る間に Life を 2 つ失った（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック11）。 (2) Montezuma の g99ne_split の学習側のゲームは、どの 2M 窓でも平均で 4.94〜5.00 個の Life を失って終わった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 27）。
   - 合わない事実: (1) Montezuma で Munchausen を有効にした rnd_b001 の学習側のゲームは、16〜28M に 2M 窓ごとに終わったゲームの 74〜89% が打ち切りで終わった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 8）。 (2) Montezuma の b001_s2 の Greedy は、10.2〜29.2M の 320 ゲームのうち打ち切りでないのが 4 本で、終わったときの lives の平均は 20.2〜29.2M に 3.50〜4.88 だった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 10）。
   - 条件の違い: 支える事実の (1) は EvalPanel の 1 ゲームの観察で、(2) は学習側のゲームの窓の平均である。支える事実の Run（r123・g99ne_split）と合わない事実の Run（rnd_b001・b001_s2）は、Munchausen と RND の設定が違う。
-  - 確かめ方: Montezuma の Greedy の評価に step trace（`lives` の列）を足して、最後でない命を失った step の前後の V の差を数える（評価だけの新しい Run が要る）。学習で命の喪失を終端にした Run で、命を失う回数と先への進みが変わるかを比べる（新しい Run が要る）。
+  - 確かめ方: Montezuma の Greedy の評価に step trace（`lives` の列）を足して、最後でない Life を失った step の前後の V の差を数える（評価だけの新しい Run が要る）。学習で Life の喪失を終端にした Run で、Life を失う回数と先への進みが変わるかを比べる（新しい Run が要る）。
   - 出どころ: 開発者の発言（2026-11-12）
 
 ## 分かっていないこと

@@ -11,7 +11,7 @@ aliases:
   - RAMメトリクス
   - distinct_seen
 description: 共通Env contract上のCartPole、GridMaze、LunarLander、DropMerge、ImageCls、Atariなどの具象環境の所在をまとめる。
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 # 322 Env個別実装
 
@@ -109,7 +109,7 @@ updated: 2026-12-09
 - テストのタグや検証資材だけ旧い呼び名を残す形 — 不採用: 現行のテストと参照手順に旧名が残り、同じ変更の参照が分かれる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D9・D12）
 - テスト画像を用意する型で wxWidgets の画像機能を初期化する形 — 不採用: 同じファイルの他のテストと手順が異なり、型と関数の配置も変える必要がある（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§4 の ImageCls Env テストの初期化）
 - 値ごとに分けた数を 1 つの定義で出す — 不採用: 「番号 1 つに数 1 つ」の読み口を広げることになり、部屋ごとに 1 定義を並べれば足りる（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
-- 滞在をフレームで数える — 不採用: ゲームの長さ（step）と単位が合わず、命を失ったあとの NOOP のフレームも入る（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- 滞在をフレームで数える — 不採用: ゲームの長さ（step）と単位が合わず、Life を失ったあとの NOOP のフレームも入る（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
 - `first_seen_steps:N` で、一度も N にならないゲームに −1 を返す — 不採用: 平均と最大の集約に −1 が混ざる（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
 - 今の回数の語を、step の終わりだけ見る形に変える — 不採用（却下）: 過去の Run と比べられなくなり、窓の中の遷移を落とす（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、Considered Options）。
 - Montezuma 専用の数え方をコードに書く — 不採用（却下）: ゲーム別の知識をコードに持つことになる（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、Considered Options）。

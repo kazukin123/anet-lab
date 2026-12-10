@@ -723,7 +723,7 @@ void AtariEnv::ObserveRamMetrics(int64_t game_steps)
 void AtariEnv::ObserveRamStepEnd()
 {
     if (ram_metrics_.empty()) return;
-    // 窓の最終フレームだけを、命を失ったあとの補助 NOOP より前に読む。
+    // 窓の最終フレームだけを、Life を失ったあとの補助 NOOP より前に読む。
     const auto& ram = ale_->getRAM();
     for (auto& state : ram_metrics_) {
         if (state.definition.reducer == RamMetricReducer::StaySteps) {
