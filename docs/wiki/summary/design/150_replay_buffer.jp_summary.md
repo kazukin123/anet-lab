@@ -10,7 +10,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/prioritized_replay.md|優先度付き経験再生（PER）]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # ReplayBuffer
 
@@ -18,7 +18,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:30bb0de3a47c78172cb12144bb7dce38505ee790
+[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:9a548ed6d7105510cd1412a307b727879e2f0f30
 
 ## 要点
 
@@ -70,6 +70,8 @@ updated: 2026-12-02
 ### その後の変更
 
 `n_step` は 1 以上で、0 以下を指定すると ReplayBuffer の構築時に拒否される。
+- §6.1.2 エピソード終端までの割引収益を新設した。`ReplayBufferConfig::episode_discounted_return.enabled` で各件に割引収益と既知フラグを持ち、終端の Push で同じエピソードの末尾から計算する。サンプルの info に `episode_discounted_return` と `episode_discounted_return_known` が載る。抽選の分布・キー・優先度の準備は変えない（ADR 0103）。
+- sampler と `per_initial_priority_mode` の説明を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

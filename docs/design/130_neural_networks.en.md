@@ -1,4 +1,4 @@
-<!-- translated-from: 130_neural_networks.jp.md blob:13b5645857915efe6018655d81373fdd515c20ec date:2026-12-02 progress:done -->
+<!-- translated-from: 130_neural_networks.jp.md blob:9eb0b2b1ddc5460a475802a23ad441036449df73 date:2026-12-09 progress:done -->
 # Neural Networks
 
 > Primary perspective: function (Networks and modules, with internal processing stages in chronological order)
@@ -61,7 +61,7 @@ If an input with a stack axis reaches a branch whose first module does not decla
 
 - Network Body executes the configured branch DAG and produces a feature TensorDict.
 - Network Head converts features into Agent-specific outputs, such as DQN Q values, quantiles, ImageCls class logits, or PPO policy logits and values.
-- To obtain several outputs from one Network, use `CompositeHeadFactory` to combine Heads. Each child Head selects its Body output keys. See [Head composition](115_on_policy_learning.jp.md#4-headの合成).
+- To obtain several outputs from one Network, use `CompositeHeadFactory` to combine Heads. Each child Head selects its Body output keys. See [Head composition](115_on_policy_learning.en.md#4-head-composition).
 - `Network` combines Body and Head and exposes one `Forward(TensorDict)`.
 
 `Network::Forward` and prepared executors return the Head output together with the public features from `net.body.output`. Head output keys take precedence; Body Tensors are shallowly added only for keys not already present. Added features retain the Body dtype and gradient connection, independently of the FP32 conversion used when passing features to the Head. Precision of existing `q`, `q_dist`, and logits is unchanged. Callers detach features when passing them to a separate learning path.
@@ -305,12 +305,12 @@ Requesting `nn_trace/` through capture collects branch inputs and visualizable b
 - Bind products validate batch sizes across factors. Concatenating multiple terms normalizes `bind_concat_dim` using the maximum term rank and explicitly validates its range, exclusion of the batch axis, and matching term batch sizes. Other broadcast/concatenation shape mismatches are libtorch errors.
 - Input-spec versus actual TensorDict shape/dtype mismatches are detected at the Network boundary.
 - IQN Head validates rank 3 `(B,K,D)`; IQN Dueling Head validates matching value/advantage B/K as local input contracts during dummy forward. This does not prove that `taus` contributes semantically to the final output.
-- Weight initialization accepts `default`, `xavier`, `he`, `orthogonal`, `constant`, `trunc_normal`, and `variance_scaling`. `variance_scaling` draws weights from a uniform distribution with target variance `variance_scale / fan_in` and sets bias to zero. The scale defaults to `1.0`. For convolutions, `fan_in` is the number of input channels per group times the number of kernel elements.
+- Select the weight initialization `mode` as follows. `default` uses the layer's own initial values, and `constant` sets all elements to `constant_val`. `xavier` draws from a uniform distribution based on the input and output counts, `he` from a normal distribution based on the output count (fan-out) and `nonlinearity`, and `trunc_normal` from a normal distribution truncated to the specified range. `orthogonal` multiplies orthogonally initialized weights by the gain. `variance_scaling` draws weights from a uniform distribution with target variance `variance_scale / fan_in` and sets bias to zero. The scale defaults to `1.0`. For convolutions, `fan_in` is the number of input channels per group times the number of kernel elements.
 - `variance_scaling` supports float16, bfloat16, float32, and float64 weight tensors with output and input axes. For nonempty weights, the uniform distribution's half-width must be between the smallest positive value of the element type and half its maximum value. Sampling uses the largest half-width representable by the element type that stays within the configured half-width. The element type's precision can cause the resulting variance to differ from the target. If any condition fails, initialization stops before changing parameters and reports the configured scale and the condition it could not satisfy.
 - On the first forward pass, a block checks the constraints for the type and shape of each layer configured for `variance_scaling` before registration. If a check fails, the diagnostic reports the full key that supplied the value, such as `net.block.[res1].init1.variance_scale`, and later calls to the same block report the same initialization failure.
 - `ConfigReader<WeightInitConfig>` records the full key of each initialization field. `ValidateWeightInitConfig` checks the mode and `nonlinearity` (`relu`, `linear`, `tanh`, or `leaky_relu`). It requires finite numbers, `trunc_std > 0`, `trunc_a < trunc_b`, and `variance_scale > 0` for every mode. `WeightInitializer` validates directly supplied settings before applying them. For a field with no read record, the diagnostic appends ` (not read from config)` to the relative key. For `orthogonal`, `manual_gain <= 0` still selects the gain automatically.
 - `ValidateLinearProjectionConfig` in `nn.hpp` validates structural `noisy.enabled` and `noisy.sigma0` before Network construction. It shares bool parsing and finite nonnegative sigma validation with ordinary Linear projection construction in `nn_modules.cpp`. Callers may supply a logical key prefix for diagnostics. Explicit invalid values are rejected even when disabled; validation creates no Network, parameters, or RNG. Execution mode/hold/share/count remain validated by consuming preparation.
-- `weight_norm.mode` for `Linear`, `Conv1d`, `Conv2d`, `ResBlock`, `CNBlock`, and `TransformerEncoder` accepts only `none`, `spectral`, and `spectral_cap`. Unknown values fail fast with the key, supplied value, and allowed values.
+- `weight_norm.mode` for `Linear`, `Conv1d`, `Conv2d`, `ResBlock`, `CNBlock`, and `TransformerEncoder` uses the weights unchanged with `none`. `spectral` normalizes by the estimated largest singular value, and `spectral_cap` shrinks the weights only when the absolute value of the estimated largest singular value exceeds 1. Unknown values fail fast with the key, supplied value, and allowed values.
 - `spectral` rejects zero-initialized weights at construction. For residual blocks retaining zero initialization, specify something such as `init2.mode=he`, or use `spectral_cap`.
 - SN in TransformerEncoder requires `tf.use_sdpa=true`.
 - Config profiles expand values in block occurrence order. Invalid profile names or interpolation settings are not silently ignored.
@@ -410,11 +410,11 @@ Main unit tests are in [nn_test.cpp](../../src/core/base/src/nn_test.cpp); DQN/I
 
 - [Framework Overview](010_framework_overview.en.md)
 - [Agents and Learning](110_agents_and_learning.en.md)
-- [Common components for policy-based learning](115_on_policy_learning.jp.md)
+- [Common components for policy-based learning](115_on_policy_learning.en.md)
 - [Observability](140_observability.en.md)
 - [ReplayBuffer](150_replay_buffer.en.md)
 - [DQN Agents](200_dqn_agents.en.md)
-- [PPO Agents](230_ppo_agents.jp.md)
+- [PPO Agents](230_ppo_agents.en.md)
 - [Configuration Example: nn.txt](../../apps/runner/config/nn.txt)
 - [TensorDict Unification ADR](../adr/0002-tensordict-function-unify.md)
 - [SDPA ADR](../adr/0004-sdpa-attention-via-aten.md)

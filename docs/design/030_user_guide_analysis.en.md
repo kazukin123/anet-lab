@@ -1,4 +1,4 @@
-<!-- translated-from: 030_user_guide_analysis.jp.md blob:2ea50974f718df22675fd14159227b17d557aeb3 date:2026-11-28 progress:done -->
+<!-- translated-from: 030_user_guide_analysis.jp.md blob:2787052f408c01d711b05f1f94c698335f821e1a date:2026-12-09 progress:done -->
 # Run Analysis User Guide
 
 > Primary perspective: workflow (artifact inspection, visualization, comparison, and interpretation)
@@ -88,7 +88,7 @@ When launched without a workspace argument, the launcher pauses after displaying
 | `Reload` | Rereads the Run list, tags, graph data, and the configuration table's settings |
 | `Auto Reload` | Refreshes metadata every 30 seconds and updates only graphs currently displaying the latest data |
 | `Height` | Use the upper-right slider to set the height of all graphs from 150 to 800 px in 50 px increments. The graphs redraw when you release the slider. Screens up to 900 px wide and screenshot mode use the saved height and hide the slider |
-| `LOD: MinMax / Mean / Band` | Global LOD display mode immediately before Scroll Lock at the upper right. Changing it does not refetch data |
+| `LOD: MinMax / Mean / Band` | Selects the aggregated display for all graphs. `MinMax` connects each interval's minimum, maximum, and last values in order of occurrence. `Mean` connects interval means. `Band` overlays the mean line on a band from minimum to maximum. Changing it requires no refetch |
 | Graph `Log` | Toggles signed-log display supporting positive, negative, and zero values |
 | Graph `p0–` / `–p100` | Narrows the Y-axis lower and upper limits to percentiles of the finite values currently displayed for each Run. Each press cycles the lower limit through `p0–` → `p1–` → `p5–` → `p0–` and the upper limit through `–p100` → `–p99` → `–p95` → `–p100`, and the two are chosen separately (for example, `p5–` with `–p100` trims only the bottom). `p0–` and `–p100` mean no limit |
 | `Scroll Lock` | Suppresses graph interaction and uses drag/swipe for vertical scrolling |

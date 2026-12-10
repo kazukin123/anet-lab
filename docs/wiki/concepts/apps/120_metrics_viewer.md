@@ -45,6 +45,7 @@ updated: 2026-12-10
 - 2026-11-22: query channelの単位を、ブラウザタブと問い合わせの種類（グラフの描画、範囲統計）の組にした（出典: [ADR 0090](../../../adr/0090-query-channel-is-per-tab-and-query-kind.md)、本文）。
 - 2026-11-23: 文書の呼び名をRFDに改めるのに合わせ、テストが使う一時フォルダと検証の出力先の名前の旧い呼び名（`prdNNN`）をRFDの4桁の番号（`rfdNNNN`）へ改めた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§5.2・§6 D1・D9）。
 - 2026-12-01 BTR の変換、途中失敗した Optuna の試行、Viewer のキャッシュ・コピー・数列の符号化にテストを追加した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§6・§7）。
+- 2026-12-05: 取り込みの結合テストの鍵を `game_len` から `game_steps` に改めた（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.6）。
 
 ## 選ばなかった形
 

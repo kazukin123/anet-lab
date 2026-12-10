@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # ANET ドキュメント
 
@@ -17,7 +17,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[ANET ドキュメント](../../../design/README.jp.md) blob:bc55d4f8e6b4e8a5fa1ad2b4b19c9fd8cab7bd44
+[ANET ドキュメント](../../../design/README.jp.md) blob:acd43786e9862ce095917406dd2749426047ee7e
 
 ## 要点
 
@@ -35,6 +35,10 @@ updated: 2026-12-02
 - 機能カテゴリ別設計ガイドに 115「方策ベースの学習の共通部品」（行動の分布、advantage の推定、Head の合成。Agent・フレームワーク開発者向け）がある。
 - 216「上位エピソード記憶と SIL」から、採用と入れ替え、混合、下限の損失・SAIL項・margin 損失、終端ログとの照合を引ける。
 - 具象実装仕様に 230「PPO 系 Agent」（PPOAgent、Network の共有と分離、rollout と更新、設定、メトリクス。PPO 系 Agent 開発者と方策ベースの手法を学ぶ利用者向け）がある。
+
+### その後の変更
+
+- 章の表で、150 に「エピソード終端までの割引収益」、200 に「全行の SAIL項」が加わった。
 
 ## 主要な概念
 

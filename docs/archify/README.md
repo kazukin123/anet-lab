@@ -19,15 +19,15 @@ Metricsマスタ、Metrics Viewer）を使います。
 
 ## 生成根拠の Git revision
 
-1016c6b424cfa7a48ad700a2402bd8f6b324a9b2 のソースと構築定義を確認した。PPO の登録、DQN の上位エピソード用 Replay、Run の背景構築と例外通知を図に反映した。
+2b0d8f9d8c3e5bc40b9000a24ff72a9fdf12cd01 のソースと構築定義を確認した。PPO の登録、DQN の上位エピソード記憶（SAIL 項・margin 損失を含む）、Run の背景構築と例外通知、StepStatusObserver による Pause と速度表示、Env の aux_spec を図に反映した。
 
 ## Evidence gap
 
-学習ステップ図は SerialTrainRunner と DefaultDQN の代表経路を追う。PPO は rollout をためてから更新するため、DQN の Sample の矢印を通らない。Pipeline の別スレッドでの更新はカードに示した。実機の実行時間と外部サービスへの送信は今回の静的調査の範囲外である。
+学習ステップ図は SerialTrainRunner と DefaultDQN の代表経路を追う。PPO は rollout をためてから更新するため、DQN の Sample の矢印を通らない。Pipeline の別スレッドでの更新はカードに示した。aux_spec を宣言する Env は今回の確認では Atari だけで、Trace の列名と AtariView が読む。実機の実行時間と外部サービスへの送信は今回の静的調査の範囲外である。
 
 ## 主なコード根拠
 
-- 起動と終了: [RunnerApp.cpp](../../src/apps/runner/src/RunnerApp.cpp) の `OnInit`・`CompleteRunInitialization`・`OnRun`・`OnExit`、[RunnerFrame.cpp](../../src/apps/runner/src/RunnerFrame.cpp) の `OnClose`。
+- 起動と終了: [RunnerApp.cpp](../../src/apps/runner/src/RunnerApp.cpp) の `OnInit`・`CompleteRunInitialization`・`OnRun`・`OnExit`、[RunnerFrame.cpp](../../src/apps/runner/src/RunnerFrame.cpp) の `OnClose`。Pause と速度表示: [StepStatusObserver.hpp](../../src/apps/runner/src/StepStatusObserver.hpp) の `SetTrainingPaused`・`OnTrainStepCompleted`。
 - workspace と設定: [app_util.cpp](../../src/core/base/src/app_util.cpp) の `GetDataRootDir`・`WorkspaceService::Resolve`・`CreateWorkspaceConfigManager`。
 - 構築と反復: [trainer.cpp](../../src/core/base/src/trainer.cpp) の `RunManager::RunManager`・`SerialTrainRunner::DoStep`・`PipelineTrainRunner::DoStep`・`RunnerThread::ProcessStep`、[thread.cpp](../../src/core/base/src/thread.cpp) の `ThreadBase::ThreadMain`。
 - Agent の系統: [dqn.cpp](../../src/algo/dqn/src/dqn.cpp) の `InitDqn`、[default_dqn_agent.cpp](../../src/algo/dqn/src/default_dqn_agent.cpp) の `CreateActor`・`UpdateFromBatch`、[dqn_actor.cpp](../../src/algo/dqn/src/dqn_actor.cpp) の `Actor::MakeAction`、[dqn_learner.cpp](../../src/algo/dqn/src/dqn_learner.cpp) の `Learner::UpdateFromBatch`・`SetupReplayBuffer`。
@@ -35,7 +35,7 @@ Metricsマスタ、Metrics Viewer）を使います。
 - 評価と通知: [rl.hpp](../../src/core/base/include/anet/rl.hpp) の `Notifier`（登録・解除・通知を同時に呼べる契約）、[observers.cpp](../../src/core/base/src/observers.cpp) の `EpisodeEvalObserver::OnLearn`・`Shutdown`、[rl.cpp](../../src/core/base/src/rl.cpp) の `Notifier::Shutdown`。
 - Metrics の書き手: [metrics_logger.hpp](../../src/core/base/include/anet/metrics_logger.hpp) の `LogScalar`・`LogTrace`、[metrics_logger.cpp](../../src/core/base/src/metrics_logger.cpp) の `Log(tag, ConfigData)`（`config/<tag>.txt`）。読み手: [MetricsIngestor.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/MetricsIngestor.java)、[RunConfigService.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RunConfigService.java)、[RangeStatsQuery.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RangeStatsQuery.java)、[metrics_source.py](../../apps/tools/metrics_source.py)。cache の置き場所: [MetricsCacheDatabase.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/infra/MetricsCacheDatabase.java)、扱い: [ADR0015](../adr/0015-metrics-cache-disposable-derivative.md)。
 
-- PPO の登録と学習は [ppo.cpp](../../src/algo/ppo/src/ppo.cpp) と [ppo_learner.cpp](../../src/algo/ppo/src/ppo_learner.cpp) の ComputeGae 呼び出しを参照。上位エピソードの抽選元は [dqn_learner.cpp](../../src/algo/dqn/src/dqn_learner.cpp) の SetupReplayBuffer と [混合 Replay の決定](../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md) を参照。
+- PPO の登録と学習は [ppo.cpp](../../src/algo/ppo/src/ppo.cpp) と [ppo_learner.cpp](../../src/algo/ppo/src/ppo_learner.cpp) の ComputeGae 呼び出しを参照。上位エピソードの抽選元は [dqn_learner.cpp](../../src/algo/dqn/src/dqn_learner.cpp) の SetupReplayBuffer と [混合 Replay の決定](../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md) を参照。Env の補助データの仕様は [rl.hpp](../../src/core/base/include/anet/rl.hpp) の `EnvSpec::aux_spec` と、[gui.cpp](../../src/core/base/src/gui.cpp) の Trace の列の組み立てを参照。
 
 ## doc/code drift
 

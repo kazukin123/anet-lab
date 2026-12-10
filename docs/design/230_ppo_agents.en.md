@@ -1,4 +1,4 @@
-<!-- translated-from: 230_ppo_agents.jp.md blob:3305198a9c288889ad6e2e719da3f54da092186d date:2026-12-02 progress:done -->
+<!-- translated-from: 230_ppo_agents.jp.md blob:762955405a206a2c5d7227ef7ff27667abf77c3a date:2026-12-09 progress:done -->
 # PPO agents
 
 > Primary focus: PPOAgent components, Network structure, action selection, rollout collection and updates, configuration, metrics, and persistence.
@@ -284,22 +284,22 @@ The prefix is `PPOAgent`. The shipped defaults in `PPOAgent.@baseline` in [agent
 | `learner.learning_rate` | Time-varying value ≥ 0 | 2.5e-4 | Learning rate |
 | `learner.adam_eps` | Real > 0 | 1e-5 | Optimizer epsilon |
 | `learner.weight_decay` | Real ≥ 0 | 0 | Weight decay |
-| `learner.use_fused_optimizer` | Boolean | true | Use fused AdamW |
+| `learner.use_fused_optimizer` | Boolean | true | `true` updates with fused AdamW, and `false` with ordinary AdamW |
 | `learner.ratio_clip_range` | Time-varying value > 0 | 0.2 | Ratio clipping range |
-| `learner.use_value_clip` | Boolean | true | Use clipping in the value loss |
+| `learner.use_value_clip` | Boolean | true | `true` also computes the loss with the value change clipped and uses the larger loss. `false` uses the unclipped loss |
 | `learner.value_clip_range` | Real > 0 | 0.2 | Clipping range for value changes |
 | `learner.entropy_coef` | Time-varying value ≥ 0 | 0.01 | Entropy coefficient |
 | `learner.value_coef` | Real ≥ 0 | 0.5 | Value loss coefficient |
-| `learner.use_grad_clip` | Boolean | true | Clip the global gradient norm |
+| `learner.use_grad_clip` | Boolean | true | `true` limits the global gradient norm to at most `learner.grad_clip_max_norm` before the update. `false` uses the gradient as is |
 | `learner.grad_clip_max_norm` | Real > 0 | 0.5 | Maximum gradient norm |
-| `learner.advantage_norm_mode` | `none`, `minibatch` | `minibatch` | Advantage normalization |
-| `learner.truncation_mode` | `bootstrap`, `terminal` | `bootstrap` | Truncation handling (§6.2) |
-| `learner.kl_stop.mode` | `none`, `epoch` | `none` | Use KL to stop remaining epochs |
+| `learner.advantage_norm_mode` | `none`, `minibatch` | `minibatch` | `none` uses the original advantages. `minibatch` normalizes them within the minibatch being updated |
+| `learner.truncation_mode` | `bootstrap`, `terminal` | `bootstrap` | `bootstrap` adds the value of the observation just before the reset. `terminal` treats the continuation value as 0. Both cut the GAE computation at truncations (§6.2) |
+| `learner.kl_stop.mode` | `none`, `epoch` | `none` | `none` runs all configured epochs. `epoch` stops the remaining epochs when the approximate KL exceeds the threshold on the last minibatch of an epoch |
 | `learner.kl_stop.epoch.threshold` | Real > 0 | 0.015 | Threshold in `epoch` mode |
 | `head.policy.init.*` | Initialization settings | Orthogonal, gain 0.01 | Policy Head initialization |
 | `head.value.init.*` | Initialization settings | Orthogonal, gain 1.0 | Value Head initialization |
-| `actor.[<Actor key>].action_mode` | `sample`, `greedy` | `sample` for `[train]` and `[eval_sample]`, `greedy` for `[eval]` and `[eval_panel]` | Action selection mode |
-| `actor.[<Actor key>].clone_model` | Boolean | false for `[train]`, true for evaluation | Use a private Network copy |
+| `actor.[<Actor key>].action_mode` | `sample`, `greedy` | `sample` for `[train]` and `[eval_sample]`, `greedy` for `[eval]` and `[eval_panel]` | `sample` draws actions according to the policy probabilities. `greedy` selects the action with the highest probability |
+| `actor.[<Actor key>].clone_model` | Boolean | false for `[train]`, true for evaluation | `true` uses a Network copy synchronized by the Actor. `false` shares the Network with the training side |
 | `net.*` | Network settings | Set by the env configuration | Body wiring. Requires `body.output.[policy_feature]` and `[value_feature]`. |
 | `nn_viz.*` | Diagram settings | Same as DQN | Network diagram |
 | `auto_load_file` | String | Empty | Saved file to load at startup |

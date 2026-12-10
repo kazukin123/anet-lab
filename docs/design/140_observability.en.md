@@ -1,4 +1,4 @@
-<!-- translated-from: 140_observability.jp.md blob:0f9564e7ac8792652d41a5a0bfa0384f8468f9ca date:2026-12-02 progress:done -->
+<!-- translated-from: 140_observability.jp.md blob:d1ebafb203efedccc5018ab3d80ea41b730ce396 date:2026-12-09 progress:done -->
 # Observability
 
 > Primary perspective: function (Events, Observers, metrics, logs, profiling, and artifacts)
@@ -349,7 +349,7 @@ Scalar, trace, and graph catalogs read one value in the form `metrics.<channel>.
 ### 6.2 Trace Channel
 
 ```text
-metrics.trace.[51_eval1/episode] = $eval.[eval1] @episode_end $env_step game_score game_len game_frames hns57
+metrics.trace.[51_eval1/episode] = $eval.[eval1] @episode_end $env_step game_score game_steps game_frames hns57
 ```
 
 Trace saves each completed adopted episode as one row without aggregation. Without declarations, neither Observers nor rows are created. Event and target are mandatory: only `@episode_end` / `event:episode_end` is supported; targets are `$env_step`, `$env`, `$runner`, `$agent`, or `$actor` (attribute forms are also accepted). Scope defaults to `$train`, and the step axis to `exp_step`.
@@ -357,7 +357,7 @@ Trace saves each completed adopted episode as one row without aggregation. Witho
 Bare tokens specify one or more keys. Retrieval and the definition's `keys` array follow declaration order. Duplicate keys, aggregate prefixes, EMA, clip, interval, `key:`, and unknown/invalid controls are rejected at load time. Duplicate event, target, scope, or step-axis controls are rejected regardless of equal/different values or notation; later assignments cannot conceal invalid earlier ones. Scalars also reject unknown events, step axes, targets, and attributes at construction.
 
 ```json
-{"type":"trace","tag":"51_eval1/episode","step":456,"lane":3,"data":{"game_score":422,"game_len":1242,"game_frames":4968,"hns57":31.2}}
+{"type":"trace","tag":"51_eval1/episode","step":456,"lane":3,"data":{"game_score":422,"game_steps":1242,"game_frames":4968,"hns57":31.2}}
 ```
 
 Series are identified by `(type, tag)`, allowing scalar and trace to share a tag. `lane` is the event's `env_index` (lane for PER_LANE, -1 for SHARED). `step` uses the same integer coordinates as scalars; multiple episodes may share a step and lane. The fixed row attributes are `tag`, `step`, and `lane`. Rows omit timestamps and a top-level `value`. The order of keys in `data` is unspecified. Unknown-key `nullopt` fails fast with tag/key/lane/target; NaN and ±Inf retain the key with a `null` value.

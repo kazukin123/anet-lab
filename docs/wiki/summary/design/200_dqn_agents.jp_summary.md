@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # DQN系Agent
 
@@ -19,7 +19,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:1b647d6ec97277a0c7f51164727f4295ac6e48b9
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:633b993d35c3ae1ddeae3910eef4020e0e087251
 
 ## 要点
 
@@ -104,6 +104,8 @@ updated: 2026-12-02
 - DefaultDQN と Rainbow は `learner.quantile_huber_kappa` が有限かつ正であることを、quantile mode にかかわらず構築時に検証する。
 - UQE の margin ratio が成立するには、行動決定に使った問い合わせから 2 本以上の quantile が必要。可視化用の full query が別にあっても、行動決定が点の UQE なら未成立となる。
 - checkpoint の optimizer は moment と step を引き継ぎ、param group の options は現在設定から生成した値を適用する。RND の統計のモードと保存対象は、設計 212 の「保存と引き継ぎ」にまとまっている。
+- §6.6 全行の SAIL項を新設した。通常の外的 TD 損失を掛ける行ごとに target 網で基準の V を求め、既知の割引収益 G との差（クリップ付き）に α を掛けて n-step の収益に足す。`learner.sail` の 6 キー（既定は無効）と、`metrics.scalar.@sail` の 4 組の指標（`37_agent_qtd/` の 51〜58）を持つ（RFD0217）。
+- IQN の `tau_rule` の `random` と、`quantile_mode` の各値の説明を足した。
 
 ## 主要な概念
 

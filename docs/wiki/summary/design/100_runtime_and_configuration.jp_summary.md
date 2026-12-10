@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # 実行基盤と設定
 
@@ -17,7 +17,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md) blob:217af283d1ea56b32fb6cccb632b3c4beb29d626
+[実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md) blob:7266d127579b9dae83895dd99058dfe3fcc3dc6f
 
 ## 要点
 
@@ -67,6 +67,10 @@ updated: 2026-12-02
 - RFD0194検証資材に、診断が示す設定キーの集計と期待一覧との照合手順を置く。
 - RFD0094検証資材: 列、時点、診断、再生、snapshot、5構成の数値等価性。
 - 現行`trainer_test.cpp`はSerial/Pipeline全体、count、shutdownを広く覆うものではない。これらを変更する場合は、Serial/Pipelineのaction/snapshot境界が一致すること、B=1と複数laneのcount、Evalのscope、停止時のworker回収を対象とする回帰testを追加して確認する。
+
+### その後の変更
+
+- 予定の種類、`run.train.runner_type`、`run.eval_device` の説明を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

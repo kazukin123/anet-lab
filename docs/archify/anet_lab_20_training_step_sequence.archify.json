@@ -235,14 +235,14 @@
       "dot": "amber",
       "title": "条件つきの呼び出し",
       "items": [
-        "Sample は更新可能で credit がある時だけ。PPO は rollout から GAE を計算する。"
+        "Sample は更新可能で credit がある時だけ。設定により SAIL 項と margin 損失を足す。PPO は rollout から GAE を計算する。"
       ]
     },
     {
       "dot": "emerald",
       "title": "通知の先",
       "items": [
-        "EpisodeEvalObserver は評価時期を判定し、ログ用 Observer はメトリクスを記録する。"
+        "EpisodeEvalObserver は評価時期を判定し、ログ用 Observer はメトリクスを、StepStatusObserver は速度を数える。"
       ]
     }
   ]

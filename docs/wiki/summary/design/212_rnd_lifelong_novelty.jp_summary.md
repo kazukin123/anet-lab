@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
-updated: 2026-11-28
+updated: 2026-12-09
 ---
 # RND による新しさの評価と内的報酬
 
@@ -16,7 +16,7 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md) blob:15e0599a079bdcf962f39332f82a0349422f4304
+[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md) blob:e1a43f724eab73cb69e59cb657e0932463cb38cd
 
 ## 要点
 
@@ -73,6 +73,7 @@ updated: 2026-11-28
 ### その後の変更
 
 checkpoint は新しい Run に引き継ぐためのモデルや学習状態を含む。RND predictor と累積統計にある新しさの履歴も引き継ぐ。保存するのは統計と補助学習の credit・乱数・成功回数、内的報酬スケーラなどで、rollout は空からため直す。誤差の式と待ち、および optimizer の options は引き継ぎ先の設定に従う。
+- `observation`、`rnd.statistics.mode`、`rnd.error_norm.*`、`learn.*` の説明を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

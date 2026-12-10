@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # 可観測性
 
@@ -17,7 +17,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[可観測性](../../../design/140_observability.jp.md) blob:0f9564e7ac8792652d41a5a0bfa0384f8468f9ca
+[可観測性](../../../design/140_observability.jp.md) blob:d1ebafb203efedccc5018ab3d80ea41b730ce396
 
 ## 要点
 
@@ -82,6 +82,8 @@ updated: 2026-12-02
 - scalar・graph の数値属性は宣言の値を末尾まで読み、型の範囲外や余分な文字を構築時に拒否する。scalar の interval は 1 以上、ema_alpha は有限の 0 より大きく 1 以下、clip は非負。
 - `$env_step` は train または episode end の遷移結果を読む。scalar は対象 lane の値を集約し、同じ step の複数の完了通知でも EMA は 1 回だけ更新する。trace は通知された個体の値を記録する。
 - TempoRL は `50_agent_skip` 群で学習・行動の診断を記録する。評価の判断率とスキップ長は session end で読み、Evaluation Trace の長さは継続中も最初に選んだ長さを示す。
+- 終了の手順で Detach する状態表示の Observer を `StepStatusObserver` と名指すようにした。
+- trace の例の列 `game_len` が `game_steps` に変わった。
 
 ## 主要な概念
 

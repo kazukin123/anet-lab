@@ -1,4 +1,4 @@
-<!-- translated-from: 020_user_guide_run.jp.md blob:8053c2121bb1deeaaf03c5ba0e87126f355b4d02 date:2026-11-27 progress:done -->
+<!-- translated-from: 020_user_guide_run.jp.md blob:61fce662a39d767b0994b7fff8f12a093414e204 date:2026-12-09 progress:done -->
 # Run Execution User Guide
 
 > Primary perspective: workflow (configuration, startup, operation, shutdown, and artifact inspection)
@@ -49,23 +49,23 @@ Enable only the intended Env configuration for a Run. See [3. Writing Configurat
 |---|---|
 | `app.run_name` | Run name. `{t}` expands to the startup time |
 | `app.runs_dir` | In workspace mode, Runner derives this as `<workspace>/runs`. Configuration and CLI changes are prohibited |
-| `app.train_auto_start` | Starts training after GUI initialization when `true` |
-| `app.show_error_dialog` | Whether to display a modal dialog in addition to an error log. Defaults to `true` |
+| `app.train_auto_start` | `true` starts training after GUI initialization. `false` waits for a manual start |
+| `app.show_error_dialog` | `true` (default) shows errors in the log and in a dialog. `false` records them only in the log |
 | `app.save_agent_on_close` | Whether to save `agent_close.anet` automatically on shutdown. Defaults to `true`. Manual Save Checkpoint remains available when `false` |
 | `app.drain_timeout_sec` | Overall upper limit, in seconds, for waiting for background Observers to finish on shutdown. Defaults to 3600. Accepts only positive integers |
-| `app.eval_panel.auto_start` | Whether to run the manual EvalPanel immediately after startup |
+| `app.eval_panel.auto_start` | `true` starts EvalPanel evaluation immediately after startup. `false` waits for a manual start |
 | `run.seed` | Base seed for the Run |
 | `run.train.num_envs` | Number of lanes in the training BatchEnv |
 | `run.train.actor` | Catalog name of the training Actor. Defaults to `train` |
 | `run.eval.[tag].actor` | Catalog name of the evaluation Actor. Defaults to the evaluation tag name |
-| `agent.class_id` | Agent implementation to use |
+| `agent.class_id` | Registered Agent class name. `DefaultDQNAgent` selects DQN, `RainbowAgent` selects Rainbow, `PPOAgent` selects PPO, `ImageClsAgent` selects image classification, and `MuZeroAgent` selects the MuZero prototype |
 | `agent.device` | Agent device, default `auto` |
-| `env.worker_type` / `env.worker_threads` | Env batch execution mode and worker count |
+| `env.worker_type` / `env.worker_threads` | When running single Envs together, set `worker_type` to `0` (auto), `1` (sequential), or `2` (thread pool). A single lane runs sequentially for any value. For `worker_threads` values, see [Env shared settings](120_environments.en.md#71-shared-settings) |
 | `env.device` | Env device, default `cpu` |
 | `run.eval_device` | Device for configured eval, default `auto` |
-| `backend.deterministic_algorithms` | Whether to require deterministic algorithms |
+| `backend.deterministic_algorithms` | `true` requires deterministic algorithms. `false` removes that constraint |
 
-Device values are `auto`, `cpu`, `cuda`, and `cuda:N`. `auto` selects the current CUDA device when CUDA is available and CPU otherwise. The requested device settings are recorded in `config/config_data.txt`. The effective devices are recorded in `json/agent.json`, `json/env.json`, and `json/run.json` as `effective_device` or `effective_eval_device`. When Env runs on the CPU and Agent and Eval on CUDA, include device transfer costs when assessing performance.
+Device values are `auto`, `cpu`, `cuda`, and `cuda:N`. `auto` selects the current GPU when CUDA is available and CPU otherwise. `cpu` selects the CPU, `cuda` the current GPU, and `cuda:N` GPU number N. The requested device settings are recorded in `config/config_data.txt`. The effective devices are recorded in `json/agent.json`, `json/env.json`, and `json/run.json` as `effective_device` or `effective_eval_device`. When Env runs on the CPU and Agent and Eval on CUDA, include device transfer costs when assessing performance.
 
 ### 2.4 Choosing an Evaluation Slot's Policy
 
@@ -564,7 +564,7 @@ Specify columns as follows. Numbers must be at least 1, gaps are allowed, and co
 |---|---|---|
 | 100–199 | Free (columns to show left of step) | — |
 | 200–299 | Action and outcome | 200 step, 210 ep_step, 220 action, 230 reward, 235 rnd_bonus (run.@rnd), 240 decision, 250 skip, 260 forced |
-| 300–349 | Main environment-specific values | Atari: 300 game_score, 310 lives |
+| 300–349 | Main environment-specific values | Atari: 300 `game_score`, 310 `lives`, 320 `since_reward_steps`. Appending `run.@montezuma_columns` to the end of the selection chain displays 330 `room` and 340 `x` |
 | 350–399 | Episode end | 350 done, 360 trunc |
 | 400–499 | Values | 400 Q_sa, 410 V_s, 420–429 skip values q1–q10 |
 | 500–599 | Priority | 500 prio, 510 prio_pct |

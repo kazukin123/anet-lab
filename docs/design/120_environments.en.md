@@ -1,4 +1,4 @@
-<!-- translated-from: 120_environments.jp.md blob:462384d6f89cdc95e5deb0c9f9d6a9a433832ab0 date:2026-12-01 progress:done -->
+<!-- translated-from: 120_environments.jp.md blob:a1d1c0cc1512bff3f746dcd28f6110d48a6fcf06 date:2026-12-09 progress:done -->
 # Environments
 
 > Primary perspective: function (Env, with internal processing stages in chronological order)
@@ -30,6 +30,7 @@ This document covers current `SingleDiscreteEnv`, `BatchEnv`, batch wrappers, na
 - `ActionSpec`: discrete Action labels or continuous Action dimensions
 - `reward_range`: expected range of Rewards returned by Env
 - `info`: additional Env-specific metadata
+- `aux_spec`: specification of auxiliary data that Env optionally declares. Each key uses a `TensorSpec` to describe shape, dtype, and element labels. JSON includes it even when the declaration is empty. It is excluded from Observation and Action compatibility checks.
 
 Standard Observation keys are `vector`, `grid`, and `action_mask`. `action_mask` is legal-action metadata and is treated separately from ordinary Network inputs.
 
@@ -214,9 +215,9 @@ Batch-wrapper and Runner contracts determine when completed episode groups are r
 | Key | Meaning |
 |---|---|
 | `env.class_id` | Concrete Env factory class ID |
-| `env.worker_type` | Selects `AUTO`, single-thread, or thread-pool |
-| `env.worker_threads` | Thread-pool worker count. Negative values select predefined automatic resolution modes |
-| `env.device` | Env device: `auto`, `cpu`, `cuda`, or `cuda:N`; defaults to `cpu`, with the effective device recorded in `json/env.json` |
+| `env.worker_type` | When running single Envs together, `0` (auto, default) runs sequentially for one lane and uses a thread pool for multiple lanes. `1` runs all lanes sequentially. `2` selects a thread pool, but one lane still runs sequentially |
+| `env.worker_threads` | Number of pool threads. A positive integer is the specified count. `-1` (default) is the smaller of the lane count and `max(1, logical cores − 2)`, `-2` is the lane count, `-3` is `max(1, logical cores − 2)`, and `-4` is the logical core count |
+| `env.device` | Env device. `cpu` (default) selects the CPU, `cuda` the current GPU, and `cuda:N` GPU number N. `auto` selects the current GPU when CUDA is available and the CPU otherwise. The effective device is recorded in `json/env.json` |
 | `run.train.num_envs` | Main Train Env batch size |
 
 Each factory reads Env-specific settings from the same ConfigData. Unknown class IDs, invalid worker settings, and inconsistent specs fail rather than being silently corrected.

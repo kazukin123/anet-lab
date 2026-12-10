@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 320_env_core
 description: SingleDiscreteEnvとBatchEnv、spec・state・Reset・Step、factoryとBuilderの共通契約を扱う。
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # 320 Env 共通基盤
 
@@ -42,6 +42,8 @@ updated: 2026-12-02
 - 2026-11-23: 観測のspecの検査に、整数のdtypeか離散のキーが`Unscaled`（値のスケールが決まっていない）ならエラーにする検査を足した。Envは、観測のキーの性質としてスケールを宣言する（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.3 D17・D18・§7.3）。
 - 2026-11-23: テストのタグで使う文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にそろえた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D12・§9.6）
 - 2026-12-01 Run の構築・評価・通知の処理を分け、episode group と lane の対応を BatchEnvSpec に集めた（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
+- 2026-12-05: Env の仕様に、補助データの鍵ごとの形と要素のラベルを宣言する `aux_spec` を足した（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
+- 2026-12-05: 補助データの要素のラベルは、Env の仕様で宣言する（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、本文）。
 
 ## 選ばなかった形
 
@@ -54,6 +56,10 @@ updated: 2026-12-02
 - 終了が早かった順に先着 N エピソードを採用する — 不採用: 長いエピソードは採用される前に打ち切られ、短いエピソードに偏る（出典: [ADR 0034](../../../adr/0034-eval-session-aggregation-in-batchenv-decorator.md)、Considered Options）。
 - SHARED の episode_steps を Step 回数と lane 数の積にする — 不採用: 長さが並列度に依存する遷移数となり、PER_LANE と同じ尺度で比較できない（出典: [ADR 0043](../../../adr/0043-episode-steps-shared-scope-is-step-count.md)、Considered Options）。
 - テストのタグや検証資材だけ旧い呼び名を残す形 — 不採用: 現行のテストと参照手順に旧名が残り、同じ変更の参照が分かれる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D9・D12）
+- ラベルを、Step と Reset の結果に足す文字列の対応で毎 step 運ぶ — 先送り（見送り）: 今は使い手がいない。再開条件: 使い手になる RFD が出たとき（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- ラベルを `EnvSpec.info` に入れる — 不採用: この欄は仕組みがよりどころにしないと決めてある（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- 画面が設定からラベルを読む — 不採用: 画面が Env の設定キーの書式を知り、Env が読んだ結果と食い違いうる（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、Considered Options）。
+- 補助データを、値の tensor と「出す」の印の tensor の 2 本に分ける — 不採用: 値を読む口は Step の結果の鍵にあり、補助データは表示のための出口である（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
 
 ## 変えるときの条件
 
@@ -71,6 +77,7 @@ updated: 2026-12-02
 - 同じ seed、固定方策、決定的 backend では、並列評価の完了順、採用権を渡す順、結果の順を再現できる（出典: [ADR 0034](../../../adr/0034-eval-session-aggregation-in-batchenv-decorator.md)、Consequences）。
 - env.device を省略した既存 Run が CPU の Env を使うことと、その動作を維持する（出典: [RFD0070](../../../memo/done/0070_device_spec_auto_10rfd.md)、受入基準）。
 - テストのタグを改名する場合は、タグを指定する手順も追随させ、既定のテストを途中の変更でも実行できることを確かめる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D4・§9.6）
+- `aux_spec` は仕様どうしの比較（観測と行動の一致の検査）に入れない（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、Consequences）。
 
 ## 外の事例
 
@@ -123,7 +130,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 未確認 | Env 別の設定記録で浮動小数点数の有効桁が失われる |
+| [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 残件有り | Env 別の設定記録で浮動小数点数の有効桁が失われる |
 | [issue-20261111-006d9a](../../../management/issues/issue-20261111-006d9a.md) | 未着手 | 3.0 | — | コード | 監査 | 320_env_core | 学習基盤 | リファクタリング | — | 残件有り | env.cpp で lane 1 本分の Reset・Step の結果を書き込む処理が 4 か所に写され、GetAuxDataList も 3 つあり、数え方と範囲の外の扱いが食い違っている |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261103-e29c92](../../../management/issues/issue-20261103-e29c92.md) | 未着手 | 1.4 | — | コード | 監査 | 321_agent_core, 320_env_core, 319_gui, 315_nn | 基盤 | リファクタリング | — | 残件有り | 名前→factoryのRepositoryと自動登録マクロを4か所で別々に実装し、重複登録の扱いが食い違う |

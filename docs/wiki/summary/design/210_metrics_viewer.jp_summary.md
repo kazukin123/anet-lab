@@ -114,6 +114,10 @@ updated: 2026-12-10
 - LODを触るときは、完成bucketだけ永続化する契約と、端の部分bucketを下位levelから再集約する経路の両方を検証する。`LodPageCache`は完成bucket数をtag点数から導くので、親を書く契機を変えるときはこの導出も合わせて変える。
 - TagStatsはcommit済みL0全点から、範囲統計は指定step範囲のcommit済みL0全点から作る。設定TXTのフレームワークの行規則を変えたら、Viewerの `ConfigTextReader` と検証も同じ変更で更新する。
 
+### その後の変更
+
+- Spring の設定（圧縮、型の緩い入力の扱い）の説明を、値ごとに何が起きるかの書き方へ改めた。
+
 ## 主要な概念
 
 - [Metrics Viewer](../../concepts/apps/120_metrics_viewer.md)

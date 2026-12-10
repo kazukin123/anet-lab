@@ -11,7 +11,7 @@ aliases:
   - RAMメトリクス
   - distinct_seen
 description: 共通Env contract上のCartPole、GridMaze、LunarLander、DropMerge、ImageCls、Atariなどの具象環境の所在をまとめる。
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # 322 Env個別実装
 
@@ -25,6 +25,7 @@ updated: 2026-12-02
 - 環境ごとの実装と初期化関数は`src/env/`に置き、基盤の公開ヘッダを使う（出典: [ソース配置とライブラリの境界](../../../design/011_source_layout.jp.md)、「ライブラリとアプリ」）。
 - Envの公開初期化関数は、何度呼ばれてもEnvのfactoryとViewのcreatorを1回だけ登録し、途中で失敗したら以後の呼び出しも失敗する（出典: [環境](../../../design/120_environments.jp.md)、§3）。
 - AtariEnvは観測を1枚ずつ返す。重ねる枚数と対象のキーはDefaultDQNの`frame_stack.*`が持ち、行動選択用のForwarderの`FrameStack`がActorの履歴を重ね、ReplayBufferが同じ枚数とキーでSampleを組み直す（出典: [Atari環境](../../../design/220_atari_env.jp.md)、§2）。
+- AtariEnv の RAM メトリクスは 12 種の畳み方と、回数と滞在を数える語に付ける `when` の条件を持ち、進行中の値は補助データの鍵 `ram_metric` の Tensor 1 本に載せて要素のラベルを `EnvSpec.aux_spec` に宣言する。Step 結果は `game_steps`・`last_reward_steps`・`since_reward_steps` を返す（出典: [Atari Env](../../../design/220_atari_env.jp.md)、§4.7・§4.9）
 
 ## 成立の経緯
 
@@ -63,6 +64,9 @@ updated: 2026-12-02
 - 2026-11-28: ImageCls Env の単独テストで画像機能を初期化し、Env の観測検証を例外の有無で確かめる形へ移した（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§4・§5.3・§7）
 - 2026-11-29 Env の終端行と Learner の採用行を、学習 lane と episode_count で照合できる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 - 2026-12-01 DropMerge の行動解釈・物理・終了判定を分け、LunarLander の結果が生成時の値を保つようにした（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
+- 2026-12-05: AtariEnv に、最後の報酬からの長さの鍵と、RAM の滞在・条件・今の値・初めての時点の畳み方を足し、`game_len` を `game_steps` に改めた（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§1.2）。
+- 2026-12-05: Atari の RAM メトリクスに、step を単位に数える畳み方、別の番地を見る条件、ゲームの終わりの値なしを足す（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、本文）。
+- 2026-12-05: 補助データの要素のラベルは、Env の仕様で宣言する（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、本文）。
 
 ## 選ばなかった形
 
@@ -104,6 +108,13 @@ updated: 2026-12-02
 - ImageDataSource に拡張用フラグと乱数器を持たせる形 — 不採用。環境側にも乱数器があり、学習画像の拡張に使う乱数源が二つになる（出典: [RFD0022](../../../memo/done/0022_imagecls_augmentation_10rfd.md)、確定した設計判断）。
 - テストのタグや検証資材だけ旧い呼び名を残す形 — 不採用: 現行のテストと参照手順に旧名が残り、同じ変更の参照が分かれる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D9・D12）
 - テスト画像を用意する型で wxWidgets の画像機能を初期化する形 — 不採用: 同じファイルの他のテストと手順が異なり、型と関数の配置も変える必要がある（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§4 の ImageCls Env テストの初期化）
+- 値ごとに分けた数を 1 つの定義で出す — 不採用: 「番号 1 つに数 1 つ」の読み口を広げることになり、部屋ごとに 1 定義を並べれば足りる（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- 滞在をフレームで数える — 不採用: ゲームの長さ（step）と単位が合わず、命を失ったあとの NOOP のフレームも入る（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- `first_seen_steps:N` で、一度も N にならないゲームに −1 を返す — 不採用: 平均と最大の集約に −1 が混ざる（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- 今の回数の語を、step の終わりだけ見る形に変える — 不採用（却下）: 過去の Run と比べられなくなり、窓の中の遷移を落とす（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、Considered Options）。
+- Montezuma 専用の数え方をコードに書く — 不採用（却下）: ゲーム別の知識をコードに持つことになる（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、Considered Options）。
+- 条件に、前のフレームの値との比べを書けるようにする — 不採用: 条件の書式が広がり、語を 1 つ足す形で足りる（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- 今の経路のまま、出すものだけを補助データに入れる — 不採用: tensor の数が通った部屋の数に比例して増え、画面の並びもラベルの文字順のままになる（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
 
 ## 変えるときの条件
 
@@ -130,6 +141,8 @@ updated: 2026-12-02
 - ImageCls の共有エピソードでは、評価本数は window 数を表す。従来の global accuracy を保ち、epoch_count とともに完了時に読み出せることを確かめる（出典: [RFD0060](../../../memo/done/0060_eval_batch_episodes_10rfd.md)、§6）。
 - テストのタグを改名する場合は、タグを指定する手順も追随させ、既定のテストを途中の変更でも実行できることを確かめる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D4・§9.6）
 - 画像を読む ImageCls Env テストを変えるときは、そのテスト単独、宣言順、乱順で実行し、初期化を別のテストに依存させていないことを確かめる（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§7）
+- 今ある 8 語の意味、値なしの規則、集計の単位は変えず、`_count` の語は毎フレームの値を前のフレームと比べるままにする（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.1 の D19）。
+- `.metrics` の行の読み取りと、評価側の上書きを読まない決まりは変えない（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.1）。
 
 ## 外の事例
 

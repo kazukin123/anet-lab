@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
   - "[[docs/wiki/concepts/subjects/breakout.md|Breakout]]"
-updated: 2026-11-30
+updated: 2026-12-09
 ---
 # DefaultDQNAgent の Atari 実験記録
 
@@ -16,7 +16,7 @@ updated: 2026-11-30
 
 ## 元の材料
 
-[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:d4714b5cb87e143e7eb808f8b13683c4007fbc49
+[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:f05024fcd853bf6627c508593c2a860f9736a6d7
 
 ## 要点
 
@@ -39,6 +39,10 @@ updated: 2026-11-30
 ### 独自の分析
 
 ViT を残す判断、BTR NN で RR2 を追加探索しない判断、小差を判定するときにだけ複製を取る方針を記録した。いずれも探索予算の使い方を定めるもので、未測定の条件に性能の順位は付けていない。
+
+### その後の変更
+
+- Montezuma の RND（Taiga ら寄せの構成）の campaign の行の題材の並びを更新した。
 
 ## 主要な概念
 

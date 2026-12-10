@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # 314 テンソル処理
 
@@ -124,6 +124,7 @@ updated: 2026-12-02
 ## 外の事例
 
 - TorchRL の TensorDict は先頭の batch shape を共有する tensor を格納し、batch 軸の indexing と reshape を全要素へ一括して適用する（出典: [Survey: TorchRL の設計と現状 ― Transforms、実装の参考、実験結果の比較元](../../../../reports/survey/torchrl_survey_2026-11-20.md)、2. 設計の全体像「2.2 TensorDict と TensorDictModule」）。
+- frame stack と 1 フレーム＋再帰（LSTM など）の比較は出典ごとに比べ方が違う。DRQN は Atari 9 本で系統的な差なし、R2D2 は 4 フレーム＋LSTM が 4 フレームの FF を中央値で上回り、NGU・MEME は frame stack をやめた構成を使う（出典: [RNN 系のサーベイ](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.9）
 
 ## 関係
 

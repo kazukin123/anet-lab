@@ -1,4 +1,4 @@
-<!-- translated-from: 100_runtime_and_configuration.jp.md blob:217af283d1ea56b32fb6cccb632b3c4beb29d626 date:2026-11-30 progress:done -->
+<!-- translated-from: 100_runtime_and_configuration.jp.md blob:7266d127579b9dae83895dd99058dfe3fcc3dc6f date:2026-12-09 progress:done -->
 # Runtime Infrastructure and Configuration
 
 > Primary perspective: function (runtime infrastructure and configuration, with internal processing stages in chronological order)
@@ -79,8 +79,7 @@ Explicit `--config` selects a fully self-contained mode, skipping workspace reso
 #### ProfiledValue Constants and Time-Varying Values
 
 Specify constants as bare values at the root, such as `epsilon = 0.05`. `type` defaults to `constant`.
-`linear` and `cosine` use `start`, `end`, and `steps`; `cosine_restart` also uses `cycle_mult`.
-`exponential` uses `start`, `end`, and `time_constant`. A root exponential continues approaching `end` asymptotically.
+`linear` changes linearly from `start` to `end` over `steps` steps, and `cosine` connects the same interval smoothly with a cosine curve. `cosine_restart` repeats the cosine curve and multiplies the length of each next cycle by `cycle_mult`. `exponential` approaches `end` from `start` with time constant `time_constant`. When specified at the root, it continues approaching `end` asymptotically.
 `phased` evaluates the `phase.[name]` entries listed in the whitespace-separated `phases` in order. Each phase ends after a positive number of `steps`; after the last phase, its final value is held. Specify phase constants with `phase.[name].value`.
 
 Reading configuration and recording it are separate. A bare value inherited under a nonconstant type is retained but is not used for evaluation or typed dumps. Dumps record only the fields referenced by the effective type. To switch back to constant later, also specify the intended bare value explicitly.
@@ -335,9 +334,9 @@ The first step resets Env and submits no Learner update because no Experience is
 |---|---|
 | `run.seed` | Run master seed. The actual seed for 0 is determined and recorded at runtime |
 | `run.train.num_envs` | Main Train BatchEnv lane count |
-| `run.train.runner_type` | `serial` or `pipeline`, case-insensitive; other values stop construction |
+| `run.train.runner_type` | `serial` performs action selection, Env execution, and training updates in sequence. `pipeline` (the shipped default) trains on the previous experience while advancing the current action selection and Env processing. Case-insensitive; other values stop construction |
 | `run.train.actor` | Actor catalog name, default `train` |
-| `run.eval_device` | Device setting for configured Eval. The default is `auto`. See `effective_eval_device` in `json/run.json` for the effective device |
+| `run.eval_device` | `auto` (default) evaluates on the current GPU when CUDA is available and on the CPU otherwise. `cpu` evaluates on the CPU, `cuda` on the current GPU, and `cuda:N` on GPU number N. See `effective_eval_device` in `json/run.json` for the effective device |
 | `run.eval.[tag].*` | Configured Eval RunMode, parallel lane count `eval_batch_size`, adopted count `eval_episodes` (default 1), Env overrides, and Actor name reference |
 | `run.eval_schedule.[tag].*` | Required `interval`, learn-step shift `offset` (default `0`), initial suppressed-firing count `warmup_count` (default `1`), `use_background`, and `wait_on_exit` (default `true`) for periodic configured Eval |
 | `app.drain_timeout_sec` | Deadline in seconds for the entire background Observer drain. Default 3600; must be a positive integer |

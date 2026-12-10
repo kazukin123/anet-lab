@@ -10,7 +10,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
-updated: 2026-11-28
+updated: 2026-12-09
 ---
 # PPO系Agent
 
@@ -18,7 +18,7 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[PPO系Agent](../../../design/230_ppo_agents.jp.md) blob:3305198a9c288889ad6e2e719da3f54da092186d
+[PPO系Agent](../../../design/230_ppo_agents.jp.md) blob:762955405a206a2c5d7227ef7ff27667abf77c3a
 
 ## 要点
 
@@ -71,6 +71,10 @@ deviceの器にNetworkの入力・行動・log確率・valueを、CPUの器に�
 ### 14. テスト
 
 `anet-algo-ppo-test`のタグで確かめ、deviceを受けるテストはCPUとCUDAで走る。既定の`[ppo]`は損失、Network、Actor、Learner、設定、保存、製品のRunnerを通す確かめ、小さな課題の学習、出荷の設定を含み、hiddenの`[ppo_learn]`と`[ppo_shipped_cartpole]`がある。小さな課題は長さ8の一本道（`CorridorEnv`）である。
+
+### その後の変更
+
+- 学習と Actor の設定の説明を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

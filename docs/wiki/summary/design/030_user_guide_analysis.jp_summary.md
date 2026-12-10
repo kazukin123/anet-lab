@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-11-28
+updated: 2026-12-09
 ---
 # Run分析ユーザーガイド
 
@@ -16,7 +16,7 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[Run分析ユーザーガイド](../../../design/030_user_guide_analysis.jp.md) blob:2ea50974f718df22675fd14159227b17d557aeb3
+[Run分析ユーザーガイド](../../../design/030_user_guide_analysis.jp.md) blob:2787052f408c01d711b05f1f94c698335f821e1a
 
 ## 要点
 
@@ -76,6 +76,7 @@ updated: 2026-11-28
 ### その後の変更
 
 `iqn_policy_margin_mc_ratio` は UQE 上位 2 行動の差を有限本の risk quantile の scale で正規化した値である。`random` では Monte Carlo 平均の安定度、`fixed` と `stratified` では積分解像度の目安として読む。点の UQE ではこの指標を記録しない。
+- LOD の表示モード（`MinMax`・`Mean`・`Band`）の説明を、各モードが何を描くかの書き方へ改めた。
 
 ## 主要な概念
 

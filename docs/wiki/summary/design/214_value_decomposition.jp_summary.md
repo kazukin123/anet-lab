@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/intrinsic_novelty.md|内的報酬による探索の比較]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # 外的と内的の価値の分解
 
@@ -16,7 +16,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:a534f0f4e337b69e51e57dde43f7e4ae199b413c
+[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:082e45a4687d8a35b55760a853305e03c3b24f99
 
 ## 要点
 
@@ -55,6 +55,10 @@ updated: 2026-12-02
 ### 7. テストと拡張時の確認事項
 
 - `testdata/rfd0121` には価値分解の受入手順と再実行の入口がある。
+
+### その後の変更
+
+- 設定の表の列を「動作と条件」に改め、各モードの値ごとに何が起きるかを書いた。
 
 ## 主要な概念
 

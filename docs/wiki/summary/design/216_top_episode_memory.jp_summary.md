@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/subjects/montezuma_revenge.md|Montezuma's Revenge]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 # 上位エピソード記憶の TD・下限・margin 損失
 
@@ -16,7 +16,7 @@ updated: 2026-12-04
 
 ## 元の材料
 
-[216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md) blob:24dac6281683616f7881b39a8a0f7471e5d94c76
+[216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md) blob:7e8d45b60eb6d8f2795cd2e090ec845206a175f6
 
 ## 要点
 
@@ -42,6 +42,12 @@ updated: 2026-12-04
 ### ログと指標の読み方
 
 Atari・DropMerge の各 Env と採用側は同じ学習 lane の終端・打ち切りを独立に数える。不採用でも番号は進み、格納先は別の `slot` で識別する。採用時の全体と末尾の報酬和の差はコピーで失った正味の報酬で、負にもなり得る。記憶の行が無い更新と、該当の損失が無効な更新では、その指標と EMA の行が出ない。下限が有効な更新で `03_lb_active` が 0 なら、記憶から引いた全行で下限の勾配が 0 だった。SAIL項の平均と、G が target の最大外的 Q を上回る割合、記憶の行動がほかの全行動を上回る割合、margin 損失の平均と正の行の割合を、それぞれ EMA と組で出す。
+
+### その後の変更
+
+- 写せる長さは `max_episode_length` と通常の Replay の lane の容量の小さいほうで、打ち切りでは 1 枠を引く。和は有効数字 6 桁に丸めて比べる。
+- `tie.mode`（`newer`・`shorter`・`fresh_shorter`）と `tie.fresh_shorter.lifetime_steps` を足した。`shorter` は同点ならエピソード全体が短いほうを残し、`fresh_shorter` は期限内を期限切れより上に置く（RFD0218）。
+- 採用・入れ替えのログ行に全体の長さと外れた枠の情報が加わり、状態の指標に長さ（17〜19）、長さで入らなかった数（20）、期限切れ（25・26）が加わった。
 
 ## 主要な概念
 

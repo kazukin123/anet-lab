@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
-updated: 2026-11-28
+updated: 2026-12-09
 ---
 # アプリケーションとツール
 
@@ -16,7 +16,7 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:3f8a20c092465c4096f60fd59b545fe3e8e69444
+[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:bc45c09334552deb56697d12d7eaccea6c0c88ca
 
 ## 要点
 
@@ -78,6 +78,9 @@ updated: 2026-11-28
 ### その後の変更
 
 wiki の材料にはサーベイ・論文解説・作業ノートがあり、作成経路に対応する `reports/` のサブフォルダから読む。サマリの名前には `_summary` が付き、元の材料を blob とともに記録する。配置規則に外れた Markdown は `scan` の警告に出る。章ごとの ADR 一覧を設け、pane、workspace ごとの DB、背景評価、通知、Wiki と課題の設計判断へリンクする。
+- EvalPanel の終端表示を新設した。lane 0 のエピソードの終わりに View の外側へ約 0.5 秒の枠を出し（`app.eval_panel.episode_end_border` で無効化）、ステータスバーに直近の結果（長さ・合計報酬・終了理由）を出す。
+- Trace のダンプは、`EnvSpec.aux_spec` にラベルが宣言された補助データを `step_result.aux.<鍵>.<ラベル>=値` で出す。
+- `wiki_support.py summaries` がサマリの一覧を作り、`headers` がサマリの導線を作るようになった。検証資材に RFD0219 が加わった。
 
 ## 主要な概念
 

@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
   - "[[docs/wiki/concepts/framework/320_env_core.md|320 Env 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # Atari Env（ALE 統合）
 
@@ -16,7 +16,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[Atari Env（ALE 統合）](../../../design/220_atari_env.jp.md) blob:0b4015ae3e36c59acc53fbb094525b28d02bf9ba
+[Atari Env（ALE 統合）](../../../design/220_atari_env.jp.md) blob:a6d1096ce15266cf2d67de28bf70ce34153d6fbb
 
 ## 要点
 
@@ -64,6 +64,14 @@ updated: 2026-12-02
 - 三値 cache 変数 `ANET_ENABLE_ATARI` = `AUTO`（既定）/`ON`/`OFF`。AUTO は `ALE_ROOT` の存在と `src/ale/ale_interface.hpp` の実在で判定。ON で不備なら configure エラー。判定結果は STATUS ログへ。
 - 有効時のみ: `add_subdirectory(src/env/atari)`、runner へ `AtariEnv` リンク + `ANET_HAS_ATARI` 定義、`RunnerApp.cpp` の `#ifdef ANET_HAS_ATARI` で `InitAtari()`。
 - 縮小方式の変更時はRFD0099検証手順を参照する。固定24画像は各画像で全画素差1以下・99.9%以上一致を要求し、既定の学習系列のchecksumを保持する。性能受入は84×84・64 envの交互比較で速度比中央値0.98以上、現行同士の対照が1%以内に収まらない場合は判定保留とする。
+
+### その後の変更
+
+- Step 結果の `game_len` が `game_steps` に変わり、`last_reward_steps`・`since_reward_steps`（最後に生報酬が 0 でなかった時点とそこからの step 数）が加わった。完了ログにも並ぶ。
+- RAM の畳み方が 12 種になった（`last_seen`、`change_count:A:B`、`stay_steps:N`、`first_seen_steps:N` を追加）。回数と滞在を数える語に `when` の条件を 1 つ付けられる（ADR 0104）。
+- Montezuma の番号に、持ち物（8〜13）、部屋ごとの入った回数（100〜123）、滞在・残機の減り・剣・初回到達（200〜523）、部屋 22 の出入り（600〜603）、`room_last`・`x_last`（14・15）が加わった。`run.@montezuma_columns` で Trace に `room` と `x` の列が出る（RFD0220）。
+- 進行中の値は、補助データの鍵 `ram_metric` の float32 の Tensor 1 本に載せ、要素のラベルを `EnvSpec.aux_spec` に宣言する（ADR 0105）。
+- 設定の表を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

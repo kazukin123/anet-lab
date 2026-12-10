@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/subjects/gridmaze.md|GridMaze]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # 環境
 
@@ -17,7 +17,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[環境](../../../design/120_environments.jp.md) blob:462384d6f89cdc95e5deb0c9f9d6a9a433832ab0
+[環境](../../../design/120_environments.jp.md) blob:a1d1c0cc1512bff3f746dcd28f6110d48a6fcf06
 
 ## 要点
 
@@ -57,6 +57,11 @@ updated: 2026-12-02
 ### 8. テストと拡張時の確認事項
 
 - single具象Env testは`VectorizedDiscreteBatchEnv`を通る経路も含む。ImageCls testはnative batch、Dataset catalog/cache、eval window、worker方式を直接検証する。Envまたはwrapperを変更する場合は、必要なworker方式を明示して回帰testを追加する。
+
+### その後の変更
+
+- EnvSpec に、Env が任意に宣言する補助データの仕様 `aux_spec` が加わった（鍵ごとの形・型・要素のラベル。観測・行動の一致判定には含めない）。
+- `env.worker_type`・`env.worker_threads`・`env.device` の説明を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

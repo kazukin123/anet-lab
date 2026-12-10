@@ -1,4 +1,4 @@
-<!-- translated-from: 212_rnd_lifelong_novelty.jp.md blob:15e0599a079bdcf962f39332f82a0349422f4304 date:2026-11-27 progress:done -->
+<!-- translated-from: 212_rnd_lifelong_novelty.jp.md blob:e1a43f724eab73cb69e59cb657e0932463cb38cd date:2026-12-09 progress:done -->
 # Novelty Estimation and Intrinsic Reward with RND
 
 RND trains a predictor to reproduce the output of a fixed Network. It gives intrinsic reward to observations with large prediction error, providing a cue for exploring rarely experienced states even before the environment yields any points. This document covers RND in DefaultDQNAgent.
@@ -33,7 +33,7 @@ The scopes below are written after `DefaultDQNAgent.intrinsic.`.
 | Predictor | `rnd.predictor` | — | `warmup_steps` and the predictor's `net.*` |
 | Auxiliary learning | `learn` | `mode = intake\|rollout` | Ratio and batch for intake; length, epochs, ratio, batch, and timing for rollout |
 
-`observation` selects the raw observation from `next_state` or `state`. Configure the target structure with `rnd.target.net.*`, both Heads with `rnd.head.*`, and the predictor optimizer with `rnd.learning_rate`, `rnd.weight_decay`, and `rnd.adam_eps`. Reward composition is determined by `beta`, `use_done_mask`, `reward_scaler.*`, `value_mode`, and `value.head.*`.
+`observation = next_state` uses the raw observation right after the action for scoring and auxiliary learning, and `state` uses the one right before the action. Configure the target structure with `rnd.target.net.*`, both Heads with `rnd.head.*`, and the predictor optimizer with `rnd.learning_rate`, `rnd.weight_decay`, and `rnd.adam_eps`. Reward composition is determined by `beta`, `use_done_mask`, `reward_scaler.*`, `value_mode`, and `value.head.*`.
 
 ## 3. Observations, Errors, and Multipliers
 
@@ -131,30 +131,30 @@ The prefix is the same as in §2. Values for inactive modes are also read and va
 
 | Key | Type and range | Default | What changes |
 | --- | --- | --- | --- |
-| `rnd.statistics.mode` | whiten / variance_feedback | whiten | Observation statistics and the feedback formula |
+| `rnd.statistics.mode` | whiten / variance_feedback | whiten | `whiten` normalizes observations with the statistics from before scoring and selects error handling with `rnd.error_norm.mode`. `variance_feedback` updates the statistics in lane order and computes the multiplier with a dedicated variance-based formula |
 | `rnd.statistics.whiten.obs_norm.*` | Observation-normalization settings; clip_range finite and positive | clip_range 5 | whiten observation normalization |
 | `rnd.statistics.variance_feedback.obs_norm.clip_range` | Finite and positive | 5 | Upper bound of normalized observations in feedback |
-| `rnd.statistics.variance_feedback.use_clipping` | Boolean | false | Multiplier clip in feedback |
+| `rnd.statistics.variance_feedback.use_clipping` | Boolean | false | `true` keeps the multiplier within the range from 1 to `multiplier_max`. `false` uses the computed multiplier as is |
 | `rnd.statistics.variance_feedback.multiplier_max` | Finite and greater than 1 | 5 | Upper bound of the feedback multiplier |
-| `rnd.error_norm.mode` | standardize / none | standardize | Error formula in whiten |
-| `rnd.error_norm.standardize.use_centering` | Boolean | true | Whether to subtract the error mean |
-| `rnd.error_norm.standardize.average_mode` | cumulative / ema | cumulative | How error statistics are computed |
+| `rnd.error_norm.mode` | standardize / none | standardize | Used with `whiten`. `standardize` divides the prediction error by the standard deviation, subtracting the mean first when centering is enabled. `none` uses the raw prediction error. Both add 1 to the result to form the multiplier |
+| `rnd.error_norm.standardize.use_centering` | Boolean | true | `true` subtracts the mean from the error and divides by the standard deviation. `false` only divides by the standard deviation |
+| `rnd.error_norm.standardize.average_mode` | cumulative / ema | cumulative | `cumulative` counts all samples equally. `ema` gives older observations smaller weights |
 | `rnd.error_norm.standardize.ema_steps` | Integer ≥ 1 | 1,000,000 | EMA weight |
 | `rnd.error_norm.standardize.warmup_steps` | Integer ≥ 0 | 12,800 | Observations to wait before aggregating errors |
-| `rnd.error_norm.standardize.use_clipping` | Boolean | true | Multiplier clip in standardize |
+| `rnd.error_norm.standardize.use_clipping` | Boolean | true | `true` keeps the multiplier within the range from 1 to `multiplier_max`. `false` uses the computed multiplier as is |
 | `rnd.error_norm.standardize.multiplier_max` | Finite and greater than 1 | 5 | Upper bound of the standardize multiplier |
 | `rnd.error_norm.none.warmup_steps` | Integer ≥ 0 | 12,800 | Observations during which the scaler is prepared and reward is 0 |
-| `rnd.error_norm.none.use_clipping` | Boolean | false | Multiplier clip in none |
+| `rnd.error_norm.none.use_clipping` | Boolean | false | `true` keeps the multiplier within the range from 1 to `multiplier_max`. `false` uses the computed multiplier as is |
 | `rnd.error_norm.none.multiplier_max` | Finite and greater than 1 | 5 | Upper bound of the none multiplier |
 | `rnd.predictor.warmup_steps` | Integer ≥ 0 | 0 | Observations to wait before updating the predictor |
-| `learn.mode` | intake / rollout | intake | How auxiliary-learning data is collected |
+| `learn.mode` | intake / rollout | intake | `intake` learns by drawing from the lanes received this time. `rollout` accumulates observations from all lanes over multiple intakes and learns with per-epoch shuffling |
 | `learn.intake.ratio` | Finite, $0 < r \le 1$ | 0.25 | Learning observations per experience |
 | `learn.intake.batch_size` | Integer ≥ 1 | 32 | Observations per intake learning step |
 | `learn.rollout.length` | Integer ≥ 1 | 128 | Intakes to accumulate |
 | `learn.rollout.epochs` | Integer ≥ 1 | 4 | Rollout shuffle count |
 | `learn.rollout.ratio` | Finite, $0 < r \le E$ | 1.0 | Learning observations per experience |
 | `learn.rollout.batch_size` | Integer ≥ 1 | 1,024 | Observations per rollout learning step |
-| `learn.rollout.use_spread` | Boolean | false | Run all at once, or spread over the next rollout |
+| `learn.rollout.use_spread` | Boolean | false | `false` learns all at once when the rollout is full. `true` spreads the updates for the previous rollout while collecting the next one |
 
 ## 8. Network Structure Diagrams
 

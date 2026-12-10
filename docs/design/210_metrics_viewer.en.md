@@ -1,4 +1,4 @@
-<!-- translated-from: 210_metrics_viewer.jp.md blob:b1b60e7c094bef359a3303e5750015f23b2799fd date:2026-12-02 progress:done -->
+<!-- translated-from: 210_metrics_viewer.jp.md blob:7107391ebd79692b664854ba443dc6b2099fcfe1 date:2026-12-09 progress:done -->
 # Metrics Viewer
 
 > Primary perspective: concrete application (ingestion, cache DB, range queries, and browser rendering in processing order)
@@ -628,14 +628,14 @@ The upper bound for `cache-memory-mb` depends on `Runtime.maxMemory()`. Lowering
 | Key | Value | Intent |
 |---|---|---|
 | `server.port` | `8082` | Default Metrics Viewer port |
-| `server.compression.enabled` | `false` | Disable compression by default because response bodies already use Base64 binary |
+| `server.compression.enabled` | `false` | `false` leaves responses uncompressed. `true` compresses responses that meet the target MIME type and minimum size conditions |
 | `server.compression.mime-types` / `min-response-size` | JSON types / `512` | Targets when compression is enabled |
 | `server.tomcat.connection-timeout` | `600000` | Avoid disconnection while generating large range responses |
 | `server.tomcat.keep-alive-timeout` | `600000` | Same as above |
 | `server.tomcat.max-keep-alive-requests` | `1000` | Avoid reconnecting during repeated polling |
 | `spring.mvc.async.request-timeout` | `600000` | Same as above |
-| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | Fail fast on loosely typed input such as `"123"` |
-| `spring.jackson.deserialization.accept-float-as-int` | `false` | Fail fast on fractional steps and similar inputs |
+| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | `false` rejects a string such as `"123"` arriving in a numeric field. `true` accepts convertible strings as numbers |
+| `spring.jackson.deserialization.accept-float-as-int` | `false` | `false` rejects a fractional value arriving in an integer field such as step. `true` truncates the fractional part and reads it as an integer |
 | `logging.file.path` | `../../../data/logs` | Write logs to `data/logs` at the layout root under either launch method |
 
 Request bodies additionally capture unknown fields with `@JsonAnySetter`; any such field produces `invalid_request`.

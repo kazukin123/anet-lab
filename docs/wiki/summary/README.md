@@ -40,7 +40,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen）](experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned_summary.md) | [default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned](../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md) | 2026-12-05 |
 | [kung_fu_master の RND の内的報酬の尺度（PRD123 の既定・誤差の統計の取り方・β）](experiments/default-dqn/atari/2026-11-11_kfm-rnd-error-scale_summary.md) | [default-dqn/atari/2026-11-11_kfm-rnd-error-scale](../../experiments/default-dqn/atari/2026-11-11_kfm-rnd-error-scale.md) | 2026-11-28 |
 | [AtariのRND性能測定](experiments/default-dqn/atari/2026-11-12_rnd_performance_summary.md) | [default-dqn/atari/2026-11-12_rnd_performance](../../experiments/default-dqn/atari/2026-11-12_rnd_performance.md) | 2026-11-28 |
-| [DefaultDQNAgent の Atari 実験記録](experiments/default-dqn/atari/README_summary.md) | [default-dqn/atari/README](../../experiments/default-dqn/atari/README.md) | 2026-11-30 |
+| [DefaultDQNAgent の Atari 実験記録](experiments/default-dqn/atari/README_summary.md) | [default-dqn/atari/README](../../experiments/default-dqn/atari/README.md) | 2026-12-09 |
 | [長期 Run における batch / replay 探索履歴](experiments/default-dqn/dropmerge/2026-07-27_longrun-batch-replay_summary.md) | [default-dqn/dropmerge/2026-07-27_longrun-batch-replay](../../experiments/default-dqn/dropmerge/2026-07-27_longrun-batch-replay.md) | 2026-11-28 |
 | [DropMerge IQN 導入・QR 比較の探索履歴](experiments/default-dqn/dropmerge/2026-08-09_iqn_summary.md) | [default-dqn/dropmerge/2026-08-09_iqn](../../experiments/default-dqn/dropmerge/2026-08-09_iqn.md) | 2026-11-28 |
 | [DropMerge への Atari 知見のフィードバック実験（FB シリーズ）の探索履歴](experiments/default-dqn/dropmerge/2026-10-01_atari-feedback_summary.md) | [default-dqn/dropmerge/2026-10-01_atari-feedback](../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md) | 2026-11-28 |
@@ -67,7 +67,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## サーベイ
 
-44 本。
+45 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -107,6 +107,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Survey: 報酬のスケール処理と割引率(報酬クリップの代替、h(x)・Pop-Art、γ の設定とスケジュール)](reports/survey/reward_scale_discount_survey_2026-09-23_summary.md) | [reward_scale_discount_survey_2026-09-23](../../../reports/survey/reward_scale_discount_survey_2026-09-23.md) | 2026-11-28 |
 | [Survey: RND の効き方と崩れ（密な報酬のゲームでの結果、predictor の初期化し直し、内的報酬の崩れと可塑性）](reports/survey/rnd_dense_reward_reset_collapse_survey_2026-11-27_summary.md) | [rnd_dense_reward_reset_collapse_survey_2026-11-27](../../../reports/survey/rnd_dense_reward_reset_collapse_survey_2026-11-27.md) | 2026-11-28 |
 | [Survey: RND の倍率の統計・predictor が学ぶデータ・Munchausen と内的報酬の組](reports/survey/rnd_predictor_data_munchausen_survey_2026-11-27_summary.md) | [rnd_predictor_data_munchausen_survey_2026-11-27](../../../reports/survey/rnd_predictor_data_munchausen_survey_2026-11-27.md) | 2026-11-28 |
+| [Survey: RNN 系（再帰型のネットワーク）の歴代と最新の動向、深層強化学習での使い方](reports/survey/rnn_family_rl_survey_2026-12-02_summary.md) | [rnn_family_rl_survey_2026-12-02](../../../reports/survey/rnn_family_rl_survey_2026-12-02.md) | 2026-12-09 |
 | [Survey: 自己模倣（SIL）を価値ベースへ広げた手法と、確率的な環境での偏り](reports/survey/sil_value_based_lower_bound_survey_2026-11-24_summary.md) | [sil_value_based_lower_bound_survey_2026-11-24](../../../reports/survey/sil_value_based_lower_bound_survey_2026-11-24.md) | 2026-11-28 |
 | [Survey: SimPLe(Model-Based Reinforcement Learning for Atari)の受容・批判・後続研究](reports/survey/simple_model_based_atari_survey_2026-09-24_summary.md) | [simple_model_based_atari_survey_2026-09-24](../../../reports/survey/simple_model_based_atari_survey_2026-09-24.md) | 2026-11-28 |
 | [Survey: 行動を続ける長さ（スキップ）の学習を、補助タスクやパラメータのノイズと組む事例](reports/survey/skip_auxiliary_task_noise_survey_2026-11-27_summary.md) | [skip_auxiliary_task_noise_survey_2026-11-27](../../../reports/survey/skip_auxiliary_task_noise_survey_2026-11-27.md) | 2026-11-28 |
@@ -372,32 +373,32 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
-| [ANET フレームワーク全体概要](design/010_framework_overview.jp_summary.md) | [010_framework_overview.jp](../../design/010_framework_overview.jp.md) | 2026-12-02 |
+| [ANET フレームワーク全体概要](design/010_framework_overview.jp_summary.md) | [010_framework_overview.jp](../../design/010_framework_overview.jp.md) | 2026-12-09 |
 | [ソース配置とライブラリの境界](design/011_source_layout.jp_summary.md) | [011_source_layout.jp](../../design/011_source_layout.jp.md) | 2026-11-28 |
-| [Run実行ユーザーガイド](design/020_user_guide_run.jp_summary.md) | [020_user_guide_run.jp](../../design/020_user_guide_run.jp.md) | 2026-11-28 |
-| [Run分析ユーザーガイド](design/030_user_guide_analysis.jp_summary.md) | [030_user_guide_analysis.jp](../../design/030_user_guide_analysis.jp.md) | 2026-11-28 |
+| [Run実行ユーザーガイド](design/020_user_guide_run.jp_summary.md) | [020_user_guide_run.jp](../../design/020_user_guide_run.jp.md) | 2026-12-09 |
+| [Run分析ユーザーガイド](design/030_user_guide_analysis.jp_summary.md) | [030_user_guide_analysis.jp](../../design/030_user_guide_analysis.jp.md) | 2026-12-09 |
 | [ANET 開発環境構築ガイド](design/040_development_environment.jp_summary.md) | [040_development_environment.jp](../../design/040_development_environment.jp.md) | 2026-11-28 |
-| [実行基盤と設定](design/100_runtime_and_configuration.jp_summary.md) | [100_runtime_and_configuration.jp](../../design/100_runtime_and_configuration.jp.md) | 2026-12-02 |
+| [実行基盤と設定](design/100_runtime_and_configuration.jp_summary.md) | [100_runtime_and_configuration.jp](../../design/100_runtime_and_configuration.jp.md) | 2026-12-09 |
 | [Agentと学習](design/110_agents_and_learning.jp_summary.md) | [110_agents_and_learning.jp](../../design/110_agents_and_learning.jp.md) | 2026-12-02 |
 | [方策ベースの学習の共通部品](design/115_on_policy_learning.jp_summary.md) | [115_on_policy_learning.jp](../../design/115_on_policy_learning.jp.md) | 2026-11-28 |
-| [環境](design/120_environments.jp_summary.md) | [120_environments.jp](../../design/120_environments.jp.md) | 2026-12-02 |
-| [ニューラルネットワーク](design/130_neural_networks.jp_summary.md) | [130_neural_networks.jp](../../design/130_neural_networks.jp.md) | 2026-12-02 |
-| [Forwarder と Perception](design/135_forwarder_and_perception.jp_summary.md) | [135_forwarder_and_perception.jp](../../design/135_forwarder_and_perception.jp.md) | 2026-12-02 |
-| [可観測性](design/140_observability.jp_summary.md) | [140_observability.jp](../../design/140_observability.jp.md) | 2026-12-02 |
-| [ReplayBuffer](design/150_replay_buffer.jp_summary.md) | [150_replay_buffer.jp](../../design/150_replay_buffer.jp.md) | 2026-12-02 |
-| [アプリケーションとツール](design/160_applications_and_tools.jp_summary.md) | [160_applications_and_tools.jp](../../design/160_applications_and_tools.jp.md) | 2026-11-28 |
-| [DQN系Agent](design/200_dqn_agents.jp_summary.md) | [200_dqn_agents.jp](../../design/200_dqn_agents.jp.md) | 2026-12-02 |
-| [Metrics Viewer](design/210_metrics_viewer.jp_summary.md) | [210_metrics_viewer.jp](../../design/210_metrics_viewer.jp.md) | 2026-12-02 |
-| [RND による新しさの評価と内的報酬](design/212_rnd_lifelong_novelty.jp_summary.md) | [212_rnd_lifelong_novelty.jp](../../design/212_rnd_lifelong_novelty.jp.md) | 2026-11-28 |
-| [外的と内的の価値の分解](design/214_value_decomposition.jp_summary.md) | [214_value_decomposition.jp](../../design/214_value_decomposition.jp.md) | 2026-12-02 |
-| [上位エピソード記憶の TD・下限・margin 損失](design/216_top_episode_memory.jp_summary.md) | [216_top_episode_memory.jp](../../design/216_top_episode_memory.jp.md) | 2026-12-04 |
-| [Atari Env（ALE 統合）](design/220_atari_env.jp_summary.md) | [220_atari_env.jp](../../design/220_atari_env.jp.md) | 2026-12-02 |
-| [PPO系Agent](design/230_ppo_agents.jp_summary.md) | [230_ppo_agents.jp](../../design/230_ppo_agents.jp.md) | 2026-11-28 |
-| [ANET ドキュメント](design/README.jp_summary.md) | [README.jp](../../design/README.jp.md) | 2026-12-02 |
+| [環境](design/120_environments.jp_summary.md) | [120_environments.jp](../../design/120_environments.jp.md) | 2026-12-09 |
+| [ニューラルネットワーク](design/130_neural_networks.jp_summary.md) | [130_neural_networks.jp](../../design/130_neural_networks.jp.md) | 2026-12-09 |
+| [Forwarder と Perception](design/135_forwarder_and_perception.jp_summary.md) | [135_forwarder_and_perception.jp](../../design/135_forwarder_and_perception.jp.md) | 2026-12-09 |
+| [可観測性](design/140_observability.jp_summary.md) | [140_observability.jp](../../design/140_observability.jp.md) | 2026-12-09 |
+| [ReplayBuffer](design/150_replay_buffer.jp_summary.md) | [150_replay_buffer.jp](../../design/150_replay_buffer.jp.md) | 2026-12-09 |
+| [アプリケーションとツール](design/160_applications_and_tools.jp_summary.md) | [160_applications_and_tools.jp](../../design/160_applications_and_tools.jp.md) | 2026-12-09 |
+| [DQN系Agent](design/200_dqn_agents.jp_summary.md) | [200_dqn_agents.jp](../../design/200_dqn_agents.jp.md) | 2026-12-09 |
+| [Metrics Viewer](design/210_metrics_viewer.jp_summary.md) | [210_metrics_viewer.jp](../../design/210_metrics_viewer.jp.md) | 2026-12-09 |
+| [RND による新しさの評価と内的報酬](design/212_rnd_lifelong_novelty.jp_summary.md) | [212_rnd_lifelong_novelty.jp](../../design/212_rnd_lifelong_novelty.jp.md) | 2026-12-09 |
+| [外的と内的の価値の分解](design/214_value_decomposition.jp_summary.md) | [214_value_decomposition.jp](../../design/214_value_decomposition.jp.md) | 2026-12-09 |
+| [上位エピソード記憶の TD・下限・margin 損失](design/216_top_episode_memory.jp_summary.md) | [216_top_episode_memory.jp](../../design/216_top_episode_memory.jp.md) | 2026-12-09 |
+| [Atari Env（ALE 統合）](design/220_atari_env.jp_summary.md) | [220_atari_env.jp](../../design/220_atari_env.jp.md) | 2026-12-09 |
+| [PPO系Agent](design/230_ppo_agents.jp_summary.md) | [230_ppo_agents.jp](../../design/230_ppo_agents.jp.md) | 2026-12-09 |
+| [ANET ドキュメント](design/README.jp_summary.md) | [README.jp](../../design/README.jp.md) | 2026-12-09 |
 
 ## ADR
 
-102 本。
+105 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -446,7 +447,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [エピソード長は SHARED でも Step() 回数とし、episode return の総和とは非対称にする](adr/0043-episode-steps-shared-scope-is-step-count_summary.md) | [0043-episode-steps-shared-scope-is-step-count](../../adr/0043-episode-steps-shared-scope-is-step-count.md) | 2026-11-28 |
 | [ReplayBufferのframe履歴開始はPush時のepisode_startで確定し、n-step確定metadataから導出しない](adr/0044-replay-frame-history-start-from-episode-start-at-push_summary.md) | [0044-replay-frame-history-start-from-episode-start-at-push](../../adr/0044-replay-frame-history-start-from-episode-start-at-push.md) | 2026-11-28 |
 | [終了時の背景評価セッションは完走を既定とし、設定または上限時間による協調キャンセルで抜けられるようにして、部分集計は設けない](adr/0045-eval-session-drain-on-exit-wait-or-discard_summary.md) | [0045-eval-session-drain-on-exit-wait-or-discard](../../adr/0045-eval-session-drain-on-exit-wait-or-discard.md) | 2026-11-28 |
-| [AtariEnv のゲーム固有 RAM メトリクスは番号付き汎用キーで参照し、意味はゲーム別の RAM 定義が持つ](adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys_summary.md) | [0046-atari-ram-metrics-bound-per-game-to-numbered-keys](../../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md) | 2026-11-28 |
+| [AtariEnv のゲーム固有 RAM メトリクスは番号付き汎用キーで参照し、意味はゲーム別の RAM 定義が持つ](adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys_summary.md) | [0046-atari-ram-metrics-bound-per-game-to-numbered-keys](../../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md) | 2026-12-09 |
 | [鏡写し eval インスタンスは dormant タグの trace を後から購読し、trace 行は時刻を持つ](adr/0047-mirror-eval-instance-subscribes-dormant-trace-and-trace-rows-carry-timestamp_summary.md) | [0047-mirror-eval-instance-subscribes-dormant-trace-and-trace-rows-carry-timestamp](../../adr/0047-mirror-eval-instance-subscribes-dormant-trace-and-trace-rows-carry-timestamp.md) | 2026-11-28 |
 | [NoisyNet の ε は module に持たせず、呼び出し側所有の NN 実行状態と NN 実行設定キーで駆動する](adr/0048-noisynet-epsilon-in-caller-execution-state-and-nn-forward-key_summary.md) | [0048-noisynet-epsilon-in-caller-execution-state-and-nn-forward-key](../../adr/0048-noisynet-epsilon-in-caller-execution-state-and-nn-forward-key.md) | 2026-11-28 |
 | [プロセス契約とレビューエージェントの定義は、プロジェクトに依存しない文面に保ち、anet 固有のことはレジストリと観点に置く](adr/0049-process-contract-kept-project-neutral-anet-specifics-in-registry-and-viewpoints_summary.md) | [0049-process-contract-kept-project-neutral-anet-specifics-in-registry-and-viewpoints](../../adr/0049-process-contract-kept-project-neutral-anet-specifics-in-registry-and-viewpoints.md) | 2026-11-28 |
@@ -503,3 +504,6 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [wiki の知見のページに、分野で分ける種類「ハーネス」を足す](adr/0100-wiki-adds-a-harness-kind-split-by-domain_summary.md) | [0100-wiki-adds-a-harness-kind-split-by-domain](../../adr/0100-wiki-adds-a-harness-kind-split-by-domain.md) | 2026-11-28 |
 | [上位エピソード記憶と Replay の混合](adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper_summary.md) | [0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper](../../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md) | 2026-12-02 |
 | [上位エピソードの学習設定を関心ごとに分ける](adr/0102-top-episode-row-losses-are-configured-per-concern_summary.md) | [0102-top-episode-row-losses-are-configured-per-concern](../../adr/0102-top-episode-row-losses-are-configured-per-concern.md) | 2026-12-02 |
+| [Replay は、各遷移のエピソードの終わりまでの割引収益を、エピソードの終わりに書き戻す欄で持つ](adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end_summary.md) | [0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end](../../adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end.md) | 2026-12-09 |
+| [Atari の RAM メトリクスに、step を単位に数える畳み方、別の番地を見る条件、ゲームの終わりの値なしを足す](adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values_summary.md) | [0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values](../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md) | 2026-12-09 |
+| [補助データの要素のラベルは、Env の仕様で宣言する](adr/0105-aux-data-element-labels-are-declared-in-envspec_summary.md) | [0105-aux-data-element-labels-are-declared-in-envspec](../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md) | 2026-12-09 |

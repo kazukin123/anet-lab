@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # ANET フレームワーク全体概要
 
@@ -19,7 +19,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:a4a32d9002fa43c5fce284ac644110e39a0b4f52
+[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:7be3a2488da0ce2ccdecaf9dbc94ab2d84ddc960
 
 ## 要点
 
@@ -71,6 +71,10 @@ updated: 2026-12-02
 - 設定値、Tensor shape・dtype・device、EnvSpec などの契約を境界で検証し、意味のない状態で処理を継続しない。
 - Actor が Learner に依存しない方向を保ち、Train と Eval の行動選択を分離できるようにする。
 - Event と Observer を介して実行処理とメトリクス・可視化を分離し、同じ Run を GUI と外部ツールの両方から観察できるようにする。
+
+### その後の変更
+
+- 拡張点の表の ReplayBuffer の行に `ReplayBufferConfig::episode_discounted_return` が加わった。
 
 ## 主要な概念
 

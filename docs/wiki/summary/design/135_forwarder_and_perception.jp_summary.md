@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # Forwarder と Perception
 
@@ -16,7 +16,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md) blob:b18d1985a5aa1a766edcc49a5d84416f8262f719
+[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md) blob:e91931205ad645903069476b1079026a244c061b
 
 ## 要点
 
@@ -50,6 +50,10 @@ updated: 2026-12-02
 ### 5. 図と拡張
 
 - Run の構造図では依頼の種類、入力、部品の順序、出力を確認できる。新しい部品は factory に対応する変換の種類を宣言して登録し、構築時に設定値と組み合わせを検査する。
+
+### その後の変更
+
+- `Normalize` と `SetSpec` の各モードの説明を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

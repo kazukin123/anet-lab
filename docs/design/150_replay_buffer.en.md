@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:0d172128c78124186fcca7b8d3a407d76f8443b6 date:2026-12-02 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:9a548ed6d7105510cd1412a307b727879e2f0f30 date:2026-12-09 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -282,10 +282,10 @@ Before any future starts, `Push` delegates synchronously to the inner buffer. Du
 | Replay capacity | Requested total capacity across lanes, rounded down to a multiple of lane count |
 | `reward_component_count` / `needs_return_recompute` | Component count (default 1) and that many bool flags. Components whose flag is true have their returns rebuilt by `FinalizeReturns` with the γ at sampling/consumption time. A configuration whose length differs from the component count is an ERROR. If any flag is true, step-reward snapshots are retained |
 | `n_step` | Future horizon of target returns. Must be at least 1. Values below 1 fail at ReplayBuffer construction |
-| Sampler type | Uniform or prioritized |
+| Sampler type | DQN's `learner.use_per = false` draws uniformly from sampleable transitions. `true` draws with probabilities based on priority |
 | `per_alpha` | Strength of priority influence on sampling probability |
 | `per_initial_priority` | Initial priority of new transitions |
-| `per_initial_priority_mode` | Fixed, max, or Actor approximation through an injected Estimator |
+| `per_initial_priority_mode` | `fixed` registers new transitions with the value of `per_initial_priority`, and `max` with the maximum priority. `actor_approx` approximates the TD error using values such as the Actor's Q values to set the initial priority |
 | Stack count / keys | Number of past frames and Observation keys to stack |
 | MuZero unroll steps | Additional future steps extracted during sampling |
 | Prefetch decorator | One-deep prefetch of sampling and target-device transfer |

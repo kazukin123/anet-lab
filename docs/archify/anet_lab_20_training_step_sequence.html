@@ -5538,7 +5538,7 @@
           <h3>条件つきの呼び出し</h3>
         </div>
         <ul>
-          <li>&bull; Sample は更新可能で credit がある時だけ。PPO は rollout から GAE を計算する。</li>
+          <li>&bull; Sample は更新可能で credit がある時だけ。設定により SAIL 項と margin 損失を足す。PPO は rollout から GAE を計算する。</li>
         </ul>
       </div>
 
@@ -5548,7 +5548,7 @@
           <h3>通知の先</h3>
         </div>
         <ul>
-          <li>&bull; EpisodeEvalObserver は評価時期を判定し、ログ用 Observer はメトリクスを記録する。</li>
+          <li>&bull; EpisodeEvalObserver は評価時期を判定し、ログ用 Observer はメトリクスを、StepStatusObserver は速度を数える。</li>
         </ul>
       </div>
     </div>

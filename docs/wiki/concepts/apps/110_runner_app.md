@@ -13,7 +13,7 @@ aliases:
   - PerMonitorV2
   - GPU レンタル
 description: RunnerFrame・TrainPanel・EvalPanel・QValuePanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 # RunnerApp（110）
 
@@ -29,6 +29,7 @@ updated: 2026-12-04
 - TrainPanelのView dataは、timerが断面を取得した後の最初のTrain eventと、前回から200ms経ったTrain eventだけで作り、Train Viewを隠している間とFPSが0の間も作り続ける（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§5.1）。
 - RunnerAppは`RunManager`を作るときに予約するEnv名として`EvalPanel`を渡し、`RunManager`は固定名`train`・設定された評価タグと合わせて、最初のBatchEnvの構築の前にまとめて検証する（出典: [実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md)、§6.1）。
 - Runnerのソース（ビルドの入力）は`src/apps/runner/`に置き、Runnerは基盤、Agentの各系統（`src/algo/`のdqn・ppo・muzero・imagecls）、Envの公開の初期化関数を呼ぶ。実行体、設定、起動launcherは`apps/`に置き、Runnerの実行体とGUIのテストは`apps/runner/bin/<構成>/`に出る（出典: [ソース配置とライブラリの境界](../../../design/011_source_layout.jp.md)、「ライブラリとアプリ」「出力の置き場」；[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§1.3）。
+- EvalPanel は lane 0 のエピソードの終わりに View の外側へ枠を出し、ステータスバーに直近の評価の長さ・合計報酬・終了理由を出す（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、EvalPanel の終端表示）
 
 ## 成立の経緯
 
@@ -72,6 +73,7 @@ updated: 2026-12-04
 - 2026-11-28 — QValuePanel の `hist_bins` を構築時に検証し、Runner が予約 Env 名を RunManager に渡すようにした。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§5.1・§5.3）
 - 2026-11-29 Env の終端行と Learner の採用行を、学習 lane と episode_count で照合できる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 - 2026-12-01 Run の構築・評価・通知の処理を分け、episode group と lane の対応を BatchEnvSpec に集めた（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
+- 2026-12-05: Evaluation Trace のダンプに Env の仕様を渡し、`aux_spec` で宣言した補助データをラベルつきで出すようにした（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
 
 ## 選ばなかった形
 
@@ -364,7 +366,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-15f115](../../../management/issues/issue-20261103-15f115.md) | 未着手 | 1.1 | — | コード | RFD | 110_runner_app, 319_gui | UI | 機能改善 | [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md) | 残件有り | Runner を Per-Monitor V2 の DPI 対応で動かす RFD（manifest の gdiScaling を外す） |
 | [issue-20261103-206933](../../../management/issues/issue-20261103-206933.md) | 未着手 | 1.1 | — | コード | RFD | 110_runner_app | 学習基盤 | 機能追加 | [RFD0175](../../../memo/0175_seed_population_early_stop_10rfd.md) | 残件有り | 多数の seed で打席を稼ぐ（条件付きの打ち切りで、火が付かなかった Run を早く止める） |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
-| [issue-20261203-78c85a](../../../management/issues/issue-20261203-78c85a.md) | 未着手 | 0.9 | — | コード | その他 | 110_runner_app, 318_rl_core | 学習基盤 | 機能追加 | — | 未確認 | 走行中の Run に外から checkpoint の保存や評価を頼む口（REST などの API）が無く、Runner の画面の操作でしか頼めない |
+| [issue-20261203-78c85a](../../../management/issues/issue-20261203-78c85a.md) | 未着手 | 0.9 | — | コード | その他 | 110_runner_app, 318_rl_core | 学習基盤 | 機能追加 | — | 残件有り | 走行中の Run に外から checkpoint の保存や評価を頼む口（REST などの API）が無く、Runner の画面の操作でしか頼めない |
 | [issue-20261103-53ed7a](../../../management/issues/issue-20261103-53ed7a.md) | 未着手 | 0.8 | — | コード | RFD | 110_runner_app, 319_gui | UI | 機能追加 | [RFD0186](../../../memo/0186_runner_theme_switch_10rfd.md) | 残件有り | 起動中の Runner を OS のテーマ（ライト／ダーク）の切替に追従させる |
 | [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | 未着手 | 1.4 | [issue-20261103-9bd71e](../../../management/issues/issue-20261103-9bd71e.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md), [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) | コード | RFD | 324_dqn, 321_agent_core, 318_rl_core, 322_env_individual, 110_runner_app | アルゴリズム | 機能追加 | [RFD0173](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) | 残件有り | 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 |
 | [issue-20261129-3b0dfd](../../../management/issues/issue-20261129-3b0dfd.md) | 未着手 | 1.4 | [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) | コード | その他 | 316_config, 110_runner_app | 基盤 | 機能改善 | — | 残件有り | 設定ファイルをalgoごとに分け、使うalgoのファイルだけを読み込んで、使わないAgentのキーを実効設定に入れない案 |

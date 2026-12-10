@@ -1,4 +1,4 @@
-<!-- translated-from: 135_forwarder_and_perception.jp.md blob:b18d1985a5aa1a766edcc49a5d84416f8262f719 date:2026-12-02 progress:done -->
+<!-- translated-from: 135_forwarder_and_perception.jp.md blob:e91931205ad645903069476b1079026a244c061b date:2026-12-09 progress:done -->
 # Forwarder and Perception
 
 > Primary focus: Forwarder construction and execution, observation flow in DefaultDQN, and ownership of history.
@@ -288,13 +288,13 @@ Each module's settings are under `perception.block.[name]`.
 
 | Module | Relative keys |
 |---|---|
-| `Normalize` | `mode` is `none`, `constant`, or `running`. The code default is `running`. The shipped baseline profile uses `none`. |
+| `Normalize` | `mode = none` skips normalization. `constant` normalizes with the specified mean and standard deviation, and `running` with statistics updated from observations. The code default is `running`. The shipped baseline profile uses `none`. |
 | `Normalize` constants | `constant.mean`, `constant.std`, `constant.use_clipping`, `constant.clip_range`. Supplied means and standard deviations must match the number of elements in one frame for each key. |
-| `Normalize` observation statistics | `running.use_clipping`, `running.clip_range`, `running.use_centering`, `running.epsilon`, `running.use_robust_update`, `running.robust_warmup_count`, `running.robust_std_threshold`, `running.post_process_type`, `running.post_process_threshold`. |
+| `Normalize` observation statistics | `running.use_clipping`, `running.clip_range`, `running.use_centering`, `running.epsilon`, `running.use_robust_update`, `running.robust_warmup_count`, `running.robust_std_threshold`, `running.post_process_threshold`. `running.post_process_type` selects the transform after normalization. `0` leaves values unchanged, `1` compresses logarithmically while keeping the sign (SymLog), `2` applies tanh, and `3` applies Softsign to suppress large values. |
 | `DropKeys`, `SetSpec` | `keys` lists the keys to process. |
-| `SetSpec` scale | `scale` is `keep`, `Scaled`, or `Unscaled`. |
-| `SetSpec` ranges and labels | `min_values.mode`, `max_values.mode`, and `labels.mode` accept `keep` or `set`. Supply replacement values through `min_values.set.values`, `max_values.set.values`, or `labels.set.names`. |
-| `SetSpec` target kinds | `forward_kinds.mode` is `all` or `listed`. In `listed` mode, `forward_kinds.listed.names` specifies the ForwardKinds to process. |
+| `SetSpec` scale | `scale` inherits the input's scale attribute with `keep`, declares the key as adjusted with `Scaled`, and declares it as a continuous value to normalize with `Unscaled`. |
+| `SetSpec` ranges and labels | `min_values.mode`, `max_values.mode`, and `labels.mode` each inherit the input's attribute with `keep` and replace it with the specified value with `set`. Supply replacement values through `min_values.set.values`, `max_values.set.values`, or `labels.set.names`. |
+| `SetSpec` target kinds | `forward_kinds.mode` applies to all ForwardKinds with `all`. In `listed` mode, `forward_kinds.listed.names` specifies the ForwardKinds to process. |
 
 ### 7.2 Ownership and lifetime
 

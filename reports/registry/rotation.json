@@ -8,7 +8,7 @@
       "last_seen": {
         "test-gap": "2026-12-01",
         "refactor": "2026-12-01",
-        "defect": "2026-12-01",
+        "defect": "2026-12-09",
         "architecture": "2026-12-01"
       }
     },
@@ -176,14 +176,14 @@
       "key": "docs/design/100_runtime_and_configuration.jp.md",
       "kind": "doc",
       "last_seen": {
-        "drift": "2026-12-01"
+        "drift": "2026-12-09"
       }
     },
     {
       "key": "docs/design/110_agents_and_learning.jp.md",
       "kind": "doc",
       "last_seen": {
-        "drift": "2026-12-01"
+        "drift": "2026-12-09"
       }
     },
     {
@@ -266,7 +266,9 @@
     {
       "key": "docs/design/216_top_episode_memory.jp.md",
       "kind": "doc",
-      "last_seen": {}
+      "last_seen": {
+        "drift": "2026-12-09"
+      }
     },
     {
       "key": "docs/design/220_atari_env.jp.md",

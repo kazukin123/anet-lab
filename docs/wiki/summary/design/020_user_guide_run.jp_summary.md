@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/316_config.md|316 設定管理]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
-updated: 2026-11-28
+updated: 2026-12-09
 ---
 # Run実行ユーザーガイド
 
@@ -16,7 +16,7 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[Run実行ユーザーガイド](../../../design/020_user_guide_run.jp.md) blob:8053c2121bb1deeaaf03c5ba0e87126f355b4d02
+[Run実行ユーザーガイド](../../../design/020_user_guide_run.jp.md) blob:61fce662a39d767b0994b7fff8f12a093414e204
 
 ## 要点
 
@@ -82,6 +82,9 @@ updated: 2026-11-28
 ### その後の変更
 
 checkpoint 引き継ぎでは互換性のある新規 Run の設定に Agent 固有の `auto_load_file` を指定する。現行 DQN は ReplayBuffer の内容と sampling 状態を引き継がず、別の Run ディレクトリと step 系列を持つ。DefaultDQN の optimizer は checkpoint の学習状態を引き継ぎ、新しい Run の学習率などを適用する。引き継ぎ値の相違は INFO ログに出る。
+- 設定の表（`app.*`、`agent.class_id`、`env.worker_type`、device 指定など）を、値ごとに何が起きるかの書き方へ改めた。
+- ステータスバーの速度欄に `eval` の steps/s が加わった。全評価タグの定期評価と EvalPanel の Live 再生・手動 Step で進めた `exp_step` の合計速度である。
+- Env 固有の主な値（300〜349）に Atari の 320 `since_reward_steps` が加わり、`run.@montezuma_columns` を連鎖の末尾に足すと 330 `room` と 340 `x` を表示できる。
 
 ## 主要な概念
 

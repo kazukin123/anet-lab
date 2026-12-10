@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 # ニューラルネットワーク
 
@@ -17,7 +17,7 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:13b5645857915efe6018655d81373fdd515c20ec
+[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:9eb0b2b1ddc5460a475802a23ad441036449df73
 
 ## 要点
 
@@ -77,6 +77,10 @@ updated: 2026-12-02
 - AMP/BF16とFP32の両経路を、対応するAgent testから確認する。
 - bindを拡張する場合はparse、依存順、循環、実行shape、ToJson、GraphViz、未使用入力WARNを同じterm/factor契約で確認する。
 - 主なunit testはnn_test.cppにあり、Agentとの結合はDQN/ImageClsのtestでも検証する。
+
+### その後の変更
+
+- 重み初期化の `mode` と `weight_norm.mode` の説明を、値ごとに何が起きるかの書き方へ改めた。
 
 ## 主要な概念
 

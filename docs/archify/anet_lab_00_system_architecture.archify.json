@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "1016c6b424cfa7a48ad700a2402bd8f6b324a9b2"
+      "revision": "2b0d8f9d8c3e5bc40b9000a24ff72a9fdf12cd01"
     }
   },
   "components": [
@@ -27,17 +27,17 @@
       "sources": [
         {
           "path": "src/apps/runner/src/RunnerApp.cpp",
-          "line": 296,
+          "line": 297,
           "label": "RunnerApp::OnInit"
+        },
+        {
+          "path": "src/apps/runner/src/StepStatusObserver.hpp",
+          "label": "StepStatusObserver（Pause と速度表示）"
         },
         {
           "path": "src/apps/runner/CMakeLists.txt",
           "line": 47,
           "label": "AnetRLRunner のリンク"
-        },
-        {
-          "path": "apps/10_run.bat",
-          "label": "起動 launcher"
         }
       ]
     },
@@ -89,11 +89,12 @@
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
+          "line": 1024,
           "label": "RunManager::RunManager"
         },
         {
           "path": "src/core/base/include/anet/trainer.hpp",
-          "line": 264,
+          "line": 266,
           "label": "class RunManager"
         }
       ]
@@ -147,7 +148,7 @@
       "sources": [
         {
           "path": "src/core/base/include/anet/rl.hpp",
-          "line": 1269,
+          "line": 1272,
           "label": "class Notifier"
         },
         {
@@ -174,17 +175,17 @@
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 513,
+          "line": 525,
           "label": "SerialTrainRunner::DoStep"
         },
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 656,
+          "line": 668,
           "label": "PipelineTrainRunner::DoStep"
         },
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 1298,
+          "line": 1310,
           "label": "RunnerThread::ProcessStep"
         }
       ]
@@ -295,8 +296,8 @@
       "sources": [
         {
           "path": "src/algo/dqn/src/dqn_learner.cpp",
-          "line": 1149,
-          "label": "抽選元の構築"
+          "line": 1074,
+          "label": "Learner::SetupReplayBuffer（上位エピソード記憶）"
         },
         {
           "path": "src/core/base/src/replay_buffer_impl.cpp",
@@ -483,7 +484,7 @@
       "title": "起動と構築",
       "items": [
         "OnInit が workspace を解決し、共通 _main.txt に workspace config と key=value を重ねる",
-        "起動時に DQN・MuZero・PPO などを登録し、背景スレッドで RunManager を構築する。"
+        "DQN・MuZero・PPO などを登録し、背景スレッドで RunManager を構築する。Pause と速度表示は StepStatusObserver が受け持つ"
       ]
     },
     {
