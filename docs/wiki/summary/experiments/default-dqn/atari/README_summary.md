@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
   - "[[docs/wiki/concepts/subjects/breakout.md|Breakout]]"
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 # DefaultDQNAgent の Atari 実験記録
 
@@ -16,7 +16,7 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:f05024fcd853bf6627c508593c2a860f9736a6d7
+[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:095e002123e78a729fb6052ab07c3fe981854f23
 
 ## 要点
 

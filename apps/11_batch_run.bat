@@ -371,7 +371,7 @@ goto :mz_copy
 SET "MZSRC=bin\%BUILD%\AnetRLRunner_sail.exe"
 goto :mz_copy
 :mz_r1kl
-SET "MZSRC=bin\%BUILD%\AnetRLRunner_s217.exe"
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_s220.exe"
 goto :mz_copy
 :mz_n10b
 :mz_tbo
@@ -776,23 +776,40 @@ echo === 115. montezuma_revenge 50m seed 2: same as 113 (the SAIL term on every 
 call :find_done 115_mz_r1k_sail_s2
 if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_115_mz_r1k_sail_s2"
 
+SET "TGCHMZ=%TGCH%>run.@montezuma_columns"
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
-echo === 114. montezuma_revenge 50m seed 2: same as 112 (no top episode memory, no life-loss end) ===
-call :find_done 114_mz_r1k_burda_s2
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_114_mz_r1k_burda_s2"
+echo === 119. montezuma_revenge 50m seed 1: same as 118 plus the RFD0218 tie rule fresh_shorter ===
+call :find_done 119_mz_memfresh_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %MEMLBTD% DefaultDQNAgent.learner.top_episode.tie.mode=fresh_shorter "%VDMETSAT%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_119_mz_memfresh_s1"
+
+SET "TOPM=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TDS=DefaultDQNAgent.learner.top_episode.td.mode=sail"
+SET "FRESH=DefaultDQNAgent.learner.top_episode.tie.mode=fresh_shorter"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+SET "UQETR=DefaultDQNAgent.actor.[train].policy.policy_type=UQE"
+SET "OPTT=DefaultDQNAgent.use_optimistic_target=true DefaultDQNAgent.target_policy.uqe.tau.type=constant DefaultDQNAgent.target_policy.uqe.tau=0.8"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 123. montezuma_revenge 50m seed 1: same as 112 plus the top episode memory with the SAIL term on memory rows only (RFD0216), tie rule fresh_shorter ===
+call :find_done 123_mz_memsail_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %TOPM% %TDS% %FRESH% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_123_mz_memsail_s1"
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
-echo === 116. montezuma_revenge 50m seed 3: same as 113 ===
-call :find_done 116_mz_r1k_sail_s3
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_116_mz_r1k_sail_s3"
+echo === 124. montezuma_revenge 50m seed 1: same as 122 plus the optimistic target (the TD target also picks the next action by UQE) ===
+call :find_done 124_mz_uqe_opt_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% %OPTT% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_124_mz_uqe_opt_s1"
 
+REM 2026-12-11: 128 to 130 finished in the 12 bat. Settled in room 23 (train lanes 0-63, up to 30M): 128 (epsilon 0.01-0.4) not by 30M,
+REM 129 (epsilon annealed to 0-0.1) at 25M; uniform epsilon 0.05: 122 at 24M, 126 at 23M, 130 at 18M, 125 at 28M by the skeleton route.
+REM 131 is the fifth seed of the 122 recipe (122 s1, 125 s2, 126 s3, 130 s4), 30M.
+SET "MZT5=E1.game=montezuma_revenge run.seed=5 run.eval.[greedy].eval_episodes=16"
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
-echo === 117. montezuma_revenge 50m seed 3: same as 112 ===
-call :find_done 117_mz_r1k_burda_s3
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_117_mz_r1k_burda_s3"
+echo === 131. montezuma_revenge 30m seed 5: same as 122 (113 plus UQE on the train actor) ===
+call :find_done 131_mz_uqe_s5
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT5% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_131_mz_uqe_s5"
 
 goto :summary
 

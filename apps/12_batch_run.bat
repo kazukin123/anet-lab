@@ -512,7 +512,7 @@ goto :summary
 SET "MZSRC=bin\%BUILD%\AnetRLRunner.exe"
 goto :mz_copy
 :mz_r1kl
-SET "MZSRC=bin\%BUILD%\AnetRLRunner_s217.exe"
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_s220.exe"
 goto :mz_copy
 :mz_seed3
 :mz_n10c
@@ -863,23 +863,57 @@ SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale
 SET "ELIFE=E1.episodic_life=true"
 SET "SAILALL=DefaultDQNAgent.learner.sail.enabled=true DefaultDQNAgent.learner.sail.truncation_mode=terminal"
 SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "TGCHMZ=%TGCH%>run.@montezuma_columns"
+SET "MEMLBTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TOPM=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TDS=DefaultDQNAgent.learner.top_episode.td.mode=sail"
+SET "MGON=DefaultDQNAgent.learner.top_episode.margin.enabled=true"
+SET "FRESH=DefaultDQNAgent.learner.top_episode.tie.mode=fresh_shorter"
+SET "EXTB=DefaultDQNAgent.learner.intrinsic.extrinsic_bootstrap_mode=extrinsic"
+SET "UQETR=DefaultDQNAgent.actor.[train].policy.policy_type=UQE"
+SET "VDMETSAT=%VDMETSA%>metrics.scalar.@top_episode"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+SET "EPS05=DefaultDQNAgent.actor.[train].policy.spatial.epsilon.first=0.05 DefaultDQNAgent.actor.[train].policy.spatial.epsilon.last=0.05"
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
-echo === 112. montezuma_revenge 50m seed 1: same as 106 but the train env does not end the episode at a life loss (as 84, to 50m) ===
-call :find_done 112_mz_r1k_burda_s1
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_112_mz_r1k_burda_s1"
+echo === 125. montezuma_revenge 50m seed 2: same as 122 (the train actor chooses actions by UQE) ===
+call :find_done 125_mz_uqe_s2
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_125_mz_uqe_s2"
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
-echo === 113. montezuma_revenge 50m seed 1: same as 109 (the SAIL term on every replay row) but the train env does not end the episode at a life loss ===
-call :find_done 113_mz_r1k_sail_s1
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_113_mz_r1k_sail_s1"
+echo === 126. montezuma_revenge 50m seed 3: same as 122 (the train actor chooses actions by UQE) ===
+call :find_done 126_mz_uqe_s3
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_126_mz_uqe_s3"
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
-echo === 114. montezuma_revenge 50m seed 2: same as 112 ===
-call :find_done 114_mz_r1k_burda_s2
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_114_mz_r1k_burda_s2"
+echo === 127. montezuma_revenge 50m seed 1: same as 113 but the train actor uses epsilon 0.05 on every lane ===
+call :find_done 127_mz_eps05_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %EPS05% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_127_mz_eps05_s1"
+
+SET "MZT4=E1.game=montezuma_revenge run.seed=4 run.eval.[greedy].eval_episodes=16"
+SET "UQELAD=DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first=0.4 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last=0.01"
+SET "UQEANN=DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.type=phased DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].type=linear DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].start=1.0 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].end=0.4 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].steps=1000000 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].type=linear DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].start=0.4 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].end=0.1 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].steps=9000000 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.type=linear DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.start=1.0 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.end=0 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.steps=1000000"
+SET "UQEANNP=DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phases=spread lower"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 128. montezuma_revenge 30m seed 1: same as 122 but the UQE epsilon is a 0.01-0.4 ladder over the lanes ===
+call :find_done 128_mz_uqe_lad_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% %UQELAD% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_128_mz_uqe_lad_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 129. montezuma_revenge 30m seed 1: same as 122 but the UQE epsilon ladder goes from 1.0 to 0-0.4 in 1M and to 0-0.1 by 10M ===
+call :find_done 129_mz_uqe_anneal_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% %UQEANN% "%UQEANNP%" "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_129_mz_uqe_anneal_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 130. montezuma_revenge 30m seed 4: same as 122 ===
+call :find_done 130_mz_uqe_s4
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT4% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_130_mz_uqe_s4"
+
 goto :summary
 
 :ram_short

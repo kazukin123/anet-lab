@@ -135,10 +135,11 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## 作業ノート
 
-4 本。
+5 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
+| [作業ノート：Atari の学習で命を失うことの扱い](reports/notes/atari_life_loss_handling_summary.md) | [atari_life_loss_handling](../../../reports/notes/atari_life_loss_handling.md) | 2026-12-09 |
 | [MetricsViewer 複数 Run の表示粒度: 再現調査と対応方針](reports/notes/metrics_viewer_resolution_investigation_2026-10-10_summary.md) | [metrics_viewer_resolution_investigation_2026-10-10](../../../reports/notes/metrics_viewer_resolution_investigation_2026-10-10.md) | 2026-11-28 |
 | [作業ノート：Montezuma's Revenge のゲームの仕組み](reports/notes/montezuma_game_mechanics_summary.md) | [montezuma_game_mechanics](../../../reports/notes/montezuma_game_mechanics.md) | 2026-12-05 |
 | [作業ノート：強化学習実験向けの GPU レンタル](reports/notes/rl_experiment_gpu_rental_summary.md) | [rl_experiment_gpu_rental](../../../reports/notes/rl_experiment_gpu_rental.md) | 2026-12-04 |
