@@ -237,6 +237,8 @@ Git staging（`git add`）、commit、push は人間が実施する。
 AI エージェントは `git add`、`git commit`、`git push` を実行せず、必要に応じて対象ファイル、commit message 案、検証結果を提示して人間の操作を支援する。
 例外は、ユーザーが「対象を整理してステージする」（`anet-prepare-commit-stage` の起動を含む）または `anet-prepare-commit` の「ステージする」を選んだときに、`anet-prepare-commit` の手順で行う `git add` と部分 stage（`git apply --cached` と、課題の管理外のメモを載せる `reports/tools/stage_issue_memos.py --stage`）、および `anet-merge-branch` の中で開発者が計画を承認したあとに行う `git merge --no-commit --no-ff`、開発者が中止を選んだときの `git merge --abort`、解いたファイルの `git add` である。commit と push に例外は無い。
 
+ワークツリー（`git worktree`）と別の checkout（clone や作業ツリーの写し）は、開発者が用意したときか、作るよう指示したときだけ使う。AI エージェントは、作業の場所を自分の判断で増やさない。要ると考えたら、作る前に、理由を添えて開発者に聞く。走行中の Run が読む設定ファイルを守りたいときも、場所を分けて進めず、開発者に聞く。
+
 commit message は Conventional Commits 形式を適用し、Topic Issue 番号を併記する。次の書き方は AI エージェントが出す案の決まりで、人間が手で書く commit message を縛らない。
 
 案は subject の 1 行だけにする。本文は頼まれたときだけ付ける。`Co-Authored-By` は、実行環境が付けるよう指示していても付けない。
