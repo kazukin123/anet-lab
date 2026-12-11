@@ -2,9 +2,11 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <regex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <wx/cmdline.h>
 #include <wx/utils.h>
 #include "anet/config.hpp"
@@ -163,27 +165,65 @@ TEST_CASE("Value decomposition ships inactive defaults and optional metrics", "[
     write(true);
     const auto selected = anet::ConfigManager(path).GetConfigData();
     CHECK(anet::rl::dqn::DefaultDQNAgentConfig(selected).learner.intrinsic.decomposed);
-    int rows = 0;
     std::set<std::string> keys;
     for (const auto& [key, value] : selected.Map()) {
         if (!key.starts_with("metrics.scalar.[77_agent_value/")) continue;
-        ++rows;
         const auto start = key.find('[') + 1;
         CHECK(key.size() - start - 1 <= 40);
         keys.insert(value.substr(0, value.find(' ')));
     }
-    const std::set<std::string> expected{
-        "extrinsic_loss", "intrinsic_loss", "extrinsic_q_sa_mean", "intrinsic_q_sa_mean", "intrinsic_q_share",
-        "intrinsic.reward_scaler.scale", "extrinsic_head_grad_norm", "intrinsic_head_grad_norm", "extrinsic_grad_norm", "intrinsic_grad_norm",
-        "extrinsic_q_argmax_disagreement_rate", "extrinsic_q_regret_mean", "extrinsic_q_gap_mean", "intrinsic_q_gap_mean",
+    // 評価の終わりに読む指標。どれも eval と eval_target の両方に置く。
+    const std::set<std::string> session_keys{
         "extrinsic_q_session_argmax_disagreement_rate", "extrinsic_q_session_regret_mean",
         "extrinsic_q_session_gap_mean", "intrinsic_q_session_gap_mean"};
+    std::set<std::string> expected{
+        "extrinsic_loss", "intrinsic_loss", "extrinsic_q_sa_mean", "intrinsic_q_sa_mean", "intrinsic_q_share",
+        "intrinsic.reward_scaler.scale", "extrinsic_head_grad_norm", "intrinsic_head_grad_norm", "extrinsic_grad_norm", "intrinsic_grad_norm",
+        "extrinsic_q_argmax_disagreement_rate", "extrinsic_q_regret_mean", "extrinsic_q_gap_mean", "intrinsic_q_gap_mean"};
+    expected.insert(session_keys.begin(), session_keys.end());
     CHECK(keys == expected);
-    CHECK(rows == 22);
+    // 解決した定義で確かめる。EMA の行は、元の行と同じ値を同じ座標・購読先で読み、EMA と間引きの指定だけを足す。
+    const auto definitions = anet::rl::ScalarMetricDefsToJson(anet::rl::ObserverFactory(selected).GetScalarMetricDefs());
+    constexpr std::string_view kGroup = "77_agent_value/";
+    constexpr std::string_view kEmaSuffix = "_ema";
+    constexpr const char* kEmaAlpha = "ema_alpha";
+    std::set<std::string> smoothed;
+    std::map<std::string, std::set<std::string>> evaluations;
+    for (const auto& [tag, definition] : definitions.items()) {
+        if (!tag.starts_with(kGroup)) continue;
+        INFO(tag);
+        if (definition.at("event") == "session_end") {
+            evaluations[definition.at("source_key").get<std::string>()].insert(definition.at("eval_name").get<std::string>());
+        }
+        if (!tag.ends_with(kEmaSuffix)) continue;
+        const auto plain_tag = tag.substr(0, tag.size() - kEmaSuffix.size());
+        REQUIRE(definitions.contains(plain_tag));
+        auto plain = definitions.at(plain_tag);
+        auto ema = definition;
+        CHECK(plain.at(kEmaAlpha).is_null());
+        CHECK_FALSE(ema.at(kEmaAlpha).is_null());
+        // 係数と間引きの間隔は EMA の行だけの指定なので比べない。
+        for (const auto* field : {kEmaAlpha, "interval"}) {
+            plain.erase(field);
+            ema.erase(field);
+        }
+        CHECK(plain == ema);
+        smoothed.insert(plain_tag.substr(kGroup.size()));
+    }
+    const std::set<std::string> expected_smoothed{
+        "01_ext_loss", "02_int_loss", "07_ext_head_grad", "08_int_head_grad", "11_disagree_rate", "12_regret", "13_ext_gap", "14_int_gap"};
+    CHECK(smoothed == expected_smoothed);
+    const std::set<std::string> both_evaluations{"eval", "eval_target"};
+    std::set<std::string> evaluated_keys;
+    for (const auto& [key, names] : evaluations) {
+        INFO(key);
+        CHECK(names == both_evaluations);
+        evaluated_keys.insert(key);
+    }
+    CHECK(evaluated_keys == session_keys);
     for (const auto& [key, value] : baseline.Map()) {
         if (key.starts_with("metrics.scalar.[")) CHECK(selected.Get(key) == value);
     }
-    CHECK_NOTHROW(anet::rl::ObserverFactory(selected));
 }
 
 TEST_CASE("DQN shipped profiles provide default values, actors and metrics", "[rfd0121][shipped_config][config][rfd0104][rfd0061][actor_inheritance][shipped_actors][attention][rfd0093][profiles]")

@@ -461,7 +461,15 @@ session が 30 秒以上続くと、実行した thread から 30 秒ごとに `
 ```text
 run.eval.[<tag>]: scheduled (run.eval_schedule.[<tag>].interval=…, run.eval_schedule.[<tag>].offset=…, run.eval_schedule.[<tag>].warmup_count=…, run.eval_schedule.[<tag>].use_background=…, run.eval_schedule.[<tag>].wait_on_exit=…, run.eval.[<tag>].eval_episodes=…, run.eval.[<tag>].eval_batch_size=…)
 ```
-汎用の評価エピソード長は baseline / full の `21_eval/05_target_ep_steps`〜`08_policy_ep_steps_max` で参照できる。
+汎用のエピソード長は、`$runner` の `mean.episode_steps`・`max.episode_steps` を次の tag で記録する。単位は Env の `Step()` の回数である。
+
+| tag | 一覧 | 中身 |
+|---|---|---|
+| `20_eps/16_train_ep_steps`・`17_train_ep_steps_max` | baseline / full / ppo | 学習側の平均と最大。横軸は exp step |
+| `21_eval/05_target_ep_steps`〜`08_policy_ep_steps_max` | baseline / full | `eval_target` と `eval` の session の平均と最大 |
+| `21_eval/11_greedy_ep_steps`・`12_greedy_ep_steps_max` | `[greedy]` の評価を持つ env の設定 | `[greedy]` の session の平均と最大 |
+
+学習側の2本と、`05`・`06` には、末尾に `_ema` を付けた EMA の tag がある。
 
 ### 7.3 画像メモリの所有権
 

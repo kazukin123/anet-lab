@@ -328,7 +328,7 @@ DropMerge・Atariで`run.@attention`をRunチェーンの末尾へ加えると�
 
 sessionが空、combined、学習前などの未成立値を0へ読み替えないでください。
 
-損失・勾配・Qの10行はlearn_step、学習Actorの4行はtrain_step、evalのsession値は学習側のexp_stepです。同じtag群でも軸を確認して比較します。Head別のEvaluation Trace列は[Run実行ユーザーガイド](020_user_guide_run.jp.md#65-evaluation-traceで遷移を調べる)を参照してください。
+`01`・`02`・`07`・`08`・`11`〜`14`には、末尾に`_ema`を付けたEMAのtagがあります。軸は元の値と同じです。損失・勾配・Qはlearn_step、学習Actorの4指標はtrain_step、evalのsession値は学習側のexp_stepです。同じtag群でも軸を確認して比較します。Head別のEvaluation Trace列は[Run実行ユーザーガイド](020_user_guide_run.jp.md#65-evaluation-traceで遷移を調べる)を参照してください。
 
 ## 5. Optuna結果を分析する
 

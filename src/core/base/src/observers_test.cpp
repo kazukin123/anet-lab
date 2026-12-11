@@ -1917,9 +1917,9 @@ TEST_CASE("Train trace reads keys in declaration order and preserves nonfinite f
     CHECK(row.at("lane") == 1);
 }
 
-TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_factory][episode_steps_config][shipped_config]")
+// 出荷している共通の一覧を 1 つ選び、購読先・座標・加工の有無まで解決した定義を返す。
+static anet::json ResolveCommonScalarDefs(const std::string& profile)
 {
-    const std::string profile = GENERATE(std::string("baseline"), std::string("full"));
     const wxCmdLineEntryDesc description[] = {
         { wxCMD_LINE_PARAM, nullptr, nullptr, "key=value", wxCMD_LINE_VAL_STRING,
             wxCMD_LINE_PARAM_OPTIONAL | wxCMD_LINE_PARAM_MULTIPLE },
@@ -1932,7 +1932,29 @@ TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_
     const anet::ConfigManager manager(
         std::filesystem::current_path() / "apps/runner/config/metrics_scalar.txt", &cli);
     const rl::ObserverFactory factory(manager.GetConfigData());
-    const auto definitions = rl::ScalarMetricDefsToJson(factory.GetScalarMetricDefs());
+    return rl::ScalarMetricDefsToJson(factory.GetScalarMetricDefs());
+}
+
+// EMA の tag が、元の tag と同じ値を同じ座標・同じ購読先で読み、EMA だけを足していることを確かめる。
+// 係数の値は出荷設定の慣例なので見ない。係数の解決は合成の設定のテストが見る。
+static void CheckEmaPair(const anet::json& definitions, const std::string& tag)
+{
+    INFO(tag);
+    REQUIRE(definitions.contains(tag));
+    REQUIRE(definitions.contains(tag + "_ema"));
+    auto plain = definitions.at(tag);
+    auto smoothed = definitions.at(tag + "_ema");
+    CHECK(plain.at("ema_alpha").is_null());
+    CHECK_FALSE(smoothed.at("ema_alpha").is_null());
+    plain.erase("ema_alpha");
+    smoothed.erase("ema_alpha");
+    CHECK(plain == smoothed);
+}
+
+TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_factory][episode_steps_config][shipped_config]")
+{
+    const std::string profile = GENERATE(std::string("baseline"), std::string("full"));
+    const auto definitions = ResolveCommonScalarDefs(profile);
     for (const auto& [tag, key, eval] : std::vector<std::tuple<std::string, std::string, std::string>>{
         { "05_target_ep_steps", "mean.episode_steps", "eval_target" },
         { "06_policy_ep_steps", "mean.episode_steps", "eval" },
@@ -1949,15 +1971,29 @@ TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_
         CHECK(definition.at("ema_alpha").is_null());
         CHECK(definition.at("clip").is_null());
     }
-    if (profile == "full") {
-        REQUIRE(definitions.contains("20_eps/12_train_ep_steps"));
-        const auto& definition = definitions.at("20_eps/12_train_ep_steps");
-        CHECK(definition.at("source_key") == "max.episode_steps");
+    INFO(profile);
+    CheckEmaPair(definitions, "21_eval/05_target_ep_steps");
+    CheckEmaPair(definitions, "21_eval/06_policy_ep_steps");
+}
+
+TEST_CASE("Train episode steps resolve to the same Runner metrics in every common preset",
+    "[observer_factory][episode_steps_config][shipped_config]")
+{
+    const std::string profile = GENERATE(std::string("baseline"), std::string("full"), std::string("ppo"));
+    const auto definitions = ResolveCommonScalarDefs(profile);
+    for (const auto& [tag, key] : std::vector<std::tuple<std::string, std::string>>{
+        { "16_train_ep_steps", "mean.episode_steps" },
+        { "17_train_ep_steps_max", "max.episode_steps" } }) {
+        INFO(profile << " " << tag);
+        REQUIRE(definitions.contains("20_eps/" + tag));
+        const auto& definition = definitions.at("20_eps/" + tag);
+        CHECK(definition.at("source_key") == key);
         CHECK(definition.at("target") == "runner");
         CHECK(definition.at("event") == "train");
-        CHECK(definition.at("step_axis") == "episode_step");
-    } else {
-        CHECK_FALSE(definitions.contains("20_eps/12_train_ep_steps"));
+        CHECK(definition.at("step_axis") == "exp_step");
+        CHECK(definition.at("scope") == "train");
+        CHECK(definition.at("ema_alpha").is_null());
+        CheckEmaPair(definitions, "20_eps/" + tag);
     }
 }
 

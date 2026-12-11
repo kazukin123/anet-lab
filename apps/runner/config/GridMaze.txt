@@ -244,9 +244,6 @@ metrics.scalar.[42_env/62_is_hole_mean_ema]         = $env_step mean.is_hole @ep
 metrics.scalar.[42_env/63_wall_collisions_mean_ema] = $env_step mean.wall_collisions @episode_end $train_step $ema ema_alpha:0.001
 
 
-metrics.scalar.[42_env/00_ep_step_mean]  = $runner mean.episode_steps @train
-metrics.scalar.[42_env/00_ep_step_mean_ema]  = $runner mean.episode_steps @train $ema ema_alpha:0.001
-
 
 # ==============================================================================
 # image metrics

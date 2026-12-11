@@ -1,5 +1,7 @@
 # エピソード長は SHARED でも Step() 回数とし、episode return の総和とは非対称にする
 
+> 2026-12-11 注記: Consequences が存置するとした Atari の長さ（`game_len`。今の名は `game_steps`）と `game_frames` は、ゲームごとの記録とログに残し、グラフの tag は廃止して共通の `episode_steps` に一本化した。`episodic_life = true` の学習側では、グラフの長さが 1 ライフ分になることを受け入れる。`episode_steps` の定義は変わらない。
+
 `episode_return` は「一つの episode group が開始から完了までに得た reward の総和」で、`PER_LANE` では当該 lane の総和、
 `SHARED` では全 lane・全 step の総和になる。lane をまたいで足す定義であり、`num_envs` を増やせば値も増える。
 

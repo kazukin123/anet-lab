@@ -97,7 +97,9 @@ DEFAULT_CHANNELS = ("eval2", "evalg")
 
 SCORE_SUFFIX = "10_game_score_mean"
 HNS_SUFFIX = "12_hns57_mean"
-LEN_SUFFIX = "20_game_len_mean"
+
+# 学習側のエピソード長。全 Env 共通の tag なので、評価チャネルの prefix を付けない。
+TRAIN_EP_STEPS_TAG = "20_eps/16_train_ep_steps"
 
 PERF_ELAPSE_TAG = "90_perf/90_elapse_hour"
 PERF_RATE_TAG = "90_perf/12_exp_step_per_sec"
@@ -421,7 +423,7 @@ def channel_tags(channels) -> list:
         prefix = CHANNELS[name][0]
         tags.append(f"{prefix}/{SCORE_SUFFIX}")
         tags.append(f"{prefix}/{HNS_SUFFIX}")
-        tags.append(f"{prefix}/{LEN_SUFFIX}")
+    tags.append(TRAIN_EP_STEPS_TAG)
     tags.append(PERF_ELAPSE_TAG)
     tags.append(PERF_RATE_TAG)
     return tags
@@ -618,7 +620,7 @@ def command_score(args):
         frame_skip = _as_int(run.config["frame_skip"])
         lane_window = capacity // num_envs if capacity and num_envs else None
         lower, upper = resolve_bounds(spec, run.max_step)
-        length = stats_of(run.entry(f"42_env/{LEN_SUFFIX}"), lower, upper)["mean"]
+        length = stats_of(run.entry(TRAIN_EP_STEPS_TAG), lower, upper)["mean"]
         elapse = run.entry(PERF_ELAPSE_TAG)
         rate = run.entry(PERF_RATE_TAG)
         hours = elapse.values[-1] if elapse is not None else None

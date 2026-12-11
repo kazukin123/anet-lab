@@ -1434,12 +1434,7 @@ M1.[42_env/72_timeout_cand_mean_ema] = $env_step mean.no_drop_timeout_on_candida
 M1.[42_env/73_same_drop_col_ratio_mean_ema] = $env_step mean.ep_same_drop_col_ratio @episode_end $train_step $ema ema_alpha:0.001
 M1.[42_env/81_double_suika_achieved_ema] = $env_step mean.ep_double_suika_achieved @episode_end $exp_step $ema ema_alpha:0.001
 
-M1.[42_env/00_ep_step_mean]  = $env_step mean.ep_step @episode_end $train_step
-M1.[42_env/00_ep_step_mean_ema]  = $env_step mean.ep_step @episode_end $train_step $ema ema_alpha:0.001
 
-
-M1.[51_eval1/00_ep_step_mean]         = $eval.[eval_target] @session_end $env mean.ep_step
-M1.[51_eval1/00_ep_step_mean_ema]     = $eval.[eval_target] @session_end $env mean.ep_step                   $ema ema_alpha:0.01
 M1.[51_eval1/01_ep_maxrank_max]       = $eval.[eval_target] @session_end $env max.ep_max_rank
 M1.[51_eval1/12_ep_frct_mean]         = $eval.[eval_target] @session_end $env mean.ep_end_fruit_count
 M1.[51_eval1/13_double_suika_created_mean] = $eval.[eval_target] @session_end $env $exp_step mean.ep_double_suika_created
@@ -1470,8 +1465,6 @@ M1.[51_eval1/86_blkdrop_cand_mean_ema] = $eval.[eval_target] @session_end $env m
 M1.[51_eval1/87_timeout_cand_mean_ema] = $eval.[eval_target] @session_end $env mean.no_drop_timeout_on_candidate $ema ema_alpha:0.01
 M1.[51_eval1/88_same_drop_col_ratio_mean_ema] = $eval.[eval_target] @session_end $env mean.ep_same_drop_col_ratio $ema ema_alpha:0.01
 
-M1.[52_eval2/00_ep_step_mean]         = $eval.[eval] @session_end $env mean.ep_step
-M1.[52_eval2/00_ep_step_mean_ema]     = $eval.[eval] @session_end $env mean.ep_step                   $ema ema_alpha:0.01
 M1.[52_eval2/01_ep_maxrank_max]       = $eval.[eval] @session_end $env max.ep_max_rank
 M1.[52_eval2/12_ep_frct_mean]         = $eval.[eval] @session_end $env mean.ep_end_fruit_count
 M1.[52_eval2/13_double_suika_created_mean] = $eval.[eval] @session_end $env $exp_step mean.ep_double_suika_created
