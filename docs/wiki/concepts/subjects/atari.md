@@ -62,6 +62,8 @@ updated: 2026-12-11
 - BTR の論文は、IMPALA の各段の残差 block の conv に SN を掛け、BattleZone だけで試した線形層への SN は成績が大きく下がったと書く（出典: [weight_init_normalization_adam_survey_2026-11-27.md](../../../../reports/survey/weight_init_normalization_adam_survey_2026-11-27.md)、§6.3）。
 - Atari の DQN 系で初期値の方式を並べて比べた報告は、調査では見つからなかった → 詳しくは [重みの初期値](../methods/weight_init.md)（出典: [weight_init_normalization_adam_survey_2026-11-27.md](../../../../reports/survey/weight_init_normalization_adam_survey_2026-11-27.md)、§4・§6）。
 - BTR の論文の表 D6 は、NoisyNets の σ 0.5、n-step 3、割引率 0.997、64 env とし、表 D4 は sticky actions をありとするが確率を書いていない（出典: [montezuma_published_scores_survey_2026-11-27.md](../../../../reports/survey/montezuma_published_scores_survey_2026-11-27.md)、§5）。
+- FQF の原典の Atari の表では、55 ゲームの集計で FQF が IQN と Rainbow を上回ったが、Atari-5 の 5 ゲームでは IQN や QR-DQN を下回るゲームもあった。比べた条件は 30 no-op で sticky actions なし → 詳しくは [τ配置とIQN比較](../methods/tau_sampling.md)（出典: [分布型の価値学習の Atari の公開成績の作業ノート](../../../../reports/notes/distributional_rl_atari_scores.md)、2026-12-11 FQF の Atari の成績と Atari-5）。
+- Atari-5 の論文の推定の精度と、論文が使った手法のデータ → 詳しくは [評価と比較の条件](../measurement/evaluation.md)（出典: [分布型の価値学習の Atari の公開成績の作業ノート](../../../../reports/notes/distributional_rl_atari_scores.md)、2026-12-11 FQF の Atari の成績と Atari-5）。
 
 ## 横断的知見
 
