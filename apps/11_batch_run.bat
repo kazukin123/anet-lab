@@ -371,7 +371,7 @@ goto :mz_copy
 SET "MZSRC=bin\%BUILD%\AnetRLRunner_sail.exe"
 goto :mz_copy
 :mz_r1kl
-SET "MZSRC=bin\%BUILD%\AnetRLRunner_s220.exe"
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_s221.exe"
 goto :mz_copy
 :mz_n10b
 :mz_tbo
@@ -810,6 +810,73 @@ call :wait_disk
 echo === 131. montezuma_revenge 30m seed 5: same as 122 (113 plus UQE on the train actor) ===
 call :find_done 131_mz_uqe_s5
 if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT5% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_131_mz_uqe_s5"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 132. montezuma_revenge 10m seed 1: same as 122 plus the reward -10 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 132_mz_ll10_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-10 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_132_mz_ll10_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 133. montezuma_revenge 10m seed 1: same as 122 plus the reward -20 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 133_mz_ll20_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-20 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_133_mz_ll20_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 134. montezuma_revenge 10m seed 1: same as 122 plus the reward -50 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 134_mz_ll50_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-50 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_134_mz_ll50_s1"
+
+SET "MZT4=E1.game=montezuma_revenge run.seed=4 run.eval.[greedy].eval_episodes=16"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 135. montezuma_revenge 10m seed 2: same as 122 plus the reward -10 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 135_mz_ll10_s2
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-10 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_135_mz_ll10_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 136. montezuma_revenge 10m seed 2: same as 122 plus the reward -20 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 136_mz_ll20_s2
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-20 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_136_mz_ll20_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 137. montezuma_revenge 10m seed 2: same as 122 plus the reward -50 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 137_mz_ll50_s2
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-50 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_137_mz_ll50_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 138. montezuma_revenge 10m seed 3: same as 122 plus the reward -10 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 138_mz_ll10_s3
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-10 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_138_mz_ll10_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 139. montezuma_revenge 10m seed 3: same as 122 plus the reward -20 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 139_mz_ll20_s3
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-20 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_139_mz_ll20_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 140. montezuma_revenge 10m seed 3: same as 122 plus the reward -50 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 140_mz_ll50_s3
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-50 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_140_mz_ll50_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 141. montezuma_revenge 10m seed 4: same as 122 plus the reward -50 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 141_mz_ll50_s4
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT4% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-50 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_141_mz_ll50_s4"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 142. montezuma_revenge 10m seed 5: same as 122 plus the reward -50 on a step where a Life is lost (RFD0221, raw points) ===
+call :find_done 142_mz_ll50_s5
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT5% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% AtariEnv.reward.raw.life_loss=-50 "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=10000000 "app.run_name=run_{t}_142_mz_ll50_s5"
 
 goto :summary
 
