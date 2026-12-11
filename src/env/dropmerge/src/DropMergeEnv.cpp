@@ -1122,7 +1122,7 @@ DropMergeEnv::EpisodeEnd DropMergeEnv::checkEpisodeEnd(bool noop, float& reward)
         statistics_.ep_no_drop_timeout_on_candidate_ = isNoLegalCandidateState();
         if (config_.use_no_drop_timeout_gameover) {
             done = true;
-            reward += config_.no_drop_timeout_gameover_penalty;
+            reward += config_.reward.no_drop_timeout;
         } else {
             truncated = true;
         }
@@ -1181,12 +1181,12 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
 
     // DROP以外なら時間罰を与える
     if (!command.drop) {
-        accumulated_reward += config_.time_penalty;
+        accumulated_reward += config_.reward.no_drop;
     }
 
     //  ゲームオーバー罰
     if (game_over_) {
-        accumulated_reward += config_.game_over_penalty;
+        accumulated_reward += config_.reward.game_over;
     }
 
     const auto end = checkEpisodeEnd(command.noop, accumulated_reward);
@@ -1200,7 +1200,7 @@ std::shared_ptr<const anet::rl::SingleStepResult> DropMergeEnv::Step(int64_t act
 
     // NOOPペナルティ
     if (command.noop) {
-        accumulated_reward += config_.noop_penalty;
+        accumulated_reward += config_.reward.noop;
     }
 
     // 累積報酬更新

@@ -59,6 +59,70 @@ TEST_CASE("Atari factory validates local values without loading ROM resources", 
         Catch::Matchers::ContainsSubstring(key));
 }
 
+constexpr char kLifeLossCountKey[] = "life_loss_count";
+constexpr char kLivesKey[] = "lives";
+constexpr char kBreakoutGame[] = "breakout";
+constexpr char kClipMode[] = "clip";
+constexpr char kRawMode[] = "raw";
+
+TEST_CASE("Atari distinguishes loss inside the skip window from game completion", "[atari][rfd0221]")
+{
+    using anet::rl::env::HasLostLife;
+    CHECK(HasLostLife(4, 3, false));
+    CHECK(HasLostLife(4, 2, false));
+    CHECK(HasLostLife(1, 0, true));
+    CHECK(HasLostLife(1, 0, false));
+    CHECK_FALSE(HasLostLife(3, 0, true));
+    CHECK_FALSE(HasLostLife(2, 0, true));
+    CHECK_FALSE(HasLostLife(3, 4, false));
+    CHECK_FALSE(HasLostLife(3, 3, false));
+    CHECK_FALSE(HasLostLife(0, 0, true));
+}
+
+TEST_CASE("Atari clips signed game points after adding the life reward", "[atari][rfd0221]")
+{
+    anet::rl::env::AtariEnvConfig::RewardConfig reward;
+    reward.clip.life_loss = 0.5f;
+    CHECK(reward.Apply(1, true) == 1.0f);
+    CHECK(reward.Apply(0, true) == 0.5f);
+    reward.clip.life_loss = -0.5f;
+    CHECK(reward.Apply(-1, true) == -1.0f);
+    CHECK(reward.Apply(1, true) == 0.5f);
+    CHECK(reward.Apply(0, true) == -0.5f);
+}
+
+TEST_CASE("Atari validates both reward modes before opening the ROM", "[atari][rfd0221]")
+{
+    anet::test::LogCaptureGuard logs;
+    const anet::rl::env::AtariEnvFactory factory;
+    const std::string prefix = "run.eval.[test].env";
+    const auto check = [&](const std::string& setting, const std::string& value,
+                           const std::string& expected, const std::string& mode) {
+        anet::ConfigData data;
+        data.Set("AtariEnv.game", kBreakoutGame);
+        data.Set("AtariEnv.reward.mode", mode);
+        const auto key = prefix + "." + setting;
+        data.Set(key, value);
+        CAPTURE(key, value, mode);
+        const auto displayed = !value.empty() ? value
+            : setting == "reward.mode" ? "=''" : "value=\"\"";
+        CHECK_THROWS_WITH(factory.ValidateConfig(data, anet::rl::RunMode::Eval, prefix),
+            Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring(displayed)
+            && Catch::Matchers::ContainsSubstring(expected));
+    };
+    for (const auto* mode : {"sign", "Clip", ""}) check("reward.mode", mode, "raw or clip", kRawMode);
+    for (const auto* v : {"1.5", "-1.5"}) check("reward.clip.life_loss", v, "[-1,1]", kRawMode);
+    for (const auto* v : {"nan", "inf", "", "bad"}) {
+        check("reward.clip.life_loss", v, "", kRawMode);
+        check("reward.raw.life_loss", v, "", kClipMode);
+    }
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", kBreakoutGame);
+    data.Set("AtariEnv.reward.raw.life_loss", 10.0);
+    data.Set("AtariEnv.reward.clip.life_loss", 0.5);
+    CHECK_NOTHROW(factory.ValidateConfig(data, anet::rl::RunMode::Train, ""));
+}
+
 TEST_CASE("Atari factory accepts valid configuration without a ROM", "[rfd0117][factory_config]")
 {
     anet::ConfigData data;
@@ -96,6 +160,12 @@ public:
     {
         // FIRE 前に得点を変え、次の ALE フレームで生の報酬として読ませる。
         env.ale_->setRAM(77, 0x42);
+    }
+
+    void SetBreakoutLivesToZero(AtariEnv& env) const
+    {
+        // Breakout は次のフレームで RAM 57 の残機を読み、0 なら終了する。
+        env.ale_->setRAM(57, 0);
     }
 
     void PrepareLifeLossNoopCompletion(AtariEnv& env) const
@@ -314,7 +384,9 @@ TEST_CASE("AtariEnvConfig exposes the v5 default contract", "[atari][config]")
     CHECK(config.noop_max == 0);
     CHECK_FALSE(config.fire_reset);
     CHECK_FALSE(config.episodic_life);
-    CHECK(config.reward_clip);
+    CHECK(config.reward.mode == anet::rl::env::AtariEnvConfig::RewardConfig::Mode::Clip);
+    CHECK(config.reward.raw.life_loss == 0.0f);
+    CHECK(config.reward.clip.life_loss == 0.0f);
     CHECK_FALSE(config.full_action_space);
     CHECK(config.mode == -1);
     CHECK(config.difficulty == -1);
@@ -1589,7 +1661,8 @@ TEST_CASE("AtariEnv logs one verbose line per completed game with the completion
             + " game_frames=" + std::to_string(static_cast<int64_t>(*result->GetScalar("game_frames")))
             + " episode_count=1 last_reward_steps="
             + std::to_string(static_cast<int64_t>(*result->GetScalar(kLastRewardStepsKey)))
-            + " since_reward_steps=" + std::to_string(static_cast<int64_t>(*result->GetScalar(kSinceRewardStepsKey)));
+            + " since_reward_steps=" + std::to_string(static_cast<int64_t>(*result->GetScalar(kSinceRewardStepsKey)))
+            + " life_loss_count=" + std::to_string(static_cast<int64_t>(*result->GetScalar(kLifeLossCountKey)));
     };
 
     truncated->Reset();
@@ -1668,6 +1741,109 @@ TEST_CASE("AtariEnv exposes game_score threshold indicators", "[atari][rom][term
         Catch::Matchers::ContainsSubstring("invalid threshold"));
 }
 
+TEST_CASE("Breakout raw reward changes only on the five lost lives", "[atari][rom][rfd0221]")
+{
+    const auto rom = FindRom(kBreakoutGame);
+    if (!rom) SKIP("breakout.bin is unavailable.");
+
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", kBreakoutGame);
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.reward.mode", kRawMode);
+    data.Set("AtariEnv.reward.raw.life_loss", 0.0);
+    anet::rl::env::AtariEnvFactory factory;
+    const auto base = factory.CreateSingleEnv(data, torch::kCPU, "base", 123);
+    data.Set("AtariEnv.reward.raw.life_loss", -10.0);
+    const auto shaped = factory.CreateSingleEnv(data, torch::kCPU, "shaped", 123);
+    base->Reset();
+    shaped->Reset();
+    auto lives = base->GetScalar(kLivesKey).value();
+    REQUIRE(lives == 5);
+    int differences = 0;
+    for (;;) {
+        const auto expected = base->Step(1);
+        const auto actual = shaped->Step(1);
+        const auto next_lives = expected->GetScalar(kLivesKey).value();
+        REQUIRE(actual->reward - expected->reward == (next_lives < lives ? -10.0f : 0.0f));
+        differences += actual->reward != expected->reward;
+        lives = next_lives;
+        REQUIRE_FALSE(expected->next_state.truncated);
+        if (expected->next_state.done) break;
+    }
+    CHECK(differences == 5);
+}
+
+TEST_CASE("Atari game counts survive soft resets and exclude games without lives", "[atari][rom][rfd0221]")
+{
+    using anet::rl::RunMode;
+    const auto game = GENERATE(std::string(kBreakoutGame), std::string(kAtariTestGame));
+    const bool episodic = GENERATE(false, true);
+    const auto rom = FindRom(game);
+    if (!rom) SKIP("Configured Atari ROM is unavailable.");
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", game);
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.episodic_life", episodic);
+    data.Set("AtariEnv.reward.mode", kRawMode);
+    data.Set("AtariEnv.repeat_action_probability", 0.0);
+    anet::rl::env::AtariEnvFactory factory;
+    const auto base = factory.CreateSingleEnv(data, torch::kCPU, "raw-base", 42);
+    data.Set("AtariEnv.reward.raw.life_loss", -10.0);
+    const auto train = factory.CreateSingleEnv(data, torch::kCPU, "raw-train", 42);
+    const auto eval = factory.CreateSingleEnv(data, torch::kCPU, "raw-eval", 42, RunMode::Eval);
+    data.Set("AtariEnv.reward.mode", kClipMode);
+    const auto clip_base = factory.CreateSingleEnv(data, torch::kCPU, "clip-base", 42);
+    data.Set("AtariEnv.reward.clip.life_loss", -0.5);
+    const auto clip = factory.CreateSingleEnv(data, torch::kCPU, kClipMode, 42);
+    CHECK(clip->GetSpec().reward_range == std::make_pair(-1.0f, 1.0f));
+    CHECK(clip_base->GetSpec().reward_range == clip->GetSpec().reward_range);
+    const std::array envs{base, train, eval, clip_base, clip};
+    for (const auto& env : envs) env->Reset();
+    int count = 0;
+    int clipped_differences = 0;
+    int soft_resets = 0;
+    for (;;) {
+        const auto before = base->GetScalar(kLivesKey).value();
+        const auto raw = base->Step(1);
+        const auto shaped = train->Step(1);
+        const auto evaluated = eval->Step(1);
+        const auto sign = clip_base->Step(1);
+        const auto fractional = clip->Step(1);
+        const bool lost = raw->GetScalar(kLivesKey).value() < before;
+        count += lost;
+        REQUIRE(shaped->reward == raw->reward + (lost ? -10.0f : 0.0f));
+        REQUIRE(evaluated->reward == shaped->reward);
+        const float clipped = raw->reward > 0 ? 1.0f : raw->reward < 0 ? -1.0f : 0.0f;
+        REQUIRE(sign->reward == clipped);
+        REQUIRE(fractional->reward == std::clamp(clipped - (lost ? 0.5f : 0.0f), -1.0f, 1.0f));
+        clipped_differences += sign->reward != fractional->reward;
+        const bool soft = episodic && raw->next_state.done && raw->GetScalar(kLivesKey).value() > 0;
+        for (const auto& step : {raw, shaped, evaluated, sign, fractional}) {
+            REQUIRE(step->next_state.done == raw->next_state.done);
+            REQUIRE_FALSE(step->next_state.truncated);
+            REQUIRE(torch::equal(step->next_state.obs.At(anet::rl::ObsKeys::kGrid),
+                raw->next_state.obs.At(anet::rl::ObsKeys::kGrid)));
+            for (const auto* key : {kGameScoreKey, kGameStepsKey, kLastRewardStepsKey}) {
+                const float v = raw->GetScalar(key).value();
+                const float actual = step->GetScalar(key).value();
+                REQUIRE((actual == v || (std::isnan(actual) && std::isnan(v))));
+            }
+            const auto life_count = step->GetScalar(kLifeLossCountKey);
+            REQUIRE(life_count.has_value());
+            if (soft) REQUIRE(std::isnan(*life_count));
+            else REQUIRE(*life_count == count);
+        }
+        if (!raw->next_state.done) continue;
+        for (const auto& env : envs) env->Reset();
+        if (!soft) break;
+        ++soft_resets;
+    }
+    CHECK(count == (game == kBreakoutGame ? 5 : 0));
+    CHECK(clipped_differences == count);
+    CHECK(soft_resets == (episodic && game == kBreakoutGame ? 4 : 0));
+    for (const auto& env : envs) CHECK(env->Step(1)->GetScalar(kLifeLossCountKey) == 0.0f);
+}
+
 TEST_CASE("AtariEnv clips only the returned reward and keeps raw episode score", "[atari][rom][reward][terminal]")
 {
     const auto rom = FindRom("pong");
@@ -1681,10 +1857,10 @@ TEST_CASE("AtariEnv clips only the returned reward and keeps raw episode score",
     constexpr int64_t kFrameSkip = 100000;
     clipped_config.Set("AtariEnv.frame_skip", kFrameSkip);
     clipped_config.Set("AtariEnv.repeat_action_probability", 0.0);
-    clipped_config.Set("AtariEnv.reward_clip", true);
+    clipped_config.Set("AtariEnv.reward.mode", kClipMode);
     clipped_config.Set("AtariEnv.max_episode_frames", 0);
     auto raw_config = clipped_config;
-    raw_config.Set("AtariEnv.reward_clip", false);
+    raw_config.Set("AtariEnv.reward.mode", kRawMode);
 
     anet::rl::env::AtariEnvFactory factory;
     const auto clipped = factory.CreateSingleEnv(
@@ -1778,7 +1954,7 @@ TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[
     skipped_config.Set("AtariEnv.repeat_action_probability", 0.0);
     skipped_config.Set("AtariEnv.fire_reset", true);
     skipped_config.Set("AtariEnv.episodic_life", true);
-    skipped_config.Set("AtariEnv.reward_clip", false);
+    skipped_config.Set("AtariEnv.reward.mode", kRawMode);
     skipped_config.Set("AtariEnv.max_episode_frames", 0);
     skipped_config.Set("AtariEnv.screen_size", 1);
     skipped_config.Set("AtariEnv.max_pool", false);
@@ -1897,6 +2073,32 @@ TEST_CASE("AtariEnv evaluates episodic life only after the full skip window", "[
     CHECK(numbered == expected_ends);
 }
 
+TEST_CASE("A game restarted during soft reset starts with zero life losses", "[atari][rom][rfd0221][fire_restart]")
+{
+    const auto rom = FindRom(kBreakoutGame);
+    if (!rom) SKIP("breakout.bin is unavailable.");
+    anet::ConfigData data;
+    data.Set("AtariEnv.game", kBreakoutGame);
+    data.Set("AtariEnv.rom_dir", rom->parent_path().string());
+    data.Set("AtariEnv.fire_reset", true);
+    data.Set("AtariEnv.episodic_life", true);
+    data.Set("AtariEnv.repeat_action_probability", 0.0);
+    anet::rl::env::AtariEnv env(anet::rl::env::AtariEnvConfig(data), torch::kCPU, "soft-fire-restart", 2468);
+    env.Reset();
+    for (int i = 0; i < 5000; ++i) {
+        const auto step = env.Step(1);
+        if (!step->next_state.done) continue;
+        REQUIRE(step->GetScalar(kLivesKey) == 4.0f);
+        // 次の FIRE でゲームを終了させ、soft reset の中で実際に再スタートさせる。
+        anet::rl::env::AtariEnvTestAccess{}.SetBreakoutLivesToZero(env);
+        const auto reset = env.Reset();
+        REQUIRE(reset->GetScalar(kLivesKey) == 5.0f);
+        REQUIRE(env.Step(0)->GetScalar(kLifeLossCountKey) == 0.0f);
+        return;
+    }
+    FAIL("Breakout did not reach the first life boundary.");
+}
+
 TEST_CASE("AtariEnv soft reset applies the fire sequence only when fire_reset is enabled", "[atari][rom][life]")
 {
     const auto rom = FindRom("breakout");
@@ -1914,7 +2116,7 @@ TEST_CASE("AtariEnv soft reset applies the fire sequence only when fire_reset is
         config_data.Set("AtariEnv.repeat_action_probability", 0.0);
         config_data.Set("AtariEnv.fire_reset", fire_reset);
         config_data.Set("AtariEnv.episodic_life", true);
-        config_data.Set("AtariEnv.reward_clip", false);
+        config_data.Set("AtariEnv.reward.mode", kRawMode);
         config_data.Set("AtariEnv.max_episode_frames", 0);
         config_data.Set("AtariEnv.screen_size", 1);
         config_data.Set("AtariEnv.max_pool", false);

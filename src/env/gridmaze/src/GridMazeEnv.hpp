@@ -12,6 +12,13 @@
 namespace anet::rl::env {
 
     struct GridMazeEnvConfig : public anet::Config {
+        struct RewardConfig {
+            float goal = 1.0f;
+            float hole = -1.0f;
+            float wall = -0.1f;
+            float step = -0.01f;
+        };
+
         static constexpr char kSeedModeEpisode[] = "episode";
         static constexpr char kSeedModeProcess[] = "process";
 
@@ -28,10 +35,7 @@ namespace anet::rl::env {
         int goal_pos_x = -1;
         int goal_pos_y = -1;
 
-        float reward_goal = 1.0f;
-        float reward_hole = -1.0f;
-        float reward_wall = -0.1f;
-        float reward_step = -0.01f;
+        RewardConfig reward;
 
         int max_steps = 100;
 
@@ -50,10 +54,10 @@ namespace anet::rl::env {
             ANET_READ_CONFIG(config_data, init_pos_y);
             ANET_READ_CONFIG(config_data, goal_pos_x);
             ANET_READ_CONFIG(config_data, goal_pos_y);
-            ANET_READ_CONFIG(config_data, reward_goal);
-            ANET_READ_CONFIG(config_data, reward_hole);
-            ANET_READ_CONFIG(config_data, reward_wall);
-            ANET_READ_CONFIG(config_data, reward_step);
+            ANET_READ_CONFIG(config_data, reward.goal);
+            ANET_READ_CONFIG(config_data, reward.hole);
+            ANET_READ_CONFIG(config_data, reward.wall);
+            ANET_READ_CONFIG(config_data, reward.step);
             ANET_READ_CONFIG(config_data, max_steps);
             ValidateSeedMode();
         }

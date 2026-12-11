@@ -135,7 +135,9 @@ class_id は `AtariEnv`。`AtariEnv : public SingleDiscreteEnvBase, public anet:
 | `noop_max` | int | 0 | Reset 時 1..noop_max 回の NOOP 乱数挿入（0=無効） |
 | `fire_reset` | bool | false | `true` は Reset 直後に FIRE を 1 回実行し、`false` は実行しない。FIRE がないゲームでは効果なし |
 | `episodic_life` | bool | false | `true` はライフ減少も学習上の終端にし、`false` はライフが減ってもゲームを続ける（§4.5） |
-| `reward_clip` | bool | true | `true` は step 報酬を符号に応じて −1・0・1 に変え、`false` は元の報酬を返す |
+| `reward.mode` | string | clip | `clip` は生報酬の符号を使い、`raw` は生報酬を使う |
+| `reward.raw.life_loss` | float | 0 | Life を失った step に足す有限な値（生の点） |
+| `reward.clip.life_loss` | float | 0 | Life を失った step に符号変換のあとで足す値（−1〜1） |
 | `full_action_space` | bool | false | `false` は ROM の最小行動集合、`true` は ALE の全 18 行動を使う |
 | `mode` / `difficulty` | int | -1 | `-1` は ROM の既定。非負の整数は `mode` でゲームのバリエーション、`difficulty` で難易度を選ぶ。有効な番号と意味は ROM ごとに異なり、未対応の番号を指定するとエラーの `available` に候補が出る |
 | `max_episode_frames` | int | 108000 | 自前カウントの truncation 閾（0=無効） |
@@ -198,7 +200,8 @@ Step(action_index):
 
 ### 4.5 報酬と終端
 
-- `reward_clip=true`（既定）のとき Step の reward は `sign(reward_raw)`（学習報酬）。生スコアは env 内部で累積し、実 game over / truncation で `game_score` として確定する（生スコア／学習報酬の区別は `CONTEXT.md`）。キー名が `episode_` ではなく `game_` なのは、`episodic_life=true` のとき RL のエピソード境界（life 単位）と確定境界（ゲーム 1 回）が一致しないため。
+- Life を失った step は、frame skip の終わりで残機が前の step より減ったときとする。game over の step は前の残機が 1 の場合だけ数える。補助 NOOP や reset の FIRE はこの判定に含めない。
+- `reward.mode=raw` は生報酬に、`clip` は生報酬の符号に、Life を失った step だけモード別の設定値を足す。`clip` は結果を −1〜1 に収める。学習・評価とも同じ計算を使う。生スコアは env 内部で累積し、実 game over / truncation で `game_score` として確定する（生スコア／学習報酬の区別は `CONTEXT.md`）。キー名が `episode_` ではなく `game_` なのは、`episodic_life=true` のとき RL のエピソード境界（life 単位）と確定境界（ゲーム 1 回）が一致しないため。
 - `done = ale.game_over(false)`（ALE 側 truncation は無効化済みなので純粋な terminal）。real game overだけが skip 窓の早期終了理由になる。
 - `truncated` = `ale.getEpisodeFrameNumber()` が `max_episode_frames` に到達（done 優先）。自前 frame counter は持たず、Reset中のNOOP/FIREもALE frameへ含める。
 - `episodic_life=true` の場合: skip 窓完走後に lives を1回だけ比較し、**ライフ減少かつ残 lives > 0** なら done=true を返す。`lives > 0` ガードは baselines 由来（SB3 / CleanRL / rlpyt と同一の条件式）。Qbert 系は game over の数フレーム前から lives=0 を報告するため、ガードが無いと実終端の直前に偽の life-loss done が 1 回出る（Gymnasium `AtariPreprocessing` はガード無しだが、あちらは `terminal_on_life_loss=False` 既定で分岐が実質使われない。episodic_life を実際に true で運用する系統は全てガード有り）。life loss後の残り反復と報酬も同じStepに含める。Stepは学習用観測・RGB・auxを確定した後、NOOPを1フレーム進める。この報酬は game_score に加算し、0 でなければ last_reward_steps を更新する。Step が返す学習用の遷移は補助 NOOP より前に確定する。このNOOPで実game overになった場合も同じStep内で完了値を確定する。同じBatch Step内の `Reset()` は実 game over でなければ **soft-reset**（`ale.reset_game()`せず、game_score・ALE episode frameは継続）。**`fire_reset=true` のときは続けて FIRE 系列（§4.5.1）を打つ**（FIRE 系列は 2 フレーム。報酬は game_score へ加算し、0 でなければ last_reward_steps を更新する）。Breakout 系はライフ喪失でボールが消え FIRE を押すまで再投入されないため、これが無いとエージェントが自力で FIRE を選ぶまで無報酬 step が流れる。標準の wrapper 構成が `FireResetEnv` を `EpisodicLifeEnv` の外側に置き life-loss 後の reset でも FIRE を入れるのに合わせた契約。`noop_max` は soft-reset では打たない（`NoopResetEnv` 相当は実 reset のみに効く）。BatchEnvがStep内で終端laneをResetする契約とこの soft-reset で「学習上の episode = life 単位、メトリクス上の単位 = 実ゲーム 1 回」を両立する。`game_score` / `game_steps` / `game_frames` の確定は実 game over / truncation 時のみ。configured `eval1` / `eval2` とEvalPanel用`eval_panel`は`env.episodic_life=false`を明示し、評価セッションのepisode境界を実game over / truncationへ揃える。
@@ -235,6 +238,7 @@ ALE の action set は `Action` enum 順（NOOP=0, FIRE=1, UP=2, RIGHT=3, ...）
 |---|---|---|---|
 | Step結果.GetScalar | `game_score` / `game_steps` / `game_frames` | 通常Stepは途中の値、life-only終端はNaN、実game over/truncationは確定値 | 生報酬の合計、Env の Step の回数、ALE のフレーム番号 |
 | Step結果.GetScalar | `last_reward_steps` / `since_reward_steps` | `game_steps` と同じ成立条件。実ゲームの終端では補助 NOOP の報酬を含む | 最後に生報酬が 0 でなかった時点の step 数と、そこからの step 数 |
+| Step結果.GetScalar | `life_loss_count` | `game_steps` と同じ成立条件 | ゲーム開始から Life を失った step の数。Life だけの終端では NaN を返し、次のエピソードへ回数を持ち越す |
 | Step結果.GetScalar | `game_score.ge.[N]` / `hns57` / `hns49` | game_scoreと同じ成立条件 | 閾値判定・HNS基準表から計算。Nは負値を含むfloat |
 | Step結果.GetScalar | `ram_metric.[n]` | 通常Stepは途中の値、実終端は確定値 | life-only 終端、現在ゲームに番号なし、初回到達前は NaN。全ゲームに番号がなければ未知 |
 | Step結果.GetScalar | `lives` | 毎Step、補助NOOP前 | 返す遷移に対応する残機 |
@@ -245,9 +249,9 @@ Step結果は生成時の値を保持し、Resetや通知後も変わらない�
 
 バッチ集約（`mean.` 等の prefix）と NaN 慣行は wrapper の共通規約に従う。`GetConfigData()` は実効 config を返す（Run の `config/env.*.txt` ダンプ対象）。
 
-`last_reward_steps` は、Step の窓の生報酬の合計が 0 でなければ、その Step を数えたあとの番号に更新する。Life を失ったあとの NOOP と soft reset の FIRE 系列は、その時点までに終えた Step の数を使う。hard reset のあとの NOOP と FIRE 系列は集計から除く。報酬が一度も出なければ `last_reward_steps` は 0 で、`since_reward_steps = game_steps - last_reward_steps` はゲームの長さと等しい。ゲームごとの記録には両方を、グラフと Evaluation Trace には `since_reward_steps` を出す。
+`last_reward_steps` は、Step の窓の生報酬の合計が 0 でなければ、その Step を数えたあとの番号に更新する。Life を失ったあとの NOOP と soft reset の FIRE 系列は、その時点までに終えた Step の数を使う。hard reset のあとの NOOP と FIRE 系列は集計から除く。報酬が一度も出なければ `last_reward_steps` は 0 で、`since_reward_steps = game_steps - last_reward_steps` はゲームの長さと等しい。ゲームごとの記録には両方を、グラフには `since_reward_steps` を出す。Evaluation Trace で `since_reward_steps` や `life_loss_count` を表示する場合は、列を個別に設定する。
 
-**ゲーム完了の verbose ログ。** `Game over.` または `Game truncated by max_episode_frames.` に `game_score=...`、`game_steps=...`、`game_frames=...`、`episode_count=...`、`last_reward_steps=...`、`since_reward_steps=...` が続く。表示する RAM の値があれば末尾に ` ram_metric: room_last=1 ...` を番号順で足す。数える語の 0 と初回到達前の値は省き、到達値は 0 でも出す。prefix は lane 名（`env.[train].[0]:` / `env.[EvalPanel].[0]:` など）。Run のログファイルには常に残り、`app.log_panel.level` は LogPanel の表示だけを絞る。metrics / trace を持たない EvalPanel のゲームも、ここからミリ秒の時刻付きで追える。
+**ゲーム完了の verbose ログ。** `Game over.` または `Game truncated by max_episode_frames.` に `game_score=...`、`game_steps=...`、`game_frames=...`、`episode_count=...`、`last_reward_steps=...`、`since_reward_steps=...`、`life_loss_count=...` が続く。表示する RAM の値があれば末尾に ` ram_metric: room_last=1 ...` を番号順で足す。数える語の 0 と初回到達前の値は省き、到達値は 0 でも出す。prefix は lane 名（`env.[train].[0]:` / `env.[EvalPanel].[0]:` など）。Run のログファイルには常に残り、`app.log_panel.level` は LogPanel の表示だけを絞る。metrics / trace を持たない EvalPanel のゲームも、ここからミリ秒の時刻付きで追える。
 
 **集約の分母に注意。** ゲーム単位のキーはlife-only終端でNaNを返し、episode_endでは実game over/truncationだけが集約に入るため、バッチ集約は NaN を分母から除外する（`src/core/base/src/util.cpp`。全 env が NaN なら結果も NaN）。したがって `mean.game_score` の分母は num_envs ではなく **その step で実際にゲームを終えた env の数**であり、複数 env が同時に終えたときだけ複数ゲームの平均になる。同時完了率は λ = num_envs / 平均ゲーム長 で決まり、Breakout（128 env / 約 1,900 step、λ ≈ 0.07）では実測 97% が単独完了なので、`mean.` の系列は事実上「ゲーム 1 回の素点の列」である。ゲーム長が短い題材ほど平均化が効いてピークが潰れるため、ゲーム横断の比較では `max.` を併置して読む。`lives` だけは常時確定なので分母は num_envs であり、これは本物のバッチ平均になる。
 
@@ -358,7 +362,7 @@ RAM の定義と集計の背景は [RFD0082](../memo/done/0082_atari_ram_progres
 - **既定は生 RGB 画面（カラー）のみ**。中クリックで「元画像のみ → Agent画像（前処理後 obs）のみ → 両方 → 元画像のみ」と循環する。描画面・テキストオーバーレイ・Panel のどこでも1クリックで1段階進み、停止中も即座に再描画する。
 - 単独表示はキャンバス全体を使って中央配置し、両方表示は RGB を左 2/3、前処理後 obs を右 1/3 の領域に並べる。既存の余白と整数倍拡大（ドット絵の視認性優先、GL_NEAREST）を維持する。画像未取得の領域は背景色のままとする。
 - 表示モードは Panel ごとに保持し、データ更新・episode 切り替えでは変えない。Panel 再作成時は既定へ戻る。
-- **オーバーレイ（テキスト行）**: game_score（生・累積中の暫定値）/ lives / ゲーム内 step・frame / 直前 action 名（value_label）/ 直前 reward（clip 後）。補助データに表示する RAM の値があれば、末尾の `RAM:` に番号順で並べる。数える語の 0 と初回到達前の値は省く。
+- **オーバーレイ（テキスト行）**: game_score（生・累積中の暫定値）/ lives / ゲーム内 step・frame / 直前 action 名（value_label）/ 直前の Step が返した報酬。補助データに表示する RAM の値があれば、末尾の `RAM:` に番号順で並べる。数える語の 0 と初回到達前の値は省く。
 
 ### 5.2 データ経路と制約
 
@@ -376,6 +380,8 @@ RAM の定義と集計の背景は [RFD0082](../memo/done/0082_atari_ram_progres
 - テストは module と同時ビルド。通常の ROM 依存ケースは `ATARI_ROM_DIR` 未解決なら Catch2 `SKIP()`。RFD0097 の必須受入 `[rfd0097_atari]` は Asterix ROM の利用を `REQUIRE` で検査し、未解決を合格・skip扱いにしない。前処理 golden テストは常時実行。
 
 ### 6.1 テストと拡張時の確認事項
+
+Life 報酬を変えたときは、[RFD0221 の検証手順](../../src/core/base/testdata/rfd0221/README.md) に従って、7 環境の設定差、学習と評価の回数、Evaluation Trace の列を確認する。
 
 縮小方式の変更時は[RFD0099検証手順](../../src/core/base/testdata/rfd0099/README.md)を参照する。固定24画像は各画像で全画素差1以下・99.9%以上一致を要求し、既定の学習系列のchecksumを保持する。性能受入は84×84・64 envの交互比較で速度比中央値0.98以上、現行同士の対照が1%以内に収まらない場合は判定保留とする。
 

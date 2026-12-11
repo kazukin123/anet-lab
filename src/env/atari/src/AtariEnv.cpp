@@ -38,6 +38,9 @@ constexpr char kGameNamePattern[] = "[a-z0-9]+(?:_[a-z0-9]+)*";
 constexpr char kAdaptiveAverage[] = "adaptive_average";
 constexpr char kPixelArea[] = "pixel_area";
 constexpr char kLastRewardSteps[] = "last_reward_steps";
+constexpr char kRawRewardMode[] = "raw";
+constexpr char kClipRewardMode[] = "clip";
+constexpr char kLifeLossCount[] = "life_loss_count";
 constexpr char kSinceRewardSteps[] = "since_reward_steps";
 
 static ResizeMode ParseResizeMode(const std::string& key, const std::string& value)
@@ -72,11 +75,11 @@ class AtariStepResult final : public anet::rl::SingleStepResult {
 public:
     AtariStepResult(float reward, anet::rl::SingleState state, anet::rl::AuxData aux,
         bool game_ended, float game_score, int64_t game_frames, int64_t game_steps,
-        int64_t last_reward_steps, const torch::Tensor& rgb,
+        int64_t last_reward_steps, int64_t life_loss_count, const torch::Tensor& rgb,
         std::shared_ptr<const AtariScalarContext> context, std::vector<float> ram_values)
         : SingleEnvResult(std::move(aux)), SingleStepResult(reward, std::move(state)),
           game_ended_(game_ended), game_score_(game_score), game_frames_(game_frames),
-          game_steps_(game_steps), last_reward_steps_(last_reward_steps),
+          game_steps_(game_steps), last_reward_steps_(last_reward_steps), life_loss_count_(life_loss_count),
           scalar_context_(std::move(context)), ram_values_(std::move(ram_values))
     {
         // 画面のstorageはその遷移が所有する。次のResetでenvが別の画面へ移っても参照は有効。
@@ -90,6 +93,7 @@ private:
     int64_t game_frames_;
     int64_t game_steps_;
     int64_t last_reward_steps_;
+    int64_t life_loss_count_;
     std::shared_ptr<const AtariScalarContext> scalar_context_;
     std::vector<float> ram_values_;
 };
@@ -601,7 +605,21 @@ AtariEnvConfig::AtariEnvConfig(
     ANET_READ_CONFIG(config_data, noop_max);
     ANET_READ_CONFIG(config_data, fire_reset);
     ANET_READ_CONFIG(config_data, episodic_life);
-    ANET_READ_CONFIG(config_data, reward_clip);
+    // 両モードの設定を読み、モードを切り替えたときに初めて不正値が現れるのを防ぐ。
+    std::string reward_mode = kClipRewardMode;
+    ReadConfig(config_data, "reward.mode", reward_mode);
+    if (reward_mode == kRawRewardMode) {
+        reward.mode = RewardConfig::Mode::Raw;
+    } else if (reward_mode != kClipRewardMode) {
+        ANET_SYSTEM_ERROR(GetFullKey("reward.mode") << "='" << reward_mode << "'. Expected "
+            << kRawRewardMode << " or " << kClipRewardMode << ".");
+    }
+    ANET_READ_CONFIG(config_data, reward.raw.life_loss);
+    ANET_READ_CONFIG(config_data, reward.clip.life_loss);
+    if (reward.clip.life_loss < -1.0f || reward.clip.life_loss > 1.0f) {
+        ANET_SYSTEM_ERROR(GetFullKey("reward.clip.life_loss") << "=" << reward.clip.life_loss
+            << ". Expected a value in [-1,1].");
+    }
     ANET_READ_CONFIG(config_data, full_action_space);
     ANET_READ_CONFIG(config_data, mode);
     ANET_READ_CONFIG(config_data, difficulty);
@@ -743,6 +761,7 @@ float AtariEnv::ActAndObserve(int action, int64_t game_steps)
 void AtariEnv::ResetAleGame()
 {
     ale_->reset_game();
+    life_loss_count_ = 0;
     BeginRamMetrics();
 }
 
@@ -880,7 +899,7 @@ EnvSpec AtariEnv::GetSpec() const
             .is_discrete = true,
             .value_labels = action_labels_,
         },
-        .reward_range = config_.reward_clip
+        .reward_range = config_.reward.mode == AtariEnvConfig::RewardConfig::Mode::Clip
             ? std::pair<float, float>{ -1.0f, 1.0f }
             : std::pair<float, float>{ -std::numeric_limits<float>::max(), std::numeric_limits<float>::max() },
         .aux_spec = std::move(aux_spec),
@@ -1002,7 +1021,8 @@ void AtariEnv::RecordGameCompletion(bool truncated)
         << ' ' << kGameSteps << '=' << game_steps_
         << " game_frames=" << ale_->getEpisodeFrameNumber() << " episode_count=" << episode_count_
         << ' ' << kLastRewardSteps << '=' << last_reward_steps_
-        << ' ' << kSinceRewardSteps << '=' << game_steps_ - last_reward_steps_ << ram_suffix.str();
+        << ' ' << kSinceRewardSteps << '=' << game_steps_ - last_reward_steps_
+        << ' ' << kLifeLossCount << '=' << life_loss_count_ << ram_suffix.str();
 }
 
 void AtariEnv::AddGameReward(float reward)
@@ -1037,6 +1057,18 @@ std::shared_ptr<const SingleResetResult> AtariEnv::Reset()
     CaptureRgbFrame();
     auto state = MakeState(CaptureObservation(), false, false, true);
     return std::make_shared<const AtariResetResult>(std::move(state), MakeAuxData());
+}
+
+bool anet::rl::env::HasLostLife(int previous_lives, int lives, bool game_over)
+{
+    return lives < previous_lives && (!game_over || previous_lives == 1);
+}
+
+float AtariEnvConfig::RewardConfig::Apply(float points, bool lost_life) const
+{
+    if (mode == Mode::Raw) return lost_life ? points + raw.life_loss : points;
+    const float sign = points > 0.0f ? 1.0f : points < 0.0f ? -1.0f : 0.0f;
+    return lost_life ? std::clamp(sign + clip.life_loss, -1.0f, 1.0f) : sign;
 }
 
 std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
@@ -1075,6 +1107,9 @@ std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
     ObserveRamStepEnd();
     const bool real_done = ale_->game_over(false);
     const int new_lives = ale_->lives();
+    // game over の step では直前の残機が 1 のときだけ、減少を Life の喪失として数える。
+    const bool lost_life = HasLostLife(current_lives_, new_lives, real_done);
+    if (lost_life) ++life_loss_count_;
     // lives > 0 ガードは baselines 由来(SB3/CleanRL/rlpyt と同一)。Qbert 系は game over の
     // 数フレーム前に lives=0 を報告するため、ガードが無いと偽の life-loss done が先に出る。
     const bool life_done = config_.episodic_life && !real_done
@@ -1087,9 +1122,7 @@ std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
 
     CaptureRgbFrame();
     auto state = MakeState(std::move(grid), done, truncated, false);
-    const float reward = config_.reward_clip
-        ? (reward_raw > 0.0f ? 1.0f : reward_raw < 0.0f ? -1.0f : 0.0f)
-        : reward_raw;
+    const float reward = config_.reward.Apply(reward_raw, lost_life);
     // 学習用の観測・RGB・auxを確定してから、life-loss後のNOOPを進める。
     auto aux = MakeAuxData();
     if (life_done) {
@@ -1113,7 +1146,7 @@ std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
     }
     return std::make_shared<const AtariStepResult>(reward, std::move(state), std::move(aux),
         game_ended, game_score_, ale_->getEpisodeFrameNumber(), game_steps_, last_reward_steps_,
-        rgb_frame_, scalar_context_, std::move(ram_values));
+        life_loss_count_, rgb_frame_, scalar_context_, std::move(ram_values));
 }
 
 // `game_score.ge.[N]` の N を返す。閾値はゲーム定数ではなく判定基準（Breakout の 1 画面 = 432）
@@ -1149,8 +1182,9 @@ std::optional<float> AtariStepResult::GetScalar(const std::string& key) const
     const bool life_only = (next_state.done || next_state.truncated) && !game_ended_;
     // ゲーム単位の鍵は、途中なら速報値、残機だけの終端ならNaN、ゲーム終了なら確定値。
     if (key == "game_score" || key == "game_frames" || key == AtariEnv::kGameSteps
-        || key == kLastRewardSteps || key == kSinceRewardSteps) {
+        || key == kLastRewardSteps || key == kSinceRewardSteps || key == kLifeLossCount) {
         if (life_only) return nan;
+        if (key == kLifeLossCount) return static_cast<float>(life_loss_count_);
         if (key == AtariEnv::kGameSteps) return static_cast<float>(game_steps_);
         if (key == kLastRewardSteps) return static_cast<float>(last_reward_steps_);
         if (key == kSinceRewardSteps) return static_cast<float>(game_steps_ - last_reward_steps_);

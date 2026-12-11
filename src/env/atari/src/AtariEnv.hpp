@@ -102,6 +102,17 @@ namespace anet::rl::env {
     // ======================================================
 
     struct AtariEnvConfig : public anet::Config {
+        struct RewardConfig {
+            enum class Mode { Raw, Clip };
+            struct EventValues { float life_loss = 0.0f; };
+
+            float Apply(float points, bool lost_life) const;
+
+            Mode mode = Mode::Clip;
+            EventValues raw;
+            EventValues clip;
+        };
+
         explicit AtariEnvConfig(
             const anet::ConfigData& config_data,
             const std::string& config_prefix = "");
@@ -118,7 +129,7 @@ namespace anet::rl::env {
         int noop_max = 0;
         bool fire_reset = false;
         bool episodic_life = false;
-        bool reward_clip = true;
+        RewardConfig reward;
         bool full_action_space = false;
         int mode = -1;
         int difficulty = -1;
@@ -131,6 +142,9 @@ namespace anet::rl::env {
     private:
         void ReadRamMetrics(const anet::ConfigData& config_data);
     };
+
+    // 補助 NOOP より前の残機と game over を判定に使う。
+    bool HasLostLife(int previous_lives, int lives, bool game_over);
 
     struct AtariScalarContext;
     class AtariEnvTestAccess;
@@ -190,6 +204,7 @@ namespace anet::rl::env {
         float game_score_ = 0.0f;
         int64_t game_steps_ = 0;
         int64_t last_reward_steps_ = 0;
+        int64_t life_loss_count_ = 0;
         int64_t episode_count_ = 0; ///< この lane が Step で返した学習エピソードの終了数。
         int current_lives_ = 0;
         bool life_loss_pending_ = false;

@@ -75,7 +75,7 @@ SET "MTAU3=A3.learner.munchausen.entropy_tau=0.03 A3.learner.munchausen.clip_val
 SET "GEV=run.eval.[eval_target_greedy].actor=eval_panel run.eval.[eval_target_greedy].eval_batch_size=1 run.eval.[eval_target_greedy].eval_episodes=1 run.eval_schedule.[eval_target_greedy].interval=200 run.eval_schedule.[eval_target_greedy].use_background=true"
 SET "GMET="M2.[21_eval/11_greedy_reward]=mean.episode_return $runner @session_end $eval.[eval_target_greedy]" "M2.[21_eval/13_greedy_reward_ema]=mean.episode_return $runner @session_end $eval.[eval_target_greedy] $ema ema_alpha:0.02" "M2.[21_eval/15_greedy_ep_steps]=$runner mean.episode_steps @session_end $eval.[eval_target_greedy]" "M2.[53_eval3/00_ep_step_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.ep_step $ema ema_alpha:0.02" "M2.[53_eval3/01_ep_maxrank_max]=$eval.[eval_target_greedy] @session_end $env max.ep_max_rank" "M2.[53_eval3/13_double_suika_created_mean]=$eval.[eval_target_greedy] @session_end $env $exp_step mean.ep_double_suika_created" "M2.[53_eval3/61_ep_maxrank_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.ep_max_rank $ema ema_alpha:0.02" "M2.[53_eval3/73_tr_blk_mean]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_spawn_blocked" "M2.[53_eval3/74_tr_timeout_mean]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_no_drop_timeout" "M2.[53_eval3/84_tr_timeout_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_no_drop_timeout $ema ema_alpha:0.02""
 SET "SGMET="M2.[36_agent_munchausen/07_soft_gap]=munchausen_soft_gap @learn $update_result""
-SET "NDT20=E1.no_drop_timeout_gameover_penalty=-20"
+SET "NDT20=E1.reward.no_drop_timeout=-20"
 SET "NZNET=net.block.[HeadFC1024].noisy.enabled=true net.block.[HeadFC1024].noisy.sigma0=0.5 A3.head.projection.noisy.enabled=true A3.head.projection.noisy.sigma0=0.5"
 SET "NZACT=A3.nn_forward.[act_lane].noisy.mode=sample A3.nn_forward.[act_lane].noisy.hold=call A3.nn_forward.[act_lane].noisy.share=sample A3.actor.[train].nn_forward_key=act_lane"
 SET "NZREP=A3.actor.[train].policy.uqe.epsilon=0 A3.actor.[train].policy.uqe.epsilon.start=0 A3.actor.[train].policy.spatial.uqe.epsilon.first=0"
@@ -565,19 +565,19 @@ SET "RUN_EXIT_CODE=0"
 call :wait_disk
 echo === 81. montezuma_revenge 30m seed 1: same as 80 (the game score not clipped) but the Q values compressed by the transformed Bellman operator (learner.use_tbo) ===
 call :find_done mz_noclip_tbo_s1
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward_clip=false %TBO% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_tbo_s1"
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward.mode=raw %TBO% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_tbo_s1"
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
 echo === 82. montezuma_revenge 30m seed 1: same as 81 but the intrinsic weight beta 1000, so that the two heads keep the ratio of 44 in real values ===
 call :find_done mz_noclip_tbo_b1k_s1
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward_clip=false %TBO% DefaultDQNAgent.intrinsic.beta=1000 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_tbo_b1k_s1"
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward.mode=raw %TBO% DefaultDQNAgent.intrinsic.beta=1000 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_tbo_b1k_s1"
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
 echo === 83. montezuma_revenge 30m seed 1: same as 80 but the game score scaled by 1/1000 (reward_scaler.constant_scale 0.001, no TBO) ===
 call :find_done mz_noclip_r1k_s1
-if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_r1k_s1"
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_r1k_s1"
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
@@ -621,7 +621,7 @@ SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mo
 SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
 SET "SILLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
 SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
-SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "R1K=AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001"
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
 echo === 101. montezuma_revenge 20m more from the 30m weights of 93 (seed 1, the game score not clipped, scaled by 1/1000, the top episode memory with the lower bound loss); the replay and the memory start empty ===
@@ -687,7 +687,7 @@ SET "TDS=DefaultDQNAgent.learner.top_episode.td.mode=sail"
 SET "LBON=DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true"
 SET "MGON=DefaultDQNAgent.learner.top_episode.margin.enabled=true"
 SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
-SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "R1K=AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001"
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
 echo === 102. montezuma_revenge 30m seed 1: same as 90 but the top episode rows get the SAIL term in the TD target instead of the lower bound loss ===
@@ -751,7 +751,7 @@ goto :summary
 call :use_ws AtariRnd-02 Atari.txt
 SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
 SET "VDMETSA=%VDMET%>metrics.scalar.@sail"
-SET "R1K=AtariEnv.reward_clip=false DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "R1K=AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001"
 SET "ELIFE=E1.episodic_life=true"
 SET "SAILALL=DefaultDQNAgent.learner.sail.enabled=true DefaultDQNAgent.learner.sail.truncation_mode=terminal"
 SET "MEMLBTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"

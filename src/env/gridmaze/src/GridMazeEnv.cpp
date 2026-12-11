@@ -90,10 +90,10 @@ public:
 class GridMazeStepResult : public anet::rl::SingleStepResult {
 public:
     GridMazeStepResult(float reward, anet::rl::SingleState state, anet::rl::AuxData aux,
-        float reward_sum, int wall_collisions, float reward_goal, float reward_hole)
+        float reward_sum, int wall_collisions, float goal_reward, float hole_reward)
         : anet::rl::SingleEnvResult(std::move(aux)), anet::rl::SingleStepResult(reward, std::move(state)),
           reward_sum_(reward_sum), wall_collisions_(wall_collisions),
-          success_(reward == reward_goal), hole_(reward == reward_hole) {}
+          success_(reward == goal_reward), hole_(reward == hole_reward) {}
 public:
     std::optional<float> GetScalar(const std::string& key) const override
     {
@@ -184,8 +184,8 @@ anet::rl::EnvSpec GridMazeEnv::GetSpec() const
     };
 
     // --- EnvSpec ---
-    float min_r = std::min({ config_.reward_hole, config_.reward_wall, config_.reward_step });
-    float max_r = config_.reward_goal;
+    float min_r = std::min({ config_.reward.hole, config_.reward.wall, config_.reward.step });
+    float max_r = config_.reward.goal;
     anet::rl::EnvSpec env_spec {
         .state_spec = state_spec,
         .action_spec = action_spec,
@@ -374,7 +374,7 @@ std::shared_ptr<const anet::rl::SingleStepResult> GridMazeEnv::Step(int64_t acti
     episode_start_ = false;
     step_count_++;
 
-    float reward = config_.reward_step;
+    float reward = config_.reward.step;
 
     int next_x = pos_x_;
     int next_y = pos_y_;
@@ -385,16 +385,16 @@ std::shared_ptr<const anet::rl::SingleStepResult> GridMazeEnv::Step(int64_t acti
 
     if (next_x < 0 || next_x >= config_.width || next_y < 0 || next_y >= config_.height ||
         map_[next_y][next_x] == Cell::Wall) {
-        reward = config_.reward_wall;
+        reward = config_.reward.wall;
         wall_collisions_++;
     } else {
         pos_x_ = next_x;
         pos_y_ = next_y;
         if (map_[pos_y_][pos_x_] == Cell::Hole) {
-            reward = config_.reward_hole;
+            reward = config_.reward.hole;
             done_ = true;
         } else if (map_[pos_y_][pos_x_] == Cell::Goal) {
-            reward = config_.reward_goal;
+            reward = config_.reward.goal;
             done_ = true;
         }
     }
@@ -415,7 +415,7 @@ std::shared_ptr<const anet::rl::SingleStepResult> GridMazeEnv::Step(int64_t acti
     };
 
     return std::make_shared<GridMazeStepResult>(reward, std::move(next_state), MakeAuxData(),
-        ep_reward_sum_, wall_collisions_, config_.reward_goal, config_.reward_hole);
+        ep_reward_sum_, wall_collisions_, config_.reward.goal, config_.reward.hole);
 }
 
 std::optional<float> GridMazeEnv::GetScalar(const std::string& key, int64_t index) const

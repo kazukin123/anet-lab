@@ -24,6 +24,27 @@
 #include <windows.h>
 #endif
 
+TEST_CASE("DropMerge reads every event reward as a finite number", "[rfd0221]")
+{
+    const std::string event = GENERATE("no_drop", "noop", "game_over", "no_drop_timeout");
+    constexpr const char* kNan = "nan";
+    constexpr const char* kInfinity = "inf";
+    const std::string value = GENERATE_COPY(kNan, kInfinity, "-1", "0", "1");
+    const auto key = "DropMergeEnv.reward." + event;
+    anet::ConfigData data;
+    data.Set(key, value);
+    const anet::rl::env::drop_merge::DropMergeEnvFactory factory;
+    CAPTURE(key, value);
+    if (value == kNan || value == kInfinity) {
+        anet::test::LogCaptureGuard logs;
+        CHECK_THROWS_WITH(factory.ValidateConfig(data, anet::rl::RunMode::Train, ""),
+            Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring(value));
+    } else {
+        CHECK_NOTHROW(factory.ValidateConfig(data, anet::rl::RunMode::Train, ""));
+        CHECK(data.GetUnreadKeys().empty());
+    }
+}
+
 TEST_CASE("DropMerge initialization keeps its first Env factory and View creator", "[init][idempotent]")
 {
     constexpr char kClassId[] = "DropMergeEnv";
@@ -144,10 +165,10 @@ std::pair<std::shared_ptr<const anet::rl::SingleStepResult>, bool> RequireNoopRe
     config.seed_mode = "fixed";
     config.drop_divisions = 3;
     config.max_step = static_cast<int>(actions.size());
-    config.noop_penalty = 0.0f;
+    config.reward.noop = 0.0f;
     auto control = std::make_shared<anet::rl::env::drop_merge::DropMergeEnv>(
         config, torch::Device(torch::kCPU), "env.[noop-control].[0]", kSeed);
-    config.noop_penalty = penalty;
+    config.reward.noop = penalty;
     auto treatment = std::make_shared<anet::rl::env::drop_merge::DropMergeEnv>(
         config, torch::Device(torch::kCPU), "env.[noop-treatment].[0]", kSeed);
     CHECK(torch::equal(VectorObs(control->Reset()->state), VectorObs(treatment->Reset()->state)));
@@ -190,7 +211,7 @@ std::pair<std::shared_ptr<const anet::rl::SingleStepResult>, bool> RequireNoopRe
 
 } // namespace
 
-TEST_CASE("DropMergeEnv does not penalize Direct column zero as NOOP", "[dropmerge][noop_penalty]")
+TEST_CASE("DropMergeEnv does not penalize Direct column zero as NOOP", "[dropmerge][reward_noop]")
 {
     ScopedNoopMetricsLogger metrics_logger;
     anet::rl::env::drop_merge::DropMergeEnvConfig config;
@@ -200,7 +221,7 @@ TEST_CASE("DropMergeEnv does not penalize Direct column zero as NOOP", "[dropmer
     RequireNoopRewardSequence(config, { 0 }, { false });
 }
 
-TEST_CASE("DropMergeEnv applies NOOP penalties according to every action mode", "[dropmerge][noop_penalty]")
+TEST_CASE("DropMergeEnv applies NOOP penalties according to every action mode", "[dropmerge][reward_noop]")
 {
     ScopedNoopMetricsLogger metrics_logger;
     struct ActionCase {
@@ -224,7 +245,7 @@ TEST_CASE("DropMergeEnv applies NOOP penalties according to every action mode", 
     }
 }
 
-TEST_CASE("DropMergeEnv preserves selected-command NOOP rewards across execution boundaries", "[dropmerge][noop_penalty]")
+TEST_CASE("DropMergeEnv preserves selected-command NOOP rewards across execution boundaries", "[dropmerge][reward_noop]")
 {
     ScopedNoopMetricsLogger metrics_logger;
     SECTION("NOOP override keeps the meaning of the selected command")
@@ -1125,10 +1146,10 @@ TEST_CASE("DropMergeEnv adjudicates persistent blocked frames without a penalty"
     config.damping = 0.0f;
     config.settle_velocity_threshold = 0.0f;
     config.settle_angular_threshold = 0.0f;
-    config.time_penalty = 0.0f;
-    config.noop_penalty = 0.0f;
-    config.game_over_penalty = -10.0f;
-    config.no_drop_timeout_gameover_penalty = -10.0f;
+    config.reward.no_drop = 0.0f;
+    config.reward.noop = 0.0f;
+    config.reward.game_over = -10.0f;
+    config.reward.no_drop_timeout = -10.0f;
     auto env = std::make_shared<anet::rl::env::drop_merge::DropMergeEnv>(
         config, torch::Device(torch::kCPU), "env.[dropmerge-adjudicated].[0]", 123);
     env->Reset();

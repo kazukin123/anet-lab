@@ -398,7 +398,7 @@ Atariゲームのモード×難易度の組合せ（`setMode`/`setDifficulty`、
 _Avoid_: game variant, ステージ
 
 **生スコア**:
-reward clip適用前の環境スコア。AtariEnvでは`game_score`（Step結果のGetScalar、通常は速報値・実game over/truncationで確定）が持ち、事例比較に使うのは常にこちら。`Step()`が返すreward（`reward_clip=true`ならsign化済みの学習報酬）とは別物。集計単位はRLのエピソードではなくゲーム1回であり、`episodic_life=true`では両者が一致しない。
+reward clip適用前の環境スコア。AtariEnvでは`game_score`（Step結果のGetScalar、通常は速報値・実game over/truncationで確定）が持ち、事例比較に使うのは常にこちら。`Step()`が返すreward（`reward.mode` による変換と、Life を失った step の設定値を含む学習報酬）とは別物。集計単位はRLのエピソードではなくゲーム1回であり、`episodic_life=true`では両者が一致しない。
 _Avoid_: reward（学習報酬と曖昧）, episode reward（どちらを指すか不明）, episode_score（旧キー名。エピソード単位と誤読させる）
 
 **人間正規化スコア**（HNS）:

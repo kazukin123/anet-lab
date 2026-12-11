@@ -258,7 +258,7 @@ LunarLanderViewは機体のまわりの矢印を3段で出す。中クリック�
 
 ### 7.6 DropMergeのNOOPへの罰
 
-`noop_penalty`は、選択された命令がその行動モードでNOOPとなる場合だけ、EnvのStepあたり1回加算する。`direct`にはNOOPがなく列0もDROPである。`direct_noop`・`move`・`move_fast`の行動0はNOOPとなる。`noop_override`でNOOPを移動へ変換しても罰を加算し、落下中などにDROPが実行されなくてもNOOPとは扱わない。Step報酬と現在のエピソード累積報酬に同じ罰を反映し、生スコアと物理遷移は変えない。
+`reward.noop`は、選択された命令がその行動モードでNOOPとなる場合だけ、EnvのStepあたり1回加算する。`direct`にはNOOPがなく列0もDROPである。`direct_noop`・`move`・`move_fast`の行動0はNOOPとなる。`noop_override`でNOOPを移動へ変換しても罰を加算し、落下中などにDROPが実行されなくてもNOOPとは扱わない。Step報酬と現在のエピソード累積報酬に同じ罰を反映し、生スコアと物理遷移は変えない。
 
 ## 8. テストと拡張時の確認事項
 
@@ -266,7 +266,7 @@ DropMerge の行動方式ごとの盤面・報酬・統計は [RFD0211 の検証
 
 公開の拡張点は[フレームワーク全体概要の拡張点の表](010_framework_overview.jp.md#43-拡張点)を参照。
 
-DropMergeの`[noop_penalty]`テストは、同seed・同行動列の2個体で罰だけを変え、4行動モード、NOOP変換、未実行DROP、終了stepと累積報酬、複数物理stepを比較する。関連する[RFD0115検証資材](../../src/core/base/testdata/rfd0115/README.md)に実行条件をまとめる。
+DropMergeの`[reward_noop]`テストは、同seed・同行動列の2個体で罰だけを変え、4行動モード、NOOP変換、未実行DROP、終了stepと累積報酬、複数物理stepを比較する。関連する[RFD0115検証資材](../../src/core/base/testdata/rfd0115/README.md)に実行条件をまとめる。
 
 Envを追加・変更する場合は次を確認する。
 

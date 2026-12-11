@@ -563,7 +563,7 @@ Trace中は、表やEnvのView・QValuePanelなどで↑↓を押して表の順
 |---|---|---|
 | 100〜199 | 空き（stepより左に出したい列） | — |
 | 200〜299 | 行動と結果 | 200 step、210 ep_step、220 action、230 reward、235 rnd_bonus（run.@rnd）、240 decision、250 skip、260 forced |
-| 300〜349 | Env固有の主な値 | Atariは300 `game_score`、310 `lives`、320 `since_reward_steps`。`run.@montezuma_columns` を連鎖の末尾に足すと、330 `room` と340 `x` を表示できる |
+| 300〜349 | Env固有の主な値 | Atariは300 `game_score`、310 `lives`。`life_loss_count` と `since_reward_steps` は必要に応じて `$env_step` で列を追加できる。`run.@montezuma_columns` を連鎖の末尾に足すと、330 `room` と340 `x` を表示できる |
 | 350〜399 | 終わり方 | 350 done、360 trunc |
 | 400〜499 | 価値 | 400 Q_sa、410 V_s、420〜429 スキップ価値q1〜q10 |
 | 500〜599 | 優先度 | 500 prio、510 prio_pct |

@@ -52,6 +52,13 @@ namespace anet::rl::env::drop_merge {
 
     /// DropMerge 環境の設定
     struct DropMergeEnvConfig : public anet::Config {
+        struct RewardConfig {
+            float no_drop = -0.0001f;  ///< DROP を実行しなかった step の報酬
+            float noop = -0.001f;  ///< 選択した命令が NOOP のときの報酬
+            float game_over = -5.0f;  ///< game over の報酬
+            float no_drop_timeout = 0.0f;  ///< NoDropTimeout で終わった step の報酬
+        };
+
 
         // --- Seed制御 ---
         std::string seed_mode = "normal";   ///< "normal", "fixed", "global_fixed"
@@ -98,10 +105,7 @@ namespace anet::rl::env::drop_merge {
         int settle_max_steps = 500;             ///< 安定待ちの最大物理ステップ数 (無限ループ防止用)
 
         // --- 報酬調整用パラメータ ---
-        float time_penalty = -0.0001f;     ///< 毎ステップ引かれる罰報酬
-        float noop_penalty = -0.001f;      ///< NOOPアクションを選ぶ事による罰報酬
-        float game_over_penalty = -5.0f;   ///< ゲームオーバー時の罰報酬
-        float no_drop_timeout_gameover_penalty = 0.0f; ///< no_drop_timeoutを終端扱いした時の罰報酬
+        RewardConfig reward;
 
         // 箱物性
         float box_restitution = 0.0f;       /// 箱の反発係数。-1で果物と同じ
@@ -154,10 +158,10 @@ namespace anet::rl::env::drop_merge {
             ANET_READ_CONFIG(config_data, settle_velocity_threshold);
             ANET_READ_CONFIG(config_data, settle_angular_threshold);
             ANET_READ_CONFIG(config_data, settle_max_steps);
-            ANET_READ_CONFIG(config_data, time_penalty);
-            ANET_READ_CONFIG(config_data, noop_penalty);
-            ANET_READ_CONFIG(config_data, game_over_penalty);
-            ANET_READ_CONFIG(config_data, no_drop_timeout_gameover_penalty);
+            ANET_READ_CONFIG(config_data, reward.no_drop);
+            ANET_READ_CONFIG(config_data, reward.noop);
+            ANET_READ_CONFIG(config_data, reward.game_over);
+            ANET_READ_CONFIG(config_data, reward.no_drop_timeout);
             ANET_READ_CONFIG(config_data, restitution);
             ANET_READ_CONFIG(config_data, friction);
             ANET_READ_CONFIG(config_data, damping);

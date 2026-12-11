@@ -296,10 +296,10 @@ GridMazeEnv.init_pos_y ?= 0
 GridMazeEnv.goal_pos_x ?= 4
 GridMazeEnv.goal_pos_y ?= 4
 
-GridMazeEnv.reward_goal ?= 1.0
-GridMazeEnv.reward_hole ?= -1.0
-GridMazeEnv.reward_wall ?= -0.1
-GridMazeEnv.reward_step ?= -0.01
+GridMazeEnv.reward.goal ?= 1.0
+GridMazeEnv.reward.hole ?= -1.0
+GridMazeEnv.reward.wall ?= -0.1
+GridMazeEnv.reward.step ?= -0.01
 
 GridMazeEnv.max_steps ?= 100
 

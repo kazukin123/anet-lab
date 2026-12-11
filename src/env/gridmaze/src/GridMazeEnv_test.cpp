@@ -22,6 +22,27 @@
 #include "anet/trainer.hpp"
 #include "anet/test/util.hpp"
 
+TEST_CASE("GridMaze reads every event reward as a finite number", "[rfd0221]")
+{
+    const std::string event = GENERATE("goal", "hole", "wall", "step");
+    constexpr const char* kNan = "nan";
+    constexpr const char* kInfinity = "inf";
+    const std::string value = GENERATE_COPY(kNan, kInfinity, "-1", "0", "1");
+    const auto key = "GridMazeEnv.reward." + event;
+    anet::ConfigData data;
+    data.Set(key, value);
+    const anet::rl::env::GridMazeEnvFactory factory;
+    CAPTURE(key, value);
+    if (value == kNan || value == kInfinity) {
+        anet::test::LogCaptureGuard logs;
+        CHECK_THROWS_WITH(factory.ValidateConfig(data, anet::rl::RunMode::Train, ""),
+            Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring(value));
+    } else {
+        CHECK_NOTHROW(factory.ValidateConfig(data, anet::rl::RunMode::Train, ""));
+        CHECK(data.GetUnreadKeys().empty());
+    }
+}
+
 TEST_CASE("GridMaze Step statistics survive automatic reset and later transitions", "[gridmaze][rfd0097_gridmaze][forwarder]")
 {
     const int outcome = GENERATE(0, 1, 2);

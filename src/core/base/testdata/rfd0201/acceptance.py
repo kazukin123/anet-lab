@@ -88,7 +88,7 @@ def run(case, workspace, batch, label, game, baseline_exe, check_only):
         args += ["run.$=run.@v5_iqn_impala_x2", f"E1.game={game}", "AtariEnv.episodic_life=true",
                  "AtariEnv.fire_reset=true"]
     else:
-        args += ["DropMergeEnv.max_step=32", "DropMergeEnv.time_penalty=0", "DropMergeEnv.noop_penalty=0"]
+        args += ["DropMergeEnv.max_step=32", "DropMergeEnv.reward.no_drop=0", "DropMergeEnv.reward.noop=0"]
     if upper:
         args += ["DefaultDQNAgent.learner.top_episode.enabled=true",
                  "DefaultDQNAgent.learner.top_episode.td.mode=none",
