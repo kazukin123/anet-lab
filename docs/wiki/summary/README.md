@@ -8,7 +8,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## 実験記録
 
-52 本。
+53 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -46,7 +46,8 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [DropMerge への Atari 知見のフィードバック実験（FB シリーズ）の探索履歴](experiments/default-dqn/dropmerge/2026-10-01_atari-feedback_summary.md) | [default-dqn/dropmerge/2026-10-01_atari-feedback](../../experiments/default-dqn/dropmerge/2026-10-01_atari-feedback.md) | 2026-11-28 |
 | [DropMerge 勾配ノイズと batch / replay ratio の機序の探索履歴](experiments/default-dqn/dropmerge/2026-10-15_gradient-noise-batch_summary.md) | [default-dqn/dropmerge/2026-10-15_gradient-noise-batch](../../experiments/default-dqn/dropmerge/2026-10-15_gradient-noise-batch.md) | 2026-11-28 |
 | [DropMerge の TempoRL（scratch 第 1 弾）と、対照の新旧の差の探索履歴](experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap_summary.md) | [default-dqn/dropmerge/2026-11-01_temporl-and-control-gap](../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md) | 2026-11-28 |
-| [DefaultDQNAgent / DropMerge 実験記録](experiments/default-dqn/dropmerge/README_summary.md) | [default-dqn/dropmerge/README](../../experiments/default-dqn/dropmerge/README.md) | 2026-11-30 |
+| [DropMerge の上位エピソード記憶と全行の SAIL 項の探索履歴](experiments/default-dqn/dropmerge/2026-12-08_top-episode-memory-and-all-row-sail_summary.md) | [default-dqn/dropmerge/2026-12-08_top-episode-memory-and-all-row-sail](../../experiments/default-dqn/dropmerge/2026-12-08_top-episode-memory-and-all-row-sail.md) | 2026-12-11 |
+| [DefaultDQNAgent / DropMerge 実験記録](experiments/default-dqn/dropmerge/README_summary.md) | [default-dqn/dropmerge/README](../../experiments/default-dqn/dropmerge/README.md) | 2026-12-11 |
 | [TempoRL のスキップ長の方策（UQE 対 ε-greedy）、GridMaze 6×10 探索履歴](experiments/default-dqn/gridmaze/2026-10-28_temporl-skip-policy-6x10_summary.md) | [default-dqn/gridmaze/2026-10-28_temporl-skip-policy-6x10](../../experiments/default-dqn/gridmaze/2026-10-28_temporl-skip-policy-6x10.md) | 2026-11-28 |
 | [GridMazeのRND性能測定](experiments/default-dqn/gridmaze/2026-11-07_rnd_performance_summary.md) | [default-dqn/gridmaze/2026-11-07_rnd_performance](../../experiments/default-dqn/gridmaze/2026-11-07_rnd_performance.md) | 2026-11-28 |
 | [DefaultDQNAgent / GridMaze 実験記録](experiments/default-dqn/gridmaze/README_summary.md) | [default-dqn/gridmaze/README](../../experiments/default-dqn/gridmaze/README.md) | 2026-11-30 |

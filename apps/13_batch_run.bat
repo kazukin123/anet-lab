@@ -132,10 +132,11 @@ SET "RNDRL=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsi
 SET "TGRW=DefaultDQNAgent.intrinsic.beta=0.00005 DefaultDQNAgent.intrinsic.rnd.statistics.mode=variance_feedback DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=false"
 SET "TGLN=DefaultDQNAgent.intrinsic.observation=state DefaultDQNAgent.intrinsic.learn.intake.ratio=1 DefaultDQNAgent.intrinsic.learn.intake.batch_size=1 DefaultDQNAgent.intrinsic.rnd.adam_eps=1e-5"
 
-SET "QUEUE=ll_sail"
+SET "QUEUE=dm_sail"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="mz_r1kl" goto :mz_r1kl_stages
 if /I "%QUEUE%"=="ll_sail" goto :ll_sail_stages
+if /I "%QUEUE%"=="dm_sail" goto :dm_sail_stages
 
 call :use_ws AtariSub-01 Atari.txt
 
@@ -715,6 +716,75 @@ if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET
 echo === L96. lunarlander 2m seed 3, group WF-e64: WF with 64 memory episodes ===
 call :find_done L96_ll_wf_e64_s3
 if not defined DONE_DIR call :run_exe "%LSX%" "%LLAPP%" run.seed=3 %LL2M% "%LMET%" %LLBTD% %LALL% %LTE64% "app.run_name=run_{t}_L96_ll_wf_e64_s3"
+if "%FAILED_RUNS%"=="0" goto :all_succeeded
+echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
+goto :beep_forever
+
+:dm_sail_stages
+REM 2026-12-07: DropMerge x top episode memory / SAIL (RFD0201, RFD0216, RFD0217) on the sub machine.
+REM The 47e recipe of 12 bat (IQN32 stratified, Munchausen tau 0.03, NoisyNet, UQE epsilon 1e-4, NoDropTimeout -20,
+REM seed 1, 50M) plus one arm each, in the order of promise. Each stage is followed by its eval-only run (5000 x 5).
+REM Controls are the existing 47e, 47d and nzrep of DropMerge-03 on the main machine; none is rerun here.
+REM Munchausen is on, so the SAIL term on every row uses clip_min 0 (clip_min -1 collapsed with Munchausen in LunarLander).
+call :use_ws DropMergeSub-01 DropMerge.txt
+SET "DMBASE=run.$=run.@iqn32_stratified"
+SET "DMBATCH=app.$=app.batchrun>P1"
+SET "DMB50M=app.batchrun.exp_exit_step=50000000"
+SET "DMMUNCH=A3.learner.munchausen.enabled=true A3.learner.use_double_dqn=false"
+SET "DMMET=metrics.scalar.$=metrics.scalar.@baseline>metrics.scalar.@iqn_search_p0>metrics.scalar.@munchausen>M1>M2>metrics.scalar.@noisy>metrics.scalar.@gradnoise>metrics.scalar.@attention>metrics.scalar.@top_episode>metrics.scalar.@sail"
+SET "DMMTAU3=A3.learner.munchausen.entropy_tau=0.03 A3.learner.munchausen.clip_value_min=-1"
+SET "DMGEV=run.eval.[eval_target_greedy].actor=eval_panel run.eval.[eval_target_greedy].eval_batch_size=1 run.eval.[eval_target_greedy].eval_episodes=1 run.eval_schedule.[eval_target_greedy].interval=200 run.eval_schedule.[eval_target_greedy].use_background=true"
+SET "DMGMET="M2.[21_eval/11_greedy_reward]=mean.episode_return $runner @session_end $eval.[eval_target_greedy]" "M2.[21_eval/13_greedy_reward_ema]=mean.episode_return $runner @session_end $eval.[eval_target_greedy] $ema ema_alpha:0.02" "M2.[21_eval/15_greedy_ep_steps]=$runner mean.episode_steps @session_end $eval.[eval_target_greedy]" "M2.[53_eval3/00_ep_step_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.ep_step $ema ema_alpha:0.02" "M2.[53_eval3/01_ep_maxrank_max]=$eval.[eval_target_greedy] @session_end $env max.ep_max_rank" "M2.[53_eval3/13_double_suika_created_mean]=$eval.[eval_target_greedy] @session_end $env $exp_step mean.ep_double_suika_created" "M2.[53_eval3/61_ep_maxrank_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.ep_max_rank $ema ema_alpha:0.02" "M2.[53_eval3/73_tr_blk_mean]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_spawn_blocked" "M2.[53_eval3/74_tr_timeout_mean]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_no_drop_timeout" "M2.[53_eval3/84_tr_timeout_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_no_drop_timeout $ema ema_alpha:0.02""
+SET "DMSGMET="M2.[36_agent_munchausen/07_soft_gap]=munchausen_soft_gap @learn $update_result""
+SET "DMNDT20=E1.reward.no_drop_timeout=-20"
+SET "DMNZNET=net.block.[HeadFC1024].noisy.enabled=true net.block.[HeadFC1024].noisy.sigma0=0.5 A3.head.projection.noisy.enabled=true A3.head.projection.noisy.sigma0=0.5"
+SET "DMNZACT=A3.nn_forward.[act_lane].noisy.mode=sample A3.nn_forward.[act_lane].noisy.hold=call A3.nn_forward.[act_lane].noisy.share=sample A3.actor.[train].nn_forward_key=act_lane"
+SET "DMNZREP=A3.actor.[train].policy.uqe.epsilon=0 A3.actor.[train].policy.uqe.epsilon.start=0 A3.actor.[train].policy.spatial.uqe.epsilon.first=0"
+SET "DMEPS4=A3.actor.[train].policy.spatial.uqe.epsilon.first=0.0001 A3.actor.[train].policy.spatial.uqe.epsilon.last=0.0001"
+SET "DMEV8=run.eval.[eval_target].eval_batch_size=8 run.eval.[eval_target].eval_episodes=8 run.eval.[eval_target_greedy].eval_batch_size=8 run.eval.[eval_target_greedy].eval_episodes=8"
+SET "DMGSEL=DefaultDQNAgent.actor.[greedy].$=DefaultDQNAgent.actor.[eval_target]>DefaultDQNAgent.actor.@greedy"
+SET "DMGACT=DefaultDQNAgent.actor.[greedy_single].$=DefaultDQNAgent.actor.[greedy] DefaultDQNAgent.actor.[greedy_single].skip.max_length_mode=single run.eval.[greedy].actor=greedy run.eval.[greedy_single].actor=greedy_single run.eval_schedule.[greedy].use_background=true run.eval_schedule.[greedy_single].use_background=true"
+SET "DMGSES=run.eval.[greedy].eval_batch_size=32 run.eval.[greedy].eval_episodes=128 run.eval.[greedy_single].eval_batch_size=32 run.eval.[greedy_single].eval_episodes=128 run.eval_schedule.[greedy].interval=19531 run.eval_schedule.[greedy_single].interval=19531"
+SET "DMGMETG="M2.[53_evalg/00_ep_step_mean]=$eval.[greedy] @session_end $env mean.ep_step" "M2.[53_evalg/01_ep_maxrank_max]=$eval.[greedy] @session_end $env max.ep_max_rank" "M2.[53_evalg/02_ep_maxrank_mean]=$eval.[greedy] @session_end $env mean.ep_max_rank" "M2.[53_evalg/10_reward_mean]=mean.episode_return $runner @session_end $eval.[greedy]" "M2.[53_evalg/16_reward_max]=max.episode_return $runner @session_end $eval.[greedy]" "M2.[53_evalg/13_double_suika_created_mean]=$eval.[greedy] @session_end $env $exp_step mean.ep_double_suika_created" "M2.[53_evalg/73_tr_blk_mean]=$eval.[greedy] @session_end $env mean.term_reason_spawn_blocked" "M2.[53_evalg/74_tr_timeout_mean]=$eval.[greedy] @session_end $env mean.term_reason_no_drop_timeout" "M2.[53_evalg/75_tr_nolg_mean]=$eval.[greedy] @session_end $env mean.term_reason_no_legal_drop" "M2.[53_evalg/81_same_drop_col_ratio_mean]=$eval.[greedy] @session_end $env mean.ep_same_drop_col_ratio""
+SET "DMGMETS="M2.[54_evalgs/00_ep_step_mean]=$eval.[greedy_single] @session_end $env mean.ep_step" "M2.[54_evalgs/01_ep_maxrank_max]=$eval.[greedy_single] @session_end $env max.ep_max_rank" "M2.[54_evalgs/02_ep_maxrank_mean]=$eval.[greedy_single] @session_end $env mean.ep_max_rank" "M2.[54_evalgs/10_reward_mean]=mean.episode_return $runner @session_end $eval.[greedy_single]" "M2.[54_evalgs/16_reward_max]=max.episode_return $runner @session_end $eval.[greedy_single]" "M2.[54_evalgs/13_double_suika_created_mean]=$eval.[greedy_single] @session_end $env $exp_step mean.ep_double_suika_created" "M2.[54_evalgs/73_tr_blk_mean]=$eval.[greedy_single] @session_end $env mean.term_reason_spawn_blocked" "M2.[54_evalgs/74_tr_timeout_mean]=$eval.[greedy_single] @session_end $env mean.term_reason_no_drop_timeout" "M2.[54_evalgs/75_tr_nolg_mean]=$eval.[greedy_single] @session_end $env mean.term_reason_no_legal_drop" "M2.[54_evalgs/81_same_drop_col_ratio_mean]=$eval.[greedy_single] @session_end $env mean.ep_same_drop_col_ratio""
+SET "DMEVONLY=A3.learner.enabled=false app.save_agent_on_close=false run.train.num_envs=1 A3.actor.[train].policy.spatial.enabled=false run.eval.[eval_target].eval_batch_size=16 run.eval.[eval_target].eval_episodes=100 run.eval.[eval].eval_batch_size=16 run.eval.[eval].eval_episodes=100 run.eval_schedule.[eval_target].interval=10 run.eval_schedule.[eval].interval=10 app.batchrun.exp_exit_step=40 run.eval_schedule.[eval_target].warmup_count=0 run.eval_schedule.[eval].warmup_count=0"
+SET "DMGEVONLY=run.eval.[eval_target_greedy].actor=eval_panel run.eval.[eval_target_greedy].eval_batch_size=16 run.eval.[eval_target_greedy].eval_episodes=100 run.eval_schedule.[eval_target_greedy].interval=10 run.eval_schedule.[eval_target_greedy].use_background=true run.eval_schedule.[eval_target_greedy].warmup_count=0"
+SET "DMEVBIG=run.eval.[eval_target].eval_episodes=1250 run.eval.[eval].eval_episodes=1250 run.eval.[eval_target_greedy].eval_episodes=1250 run.eval.[eval_target].eval_batch_size=64 run.eval.[eval].eval_batch_size=64 run.eval.[eval_target_greedy].eval_batch_size=64"
+SET "DMGSESBIG=run.eval.[greedy].eval_batch_size=64 run.eval.[greedy].eval_episodes=1250 run.eval.[greedy_single].eval_batch_size=64 run.eval.[greedy_single].eval_episodes=1250 run.eval_schedule.[greedy].interval=10 run.eval_schedule.[greedy_single].interval=10 run.eval_schedule.[greedy].warmup_count=0 run.eval_schedule.[greedy_single].warmup_count=0 run.eval_schedule.[greedy].offset=0 run.eval_schedule.[greedy_single].offset=0"
+SET "DMWF0=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.margin.enabled=false DefaultDQNAgent.learner.sail.enabled=true DefaultDQNAgent.learner.sail.clip_min=0"
+SET "DMW0=DefaultDQNAgent.learner.top_episode.enabled=false DefaultDQNAgent.learner.sail.enabled=true DefaultDQNAgent.learner.sail.clip_min=0"
+SET "DMG=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=false DefaultDQNAgent.learner.top_episode.margin.enabled=false"
+REM The plasticity, policy churn and replay fit probes are metrics only (NoGrad); their batch sizes are cut from
+REM 4096/1024/1024 to 512/256/256 so that the probe forward fits the 8GB GPU of the sub machine (learning is unchanged).
+SET "DMPROBE=DefaultDQNAgent.learner.plasticity.probe.batch_size=512 DefaultDQNAgent.learner.policy_churn.probe.batch_size=256 DefaultDQNAgent.learner.replay_fit.probe.batch_size=256"
+SET "RUN_EXIT_CODE=0"
+
+echo === D01. dropmerge 50m seed 1, 47e recipe + top episode memory with TD and the lower bound, plus the SAIL term on every replay row with clip_min 0 (LunarLander WFm0) ===
+call :find_done D01_dm_wfm0_s1
+if not defined DONE_DIR call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMB50M% %DMMUNCH% "%DMMET%" %DMMTAU3% %DMGEV% %DMGMET% %DMSGMET% %DMNDT20% %DMNZNET% %DMNZACT% %DMNZREP% %DMEPS4% %DMEV8% "%DMGSEL%" %DMGACT% %DMGSES% %DMGMETG% %DMGMETS% %DMPROBE% %DMWF0% "app.run_name=run_{t}_D01_dm_wfm0_s1"
+
+echo === D01e. dropmerge eval-only 5000 x 5: D01 final ===
+call :find_done D01e_dm_ev_wfm0
+if not defined DONE_DIR call :find_ckpt "run_*_D01_dm_wfm0_s1"
+if not defined DONE_DIR if defined CKPT call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMEVONLY% %DMGEVONLY% %DMGMET% %DMNDT20% %DMNZNET% "A3.auto_load_file=%CKPT%" %DMEVBIG% "%DMGSEL%" %DMGACT% %DMGSESBIG% %DMGMETG% %DMGMETS% "app.run_name=run_{t}_D01e_dm_ev_wfm0"
+
+echo === D02. dropmerge 50m seed 1, 47e recipe + no memory, the SAIL term on every replay row with clip_min 0 (LunarLander Wm0) ===
+call :find_done D02_dm_wm0_s1
+if not defined DONE_DIR call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMB50M% %DMMUNCH% "%DMMET%" %DMMTAU3% %DMGEV% %DMGMET% %DMSGMET% %DMNDT20% %DMNZNET% %DMNZACT% %DMNZREP% %DMEPS4% %DMEV8% "%DMGSEL%" %DMGACT% %DMGSES% %DMGMETG% %DMGMETS% %DMPROBE% %DMW0% "app.run_name=run_{t}_D02_dm_wm0_s1"
+
+echo === D02e. dropmerge eval-only 5000 x 5: D02 final ===
+call :find_done D02e_dm_ev_wm0
+if not defined DONE_DIR call :find_ckpt "run_*_D02_dm_wm0_s1"
+if not defined DONE_DIR if defined CKPT call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMEVONLY% %DMGEVONLY% %DMGMET% %DMNDT20% %DMNZNET% "A3.auto_load_file=%CKPT%" %DMEVBIG% "%DMGSEL%" %DMGACT% %DMGSESBIG% %DMGMETG% %DMGMETS% "app.run_name=run_{t}_D02e_dm_ev_wm0"
+
+echo === D03. dropmerge 50m seed 1, 47e recipe + top episode memory with TD only, no lower bound and no SAIL term (LunarLander C) ===
+call :find_done D03_dm_gm_s1
+if not defined DONE_DIR call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMB50M% %DMMUNCH% "%DMMET%" %DMMTAU3% %DMGEV% %DMGMET% %DMSGMET% %DMNDT20% %DMNZNET% %DMNZACT% %DMNZREP% %DMEPS4% %DMEV8% "%DMGSEL%" %DMGACT% %DMGSES% %DMGMETG% %DMGMETS% %DMPROBE% %DMG% "app.run_name=run_{t}_D03_dm_gm_s1"
+
+echo === D03e. dropmerge eval-only 5000 x 5: D03 final ===
+call :find_done D03e_dm_ev_gm
+if not defined DONE_DIR call :find_ckpt "run_*_D03_dm_gm_s1"
+if not defined DONE_DIR if defined CKPT call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMEVONLY% %DMGEVONLY% %DMGMET% %DMNDT20% %DMNZNET% "A3.auto_load_file=%CKPT%" %DMEVBIG% "%DMGSEL%" %DMGACT% %DMGSESBIG% %DMGMETG% %DMGMETS% "app.run_name=run_{t}_D03e_dm_ev_gm"
 if "%FAILED_RUNS%"=="0" goto :all_succeeded
 echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
 goto :beep_forever

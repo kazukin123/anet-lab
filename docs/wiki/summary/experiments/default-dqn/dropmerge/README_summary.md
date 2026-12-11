@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/phenomena/gradient_noise_batch.md|勾配ノイズとbatch]]"
-updated: 2026-11-30
+updated: 2026-12-11
 ---
 # DefaultDQNAgent / DropMerge 実験記録
 
@@ -15,11 +15,11 @@ updated: 2026-11-30
 
 ## 元の材料
 
-[DefaultDQNAgent / DropMerge 実験記録](../../../../../experiments/default-dqn/dropmerge/README.md) blob:0c54266abd73f50cf18c1e87b2e1d9360d557682
+[DefaultDQNAgent / DropMerge 実験記録](../../../../../experiments/default-dqn/dropmerge/README.md) blob:43bf1c0ab95eb7d1d20098db65c0d44fa1fc2357
 
 ## 要点
 
-- 長期学習、QR/IQN、Atari から移した設定、勾配ノイズ、TempoRL の各 campaign を引ける。
+- 長期学習、QR/IQN、Atari から移した設定、勾配ノイズ、TempoRL、上位エピソード記憶と全行の SAIL 項の各 campaign を引ける。
 - instant drop を有効にしても、NOOP 中は物理が 1 frame 進む。
 - UQE を使う評価では Mean 最大の行動と選択された行動が食い違い得る。
 - cy07 の長期窓の終端内訳は、この索引にある独自集計が正本である。
