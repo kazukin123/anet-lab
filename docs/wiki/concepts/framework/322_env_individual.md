@@ -67,11 +67,17 @@ updated: 2026-12-11
 - 2026-12-05: AtariEnv に、最後の報酬からの長さの鍵と、RAM の滞在・条件・今の値・初めての時点の畳み方を足し、`game_len` を `game_steps` に改めた（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§1.2）。
 - 2026-12-05: Atari の RAM メトリクスに、step を単位に数える畳み方、別の番地を見る条件、ゲームの終わりの値なしを足す（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、本文）。
 - 2026-12-05: 補助データの要素のラベルは、Env の仕様で宣言する（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、本文）。
+- 2026-12-11: Env が出来事に結び付けて返す報酬の値は、`<Env>.reward.<出来事の名前>` に置き、名前に符号の語を持たせないと決めた。報酬の単位がモードで変わるときは `reward.mode` を置く（出典: [ADR 0106](../../../adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event.md)、本文）。
 
 ## 選ばなかった形
 
 - 範囲外の action への応答を行動方式間で統一すると統計と行動結果が変わるため採らなかった（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 - 採用側で Env 固有の部屋や盤面の情報まで重ねて記録する必要はない。終端行を利用する（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
+- Atari で Life を失ったことを、Agent が残機を読んで報酬に足す形 — 不採用: 汎用の層がゲームの語を知ることになる。AtariEnv が Step の返す報酬に足す（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§5 D1・§12.1）。
+- Life を失った step の報酬を、評価側だけ設定で 0 に戻す行を常設する形と、Env が学習用のときだけ足す形 — 不採用: 報酬を学習用と評価用で変える設定は無く、評価の報酬はメトリクスとログにしか使わない。評価側だけ戻したい Run は上書きの層で書ける（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§5 D7・§12.3）。
+- DropMerge の NoDropTimeout の 3 つの設定を、まとまりごとモードの形へ組み替える形 — 範囲外: フラグが観測の次元に結び付き、報酬の設定の名前をそろえることとは別の関心。再開条件: NoDropTimeout の設定を見直すとき（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§3・§5 D9）。
+- Atari で、game over の step でも前の残機によらず Life を失ったと数える形 — 不採用: 残機が残っていても終わるゲームで、Life を失っていない終わりの step に報酬が足される。game over の step では、前の残機が 1 のときだけ数える（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§5 D6・§12.3）。
+- Env の既定の側に書いた読まれない設定キーを、ERROR で止める形 — 不採用: WARN で知らせる今の仕様のままにする。設定と exe に少し違いがある Run を、ログを確かめたうえで許す運用がある（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§5 D22・§12.3）。
 - NOOPの判定修正と同時にDropMergeの罰の値・行動集合・報酬設計を変える形 — 範囲外: 行動モードに意味をそろえる修正とは別の関心。再開条件: 学習上の報酬設計を見直す実験を選んだとき（出典: [RFD0115](../../../memo/0115_heatmap_image_ownership_and_dropmerge_noop_penalty_10rfd.md)、§1.3）。
 - OpenCV依存の追加・84専用制限・OpenCV全分岐の厳密再現 — 不採用: 自前前処理の境界と縮小全範囲の設定を保ち、anetの数値規則と固定画像の許容差を定める（出典: [RFD0099](../../../memo/done/0099_atari_resize_mode_10rfd.md)、§7）。
 - 詰み判定のために内部の盤面を進めて裁定する方式 — 不採用: 問題設定が複雑化し、人間のプレイ感覚から乖離する（出典: [RFD0039](../../../memo/done/0039_dropmerge_nolegal_adjudication_10rfd.md)、決定経緯の要約）。
@@ -120,6 +126,7 @@ updated: 2026-12-11
 
 - DropMerge は行動方式ごとの盤面・報酬・統計、LunarLander は共有所有していない Env も確認する（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 - ライフ喪失、真の終端、打ち切りを含めて、同じ lane 内でエピソード番号が対応することを確かめる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
+- Env に、出来事に結び付けた報酬の設定を足すときは `<Env>.reward.<出来事の名前>` に置く。ゲームの点を決める値は、この決まりの対象にしない。Env の設定キーを移す変更は、変更を機械に入れる前に、その機械で古い exe の bat の並びが走っていないことを確かめる。Env の既定の側に書いた読まれない設定キーは、WARN に名前が出るだけで、Run は既定の値で進むためである（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§4 P38・§7.6・§9.3）。
 一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
 
 - 縮小方式追加では既定の学習系列のchecksumを保持し、84×84の各参照画像で全画素差1以下・99.9%以上一致を確認する。64 envの速度比中央値0.98以上を要求し、対照測定の揺れが1%を超える場合は判定保留にする（出典: [RFD0099](../../../memo/done/0099_atari_resize_mode_10rfd.md)、§6）。
@@ -223,6 +230,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) | 対応中 | 5.0 | — | コード | その他 | 322_env_individual | Env | 機能追加 | [RFD0126](../../../memo/0126_atari_ram_metric_distinct_and_bit_reducers_10rfd.md) | 残件無し | AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない |
+| [issue-20261211-0cb166](../../../management/issues/issue-20261211-0cb166.md) | 調査中 | 1.4 | — | コード | RFD | 322_env_individual | Env | 機能追加 | [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md) | 未確認 | Atari の学習側で Life を失っても報酬が変わらず、Montezuma の序盤の数 M step が開始の部屋で Life を失うゲームに費やされる。負の報酬を足す（エピソードは続ける）設定が無い |
 | [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) | 未着手 | 3.0 | — | コード | RFD | 322_env_individual | Env | 機能追加 | [RFD0085](../../../memo/0085_dropmerge_eval_score_axes_10rfd.md) | 残件有り | DropMerge の評価スコア（本家互換スコアほか複数の軸） |
 | [issue-20261107-16ffd8](../../../management/issues/issue-20261107-16ffd8.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 322_env_individual, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | ERROR のログを出したあとも Run を止めずに続ける箇所（Env・Agent の作成失敗、DropMerge の果物の範囲外）が Fail-Fast 原則と合わない |
 | [issue-20261111-6c0bf1](../../../management/issues/issue-20261111-6c0bf1.md) | 未着手 | 2.7 | — | コード | 監査 | 322_env_individual | Env | リファクタリング | — | 残件有り | GridMazeEnv が毎 step 変わらない盤面を 1 マスずつ tensor へ書き直し、成功と穴落ちを報酬の値と設定の値が等しいかで判定している |
@@ -235,10 +243,11 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261112-983afe](../../../management/issues/issue-20261112-983afe.md) | 未着手 | 2.0 | — | コード | その他 | 324_dqn, 318_rl_core, 322_env_individual | アルゴリズム | 機能追加 | — | 残件有り | KFMの学習がボスへ行き着くかが偶然に頼る（1階の廊下の位置が観測に無く、Qも内的報酬も左へ進む向きを持てない） |
 | [issue-20261123-22d9bf](../../../management/issues/issue-20261123-22d9bf.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 110_runner_app, 322_env_individual | 学習基盤 | リファクタリング | — | 残件有り | TrainEvent の action_info が experience.action と同じ実体を重ねて持ち、読む側（Observer・パネル・View）が 2 通りに分かれている |
 | [issue-20261110-adf548](../../../management/issues/issue-20261110-adf548.md) | 未着手 | 1.6 | — | コード | その他 | 322_env_individual | Env | 機能追加 | — | 残件有り | GridMaze に MiniGrid 互換の課題が無く、難しい探索の検証と DI-engine との比較に使えない |
-| [issue-20261211-0cb166](../../../management/issues/issue-20261211-0cb166.md) | 未着手 | 1.4 | — | コード | RFD | 322_env_individual | Env | 機能追加 | [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md) | 未確認 | Atari の学習側で Life を失っても報酬が変わらず、Montezuma の序盤の数 M step が開始の部屋で Life を失うゲームに費やされる。負の報酬を足す（エピソードは続ける）設定が無い |
+| [issue-20261211-5a4551](../../../management/issues/issue-20261211-5a4551.md) | 未着手 | 1.4 | — | コード | RFD | 322_env_individual | Env | リファクタリング | [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md) | 未確認 | DropMerge と GridMaze で、出来事に結び付けた報酬の設定キーの型が 2 つに分かれている。報酬のスコープに出来事の名前で置く型へ移す |
 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | 未着手 | 1.3 | — | コード | RFD | 110_runner_app, 318_rl_core, 322_env_individual | UI | 機能追加 | [RFD0159](../../../memo/0159_input_mapping_joystick_10rfd.md) | 残件有り | 操作入力の Joystick 対応と操作マッピングの設定化（EvalPanel） |
 | [issue-20261103-8c3c6d](../../../management/issues/issue-20261103-8c3c6d.md) | 未着手 | 1.2 | — | コード | RFD | 318_rl_core, 324_dqn, 321_agent_core, 322_env_individual | 学習基盤 | 機能追加 | [RFD0171](../../../memo/0171_replay_eviction_sample_count_10rfd.md) | 残件有り | replay の遷移が消えるまでの抽選回数と優先度を、PER の外の区分で測る |
 | [issue-20261103-dbe666](../../../management/issues/issue-20261103-dbe666.md) | 未着手 | 1.2 | — | コード | RFD | 322_env_individual, 318_rl_core, 311_dev_tools | Env | 調査 | [RFD0163](../../../memo/0163_dropmerge_neet_diagnostics_10rfd.md) | 残件有り | DropMerge の NEET 診断（trace で足りるか確かめてから指標化） |
+| [issue-20261211-e3dc7e](../../../management/issues/issue-20261211-e3dc7e.md) | 未着手 | 1.2 | — | コード | RFD | 322_env_individual | Env | リファクタリング | — | 未確認 | DropMerge の NoDropTimeout の設定が、step 数の 0 で「しない」を表し、1 つの真偽のフラグで終わり方と観測の次元の両方を切り替えている。モードの形にまとめるかを決める |
 | [issue-20261103-51220d](../../../management/issues/issue-20261103-51220d.md) | 未着手 | 1.1 | — | コード | RFD | 318_rl_core, 321_agent_core, 322_env_individual, 317_metrics | 学習基盤 | 機能追加 | [RFD0144](../../../memo/0144_episode_forensics_10rfd.md) | 残件有り | Episode Forensics（特殊挙動エピソード自動捕捉・事後調査） |
 | [issue-20261103-c16aab](../../../management/issues/issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
@@ -250,7 +259,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-13bc20](../../../management/issues/issue-20261103-13bc20.md) | 未着手 | 0.8 | [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) | コード | RFD | 322_env_individual | Env | 機能追加 | [RFD0086](../../../memo/0086_dropmerge_macro_actions_10rfd.md) | 残件有り | DropMerge のマクロ行動（落ち着くまで待つ・繰り返し回数の離散化） |
 | [issue-20261103-5a783c](../../../management/issues/issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](../../../management/issues/issue-20261103-124da5.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 23 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
+着手できる 25 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261103-9bd71e](../../../management/issues/issue-20261103-9bd71e.md) — 直前行動観測の共通部品（`prev_action` フレーム段）
 - 関連する課題: [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) — n-step の目標値の補正（窓の途中の Munchausen の項・方策オフの補正）
 <!-- issues:end -->
