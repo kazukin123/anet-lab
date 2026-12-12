@@ -376,9 +376,9 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 
 着手できる 38 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
+- 関連する課題: [issue-20261103-9bd71e](../../../management/issues/issue-20261103-9bd71e.md) — 直前行動観測の共通部品（`prev_action` フレーム段）
 - 関連する課題: [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) — 999: train/eval mode 整理後の排他精査 RFD（草案）
 - 関連する課題: [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) — 設定ファイルの配置（Agent 全体・具象 Agent・機能 include・フォルダ）
-- 関連する課題: [issue-20261103-9bd71e](../../../management/issues/issue-20261103-9bd71e.md) — 直前行動観測の共通部品（`prev_action` フレーム段）
 - 関連する課題: [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) — n-step の目標値の補正（窓の途中の Munchausen の項・方策オフの補正）
 - 関連する課題: [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md) — Background eval の network snapshot 順序保証
 <!-- issues:end -->

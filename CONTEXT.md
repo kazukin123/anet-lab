@@ -376,12 +376,12 @@ _Avoid_: 時間切れtruncation, タイムアウト打ち切り
 ### DropMerge観測拡張
 
 **直前行動観測**:
-直前stepでAgentが選択した行動をObservationに含める拡張の総称。obsには「そのobsへ至らせた行動」を入れ、episode先頭は未行動（全ゼロ・マーカー無し）とする。記録するのは選択した命令であり、執行の成否は問わない。
+直前stepでAgentが選択した行動を、Observation（env が足す）か Perception（Agent が `prev_action` のキーで足す）に含める拡張の総称。obsには「そのobsへ至らせた行動」を入れ、episode先頭は未行動とする（env が足す形は全ゼロ・マーカー無し、Perception の `prev_action` は −1 で、Network の入口で全ゼロになる）。記録するのは選択した命令であり、執行の成否は問わない。
 _Avoid_: action feedback, action echo
 
 **prev-action trio**:
 DropMergeのvector観測末尾へ連結する [valid, noop, drop_x] の3 scalar。drop_xは直前DROP命令列の中心を [-1,1] 正規化した値で、非DROPは0。独立した観測キーではない。
-_Avoid_: prev_actionキー（RFD0142の別キー設計と混同）, action one-hot
+_Avoid_: prev_actionキー（Perception の `prev_action` と混同）, action one-hot
 
 **DROP列マーカー**:
 direct系action modeでは未使用になるgridのdropper classを再利用し、直前DROPの命令列をtop rowに描画するマーカー。move系の「現在のdropper位置」表示とは別意味。
@@ -685,7 +685,7 @@ _Avoid_: Transform（NN の Transformer と紛れる）, パイプライン（`P
 _Avoid_: 観測パイプライン, stage chain, レイヤ（NN の層と紛れる）
 
 **Forwarder の部品**（ForwarderModule）:
-Forwarder の並びの 1 つぶんの定義で、依頼に合った Forwarder を作る。重ねる、正規化する、キーを落とす、spec の宣言を変える、の 4 種類が標準である。
+Forwarder の並びの 1 つぶんの定義で、依頼に合った Forwarder を作る。重ねる範囲を答える、正規化する、キーを落とす、spec の宣言を変える、直前の行動を足す、置き場の列を範囲で取って名前を付ける、の 6 種類が標準である。
 _Avoid_: ステージ, フィルタ
 
 **Forwarder の依頼**（ForwarderRequest）:
@@ -693,12 +693,20 @@ Forwarder の並びに、Forwarder を作ってもらうときに渡すもの。
 _Avoid_: Forward の依頼（Forward そのものへの依頼と読める）
 
 **Forward の種類**（ForwardKind）:
-依頼で作る Forwarder が行う変換の種類の名前。何を渡して何が欲しいかで名付け、統計を更新しつつ Frame を作る、重ねた束から Perception を作る、1 枚の Frame から Perception を作る、1 枚の Frame と行ごとの履歴から Perception を作る、の 4 つがある。
+依頼で作る Forwarder が行う変換の種類の名前。何を渡して何が欲しいかで名付け、統計を更新しつつ Frame を作る、束から Perception を作る、の 2 つがある。
 _Avoid_: 場面, Scene（呼ぶ側の状況の名前）, モード, フェーズ, 経路
 
 **stack 軸**:
-観測キーを時刻の順に重ねた枚数の軸。Perception の stack の対象のキーは必ずこの軸を持ち、重ねないときは長さ 1 になる。
+置き場から範囲で取った列（観測キー、行動）を時刻の順に重ねた軸。範囲で取った列は必ずこの軸を持ち、範囲の長さが 1 でも長さ 1 の軸になる。
 _Avoid_: 時系列の軸, time axis, スタック次元
+
+**束**:
+基準点と範囲の指定で、直近の系列の置き場（`LaneTimeTensorStore` の実体）から切り出した値の組で、Perception を作る Forwarder の入力になる。キーは、範囲の指定が付けた束での名前で、置き場の列の名前と違ってよい。
+_Avoid_: バンドル, バッチ（学習用のバッチと混同）
+
+**範囲の指定**（SeriesRange）:
+置き場の 1 つの列について、束での名前と、基準点（系列を取る lane と時刻の組）からの相対位置の最初と最後と、エピソードの開始より前の埋め方を書いたもの。同じ列を、違う名前で、別々の範囲で取れる。
+_Avoid_: 窓, 枚数とずらし, アンカー（基準点の意味で）
 
 **値のスケール**（ValueScale）:
 観測キーの値のスケールが決まっているか（Scaled）、決まっていないか（Unscaled）の区分で、値に上下限があるかは表さない。キーを作る側が宣言し、正規化の対象は Unscaled のキーである。

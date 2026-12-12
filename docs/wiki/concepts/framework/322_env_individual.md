@@ -11,7 +11,7 @@ aliases:
   - RAMメトリクス
   - distinct_seen
 description: 共通Env contract上のCartPole、GridMaze、LunarLander、DropMerge、ImageCls、Atariなどの具象環境の所在をまとめる。
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # 322 Env個別実装
 
@@ -68,6 +68,7 @@ updated: 2026-12-11
 - 2026-12-05: Atari の RAM メトリクスに、step を単位に数える畳み方、別の番地を見る条件、ゲームの終わりの値なしを足す（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、本文）。
 - 2026-12-05: 補助データの要素のラベルは、Env の仕様で宣言する（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、本文）。
 - 2026-12-11: Env が出来事に結び付けて返す報酬の値は、`<Env>.reward.<出来事の名前>` に置き、名前に符号の語を持たせないと決めた。報酬の単位がモードで変わるときは `reward.mode` を置く（出典: [ADR 0106](../../../adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event.md)、本文）。
+- 2026-12-11: LunarLander の `obs_include_action`（env が観測に直前の行動を足す入れ方）を、Agent の並びの部品（`PrevAction`）へ移して、env のフラグを消すと決めた。DropMerge の `obs_include_prev_action` は残す。移す前との一致を確かめられるのは、ReplayBuffer が一周するまでである（一周したあとは、抽出できる位置が lane ごとに 1 つ減る。開発者が受け入れた）。RND を使う Run プロファイル（`run.@rnd`）は書き換えず、env のフラグを消すと、RND の入力は、観測と直前の行動の 12 次元から、観測だけの 8 次元になる（2026-12-12）。未実装（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.4 D36〜D39・D47）。
 
 ## 選ばなかった形
 

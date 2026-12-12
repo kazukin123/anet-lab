@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-12-09
+updated: 2026-12-12
 ---
 # 314 テンソル処理
 
@@ -62,6 +62,8 @@ updated: 2026-12-09
 - 2026-11-25: Forwarder の並びは、全 block の未読キーを確かめ、次に値の型と値域、最後に並びで使える Forward の種類との組み合わせを確かめる。外部の工場と部品にもこの順を適用する（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§6.3・§6.7）。
 - 2026-11-25: 方策ベースの学習の共通部品として、`LaneTimeTensorStore`に、たまっている範囲の全体を時刻×laneの形のまま複製せずに読む口（`GetAll`）を足した（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§6.1・§7.7）。
 - 2026-12-01 ProfiledValue の存在判定と scaler の変換・clip の共通部分を整理した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
+- 2026-12-11: 直近の系列（観測と行動）の置き場を `LaneTimeTensorStore` を広げた 1 つのクラスにし、Actor ごとの実体と ReplayBuffer の保存が同じ口（書く、範囲で取る）を使う形と、要る範囲を並びの部品の設定に書いて出来た Forwarder が答える形を決めた。未実装（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.1・§5.2。[ADR 0107](../../../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md)）。
+- 2026-12-12: 範囲の指定に、束での名前を足し、同じ列を、違う名前で、別々の範囲で取れる形にした。ReplayBuffer の、行動に付く info は、あとから足す列（`AddKey`。すでにある行は全 lane でゼロ、行を書くときに省ける）として同じ置き場に載せ、位置で読む口に、列を選ぶ呼び方を足す。未実装（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D21、§5.1 D46、§6.2）。
 
 ## 選ばなかった形
 
@@ -75,14 +77,14 @@ updated: 2026-12-09
 - 統計つきの正規化に、平均と標準偏差の写しを持たせない形 — 不採用: 別モデルの検討が推したが、開発者が、写しを作る時点と置き場の決まりを書いて入れると選んだ（出典: [RFD0130](../../../memo/0130_rnd_estimate_statistics_perf_10rfd.md)、§5.1 D5・退けた案）。
 - 報酬スケーラのWARNと、DefaultDQNAgentの経路での後処理の種類の検証を、テストの空白の片づけで直す形 — 範囲外: RFD0117の範囲（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§7）。→ RFD0117 で採用。未知の後処理の種類を構築時の検証で止める（出典: [RFD0117](../../../memo/0117_warn_policy_and_unread_config_10rfd.md)、§5.5）。
 - 汎用の置き場を作らず、RNDの中だけでintakeごとの観測を並べて持つ形 — 不採用: ためる仕組みを汎用にして共通化する開発者の指示による。部品と契約と受入は要らなくなるが、あとで載せ替える先が無い（出典: [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md)、§6.4）。
-- フレーム積層の履歴やReplayの観測の置き場も、同じRFDで新しい置き場の部品に載せ替える形 — 範囲外: 全RunのActorの毎step、Pushと抽出に触る。課題に残した（出典: [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md)、§6.4・§1.4）。
+- フレーム積層の履歴やReplayの観測の置き場も、同じRFDで新しい置き場の部品に載せ替える形 — 範囲外: 全RunのActorの毎step、Pushと抽出に触る。課題に残した（出典: [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md)、§6.4・§1.4）。 → RFD0142 で採用（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.1 D1・D9）
 - 置き場の部品を`tensor_util`か`stacker`の機能グループに入れる形 — 不採用: `tensor_util`に状態を持つ置き場を入れると関心が混ざり、`stacker`に入れると、載せ替えのときにReplayがフレーム積層のヘッダを読む向きになる（出典: [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md)、§8.4）。
 - 並びが Forwarder を兼ね、依頼なしで spec を答える形 — 不採用: 責務が 2 つになり、どの依頼の spec かが決まらない（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。
 - 並びの決まり（`FrameStack` は先頭に 1 つ、`Normalize` は 1 つまで）を残す形 — 不採用: 設定で自由に並べられる仕組みに、並べ方の決まりは要らない（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。
 - 束の spec や、重ねる枚数とキーを、並びが答える形 — 不採用: 束を作るのは ReplayBuffer である（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。
-- 重ねる設定を、並びの部品か、ReplayBuffer の設定に置く形 — 不採用: 行動選択と ReplayBuffer の両方が使う設定なので、Agent 全体の 1 か所に置く（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。
+- 重ねる設定を、並びの部品か、ReplayBuffer の設定に置く形 — 不採用: 行動選択と ReplayBuffer の両方が使う設定なので、Agent 全体の 1 か所に置く（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。 → RFD0142 で採用（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D20（並びの部品の設定に置く））
 - 図を、並び（`ForwarderBuilder`）が描く形 — 不採用: 作る側に、作ったものの情報を書かせることになる（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。
-- 重ねるのを、並びの外へ出す形（呼び出し元が重ねてから、並びに通す） — 不採用: Forward の種類は 2 つで済み、開始の印も並びに入らないが、重ねる位置を、設定の並びで書けなくなる（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6、§5.2 D13）。
+- 重ねるのを、並びの外へ出す形（呼び出し元が重ねてから、並びに通す） — 不採用: Forward の種類は 2 つで済み、開始の印も並びに入らないが、重ねる位置を、設定の並びで書けなくなる（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6、§5.2 D13）。 → RFD0142 で採用（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D17・D19）
 - spec の宣言を変える部品（`SetSpec`）から、当てる Forward の種類を絞る口を外す形 — 不採用: 絞ると、行動選択と Sample で正規化する対象がずれる設定が書けるが、宣言を変える手段を先に用意しておく考え方で、開発者が残すと選んだ（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6、§5.3 D19）。
 - Network を `SpecForwarder` にする形 — 先送り: 出力の spec を導くには、Head まで仮の forward を通すことになる。再開条件: 出力の spec を使う側が出たとき（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§2 の NG5）。
 - 観測の加工の定義を持つクラス 1 つから、各経路が部品を取り出して並べる形 — 不採用（却下）: 部品が増えるたびに、取り出す口と呼ぶ側の両方が変わる（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.6；[ADR 0084](../../../adr/0084-forwarder-is-common-interface-and-chain-serves-requests-named-by-input-and-product.md)、Considered Options）。
@@ -96,11 +98,13 @@ updated: 2026-12-09
 - N-step のキューを、stack の履歴とまとめる形 — 不採用: 持つものも見る向きも違い、接点は Sample が obs と next_obs に同じ並びを当てることだけである（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.6）。
 - 統計つきの正規化を成立させること（統計の読み書きの競合、checkpoint、評価だけの Run での統計の凍結） — 範囲外: 別の関心で、出荷設定は素通しである。再開条件: 統計つきの正規化を使う構成を足すとき（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§2 の NG2・§15）。
 - 正規化の部品の内部の整理（定数がキー共通の 1 組であることなど） — 範囲外: 観測の加工の定義を 1 か所にする目的には要らない。再開条件: 形の違う float のキーが複数ある構成で、統計つきか定数の正規化を使うとき（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§2 の NG4・§15）。
-- 部品が、求める入力の spec を申告する形 — 不採用: 実際に渡すものの spec を依頼ごとに渡すほうが筋で、申告の仕組みが増える（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。
+- 部品が、求める入力の spec を申告する形 — 不採用: 実際に渡すものの spec を依頼ごとに渡すほうが筋で、申告の仕組みが増える（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6）。 → RFD0142 で採用（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D13・D14）
 - 依頼の種類を、RL に依らない層の列挙のままにする形 — 不採用（却下）: 種類を足すたびに汎用の層を変え、RL の概念がその層に残る（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6；[ADR 0094](../../../adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders.md)、Considered Options）。
 - stack 軸の確保を、`FrameStack` の部品か専用の部品で行う形 — 不採用（却下）: RL の側の決まりを Forwarder の仕組みに持たせることになる（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.6；[ADR 0096](../../../adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism.md)、Considered Options）。
 - 単一 Tensor の可視化 API を辞書へのアダプターで残す — 不採用: 従来の呼び方では複数の観測キーを運べず、固定するキーと変化させるキーを同時に渡せない（出典: [ADR 0002](../../../adr/0002-tensordict-function-unify.md)、Considered Options）。
 - テストのタグや検証資材だけ旧い呼び名を残す形 — 不採用: 現行のテストと参照手順に旧名が残り、同じ変更の参照が分かれる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D9・D12）
+- 置き場を読む側の仮想の基底を置く形、Forwarder の部品が置き場を直接読む形 — 不採用: 実装が 1 つのあいだは基底が渡すだけの層になり、部品が読むとロックと基準点の決め方が部品に漏れる（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.1 D11）。
+- 範囲を、置き場の列ごとに 1 つに限る形（同じ列を違う範囲で求めると、構築のとき ERROR にする） — 不採用: 既定の `FrameStack` が観測の全キーを求めるので、観測のキーを、別の範囲で並べて取れない。範囲の指定に、束での名前を足した（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D21、§5.8）。
 
 ## 変えるときの条件
 
@@ -120,6 +124,7 @@ updated: 2026-12-09
 - メトリクスの鍵 `obs_norm.*` の読み口を変えない（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.4 D25・D40；[RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§5.5 D30）。
 - 先読み中の Sample と予約済みの Push を完了させてから優先度の更新を渡す。先読みを変更したときも、同時に保持する future は最大1件とし、worker の例外を回収できる順序を保つ（出典: [ReplayBuffer](../../../design/150_replay_buffer.jp.md)、§6.2）。
 - テストのタグを改名する場合は、タグを指定する手順も追随させ、既定のテストを途中の変更でも実行できることを確かめる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D4・§9.6）
+- 置き場を読む側の基底は、置き場の実装が 2 つ目になったときに足す。束に有効かどうかの列を添えるのは、LSTM で系列がエピソードの終わりをまたぐときである。別の名前で取った列に、もとの列の正規化の統計を当てる仕組みは、統計つきの正規化の構成で、浮動小数の観測を別の名前で取る使い手が出たときに足す（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.6）。
 
 ## 外の事例
 
@@ -190,6 +195,8 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261128-29cd97](../../../management/issues/issue-20261128-29cd97.md) | 調査中 | 1.1 | — | コード | RFD | 314_tensor, 318_rl_core, 321_agent_core | 学習基盤 | リファクタリング | [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md) | 残件有り | 直近の系列（観測・行動・報酬・開始の印）を並びの外のバッファに置き、Forwarder の部品がいつでも見る形になっておらず、フレーム積層と直前の行動の観測が系列を別々に持つ |
+| [issue-20261122-4c0af5](../../../management/issues/issue-20261122-4c0af5.md) | 調査中 | 0.8 | — | コード | RFD | 318_rl_core, 314_tensor, 321_agent_core | 学習基盤 | リファクタリング | [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md) | 残件有り | 観測をためる仕組み（フレーム積層の履歴、Replay の観測の置き場、補助学習の rollout の置き場）が別々に実装されていて、共通の置き場の部品へ載せ替えていない |
 | [issue-20261202-fbdd6c](../../../management/issues/issue-20261202-fbdd6c.md) | 未着手 | 4.0 | — | 文書 | 監査 | 314_tensor, 324_dqn | 学習基盤 | 不整合 | — | 未確認 | 設計 135 に、選んでいない部品の定義を黙って無視すること、running の既定値、obs_norm の診断値、PPO と上位エピソード記憶の場合が書かれておらず、ADR 0026 の注記も ADR 0095 に追いついていない |
 | [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 未確認 | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
@@ -197,11 +204,9 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261122-258ef8](../../../management/issues/issue-20261122-258ef8.md) | 未着手 | 1.2 | — | コード | RFD | 321_agent_core, 324_dqn, 314_tensor | 学習基盤 | 不具合 | — | 残件有り | 統計つきの観測の正規化で、Actor が Agent の排他の外で統計を読み、学習と並んで走る評価の Actor で読み書きが競合する |
 | [issue-20261116-cc5942](../../../management/issues/issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
-| [issue-20261128-29cd97](../../../management/issues/issue-20261128-29cd97.md) | 未着手 | 1.1 | — | コード | RFD | 314_tensor, 318_rl_core, 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | 直近の系列（観測・行動・報酬・開始の印）を並びの外のバッファに置き、Forwarder の部品がいつでも見る形になっておらず、フレーム積層と直前の行動の観測が系列を別々に持つ |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
 | [issue-20261122-d9499f](../../../management/issues/issue-20261122-d9499f.md) | 未着手 | 1.0 | — | コード | RFD | 316_config, 324_dqn, 314_tensor, 315_nn | 基盤 | 機能改善 | — | 残件有り | 見直したあとの設定の形と通知の決まりに沿わない設定キーと通知が、RND の外に残る（全体は調べていない） |
 | [issue-20261103-f40ae8](../../../management/issues/issue-20261103-f40ae8.md) | 未着手 | 0.9 | — | コード | RFD | 317_metrics, 314_tensor, 318_rl_core | UI | 性能改善 | [RFD0056](../../../memo/0056_timehistogram_fine_grid_10rfd.md) | 残件有り | TimeHistogram fine-bin保持・描画時集約 |
-| [issue-20261122-4c0af5](../../../management/issues/issue-20261122-4c0af5.md) | 未着手 | 0.8 | — | コード | RFD | 318_rl_core, 314_tensor, 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | 観測をためる仕組み（フレーム積層の履歴、Replay の観測の置き場、補助学習の rollout の置き場）が別々に実装されていて、共通の置き場の部品へ載せ替えていない |
 | [issue-20261122-ba42c9](../../../management/issues/issue-20261122-ba42c9.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | RND の観測の加工（byte を float に直す、自前の統計で正規化する）が、Q の側の Forwarder の並びと別に書かれている |
 
 着手できる 13 / 待ち 0 / 保留 0 / 次版 0 / 解決 0

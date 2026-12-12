@@ -291,7 +291,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Agent の更新結果を表示する View の案](rfd/0139_agent_update_result_view_10rfd_summary.md) | [0139_agent_update_result_view_10rfd](../../memo/frozen/0139_agent_update_result_view_10rfd.md) | 2026-11-28 |
 | [C++ から SQLite にメトリクスを書き出す案](rfd/0140_metrics_sqlite_backend_10rfd_summary.md) | [0140_metrics_sqlite_backend_10rfd](../../memo/frozen/0140_metrics_sqlite_backend_10rfd.md) | 2026-11-28 |
 | [バックグラウンド評価が複製する Network の更新時点](rfd/0141_background_eval_snapshot_ordering_10rfd_summary.md) | [0141_background_eval_snapshot_ordering_10rfd](../../memo/0141_background_eval_snapshot_ordering_10rfd.md) | 2026-11-28 |
-| [直前に実行した行動を観測へ加える](rfd/0142_agent_prev_action_obs_10rfd_summary.md) | [0142_agent_prev_action_obs_10rfd](../../memo/0142_agent_prev_action_obs_10rfd.md) | 2026-12-04 |
+| [直近の系列の置き場を 1 つにし、直前の行動を Perception に足す](rfd/0142_agent_prev_action_obs_10rfd_summary.md) | [0142_agent_prev_action_obs_10rfd](../../memo/0142_agent_prev_action_obs_10rfd.md) | 2026-12-12 |
 | [Run 全体の保存と再開の契約案](rfd/0143_serialize_10rfd_summary.md) | [0143_serialize_10rfd](../../memo/0143_serialize_10rfd.md) | 2026-11-28 |
 | [希少なエピソードを後から調べるための記録案](rfd/0144_episode_forensics_10rfd_summary.md) | [0144_episode_forensics_10rfd](../../memo/0144_episode_forensics_10rfd.md) | 2026-11-28 |
 | [DQN のバッチサイズとリプレイ比率を途中で切り替える案](rfd/0145_staged_batch_replay_schedule_10rfd_summary.md) | [0145_staged_batch_replay_schedule_10rfd](../../memo/0145_staged_batch_replay_schedule_10rfd.md) | 2026-11-28 |
@@ -401,7 +401,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## ADR
 
-105 本。
+106 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -498,9 +498,9 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [選んだモードや意図した休止で値が結果を変えない設定キーは、知らせずに値域だけを検証する](adr/0091-config-keys-idle-under-chosen-mode-or-intended-pause-are-range-checked-not-notified_summary.md) | [0091-config-keys-idle-under-chosen-mode-or-intended-pause-are-range-checked-not-notified](../../adr/0091-config-keys-idle-under-chosen-mode-or-intended-pause-are-range-checked-not-notified.md) | 2026-11-28 |
 | [モードで使う設定キーが変わるときは、関心ごとのスコープに mode を置き、設定キーはモードの名前空間に持つ](adr/0092-mode-dependent-config-keys-live-in-per-mode-namespaces-under-concern-scopes_summary.md) | [0092-mode-dependent-config-keys-live-in-per-mode-namespaces-under-concern-scopes](../../adr/0092-mode-dependent-config-keys-live-in-per-mode-namespaces-under-concern-scopes.md) | 2026-11-28 |
 | [変更ごとの文書の呼び名を PRD から RFD に改め、番号を 0 埋めの 4 桁にする](adr/0093-document-term-rfd-and-four-digit-numbers_summary.md) | [0093-document-term-rfd-and-four-digit-numbers](../../adr/0093-document-term-rfd-and-four-digit-numbers.md) | 2026-11-28 |
-| [Forwarder は依頼ごとに作り、作る側（並びと部品）は Forwarder を兼ねない](adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders_summary.md) | [0094-forwarders-are-built-per-request-and-builders-are-not-forwarders](../../adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders.md) | 2026-11-28 |
-| [FrameStack の設定と Sample の仕様を決める責務](adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec_summary.md) | [0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec](../../adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md) | 2026-11-28 |
-| [stack 軸の確保と、並びが成り立つことの確かめは、Forwarder の仕組みではなく使う側が受け持つ](adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism_summary.md) | [0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism](../../adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism.md) | 2026-11-28 |
+| [Forwarder は依頼ごとに作り、作る側（並びと部品）は Forwarder を兼ねない](adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders_summary.md) | [0094-forwarders-are-built-per-request-and-builders-are-not-forwarders](../../adr/0094-forwarders-are-built-per-request-and-builders-are-not-forwarders.md) | 2026-12-12 |
+| [FrameStack の設定と Sample の仕様を決める責務](adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec_summary.md) | [0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec](../../adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md) | 2026-12-12 |
+| [stack 軸の確保と、並びが成り立つことの確かめは、Forwarder の仕組みではなく使う側が受け持つ](adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism_summary.md) | [0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism](../../adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism.md) | 2026-12-12 |
 | [wiki に資料ごとのサマリのページと、確かめていない見立てを置く](adr/0097-wiki-keeps-per-source-summaries-and-unverified-conjectures_summary.md) | [0097-wiki-keeps-per-source-summaries-and-unverified-conjectures](../../adr/0097-wiki-keeps-per-source-summaries-and-unverified-conjectures.md) | 2026-11-28 |
 | [wiki の概念のページを、答える問いで分け、種類をフォルダで持つ](adr/0098-concept-pages-are-split-by-the-question-they-answer-and-kinds-live-in-folders_summary.md) | [0098-concept-pages-are-split-by-the-question-they-answer-and-kinds-live-in-folders](../../adr/0098-concept-pages-are-split-by-the-question-they-answer-and-kinds-live-in-folders.md) | 2026-11-28 |
 | [reports の下は、記録を作った流れでフォルダに分け、直下に報告を置かない](adr/0099-reports-are-split-into-folders-by-the-flow-that-made-them_summary.md) | [0099-reports-are-split-into-folders-by-the-flow-that-made-them](../../adr/0099-reports-are-split-into-folders-by-the-flow-that-made-them.md) | 2026-11-28 |
@@ -510,3 +510,4 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Replay は、各遷移のエピソードの終わりまでの割引収益を、エピソードの終わりに書き戻す欄で持つ](adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end_summary.md) | [0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end](../../adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end.md) | 2026-12-09 |
 | [Atari の RAM メトリクスに、step を単位に数える畳み方、別の番地を見る条件、ゲームの終わりの値なしを足す](adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values_summary.md) | [0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values](../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md) | 2026-12-09 |
 | [補助データの要素のラベルは、Env の仕様で宣言する](adr/0105-aux-data-element-labels-are-declared-in-envspec_summary.md) | [0105-aux-data-element-labels-are-declared-in-envspec](../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md) | 2026-12-09 |
+| [要る系列の範囲は並びの部品の設定に書き、出来た Forwarder が答えて、置き場の持ち主がそれに合わせる](adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder_summary.md) | [0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder](../../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md) | 2026-12-12 |
