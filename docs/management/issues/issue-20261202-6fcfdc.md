@@ -1,7 +1,7 @@
 ---
 id: issue-20261202-6fcfdc
 title: PPO の行動別メトリクスが負号付きのゼロを行動0のキーとして受け付ける
-status: 未着手
+status: 調査中
 raised: 2026-12-02
 phase: 監査
 scope: PPO の行動別統計の購読と値の取得
@@ -14,7 +14,7 @@ ai_judge: 残件有り
 ai_judged: 2026-12-02
 docs:
   - docs/design/230_ppo_agents.jp.md
-rfd:
+rfd: "[[0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd]]"
 priority: 中
 depends: []
 parent:
@@ -46,3 +46,9 @@ Train の LEARN で `action_prob_-0` だけを購読しても device 統計が�
 接尾辞に十進数字だけを受け付け、数値への変換と行動数の境界を区別する。`-0` と `-00` の購読・取得、通常の `0`、範囲外の番号を確かめる。購読なしで統計を計算しない契約を維持する。
 
 ## 対応内容
+
+- 2026-12-13 RFD0223: この課題を題材に、開発者の指示で問いを出さずに推奨の既定で RFD を起こした（決定 D1・D2、受入 1・2）。確かめ: RFD のレビュー（Claude と Codex）を 4 往復で受け、両方 OK。[RFD](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md)
+
+## 備考
+
+- 2026-12-13 状態を `未着手` から `調査中` へ変更。工程の出来事による（RFD0223 の起草を始めた。開発者の指示で、問いを出さずに推奨の既定で決めるグリル）。

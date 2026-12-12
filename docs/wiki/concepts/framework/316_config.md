@@ -158,7 +158,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261209-97677c](../../../management/issues/issue-20261209-97677c.md) | 未着手 | 6.0 | — | 文書 | 監査 | 318_rl_core, 316_config | 学習基盤 | 不整合 | — | 未確認 | 設計100 が、今は無い EvalRunner::DoStep(action, counts, options) と、役目を終えた旧 AutoMerge との golden 比較のテストを、今あるものとして書いている |
+| [issue-20261209-97677c](../../../management/issues/issue-20261209-97677c.md) | 調査中 | 6.0 | — | 文書 | 監査 | 318_rl_core, 316_config | 学習基盤 | 不整合 | [RFD0224](../../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計100 が、今は無い EvalRunner::DoStep(action, counts, options) と、役目を終えた旧 AutoMerge との golden 比較のテストを、今あるものとして書いている |
 | [issue-20261202-580f5d](../../../management/issues/issue-20261202-580f5d.md) | 未着手 | 4.3 | — | コード | 実装 | 311_dev_tools, 316_config | 開発 | 不具合 | — | 未確認 | 既定キー監査が Metrics Viewer の Python 代入 4 行を設定として誤検出する |
 | [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 残件有り | Env 別の設定記録で浮動小数点数の有効桁が失われる |
 | [issue-20261207-3a0171](../../../management/issues/issue-20261207-3a0171.md) | 未着手 | 3.0 | — | コード | その他 | 324_dqn, 316_config | 学習基盤 | 不具合 | — | 未確認 | 楽観ターゲットのとき、設定の写しにターゲットの方策の spatial.enabled = true と行動側の段々の値が載るが、実際は段々を切って動く |

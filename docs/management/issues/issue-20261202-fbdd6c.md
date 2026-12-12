@@ -1,7 +1,7 @@
 ---
 id: issue-20261202-fbdd6c
 title: 設計 135 に、選んでいない部品の定義を黙って無視すること、running の既定値、obs_norm の診断値、PPO と上位エピソード記憶の場合が書かれておらず、ADR 0026 の注記も ADR 0095 に追いついていない
-status: 未着手
+status: 調査中
 raised: 2026-12-02
 phase: 監査
 scope: docs/design/135_forwarder_and_perception.jp.md（日英）と ADR 0026 の注記
@@ -17,7 +17,7 @@ docs:
   - docs/design/135_forwarder_and_perception.jp.md
   - docs/adr/0026-atari-env-single-seam-own-preprocessing.md
   - docs/adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md
-rfd:
+rfd: "[[0224_design_doc_drift_fixes_10rfd]]"
 priority: 中
 depends: []
 parent:
@@ -64,3 +64,8 @@ tags: []
 
 ## 対応内容
 
+- 2026-12-13 RFD0224: この課題を題材に、開発者の指示で問いを出さずに推奨の既定で RFD を起こした（決定 D8・D9、受入 8・9）。対応方針の「英訳も直す」は改め、英訳は直さない（D12。手で一部だけ直すと翻訳元の記録と食い違うため、翻訳の工程で作り直す）。ADR 0026 の注記は、ADR 0095 を改めた ADR 0107 を指す形にした（D9）。確かめ: RFD のレビュー（Claude と Codex）を 3 往復で受け、両方 OK。[RFD](../../memo/0224_design_doc_drift_fixes_10rfd.md)
+
+## 備考
+
+- 2026-12-13 状態を `未着手` から `調査中` へ変更。工程の出来事による（RFD0224 の起草を始めた。開発者の指示で、問いを出さずに推奨の既定で決めるグリル）。

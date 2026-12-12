@@ -2275,3 +2275,5 @@
 2026-12-12 fix RFD0142 のサマリの「置き場の足し」の段が引く決定の番号から、実時間の受入の D48 を外した → docs/wiki/summary/rfd/0142_agent_prev_action_obs_10rfd_summary.md
 2026-12-12 writeback docs/memo/0222_dqn_action_mask_10rfd.md blob:c3ab727b9d66fb0e44039259703670be621f5312 → docs/wiki/summary/rfd/0222_dqn_action_mask_10rfd_summary.md, docs/wiki/concepts/framework/324_dqn.md, docs/wiki/concepts/framework/318_rl_core.md（グリルとレビューを終えた。未実装）
 2026-12-12 fix RFD0222 のサマリの、外の事例に合法な行動が無い行を調べるものは無い、という言い方を、読んだ範囲に限った → docs/wiki/summary/rfd/0222_dqn_action_mask_10rfd_summary.md
+2026-12-13 writeback docs/memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md blob:830fb2f126d52e62a5638cae576141d95ac33765 → docs/wiki/summary/rfd/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd_summary.md
+2026-12-13 writeback docs/memo/0224_design_doc_drift_fixes_10rfd.md blob:b1e60728c6cd6f9a17e0221ad575fd2909bdfe7e → docs/wiki/summary/rfd/0224_design_doc_drift_fixes_10rfd_summary.md

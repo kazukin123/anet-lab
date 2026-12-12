@@ -149,7 +149,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## RFD
 
-216 本。
+218 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -369,6 +369,8 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [上位エピソード記憶で、同じ点なら短いエピソードを残す](rfd/0218_top_episode_shorter_on_tie_10rfd_summary.md) | [0218_top_episode_shorter_on_tie_10rfd](../../memo/0218_top_episode_shorter_on_tie_10rfd.md) | 2026-12-05 |
 | [RFD0219: wiki のサマリの一覧のページを道具が作り、点検のときに作り直す RFD](rfd/0219_wiki_summary_list_page_10rfd_summary.md) | [0219_wiki_summary_list_page_10rfd](../../memo/0219_wiki_summary_list_page_10rfd.md) | 2026-12-05 |
 | [Atari のメトリクスに最後の報酬からの長さと RAM の滞在・条件・今の値・初めての時点を足す](rfd/0220_atari_stall_metrics_and_ram_conditions_10rfd_summary.md) | [0220_atari_stall_metrics_and_ram_conditions_10rfd](../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md) | 2026-12-05 |
+| [PPO の行動ごとの鍵の読み取り・統計の鍵の定義・entropy の勾配を直す](rfd/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd_summary.md) | [0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 2026-12-13 |
+| [設計文書 9 か所の食い違いを今のコードと ADR に合わせて直す](rfd/0224_design_doc_drift_fixes_10rfd_summary.md) | [0224_design_doc_drift_fixes_10rfd](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 2026-12-13 |
 
 ## 設計文書
 
