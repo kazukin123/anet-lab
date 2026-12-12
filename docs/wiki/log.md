@@ -2273,3 +2273,5 @@
 2026-12-12 writeback docs/adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md blob:d1d2e5d1c3ca70dff9cead30892cb742b431c6d5 → docs/wiki/summary/adr/0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec_summary.md（ADR 0107 への注記を先頭に足した。本文は変えていない）
 2026-12-12 writeback docs/adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism.md blob:511f07c3b4b35d93c0c850ff2d01a41f8c41f936 → docs/wiki/summary/adr/0096-stack-axis-and-chain-validity-are-ensured-by-the-caller-not-the-forwarder-mechanism_summary.md（ADR 0107 への注記を先頭に足した。本文は変えていない）
 2026-12-12 fix RFD0142 のサマリの「置き場の足し」の段が引く決定の番号から、実時間の受入の D48 を外した → docs/wiki/summary/rfd/0142_agent_prev_action_obs_10rfd_summary.md
+2026-12-12 writeback docs/memo/0222_dqn_action_mask_10rfd.md blob:c3ab727b9d66fb0e44039259703670be621f5312 → docs/wiki/summary/rfd/0222_dqn_action_mask_10rfd_summary.md, docs/wiki/concepts/framework/324_dqn.md, docs/wiki/concepts/framework/318_rl_core.md（グリルとレビューを終えた。未実装）
+2026-12-12 fix RFD0222 のサマリの、外の事例に合法な行動が無い行を調べるものは無い、という言い方を、読んだ範囲に限った → docs/wiki/summary/rfd/0222_dqn_action_mask_10rfd_summary.md

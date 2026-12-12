@@ -120,6 +120,9 @@ updated: 2026-12-12
 - 2026-12-05: Env の仕様に、補助データの鍵ごとの形と要素のラベルを宣言する `aux_spec` を足した（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
 - 2026-12-11: ReplayBuffer の保存の系列の列（観測、行動、行動に付く info、履歴開始の印）を、lane×時間の置き場の実体へ載せ替え、`Sample` が、範囲の指定を受けて、3 つの基準点で同じ範囲の束を返す形を決めた。抽選・取り出し・転送までが Replay、Forward は Learner である。履歴の余白には、範囲の届く長さを使う。info は、あとから足す列として載り、標本の時刻から先の向きに、位置で読む。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.1 D9・D10・D44・D46）。
   - ReplayBuffer は `GetSampleObsSpecs` で束の spec を返し、`Sample` の基準点ごとに履歴を取る。（出典: [設計文書](../../../design/150_replay_buffer.jp.md)）
+- 2026-12-12: 標準の観測キー `action_mask` の形（Env の spec で [A]、`num_classes` は 0）と値（bool か整数で、0 でない値を合法）を決め、読む口 `ReadActionMask` を `rl.hpp` に足す形を決めた（未実装）。合法でない強制行動は、範囲外と同じく、画面が `EvalRunner::IsActionLegal` で先に調べ、評価の Runner が Reset のあと Actor・Env の前に `ForcedActions::ValidateLegal` で止める（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D3・D4・D12・D13、§7.7）。
+  - `ReadActionMask` は Env が出す形 [B, A] の bool か整数だけを読み、浮動小数や形の違いでは止める。重なった Perception の最新の行は Agent の側が取り出す。`IsActionLegal` は範囲外の lane・action で止める（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D29）。画面は、Env の Reset が遅れても最初の 1 手を調べられるよう、`EvalRunner::EnsureEnvReset` を呼んでから聞く。done でない観測は合法な行動を 1 つ以上持つことを、Env の契約にする（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D19・D20、§7.1）。
+  - 評価と学習の Runner は、行動選択と経験の受け渡し（非同期の学習では、結果を受け取る次の step と `Shutdown`）で出た例外を、Runner の名前・Env の名前・`actor_key` を添えて投げ直す。Actor の作成の例外と同じ形で、Actor と Agent は Env の名前を持たないため（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D27）。
 
 ## 選ばなかった形
 
@@ -211,6 +214,11 @@ updated: 2026-12-12
 - Sample と Forward を包む「学習用のバッチの口」 — 先送り: 使い手が 1 クラスのあいだは渡すだけの層に近い。再開条件: 共有の Replay の 2 つ目の使い手が出たとき（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.6、§5.8）。
 - 行動に付く info を、置き場に載せずに、ReplayBuffer の中に残す形 — 不採用: 開発者が、置き場に載せると決めた。残す形は、置き場に入る列が、束になる列だけになり、置き場に足す口が 2 つ少ない（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.8、§5.1 D9・D46）。
 - 行動を「その観測に至らせた行動」として、観測と同じ行に置く形 — 不採用: 履歴の余白は観測と同じになるが、ReplayBuffer が、行動を 2 つの意味で持つ（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.8）。
+- 評価の Runner が今の `action_mask` を丸ごと返す口、新しいヘッダ `anet/action_mask.hpp` — 不採用: 前者は使い手がいない（表示の印は範囲外）。後者は、観測キーが `rl.hpp` にあり、機能の公開ヘッダを 1 本に保つ（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.4）。
+- `ReadActionMask` が次元の数で重なりを見分ける形、「重なっているか」を引数で受ける形 — 不採用: 前者は時間の軸を持つ束（再帰のネットワーク）を重なりと取り違えて黙って読み違え、後者は共通の口が Perception の重なり方を知る（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.4、§5 D19）。
+- 合法な行動が無い局面のエラーに、Actor が自分の `actor_key` だけを添える形、lane だけの形 — 不採用: 前者は Env の名前を出せず、経験の受入れの検査は `actor_key` を持たない。後者は評価の Runner が複数あるとどれの誤りか分からない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.6）。
+- `IsActionLegal` が Reset の前なら Reset してから答える形、最初の 1 手だけは Runner で止まることを許す形 — 不採用: 前者は問い合わせが Env の状態を変え、後者は画面の操作の誤りで実行体が落ちる（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.6）。
+- 合法でない強制行動を評価の Runner でだけ止める形、そのまま実行する形、強制を捨てて方策の行動を実行する形 — 不採用: 利用者の操作の誤りで Run が止まるか、合法でない行動が Env へ渡るか、操作が黙って無視される（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.3）。
 
 ## 変えるときの条件
 
@@ -254,6 +262,7 @@ updated: 2026-12-12
 - RFD の採番を変更した場合は、テストタグ・検証資材を対応する新番号で引けることを確かめる（出典: [RFD0131](../../../memo/0131_rfd_9xx_renumber_by_creation_date_10rfd.md)、§4 D5・§6）
 - 方策ベースのAgentを足すときも、Runner・Observer・`rl.hpp`の今ある口は変えない（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§3.2 NG2・§8）。
 - Replay の件に記録を足しても、抽選の分布、件のキー、優先度の準備の基準、入れる側と引く側の排他、番号の昇順を変えない（出典: [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md)、§4 の P21）。
+- 強制行動の合法の検査は、観測に `action_mask` が無ければ行わず、Agent によらない（PPO の評価にも効く）。範囲外の検査を先に行う順は変えない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D3、§7.7）。
 
 ## 外の事例
 
@@ -357,6 +366,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261212-eb08e5](../../../management/issues/issue-20261212-eb08e5.md) | 調査中 | 2.4 | — | コード | その他 | 324_dqn, 318_rl_core | アルゴリズム | 機能追加 | [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md) | 未確認 | DQN が観測の action_mask を使っておらず、合法でない行動を選び、学習の目標にも入れる |
 | [issue-20261130-eb5240](../../../management/issues/issue-20261130-eb5240.md) | 対応中 | 1.5 | — | コード | その他 | 318_rl_core, 324_dqn | アルゴリズム | 機能改善 | [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) | 残件有り | 上位エピソード記憶の採用と入れ替えが報酬の回数と新しさだけで決まり、Montezuma で部屋 22 まで行ったゲームが骸骨の経路のゲームと同点で押し出され得て、下位の枠は最新の長いゲームで埋まる |
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261202-255bf8](../../../management/issues/issue-20261202-255bf8.md) | 未着手 | 7.0 | — | 文書 | 監査 | 318_rl_core | アルゴリズム | 不整合 | — | 残件有り | 設計115で GAE の λ=1 の説明に rollout 末尾の価値が抜けている |
@@ -424,7 +434,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-6661d2](../../../management/issues/issue-20261103-6661d2.md) | 未着手 | 1.3 | [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md), [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) | コード | RFD | 318_rl_core, 324_dqn, 110_runner_app | 学習基盤 | 機能追加 | [RFD0136](../../../memo/0136_best_checkpoint_10rfd.md) | 残件有り | best checkpoint の自動保存（eval 自己ベスト更新時の重み保持） |
 | [issue-20261103-578986](../../../management/issues/issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 
-着手できる 61 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
+着手できる 62 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) — DropMerge の評価スコア（本家互換スコアほか複数の軸）
 - 関連する課題: [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) — 999: train/eval mode 整理後の排他精査 RFD（草案）
