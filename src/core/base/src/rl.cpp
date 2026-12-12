@@ -323,6 +323,12 @@ std::string ActionSpec::ToString() const
 // EnvSpec
 // ======================================================
 
+anet::TensorSpecMap anet::rl::MakeActionSeriesSpecs(const ActionSpec& action)
+{
+    return {{kActionSeriesKey, {.shape = action.GetShape(), .dtype = action.GetDataType(),
+        .num_classes = action.is_discrete ? action.GetNumActions() : 0}}};
+}
+
 void EnvSpec::CheckSameStateActionSpec(const EnvSpec& actual) const
 {
     // infoは参考情報なので除外し、NN入出力へ実際に影響する通常fieldだけを比較する。

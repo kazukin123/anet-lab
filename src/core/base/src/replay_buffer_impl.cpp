@@ -25,27 +25,32 @@
 #include "rl_impl.hpp"
 
 using namespace anet::rl;
+using anet::LaneTimeIndex;
+using anet::SeriesRange;
+using anet::TensorDict;
 namespace LOG = anet::log;
-
-namespace {
 
 // ======================================================
 // SampleWindowRule
 // ======================================================
 
-auto MakeReplayActionMatcher(const torch::Tensor& actions, int64_t env, int64_t time)
+static auto MakeReplayActionMatcher(const torch::Tensor& actions, int64_t time, int64_t capacity)
 {
     // CPUの離散行動は連続した整数配列として比較し、slotごとのTensor生成を避ける。
     const auto* scalar_actions = actions.device().is_cpu() && actions.scalar_type() == torch::kInt64
-        && actions.dim() == 2 && actions.is_contiguous()
-        ? actions.const_data_ptr<int64_t>() + env * actions.size(1) : nullptr;
-    // storage所有のactionsを借り、GetMaxLengthの同期呼び出し内だけで使う。
-    return [&actions, env, time, scalar_actions,
-        action = scalar_actions ? torch::Tensor{} : actions[env][time]](int64_t slot) {
-        return scalar_actions ? scalar_actions[time] == scalar_actions[slot]
-            : torch::equal(action, actions[env][slot]);
+        && actions.dim() == 1 && actions.is_contiguous() ? actions.const_data_ptr<int64_t>() : nullptr;
+    // 取り出した行動の順に比較する。窓が ring をまたいでも行動の並びは連続している。
+    return [&actions, time, capacity, scalar_actions,
+        action = scalar_actions ? torch::Tensor{} : actions[0]](int64_t slot) {
+        const auto offset = (slot - time + capacity) % capacity;
+        if (offset >= actions.size(0))
+            ANET_SYSTEM_ERROR("Invalid window: unwritten action slot=" << slot << " after start slot=" << time << ".");
+        return scalar_actions ? scalar_actions[0] == scalar_actions[offset]
+            : torch::equal(action, actions[offset]);
     };
 }
+
+namespace {
 
 class BoundedSampleWindowRule final : public SampleWindowRule {
 public:
@@ -54,13 +59,23 @@ public:
     int GetLimit() const override { return limit_; }
     int GetMaxLength(const ReplayExperienceStorage& storage, int64_t env, int64_t time) const override
     {
-        const auto& actions = storage.GetActions();
-        const auto capacity = actions.size(1);
+        const auto capacity = storage.GetTargetReturns().size(1);
         // エピソードで閉じる規則は、起点の行動を読む処理も作らない。
         if (kind_ == SampleWindowRuleKind::EPISODE_END)
             return ScanWindow<SampleWindowRuleKind::EPISODE_END>(storage, env, time, capacity, [](int64_t) { return true; });
 
-        const auto matches = MakeReplayActionMatcher(actions, env, time);
+        std::vector<LaneTimeIndex> positions;
+        positions.reserve(limit_);
+        const auto base = storage.GetTimeForSlot(env, time);
+        for (int offset = 0; offset < limit_; ++offset) {
+            const auto slot = (time + offset) % capacity;
+            const auto at = storage.GetTimeForSlot(env, slot);
+            if (at < 0 || at != base + offset) break;
+            positions.push_back({.lane = env, .time = at});
+        }
+        if (positions.empty()) ANET_SYSTEM_ERROR("Invalid window: unwritten start slot. lane=" << env << " slot=" << time);
+        const auto actions = storage.GatherActions(positions);
+        const auto matches = MakeReplayActionMatcher(actions, time, capacity);
         if (kind_ == SampleWindowRuleKind::DECISION)
             return ScanWindow<SampleWindowRuleKind::DECISION>(storage, env, time, capacity, matches);
         return ScanWindow<SampleWindowRuleKind::ACTION_CHANGE>(storage, env, time, capacity, matches);
@@ -257,7 +272,7 @@ ValidIndexManager::GetLogicalReadyRange(int64_t env_idx, int unroll_steps, int n
     return LogicalReadyRange{ .start = logical_start, .end = logical_end };
 }
 
-torch::Tensor ValidIndexManager::GetValidIndices1D(int stack_count, int unroll_steps, int n_step) const
+torch::Tensor ValidIndexManager::GetValidIndices1D(int history_lookback, int unroll_steps, int n_step) const
 {
     ANET_PROFILE_FUNC();
 
@@ -265,7 +280,7 @@ torch::Tensor ValidIndexManager::GetValidIndices1D(int stack_count, int unroll_s
     int64_t* out = valid_buf_.data_ptr<int64_t>();
     int64_t count = 0;
     for (int64_t env = 0; env < num_envs_; ++env) {
-        ForEachSampleableIndex(env, stack_count, unroll_steps, n_step, [&](int64_t idx1d) {
+        ForEachSampleableIndex(env, history_lookback, unroll_steps, n_step, [&](int64_t idx1d) {
             out[count++] = idx1d;
         });
     }
@@ -274,13 +289,13 @@ torch::Tensor ValidIndexManager::GetValidIndices1D(int stack_count, int unroll_s
     return valid_buf_.narrow(0, 0, count);
 }
 
-int64_t ValidIndexManager::GetSampleableCount(int stack_count, int unroll_steps, int n_step) const
+int64_t ValidIndexManager::GetSampleableCount(int history_lookback, int unroll_steps, int n_step) const
 {
     ANET_PROFILE_FUNC();
 
     int64_t total = 0;
     for (int64_t env = 0; env < num_envs_; ++env) {
-        ForEachSampleableIndex(env, stack_count, unroll_steps, n_step, [&](int64_t) {
+        ForEachSampleableIndex(env, history_lookback, unroll_steps, n_step, [&](int64_t) {
             ++total;
         });
     }
@@ -458,11 +473,16 @@ std::unique_ptr<InitialPriorityCompleter> anet::rl::CreateInitialPriorityComplet
 // ReplayExperienceStorage
 // ======================================================
 
+
 ReplayExperienceStorage::ReplayExperienceStorage(int64_t num_envs, int64_t capacity_per_env, const EnvSpec& spec, const ReplayBufferConfig& config, torch::Device device, bool pin_memory)
-    : num_envs_(num_envs), capacity_per_env_(capacity_per_env), reward_component_count_(config.reward_component_count), device_(device)
+    : num_envs_(num_envs), capacity_per_env_(capacity_per_env), reward_component_count_(config.reward_component_count),
+      device_(device), series_(capacity_per_env, true, num_envs), frame_specs_(spec.state_spec.obs_spec)
 {
-    write_cursors_.assign(num_envs, 0);
-    history_starts_.assign(static_cast<size_t>(num_envs_ * capacity_per_env_), 0);
+    if (frame_specs_.contains(kActionSeriesKey))
+        ANET_SYSTEM_ERROR("Replay observation key conflicts with series key=" << kActionSeriesKey << ".");
+    frame_keys_.reserve(frame_specs_.size());
+    for (const auto& [key, _] : frame_specs_) frame_keys_.push_back(key);
+    std::ranges::sort(frame_keys_);
     if (reward_component_count_ < 1)
         ANET_SYSTEM_ERROR("Invalid Replay reward_component_count=" << reward_component_count_ << "; expected >= 1.");
     step_rewards_.assign(static_cast<size_t>(num_envs_ * capacity_per_env_ * reward_component_count_), 0.0f);
@@ -478,11 +498,9 @@ ReplayExperienceStorage::ReplayExperienceStorage(int64_t num_envs, int64_t capac
     auto options = torch::TensorOptions().device(device_).pinned_memory(pin_memory && device_.is_cpu());
 
     // Core配列を事前確保
-    auto act_shape = spec.action_spec.GetShape();
-    act_shape.insert(act_shape.begin(), capacity_per_env_);
-    act_shape.insert(act_shape.begin(), num_envs_);
-
-    actions_ = torch::empty(act_shape, options.dtype(spec.action_spec.GetDataType()));
+    dummy_action_ = torch::zeros(spec.action_spec.GetShape(), options.dtype(spec.action_spec.GetDataType()));
+    // 先に列を確保して、入力テンソルの配置にかかわらず保存先の固定メモリ指定を保つ。
+    series_.AddKey(kActionSeriesKey, dummy_action_);
     target_returns_ = torch::empty({ num_envs_, capacity_per_env_ }, options.dtype(torch::kFloat32));
     if (reward_component_count_ > 1)
         target_returns_ = torch::empty({num_envs_, capacity_per_env_, reward_component_count_}, options.dtype(torch::kFloat32));
@@ -493,7 +511,7 @@ ReplayExperienceStorage::ReplayExperienceStorage(int64_t num_envs, int64_t capac
     terminals_.fill_(true);
     actual_n_steps_.fill_(0);
 
-    // obs_storage_ と info_storage_ は型の詳細が動的(Dict)なため、初回の Push 時に遅延アロケーションする
+    // 系列の列は、最初に値が届いたときに確保する。
 }
 
 int64_t ReplayExperienceStorage::Push(
@@ -503,48 +521,104 @@ int64_t ReplayExperienceStorage::Push(
     const anet::TensorDict& info,
     bool history_start)
 {
-    int64_t t = write_cursors_[env_idx] % capacity_per_env_;
+    const auto t = (series_.GetLatestTime(env_idx) + 1) % capacity_per_env_;
+    if (obs.size() != frame_specs_.size())
+        ANET_SYSTEM_ERROR("Replay observation has " << obs.size() << " keys; expected " << frame_specs_.size() << ".");
+    for (const auto& [key, value] : obs) {
+        const auto spec = frame_specs_.find(key);
+        if (spec == frame_specs_.end() || !value.defined() || value.layout() != torch::kStrided
+            || value.sizes() != torch::IntArrayRef(spec->second.shape)
+            || value.scalar_type() != spec->second.dtype)
+            ANET_SYSTEM_ERROR("Invalid Replay observation key=" << key << "; expected a frame matching its spec.");
+    }
+    if (!action.defined() || action.layout() != torch::kStrided || action.sizes() != dummy_action_.sizes()
+        || action.scalar_type() != dummy_action_.scalar_type())
+        ANET_SYSTEM_ERROR("Invalid Replay action; expected the shape and dtype of the action spec.");
+
+    // 観測と行動の列は毎行、info は存在する行だけを共通の置き場へ書く。
+    RequireInfoColumns(info, false);
+    auto row = obs.To(device_);
+    row.Set(kActionSeriesKey, action.to(device_));
+    for (const auto& [key, value] : info) row.Set(key, value.to(device_));
+    AddInfoColumns(info, false);
+    series_.AppendLane(env_idx, row, history_start);
+
     if (episode_discounted_returns_.defined()) {
         const auto slot = env_idx * capacity_per_env_ + t;
         episode_discounted_returns_.data_ptr<float>()[slot] = 0;
         episode_discounted_return_known_.data_ptr<bool>()[slot] = false;
     }
 
-    // 遅延アロケーション (初回のみ)
-    if (obs_storage_.empty()) {
-        for (const auto& kv : obs) {
-            auto shape = kv.second.sizes().vec();
-            shape.insert(shape.begin(), capacity_per_env_);
-            shape.insert(shape.begin(), num_envs_);
-            obs_storage_.Set(kv.first, torch::empty(shape, torch::TensorOptions().dtype(kv.second.dtype()).device(device_)));
-        }
-    }
-    if (!info.empty() && info_storage_.empty()) {
-        for (const auto& kv : info) {
-            auto shape = kv.second.sizes().vec();
-            shape.insert(shape.begin(), capacity_per_env_);
-            shape.insert(shape.begin(), num_envs_);
-            info_storage_.Set(kv.first, torch::empty(shape, torch::TensorOptions().dtype(kv.second.dtype()).device(device_)));
-        }
-    }
-
-    // 重いテンソルの即時コピー
-    for (const auto& kv : obs) {
-        obs_storage_.At(kv.first)[env_idx][t].copy_(kv.second);
-    }
-    for (const auto& kv : info) {
-        info_storage_.At(kv.first)[env_idx][t].copy_(kv.second);
-    }
-    actions_[env_idx][t].copy_(action);
-    history_starts_[static_cast<size_t>(env_idx * capacity_per_env_ + t)] = history_start ? 1 : 0;
-
-    write_cursors_[env_idx]++;
     return t;
+}
+
+void ReplayExperienceStorage::RequireInfoColumns(const TensorDict& info, bool batched) const
+{
+    for (const auto& [key, value] : info) {
+        if (frame_specs_.contains(key) || key == kActionSeriesKey)
+            ANET_SYSTEM_ERROR("Replay info key=" << key << " conflicts with a stored series column.");
+        if (!value.defined() || value.layout() != torch::kStrided
+            || (batched && (value.dim() == 0 || value.size(0) == 0)))
+            ANET_SYSTEM_ERROR("Invalid Replay info key=" << key << "; expected a defined row.");
+        const auto spec = info_specs_.find(key);
+        const auto shape = batched ? value.sizes().slice(1) : value.sizes();
+        if (spec != info_specs_.end() && (shape != torch::IntArrayRef(spec->second.shape)
+            || value.scalar_type() != spec->second.dtype))
+            ANET_SYSTEM_ERROR("Invalid Replay info key=" << key << "; expected the stored shape and dtype.");
+    }
+}
+
+void ReplayExperienceStorage::AddInfoColumns(const TensorDict& info, bool batched)
+{
+    for (const auto& [key, value] : info) {
+        if (info_specs_.contains(key)) continue;
+        const auto row = batched ? value.select(0, 0) : value;
+        series_.AddKey(key, row.to(device_));
+        info_specs_.emplace(key, anet::TensorSpec{ .shape = row.sizes().vec(), .dtype = row.scalar_type() });
+        info_keys_.push_back(key);
+    }
+}
+
+int64_t ReplayExperienceStorage::GetTimeForSlot(int64_t lane, int64_t slot) const
+{
+    if (slot < 0 || slot >= capacity_per_env_)
+        ANET_SYSTEM_ERROR("Replay physical slot=" << slot << "; expected [0, " << capacity_per_env_ << ").");
+    const auto latest = series_.GetLatestTime(lane);
+    if (latest < capacity_per_env_) return slot <= latest ? slot : -1;
+    auto distance = latest % capacity_per_env_ - slot;
+    if (distance < 0) distance += capacity_per_env_;
+    return latest - distance;
 }
 
 bool ReplayExperienceStorage::IsHistoryStart(int64_t env_idx, int64_t physical_idx) const
 {
-    return history_starts_[static_cast<size_t>(env_idx * capacity_per_env_ + physical_idx)] != 0;
+    const auto time = GetTimeForSlot(env_idx, physical_idx);
+    return time >= 0 && series_.IsHistoryStart({.lane = env_idx, .time = time});
+}
+
+TensorDict ReplayExperienceStorage::TakeObservations(std::span<const LaneTimeIndex> bases,
+    std::span<const SeriesRange> ranges) const
+{
+    return series_.Take(bases, frame_keys_, ranges);
+}
+
+TensorDict ReplayExperienceStorage::GatherObservations(std::span<const LaneTimeIndex> rows, const std::string& key) const
+{
+    if (key.empty()) return series_.Gather(rows, frame_keys_);
+    if (!frame_specs_.contains(key)) ANET_SYSTEM_ERROR("ReplayBuffer observation storage key '" << key << "' was not found.");
+    return series_.Gather(rows, std::span(&key, 1));
+}
+
+TensorDict ReplayExperienceStorage::GatherInfo(std::span<const LaneTimeIndex> rows) const
+{
+    if (info_keys_.empty()) return {};
+    return series_.Gather(rows, info_keys_);
+}
+
+torch::Tensor ReplayExperienceStorage::GatherActions(std::span<const LaneTimeIndex> rows) const
+{
+    const std::array<std::string, 1> keys{kActionSeriesKey};
+    return series_.Gather(rows, keys).At(kActionSeriesKey);
 }
 
 void ReplayExperienceStorage::RecordStep(int64_t env, int64_t time, float reward, bool done, bool truncated, bool decision,
@@ -616,9 +690,8 @@ void ReplayExperienceStorage::Update(int64_t env_idx, int64_t time_idx, const Re
 void ReplayExperienceStorage::PushTerminalDummy(int64_t env_idx, const anet::TensorDict& terminal_obs)
 {
     // 終端状態用のダミーステップ。Actionや報酬は無効値を入れる
-    torch::Tensor dummy_action = torch::zeros_like(actions_[env_idx][0]);
     anet::TensorDict dummy_info; // infoも空
-    int64_t t = Push(env_idx, terminal_obs, dummy_action, dummy_info, false);
+    int64_t t = Push(env_idx, terminal_obs, dummy_action_, dummy_info, false);
     step_flags_[static_cast<size_t>(env_idx * capacity_per_env_ + t)] = kDummy;
 
     // ダミーの即時 Valid 化用メタデータ
@@ -646,26 +719,30 @@ void ReplayExperienceStorage::DumpToLog() const
 {
     LOG::info() << "=== ReplayExperienceStorage Dump ===";
     for (int64_t e = 0; e < num_envs_; ++e) {
-        LOG::info() << "Env " << e << " WriteCursor=" << write_cursors_[e];
-        for (int64_t t = 0; t < capacity_per_env_; ++t) {
+        const auto end = series_.GetLatestTime(e) + 1;
+        LOG::info() << "Env " << e << " WriteCursor=" << end;
+        for (auto time = std::max<int64_t>(0, end - capacity_per_env_); time < end; ++time) {
+            const auto t = time % capacity_per_env_;
+            const std::array<LaneTimeIndex, 1> rows{{{.lane = e, .time = time}}};
             float ret = target_returns_[e][t].item<float>();
             bool term = terminals_[e][t].item<bool>();
             int64_t n = actual_n_steps_[e][t].item<int64_t>();
             bool history_start = IsHistoryStart(e, t);
 
             std::string obs_str = "";
-            for (const auto& kv : obs_storage_) {
+            for (const auto& kv : GatherObservations(rows)) {
                 float val = -999.0f; // 未初期化時のダミー
                 if (kv.second.numel() > 0) {
-                    val = kv.second[e][t].contiguous().view({ -1 })[0].item<float>();
+                    val = kv.second.contiguous().view({ -1 })[0].item<float>();
                 }
                 obs_str += kv.first + ":" + std::to_string(val) + " ";
             }
+            const auto action = GatherActions(rows).select(0, 0);
             std::string act_str;
-            if (actions_[e][t].dim() == 0)
-                act_str = std::to_string(actions_[e][t].item<float>());
+            if (action.dim() == 0)
+                act_str = std::to_string(action.item<float>());
             else
-                act_str = anet::ToString(actions_[e][t]);
+                act_str = anet::ToString(action);
 
             LOG::info() << "  [idx=" << t << "] ret=" << ret
                 << " term=" << term << " n_steps=" << n << " history_start=" << history_start
@@ -679,11 +756,6 @@ void ReplayExperienceStorage::DumpToLog() const
 // ======================================================
 // Sampler (具象クラス)
 // ======================================================
-
-static bool IsReplayStackKey(const std::vector<std::string>& stack_keys, const std::string& key)
-{
-    return stack_keys.empty() || std::ranges::find(stack_keys, key) != stack_keys.end();
-}
 
 namespace {
     // --- 内部ヘルパー関数 ---
@@ -704,70 +776,11 @@ namespace {
             res = torch::cat({ t[env_idx].slice(0, start, capacity), t[env_idx].slice(0, 0, over) }, 0);
         }
 
-        // stack_count=1 や unroll_steps=0 の場合、時間軸次元を消して [B, C, H, W] のようにする
+        // unroll を使わない場合は時間軸を消す。
         if (squeeze_time) {
             res = res.squeeze(0);
         }
         return res;
-    }
-
-    // TensorDict 版のリングバッファスライス
-    anet::TensorDict RingSliceDict(
-        const anet::TensorDict& dict, int64_t env_idx,
-        int64_t valid_start, int64_t valid_len, int64_t pad_len,
-        int64_t capacity, bool squeeze_time, const std::vector<std::string>& stack_keys)
-    {
-        anet::TensorDict res;
-        if (dict.empty()) return res;
-
-        for (const auto& kv : dict) {
-            // stack_keys が指定されている場合、対象外のKeyは「最新の1フレームのみ」にする
-            if (!IsReplayStackKey(stack_keys, kv.first)) {
-                // Stack対象外: パディングは関係なく、常に一番未来の1フレームだけを取得
-                int64_t latest_idx = valid_start + valid_len - 1;
-                res.Set(kv.first, RingSlice(kv.second, env_idx, latest_idx, 1, capacity, true));
-            } else {
-                // Stack対象: まず安全な区間（valid_len）だけをスライス
-                auto valid_tensor = RingSlice(kv.second, env_idx, valid_start, valid_len, capacity, false);
-
-                // パディングが必要な場合、最古のフレーム(インデックス0)を複製して結合
-                if (pad_len > 0) {
-                    auto first_frame = valid_tensor[0].unsqueeze(0); // [1, C, H, W]
-                    auto sizes = first_frame.sizes().vec();
-                    sizes[0] = pad_len;
-                    auto pad_tensor = first_frame.expand(sizes);     // [pad_len, C, H, W] (メモリ追加割当なしで高速)
-
-                    // 過去方向(パディング) ＋ 現在方向(Valid) の順で結合
-                    valid_tensor = torch::cat({ pad_tensor, valid_tensor }, /*dim=*/0);
-                }
-
-                if (squeeze_time && valid_tensor.size(0) == 1) {
-                    valid_tensor = valid_tensor.squeeze(0);
-                }
-                res.Set(kv.first, valid_tensor);
-            }
-        }
-        return res;
-    }
-
-    int64_t FindStackStart(
-        const ReplayExperienceStorage& storage,
-        int64_t env_idx,
-        int64_t latest_unwrapped_idx,
-        int stack_count,
-        int64_t capacity)
-    {
-        // ringに展開した連続位置を新しい観測から古い観測へ走査する。
-        if (stack_count == 1) return latest_unwrapped_idx;
-
-        const int64_t earliest_unwrapped_idx = latest_unwrapped_idx - stack_count + 1;
-        for (int64_t unwrapped_idx = latest_unwrapped_idx;
-             unwrapped_idx >= earliest_unwrapped_idx;
-             --unwrapped_idx) {
-            const int64_t physical_idx = (unwrapped_idx % capacity + capacity) % capacity;
-            if (storage.IsHistoryStart(env_idx, physical_idx)) return unwrapped_idx;
-        }
-        return earliest_unwrapped_idx;
     }
 
     torch::Tensor FlattenRows(torch::Tensor tensor)
@@ -854,25 +867,30 @@ namespace {
         return FlattenRows(GatherFlatRowsRaw(storage, indices));
     }
 
-    torch::Tensor GatherObservationRows(
-    	const anet::TensorDict& obs_storage, const torch::Tensor& indices, const std::string& obs_subkey)
-    {
-        if (obs_storage.empty()) return torch::Tensor();
+}
 
-        if (!obs_subkey.empty()) {
-            auto opt_tensor = obs_storage.Get(obs_subkey);
-            if (!opt_tensor.has_value()) {
-                ANET_SYSTEM_ERROR("ReplayBuffer observation storage key '" << obs_subkey << "' was not found.");
-            }
-            return FlattenRows(GatherFlatRowsRaw(*opt_tensor, indices).to(torch::kFloat32));
-        }
-
-        anet::TensorDict obs_rows;
-        for (const auto& kv : obs_storage) {
-            obs_rows.Set(kv.first, GatherFlatRowsRaw(kv.second, indices));
-        }
-        return ToUnifiedRows(obs_rows);
+static std::vector<LaneTimeIndex> GetSeriesPositions(const ReplayExperienceStorage& storage,
+    const torch::Tensor& indices, int64_t capacity)
+{
+    std::vector<LaneTimeIndex> positions;
+    positions.reserve(indices.numel());
+    const auto values = indices.accessor<int64_t, 1>();
+    for (int64_t row = 0; row < indices.numel(); ++row) {
+        const auto lane = values[row] / capacity;
+        positions.push_back({.lane = lane, .time = storage.GetTimeForSlot(lane, values[row] % capacity)});
     }
+    return positions;
+}
+
+static torch::Tensor GatherObservationRows(const ReplayExperienceStorage& storage,
+    const torch::Tensor& indices, const std::string& obs_subkey, int64_t capacity)
+{
+    const auto values = storage.GatherObservations(GetSeriesPositions(storage, indices, capacity), obs_subkey);
+    if (obs_subkey.empty()) return ToUnifiedRows(values);
+    return FlattenRows(values.At(obs_subkey).to(torch::kFloat32));
+}
+
+namespace {
 
     torch::Tensor MakeNextFlatIndices(const torch::Tensor& indices, const torch::Tensor& actual_n_steps, int64_t capacity_per_env)
     {
@@ -1224,7 +1242,7 @@ private:
 class DefaultSampleExtractor : public ExperienceSampleExtractor {
 public:
     explicit DefaultSampleExtractor(const ReplayBufferConfig& config)
-        : stack_keys_(config.stack_keys), reward_component_count_(config.reward_component_count),
+        : series_ranges_(config.series_ranges), reward_component_count_(config.reward_component_count),
           needs_return_recompute_(config.needs_return_recompute), window_rule_(config.window_rule),
           needs_any_return_recompute_(std::ranges::any_of(needs_return_recompute_, [](bool value) { return value; })), n_step_(config.n_step)
     {
@@ -1235,7 +1253,8 @@ public:
             ANET_SYSTEM_ERROR("Scheduled return extraction: " << config.full_keys.GetFullKey("muzero.unroll_steps")
                 << "=" << config.muzero.unroll_steps << " expected=0");
     }
-    void ExtractSamples(ExperienceSamples& out, const ReplayExperienceStorage& storage, const IndexSampleResult& idx_result, int stack_count, int unroll_steps, ReplayExperienceSampler& sampler, std::span<const float> gammas) const override
+    void ExtractSamples(ExperienceSamples& out, const ReplayExperienceStorage& storage, const IndexSampleResult& idx_result,
+        int unroll_steps, ReplayExperienceSampler& sampler, std::span<const float> gammas) const override
     {
         if (gammas.size() != static_cast<size_t>(reward_component_count_))
             ANET_SYSTEM_ERROR("Replay sample gammas count=" << gammas.size() << "; expected " << reward_component_count_ << ".");
@@ -1262,7 +1281,6 @@ public:
         }
         std::vector<float> window_returns;
         std::vector<uint8_t> window_terminals, window_truncated;
-        std::vector<anet::TensorDict> window_next_obs;
         if (window_rule_) {
             // 各起点の次の判断境界までを調べ、[1, 上限] から窓長を一様抽選する。
             out.window.max_lengths = torch::empty({ B }, torch::kInt64);
@@ -1278,18 +1296,17 @@ public:
             window_returns.reserve(B);
             window_terminals.reserve(B);
             window_truncated.reserve(B);
-            window_next_obs.reserve(B);
         }
 
         // 次元スカラー化のフラグ (DQNのような1ステップ構成の場合は時間次元をSqueezeする)
         int unroll_len = (unroll_steps > 0) ? unroll_steps : 1;
         bool squeeze_unroll = (unroll_steps == 0);
-        bool squeeze_stack = (stack_count == 1);
-
         // テンソル構築用の配列
-        std::vector<torch::Tensor> batch_actions, batch_returns, batch_terminals, batch_actual_n;
-        std::vector<anet::TensorDict> batch_obs, batch_next_obs, batch_info;
-
+        std::vector<torch::Tensor> batch_returns, batch_terminals, batch_actual_n;
+        // 現在、n-step 後、判断窓の末尾の順で、基準点をバッチ単位に並べる。
+        std::vector<LaneTimeIndex> bases(B * (window_rule_ ? 3 : 2));
+        std::vector<LaneTimeIndex> unroll_rows;
+        unroll_rows.reserve(B * unroll_len);
         // n-step出力はサンプルへそのまま返す。frame stackの境界には履歴開始だけを使う。
         auto terminals_tensor = storage.GetTerminals();
         auto actual_n_steps_tensor = storage.GetActualNSteps();
@@ -1319,31 +1336,18 @@ public:
             }
 
             // 未来方向 (Unroll) のスライス抽出 ---
-            batch_actions.push_back(RingSlice(storage.GetActions(), env_idx, time_idx, unroll_len, cap, squeeze_unroll));
+            const auto base_time = storage.GetTimeForSlot(env_idx, time_idx);
+            for (int offset = 0; offset < unroll_len; ++offset)
+                unroll_rows.push_back({.lane = env_idx, .time = base_time + offset});
             batch_returns.push_back(RingSlice(storage.GetTargetReturns(), env_idx, time_idx, unroll_len, cap, squeeze_unroll));
             batch_terminals.push_back(RingSlice(terminals_tensor, env_idx, time_idx, unroll_len, cap, squeeze_unroll));
             batch_actual_n.push_back(actual_n_steps_tensor[env_idx][time_idx]);
             truncated_flags.push_back((storage.GetStepFlags(env_idx, (time_idx + actual_n - 1) % cap)
                 & ReplayExperienceStorage::kTruncated) != 0);
 
-            // MuZero用などの固有情報 (存在する場合のみ)
-            if (!storage.GetInfo().empty()) {
-                batch_info.push_back(RingSliceDict(storage.GetInfo(), env_idx, time_idx, unroll_len, 0, cap, squeeze_unroll, {}));
-            }
-
-            // 過去方向 (Frame Stacking) のスライス抽出と境界パディング
-            int64_t obs_valid_start = FindStackStart(storage, env_idx, time_idx, stack_count, cap);
-            int64_t obs_valid_len = time_idx - obs_valid_start + 1;
-            int64_t obs_pad_len = stack_count - obs_valid_len;
-            batch_obs.push_back(RingSliceDict(storage.GetObs(), env_idx, obs_valid_start, obs_valid_len, obs_pad_len, cap, squeeze_stack, stack_keys_));
-
-            // N-Step先 (NextState) のスライス抽出と境界パディング
-            int64_t next_obs_end = time_idx + actual_n + 1;
-            int64_t next_obs_valid_start = FindStackStart(
-                storage, env_idx, next_obs_end - 1, stack_count, cap);
-            int64_t next_obs_valid_len = next_obs_end - next_obs_valid_start;
-            int64_t next_obs_pad_len = stack_count - next_obs_valid_len;
-            batch_next_obs.push_back(RingSliceDict(storage.GetObs(), env_idx, next_obs_valid_start, next_obs_valid_len, next_obs_pad_len, cap, squeeze_stack, stack_keys_));
+            // 現在と n-step 先を基準点にして、観測はループの後でまとめて取り出す。
+            bases[b] = {.lane = env_idx, .time = base_time};
+            bases[B + b] = {.lane = env_idx, .time = base_time + actual_n};
 
             if (window_rule_) {
                 const auto length = window_lengths[b];
@@ -1369,24 +1373,34 @@ public:
                 window_returns.push_back(value);
                 window_terminals.push_back((flags & ReplayExperienceStorage::kDone) != 0);
                 window_truncated.push_back((flags & ReplayExperienceStorage::kTruncated) != 0);
-                const auto end = time_idx + length;
-                const auto start = FindStackStart(storage, env_idx, end, stack_count, cap);
-                const auto size = end - start + 1;
-                window_next_obs.push_back(RingSliceDict(storage.GetObs(), env_idx, start, size,
-                    stack_count - size, cap, squeeze_stack, stack_keys_));
+                bases[2 * B + b] = {.lane = env_idx, .time = base_time + length};
             }
         }
 
         ANET_PROFILE_SCOPE_NEXT(stack);
         // バッチスタック
-        out.actions = torch::stack(batch_actions, 0);
+        const auto group_unroll = [squeeze_unroll, B, unroll_len](const torch::Tensor& value) {
+            if (squeeze_unroll) return value;
+            auto shape = value.sizes().vec();
+            shape.front() = unroll_len;
+            shape.insert(shape.begin(), B);
+            return value.reshape(shape);
+        };
+        out.actions = group_unroll(storage.GatherActions(unroll_rows));
         out.target_returns = torch::stack(batch_returns, 0);
         out.next_state.terminals = torch::stack(batch_terminals, 0);
         out.n_steps = torch::stack(batch_actual_n, 0);
         out.next_state.truncated = torch::tensor(truncated_flags, torch::kUInt8).to(out.n_steps.device()).to(torch::kBool);
 
-        out.obs = anet::TensorDict::Stack(batch_obs, 0);
-        out.next_state.next_obs = anet::TensorDict::Stack(batch_next_obs, 0);
+        const auto observations = storage.TakeObservations(bases, series_ranges_);
+        out.obs = {};
+        out.next_state.next_obs = {};
+        out.window.next_obs = {};
+        for (const auto& [key, values] : observations) {
+            out.obs.Set(key, values.narrow(0, 0, B));
+            out.next_state.next_obs.Set(key, values.narrow(0, B, B));
+            if (window_rule_) out.window.next_obs.Set(key, values.narrow(0, 2 * B, B));
+        }
         if (window_rule_) {
             const auto options = out.target_returns.options();
             out.window.returns = torch::tensor(window_returns, options);
@@ -1394,13 +1408,9 @@ public:
             out.window.truncated = torch::tensor(window_truncated, options.dtype(torch::kUInt8)).to(torch::kBool);
             out.window.lengths = out.window.lengths.to(options.device());
             out.window.max_lengths = out.window.max_lengths.to(options.device());
-            out.window.next_obs = anet::TensorDict::Stack(window_next_obs, 0);
         }
-        if (!batch_info.empty()) {
-            out.info = anet::TensorDict::Stack(batch_info, 0);
-        } else {
-            out.info = {};
-        }
+        out.info = {};
+        for (const auto& [key, value] : storage.GatherInfo(unroll_rows)) out.info.Set(key, group_unroll(value));
         storage.SampleEpisodeDiscountedReturns(out.info, idx_result.flat_slot_indices, unroll_steps);
 
         // snapshotをバッチ所有のTensorへ移し、抽出時γで一度確定する。
@@ -1422,7 +1432,7 @@ public:
         out.per_priority_sources = idx_result.per_priority_sources;
     }
 private:
-    std::vector<std::string> stack_keys_;
+    std::vector<SeriesRange> series_ranges_;
     int reward_component_count_;
     std::vector<bool> needs_return_recompute_;
     std::shared_ptr<const SampleWindowRule> window_rule_;
@@ -1445,7 +1455,8 @@ DefaultReplayBuffer::DefaultReplayBuffer(
     std::unique_ptr<InitialPriorityCompleter> initial_priority_completer,
     torch::Device device, bool pin_memory)
     : config_(config)
-    , sample_obs_specs_(env_spec.state_spec.obs_spec)
+    , sample_obs_specs_(MakeSeriesSpecs(env_spec.state_spec.obs_spec,
+        MakeActionSeriesSpecs(env_spec.action_spec), config.series_ranges))
     , num_envs_(num_envs)
     , queue_controller_(std::move(queue_controller))
     , builder_(std::move(builder))
@@ -1457,13 +1468,7 @@ DefaultReplayBuffer::DefaultReplayBuffer(
     if (config_.reward_component_count < 1 || (config_.reward_component_count > 1 && config_.window_rule))
         ANET_SYSTEM_ERROR("Invalid Replay reward_component_count=" << config_.reward_component_count
             << " window_rule=" << static_cast<bool>(config_.window_rule) << "; expected count >= 1 and no window rule for multiple components.");
-    if (config_.stack_count > 1) {
-        for (auto& [key, spec] : sample_obs_specs_) {
-            if (!IsReplayStackKey(config_.stack_keys, key)) continue;
-            spec.shape.insert(spec.shape.begin(), config_.stack_count);
-            spec.has_stack_axis = true;
-        }
-    }
+    history_lookback_ = GetSeriesLookback(config_.series_ranges);
     capacity_per_env_ = config_.capacity / num_envs_;
     sample_n_step_ = std::max(config_.n_step, config_.window_rule ? config_.window_rule->GetLimit() : 1);
     actual_capacity_ = capacity_per_env_ * num_envs_;
@@ -1533,18 +1538,31 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
     int64_t evicted_sampleable_count = 0;
     int64_t evicted_never_sampled_count = 0;
 
+    // 列を保存する device への転送を、lane ごとの書き込みより前にまとめる。
+    const auto storage_device = storage_->GetDevice();
+    TensorDict observations, terminal_observations;
+    torch::Tensor actions, truncated;
+    {
+        ANET_PROFILE_SCOPE(prepare_series_rows);
+        observations = batch.state.obs.To(storage_device);
+        actions = batch.action->GetAction().to(storage_device);
+        action_info = action_info.To(storage_device);
+        truncated = batch.next_state.truncated.to(torch::kCPU).contiguous();
+        if (truncated.any().item<bool>()) terminal_observations = batch.next_state.obs.To(storage_device);
+    }
+    const auto* truncated_flags = truncated.const_data_ptr<bool>();
     for (int64_t b = 0; b < num_envs_; ++b) {
         // Step 1: Storage に重いデータを即時 Push (重複排除)
 
         // 単一バッチ要素のDictを構築
-        anet::TensorDict single_obs = batch.state.obs[b];
+        anet::TensorDict single_obs = observations[b];
         anet::TensorDict single_info = action_info.empty() ? anet::TensorDict() : action_info[b];
 
         const int64_t logical_time_idx = index_manager_->GetWriteCursor(b);
         // preflight通過後は期待値が入力episode_startと一致している。
         const bool history_start = lane_expects_episode_start_[static_cast<size_t>(b)];
         int64_t time_idx = storage_->Push(
-            b, single_obs, batch.action->GetAction()[b], single_info, history_start);
+            b, single_obs, actions[b], single_info, history_start);
         const int64_t flat_slot_index = b * capacity_per_env_ + time_idx;
         {
             std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
@@ -1564,7 +1582,7 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
         for (int component = 1; component < config_.reward_component_count; ++component)
             rec.extra_component_rewards.push_back(component_reward_values[b * config_.reward_component_count + component]);
         rec.done = batch.next_state.done[b].item<bool>();
-        rec.truncated = batch.next_state.truncated[b].item<bool>();
+        rec.truncated = truncated_flags[b];
         storage_->RecordStep(b, time_idx, rec.reward, rec.done, rec.truncated, !decision_flags || decision_flags[b], rec.extra_component_rewards);
         const auto& returns = config_.episode_discounted_return;
         if (returns.enabled && (rec.done || (returns.include_truncated && rec.truncated)))
@@ -1582,8 +1600,8 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
         queues_[b].Push(rec);
 
         // Truncatedのパラドックス対策 (ダミーステップの挿入)
-        if (batch.next_state.truncated[b].item<bool>()) {
-            anet::TensorDict terminal_obs = batch.next_state.obs[b];
+        if (truncated_flags[b]) {
+            const auto terminal_obs = terminal_observations[b];
             storage_->PushTerminalDummy(b, terminal_obs);
 
             int64_t dummy_idx = (time_idx + 1) % capacity_per_env_;
@@ -1631,28 +1649,33 @@ EpisodeExperience ReplayExperienceStorage::ExportEpisode(int64_t lane, int64_t m
     ANET_PROFILE_FUNC();
     // 終端直後のダミーを除き、直近の開始位置と ring に残った長さで範囲を決める。
     ANET_CHECK_MSG(lane >= 0 && lane < num_envs_ && max_length > 0, "Invalid episode export lane=" << lane << " length=" << max_length);
-    const int64_t end = write_cursors_[lane];
+    const int64_t end = series_.GetLatestTime(lane) + 1;
     ANET_CHECK_MSG(end > 0, "Cannot export empty lane " << lane);
     const bool dummy = (GetStepFlags(lane, (end - 1) % capacity_per_env_) & kDummy) != 0;
     const int64_t last = end - 1 - static_cast<int>(dummy);
     ANET_CHECK_MSG(last >= 0 && (GetStepFlags(lane, last % capacity_per_env_) & (kDone | kTruncated)), "Lane has no just-completed episode: " << lane);
     int64_t first = last;
     const auto oldest = std::max<int64_t>({0, end - capacity_per_env_, last - max_length + 1});
-    while (first > oldest && !IsHistoryStart(lane, first % capacity_per_env_)) --first;
+    while (first > oldest && !series_.IsHistoryStart({.lane = lane, .time = first})) --first;
     const int64_t count = last - first + 1;
     const auto indices = torch::arange(first, last + 1, torch::kInt64).remainder(capacity_per_env_).to(device_);
     const auto select = [&](const torch::Tensor& storage) { return storage[lane].index_select(0, indices); };
+    std::vector<LaneTimeIndex> rows;
+    rows.reserve(count);
+    for (auto time = first; time <= last; ++time) rows.push_back({.lane = lane, .time = time});
     EpisodeExperience episode;
-    for (const auto& [key, values] : obs_storage_) {
-        episode.obs.Set(key, select(values));
-        if (dummy) episode.truncation_next_obs.Set(key, values[lane][(end - 1) % capacity_per_env_].clone());
+    episode.obs = GatherObservations(rows);
+    if (dummy) {
+        const std::array<LaneTimeIndex, 1> terminal{{{.lane = lane, .time = end - 1}}};
+        for (const auto& [key, values] : GatherObservations(terminal))
+            episode.truncation_next_obs.Set(key, values.select(0, 0));
     }
-    for (const auto& [key, values] : info_storage_) episode.info.Set(key, select(values));
-    episode.actions = select(actions_);
+    episode.info = GatherInfo(rows);
+    episode.actions = GatherActions(rows);
     episode.target_returns = select(target_returns_);
     episode.terminals = select(terminals_);
     episode.n_steps = select(actual_n_steps_);
-    episode.starts_at_episode_start = IsHistoryStart(lane, first % capacity_per_env_);
+    episode.starts_at_episode_start = series_.IsHistoryStart({.lane = lane, .time = first});
     episode.step_rewards = torch::empty({count, reward_component_count_}, torch::kFloat32);
     episode.step_flags = torch::empty({count}, torch::kUInt8);
     auto* rewards = episode.step_rewards.data_ptr<float>();
@@ -1676,7 +1699,9 @@ void ReplayExperienceStorage::ReplaceEpisode(int64_t lane, const EpisodeExperien
             && (!storage.defined() || (value.scalar_type() == storage.scalar_type()
                 && value.sizes().slice(1) == storage.sizes().slice(2))), "Incompatible episode field: " << key);
     };
-    check_rows(episode.actions, actions_, "actions");
+    check_rows(episode.actions, {}, "actions");
+    ANET_CHECK_MSG(count > 0 && count < capacity_per_env_ && episode.actions.scalar_type() == dummy_action_.scalar_type()
+        && episode.actions.sizes().slice(1) == dummy_action_.sizes(), "Incompatible episode action rows");
     check_rows(episode.terminals, terminals_, "terminals");
     check_rows(episode.n_steps, actual_n_steps_, "n_steps");
     check_rows(episode.target_returns, target_returns_, "target_returns");
@@ -1687,11 +1712,14 @@ void ReplayExperienceStorage::ReplaceEpisode(int64_t lane, const EpisodeExperien
     const auto flags = episode.step_flags.to(torch::kCPU).contiguous();
     const auto rewards = episode.step_rewards.to(torch::kCPU).contiguous();
     const bool truncated = (flags.const_data_ptr<uint8_t>()[count - 1] & kTruncated) != 0;
-    ANET_CHECK_MSG(!episode.obs.empty() && (obs_storage_.empty() || episode.obs.size() == obs_storage_.size()),
+    ANET_CHECK_MSG(!episode.obs.empty() && episode.obs.size() == frame_specs_.size(),
         "Incompatible episode observation keys");
     for (const auto& [key, values] : episode.obs) {
-        ANET_CHECK_MSG(obs_storage_.empty() || obs_storage_.Contains(key), "Unknown episode observation: " << key);
-        check_rows(values, obs_storage_.Get(key).value_or(torch::Tensor()), key);
+        const auto spec = frame_specs_.find(key);
+        ANET_CHECK_MSG(spec != frame_specs_.end(), "Unknown episode observation: " << key);
+        check_rows(values, {}, key);
+        ANET_CHECK_MSG(values.scalar_type() == spec->second.dtype
+            && values.sizes().slice(1) == torch::IntArrayRef(spec->second.shape), "Incompatible episode observation: " << key);
         if (truncated) {
             const auto next = episode.truncation_next_obs.Get(key);
             ANET_CHECK_MSG(next && next->scalar_type() == values.scalar_type() && next->sizes() == values.sizes().slice(1),
@@ -1700,46 +1728,42 @@ void ReplayExperienceStorage::ReplaceEpisode(int64_t lane, const EpisodeExperien
     }
     for (const auto& [key, values] : episode.info) {
         ANET_CHECK_MSG(!extra_info.Contains(key), "Duplicate episode info: " << key);
-        check_rows(values, info_storage_.Get(key).value_or(torch::Tensor()), key);
+        check_rows(values, {}, key);
     }
-    for (const auto& [key, values] : extra_info) check_rows(values, info_storage_.Get(key).value_or(torch::Tensor()), key);
+    for (const auto& [key, values] : extra_info) check_rows(values, {}, key);
 
-    // 新しい info は全 lane でゼロ初期化し、古い経験にだけあった値も残さない。
-    const auto copy_dict = [&](TensorDict& destination, const TensorDict& source, bool zero_missing) {
-        for (const auto& [key, values] : source) {
-            if (!destination.Contains(key)) {
-                auto shape = values.sizes().vec();
-                shape[0] = capacity_per_env_;
-                shape.insert(shape.begin(), num_envs_);
-                const auto options = values.options().device(device_);
-                destination.Set(key, zero_missing ? torch::zeros(shape, options) : torch::empty(shape, options));
-            }
-            destination.At(key)[lane].narrow(0, 0, count).copy_(values);
+    // 終端の行は同じ lane に置き、info はゼロで埋める。欠けた列は置き場がゼロにする。
+    RequireInfoColumns(episode.info, true);
+    RequireInfoColumns(extra_info, true);
+    TensorDict rows;
+    for (const auto& [key, obs] : episode.obs) {
+        const auto next = episode.truncation_next_obs.Get(key);
+        auto values = obs.to(device_);
+        const auto last_obs = next ? next->to(device_) : values[count - 1];
+        rows.Set(key, torch::cat({values, last_obs.unsqueeze(0)}, 0));
+    }
+    rows.Set(kActionSeriesKey, torch::cat({episode.actions.to(device_), dummy_action_.unsqueeze(0)}, 0));
+    const auto append_info = [&](const TensorDict& columns) {
+        for (const auto& [key, values] : columns) {
+            const auto on_device = values.to(device_);
+            rows.Set(key, torch::cat({on_device, torch::zeros_like(on_device.narrow(0, 0, 1))}, 0));
         }
     };
-    for (const auto& [key, values] : info_storage_) {
-        if (!episode.info.Contains(key) && !extra_info.Contains(key)) values[lane].narrow(0, 0, count).zero_();
-    }
-    copy_dict(obs_storage_, episode.obs, false);
-    copy_dict(info_storage_, episode.info, true);
-    copy_dict(info_storage_, extra_info, true);
-    actions_[lane].narrow(0, 0, count).copy_(episode.actions);
+    append_info(episode.info);
+    append_info(extra_info);
+    std::vector<uint8_t> starts(count + 1, 0);
+    starts.front() = episode.starts_at_episode_start;
+    AddInfoColumns(episode.info, true);
+    AddInfoColumns(extra_info, true);
+    series_.ReplaceLane(lane, rows, starts);
     target_returns_[lane].narrow(0, 0, count).copy_(episode.target_returns);
     terminals_[lane].narrow(0, 0, count).copy_(episode.terminals);
     actual_n_steps_[lane].narrow(0, 0, count).copy_(episode.n_steps);
-    for (const auto& [key, obs] : episode.obs) {
-        const auto next = episode.truncation_next_obs.Get(key);
-        // 真の終端でも有限な次観測を供給する。通常の TD ではその値を使わない。
-        obs_storage_.At(key)[lane][count].copy_(next ? *next : obs[count - 1]);
-    }
     const auto offset = lane * capacity_per_env_;
     std::copy_n(flags.const_data_ptr<uint8_t>(), count, step_flags_.begin() + offset);
     std::copy_n(rewards.const_data_ptr<float>(), count * reward_component_count_,
         step_rewards_.begin() + offset * reward_component_count_);
-    std::fill_n(history_starts_.begin() + offset, count + 1, 0);
-    history_starts_[offset] = episode.starts_at_episode_start;
     step_flags_[offset + count] = kDummy;
-    write_cursors_[lane] = count + 1;
 }
 
 EpisodeExperience DefaultReplayBuffer::ExportLastEpisode(int64_t lane, int64_t max_length) const
@@ -1762,7 +1786,7 @@ void DefaultReplayBuffer::ReplaceLane(int64_t lane, const EpisodeExperience& epi
         const auto offset = lane * capacity_per_env_;
         for (int64_t i = 0; i < count; ++i) OnSlotWritten(offset + i);
         std::fill_n(sampled_once_.begin() + offset, count, 0);
-        index_manager_->SetEpisodeRange(lane, count, episode.starts_at_episode_start ? 0 : config_.stack_count - 1, sample_n_step_);
+        index_manager_->SetEpisodeRange(lane, count, episode.starts_at_episode_start ? 0 : history_lookback_, sample_n_step_);
     }
     InvalidateAccessorCacheForStorage();
 }
@@ -1913,7 +1937,7 @@ void DefaultReplayBuffer::Sample(ExperienceSamples& out_samples, int64_t minibat
     ANET_PROFILE_SCOPE_END(metadata_lock_wait);
 
     ANET_PROFILE_SCOPE(valid_indices);
-    auto valid_1d = index_manager_->GetValidIndices1D(config_.stack_count, config_.muzero.unroll_steps, sample_n_step_);
+    auto valid_1d = index_manager_->GetValidIndices1D(history_lookback_, config_.muzero.unroll_steps, sample_n_step_);
     ANET_PROFILE_SCOPE_END(valid_indices);
     ANET_ASSERT_MSG(valid_1d.size(0) >= minibatch_size, "Not enough valid samples in ReplayBuffer. size=" << valid_1d.size(0) << " minibatch_size=" << minibatch_size);
 
@@ -1924,7 +1948,7 @@ void DefaultReplayBuffer::Sample(ExperienceSamples& out_samples, int64_t minibat
     metadata_lock.unlock();
 
     ANET_PROFILE_SCOPE(extract);
-    extractor_->ExtractSamples(out_samples, *storage_, idx_result, config_.stack_count, config_.muzero.unroll_steps, *sampler_, gammas);
+    extractor_->ExtractSamples(out_samples, *storage_, idx_result, config_.muzero.unroll_steps, *sampler_, gammas);
     out_samples.replay_index = torch::Tensor();
     auto flat_indices = idx_result.flat_slot_indices.to(torch::kCPU).contiguous();
     auto flat_acc = flat_indices.accessor<int64_t, 1>();
@@ -1947,7 +1971,7 @@ bool DefaultReplayBuffer::SampleUniqueUniform(
     std::shared_lock<std::shared_mutex> storage_lock(storage_mutex_);
     std::unique_lock<std::mutex> metadata_lock(metadata_mutex_);
     const auto valid_1d = index_manager_->GetValidIndices1D(
-        config_.stack_count, config_.muzero.unroll_steps, sample_n_step_);
+        history_lookback_, config_.muzero.unroll_steps, sample_n_step_);
     if (valid_1d.size(0) < batch_size) return false;
 
     // caller 所有 RNG で一様・非復元抽選し、priority や sampled-once 統計には触れない
@@ -1956,7 +1980,7 @@ bool DefaultReplayBuffer::SampleUniqueUniform(
     metadata_lock.unlock();
 
     ExperienceSamples samples;
-    extractor_->ExtractSamples(samples, *storage_, idx_result, config_.stack_count, config_.muzero.unroll_steps, unique_uniform_sampler, gammas);
+    extractor_->ExtractSamples(samples, *storage_, idx_result, config_.muzero.unroll_steps, unique_uniform_sampler, gammas);
     const auto flat_indices = idx_result.flat_slot_indices.to(torch::kCPU).contiguous();
     const auto flat_acc = flat_indices.accessor<int64_t, 1>();
     std::vector<int64_t> item_keys(static_cast<size_t>(flat_indices.size(0)));
@@ -1997,7 +2021,7 @@ SamplingHistoryProbeResult DefaultReplayBuffer::ProbeSamplingHistory(
     ANET_PROFILE_SCOPE(scan);
     for (int64_t env = 0; env < num_envs_; ++env) {
         const auto cursor = index_manager_->GetWriteCursor(env);
-        index_manager_->ForEachSampleableIndex(env, config_.stack_count, config_.muzero.unroll_steps,
+        index_manager_->ForEachSampleableIndex(env, history_lookback_, config_.muzero.unroll_steps,
             sample_n_step_, [&](int64_t slot) {
                 const bool sampled = sampled_once_[static_cast<size_t>(slot)] != 0;
                 if (request.counts) {
@@ -2036,7 +2060,7 @@ SamplingHistoryProbeResult DefaultReplayBuffer::ProbeSamplingHistory(
     const auto extract_samples = [&](const IndexSampleResult& indices) {
         ExperienceSamples samples;
         UniqueUniformSampler window_sampler(*random);
-        extractor_->ExtractSamples(samples, *storage_, indices, config_.stack_count, config_.muzero.unroll_steps, window_sampler, gammas);
+        extractor_->ExtractSamples(samples, *storage_, indices, config_.muzero.unroll_steps, window_sampler, gammas);
         const auto flat = indices.flat_slot_indices.contiguous();
         const auto slots = flat.accessor<int64_t, 1>();
         std::vector<int64_t> keys(static_cast<size_t>(flat.numel()));
@@ -2055,7 +2079,7 @@ int64_t DefaultReplayBuffer::Size() const
 
     // 生のカウントではなく、Stack/Unrollを考慮して安全なサンプリング可能な数を返す
     std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
-    return index_manager_->GetSampleableCount(config_.stack_count, config_.muzero.unroll_steps, sample_n_step_);
+    return index_manager_->GetSampleableCount(history_lookback_, config_.muzero.unroll_steps, sample_n_step_);
 }
 
 DecodedReplayItemKey DefaultReplayBuffer::DecodePriorityKey(int64_t key) const
@@ -2286,7 +2310,7 @@ std::optional<std::vector<torch::Tensor>> DefaultReplayBuffer::GetTensorVector(c
     {
         std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
         // ロック解放後の利用中に、次の列挙で内容が上書きされないようsnapshotを所有する。
-        valid_1d = index_manager_->GetValidIndices1D(config_.stack_count, config_.muzero.unroll_steps, sample_n_step_).clone();
+        valid_1d = index_manager_->GetValidIndices1D(history_lookback_, config_.muzero.unroll_steps, sample_n_step_).clone();
     }
     if (valid_1d.numel() == 0) {
         std::vector<torch::Tensor> result;
@@ -2313,10 +2337,10 @@ std::optional<std::vector<torch::Tensor>> DefaultReplayBuffer::GetTensorVector(c
 
         switch (storage_key->kind) {
         case StorageTensorVectorKey::Kind::kStateObs:
-            tensor = GatherObservationRows(storage_->GetObs(), valid_1d, storage_key->obs_subkey);
+            tensor = GatherObservationRows(*storage_, valid_1d, storage_key->obs_subkey, capacity_per_env_);
             break;
         case StorageTensorVectorKey::Kind::kAction:
-            tensor = GatherFlatRows(storage_->GetActions(), valid_1d);
+            tensor = FlattenRows(storage_->GatherActions(GetSeriesPositions(*storage_, valid_1d, capacity_per_env_)));
             break;
         case StorageTensorVectorKey::Kind::kTargetReturn:
             // target return（N-step 割引報酬和、bootstrap 前）を返す。
@@ -2324,9 +2348,9 @@ std::optional<std::vector<torch::Tensor>> DefaultReplayBuffer::GetTensorVector(c
             break;
         case StorageTensorVectorKey::Kind::kNextStateObs:
             tensor = GatherObservationRows(
-                storage_->GetObs(),
+                *storage_,
                 MakeNextFlatIndices(valid_1d, storage_->GetActualNSteps(), capacity_per_env_),
-                storage_key->obs_subkey);
+                storage_key->obs_subkey, capacity_per_env_);
             break;
         case StorageTensorVectorKey::Kind::kNextStateTerminal:
             tensor = GatherFlatRows(storage_->GetTerminals(), valid_1d);
@@ -2356,7 +2380,7 @@ void DefaultReplayBuffer::DumpToLog() const
     {
         std::lock_guard<std::mutex> metadata_lock(metadata_mutex_);
         // ロック解放後の利用中に、次の列挙で内容が上書きされないようsnapshotを所有する。
-        valid_1d = index_manager_->GetValidIndices1D(config_.stack_count, config_.muzero.unroll_steps, sample_n_step_).clone();
+        valid_1d = index_manager_->GetValidIndices1D(history_lookback_, config_.muzero.unroll_steps, sample_n_step_).clone();
     }
 
     // Valid Index を見やすく出力
@@ -3164,7 +3188,8 @@ std::shared_ptr<EpisodeReplayBuffer> anet::rl::CreateReplayBuffer(
     int64_t capacity_per_env = config.capacity / num_envs;
     const int64_t actual_capacity = capacity_per_env * num_envs;
     const int64_t required_capacity_per_env =
-        std::max<int64_t>({1, config.n_step, config.window_rule ? config.window_rule->GetLimit() : 1}) + 1 + (config.stack_count - 1);
+        std::max<int64_t>({1, config.n_step, config.window_rule ? config.window_rule->GetLimit() : 1})
+        + 1 + GetSeriesLookback(config.series_ranges);
     if (capacity_per_env < required_capacity_per_env) {
         ANET_SYSTEM_ERROR("ReplayBuffer capacity per env is too small. " << config.full_keys.GetFullKey("capacity") << "=" << config.capacity
             << " num_envs=" << num_envs << " capacity_per_env=" << capacity_per_env

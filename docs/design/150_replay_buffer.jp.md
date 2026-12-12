@@ -53,7 +53,7 @@ ReplayBuffer capacityは全laneの合計として指定する。現行実装は`
 
 keyは物理indexではなく`generation * actual_capacity + flat_slot_index`であり、ring overwrite後のstale更新を識別する。sample結果のTensor handleとmetadataはcallerが所有する。非同期CUDA転送では転送元payloadをready event完了まで内部で保持し、consumer streamへ`record_stream`して早期再利用を防ぐ。
 
-`ValidIndexManager`はenv laneごとに、未上書きかつN-step/unrollの未来側条件が確定した論理区間をready rangeとして管理する。uniform sampling、PER、`Size()`、可視化accessor、`DumpToLog()`は、ready rangeへring折り返し後のhistory margin（`stack_count - 1`）とwindow指定時の追加未来marginを適用し、dummy slotを除外したsampleable rangeを共有する。wrap前と`stack_count == 1`ではhistory marginは0である。windowの未来側条件は§6.1.1に従う。`InitialPriorityCompleter`とeviction統計は、過去stack履歴やwindowを必要としないためready rangeを使う。
+`ValidIndexManager` は lane ごとに、保持されている経験のうち n-step と unroll の未来側の条件が確定した ready range を管理する。uniform sampling、PER、`Size()` と可視化 accessor は、上書き後に履歴が届かない行を除き、窓の未来側条件を適用して、終端専用の行も除外した範囲を使う。上書き後の履歴の余白は範囲が最も過去まで届く長さである。`InitialPriorityCompleter` と eviction 統計は ready range を使う。
 
 Push・Sample・一様probe・履歴probeはcallerから成分ごとの現在のγの列を受け取り、builderとextractorはγを永続保持しない。Push時にはそのγで成分ごとのn-step収益を保存する。初期priorityの完成待ちentryには、同じPushで評価した成分ごとの収益とbootstrap割引率を保持する。
 
@@ -65,15 +65,13 @@ prefetchは抽選時のsnapshotを保持し、consumerの`Sample`が返す時点
 
 ### 2.3 Frame stacking
 
-frame stackingには2つの利用箇所がある。
+Actor と ReplayBuffer は、自身の [LaneTimeTensorStore](155_lane_time_tensor_store.jp.md) を持つ。ReplayBuffer は `Push` 時に開始の印を保存し、打ち切りの終端行には開始の印を付けない。`obs` では標本の行、`next_obs` では `t + actual_n_steps` の行を基準点にする。開始の印より前を埋める処理は系列ストアが担当する。上書きで消えた履歴に届く標本は抽選対象から除く。真の終端の `next_obs` は学習の契約の保証対象外である。
 
-- DefaultDQN の行動選択用 Forwarder は、`DictFrameStacker` で lane ごとの直近の Frame を重ね、`episode_start` を受けた lane の履歴を今の Frame で埋め直す。
-- ReplayBufferはPush時の`BatchState::episode_start`を実slotの履歴開始としてObservationと同時に保存する。truncation用dummy slotは履歴開始にしない。
-- sample extractorは`obs`では時刻`t`、`next_obs`では`t + actual_n_steps`を最新slotとして、stack幅内を新しいslotから古いslotへ走査する。最初に見つかった保存済み履歴開始より前を、その開始frameのcopyでpaddingする。履歴開始がなければstack幅全体を使い、`stack_count == 1`では走査しない。terminalやN-step metadataの確定状態はstack境界に使わない。
+Learner は Sample 用の Forwarder が要求する範囲で ReplayBuffer を作り、`GetSampleObsSpecs` の結果と Forwarder の入力 spec を照合する。範囲を指定したキーは長さ 1 でも `[B, S, *frame_shape]`、指定しない観測キーは `[B, *frame_shape]` で返す。TempoRL の窓の終点にも同じ範囲を使う。[Forwarder と Perception](135_forwarder_and_perception.jp.md#64-sample)を参照。
 
-ring上書きで失われた履歴はepisode境界ではないためpaddingせず、`ValidIndexManager`が該当transitionをsampleable rangeから除外する。true terminalの`next_obs`値は学習contract上の保証対象外だが、同じ履歴開始規則から決定的に復元される。
+ReplayBuffer は、観測・行動・開始の印・行動に付く info を同じ置き場に保存する。後から届く info の列は、過去の行と値を省いた行をゼロで埋める。可視化やエピソードの書き出しでは、観測のキーのみを観測として返す。 `DumpToLog()` は lane ごとに残っている行だけを出す。空の ReplayBuffer では行を出さない。
 
-DefaultDQN は Agent 直下の `frame_stack.*` から枚数とキーを決め、ReplayBuffer と各 Forwarder の依頼に渡す。ReplayBuffer は `GetSampleObsSpecs` で `obs` と `next_obs` の spec を答える。1枚では軸なしの `[B, *frame_shape]` を返し、対象キーの長さ1の軸は Sample の後に揃える。複数枚では ReplayBuffer の stack 軸を使う。TempoRL の窓の次観測も同じ形を使う。[Forwarder と Perception](135_forwarder_and_perception.jp.md#64-sample)を参照。
+Sample の直前行動は基準点の 1 行前までの行動である。打ち切りの終端行と差し替えで保存した終端行では、直前に実行した行動まで返す。通常の `Push` で真の終端になり、次のエピソードの開始行を `next_obs` の基準点にした場合は、指定された値で埋める。`PrevAction` では −1 である。
 
 ### 2.4 PER
 
@@ -113,8 +111,7 @@ uniform samplerでもPERの既知scalarキーは公開し、PER無効時の値�
 | `PrefetchingReplayBuffer` | 1-deep sampleとdevice transferを先読みするdecorator |
 | `DeviceTransfer` | CPU sampleを同期転送、またはpinned sourceからCUDA copy streamへ転送する |
 | `EventRecycler` | CUDAEventと転送元payloadのlifetimeを完了まで保持・再利用する |
-| `DictFrameStacker` | ReplayBufferとは独立に、Actor側でkey別の直近Observationをstackする |
-| `LaneTimeTensorStore` | lane 一式の tensor を時間順に保持し、lane と時間を指定して読む。たまっている範囲の全体は、`GetAll` で時刻 × lane の形のまま、複製せずに読める。[RND の rollout 補助学習](212_rnd_lifelong_novelty.jp.md#5-predictor-の補助学習)と、[PPO 系の rollout](230_ppo_agents.jp.md#61-蓄積)に使う。 |
+| `LaneTimeTensorStore` | ReplayBuffer と Actor がそれぞれ保持する。lane 一式の tensor を時間順に保持し、lane と時間を指定して読む。たまっている範囲の全体は、`GetAll` で時刻 × lane の形のまま、複製せずに読める。[RND の rollout 補助学習](212_rnd_lifelong_novelty.jp.md#5-predictor-の補助学習)と、[PPO 系の rollout](230_ppo_agents.jp.md#61-蓄積)に使う。 |
 
 ## 4. コードマップ
 
@@ -124,7 +121,7 @@ uniform samplerでもPERの既知scalarキーは公開し、PER無効時の値�
 | Replay config/factory/prefetch | [replay_buffer.hpp](../../src/core/base/include/anet/replay_buffer.hpp) |
 | Replay内部component | [replay_buffer_impl.hpp](../../src/core/base/src/replay_buffer_impl.hpp)、[replay_buffer_impl.cpp](../../src/core/base/src/replay_buffer_impl.cpp) |
 | device transfer | [transfer.hpp](../../src/core/base/include/anet/transfer.hpp)、[transfer.cpp](../../src/core/base/src/transfer.cpp) |
-| frame stack | [stacker.hpp](../../src/core/base/include/anet/stacker.hpp)、[stacker.cpp](../../src/core/base/src/stacker.cpp) |
+| 系列の保管と取り出し | [tensor_store.hpp](../../src/core/base/include/anet/tensor_store.hpp)、[tensor_store.cpp](../../src/core/base/src/tensor_store.cpp) |
 | Runner側Experience生成 | [trainer.cpp](../../src/core/base/src/trainer.cpp) |
 | DQN側利用 | [DQN系Agent](200_dqn_agents.jp.md) |
 | test | [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp) |

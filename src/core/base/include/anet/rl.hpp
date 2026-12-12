@@ -290,6 +290,10 @@ namespace anet::rl {
         std::string ToString() const;
     };
 
+    inline constexpr char kActionSeriesKey[] = "action";
+
+    TensorSpecMap MakeActionSeriesSpecs(const ActionSpec& action);
+
     // 環境仕様
     struct EnvSpec {
         StateSpec state_spec;

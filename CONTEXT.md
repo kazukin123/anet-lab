@@ -228,7 +228,7 @@ ready rangeへ、wrap後のhistory marginと、窓の規則（可変長の区間
 _Avoid_: valid indices（実装上の列挙結果であって概念名ではない）, ready range（未来側条件のみの広い区間と混同する）
 
 **history margin**:
-ring折り返し後に、保持最古のlogical timeから`stack_count - 1`件をsample不可とする下限側の余白。過去stack frameが上書きで失われたtransitionを候補から除外するためのもので、wrap前は0。履歴開始のpaddingとは別概念（上書き由来の履歴喪失はpaddingしない）。
+履歴が一周した場合や、途中から切り出したエピソードでは、最古の行から系列の指定が過去に届く行数だけ抽選対象から外す。たとえば観測4枚なら3行、直前行動4つなら4行を空ける。エピソード開始の印が先頭にあれば、その前は指定した方法で埋められる。
 _Avoid_: stack margin（NN構成の語と紛れる）, padding幅（padding可否とは独立の除外幅）
 
 **履歴開始**:

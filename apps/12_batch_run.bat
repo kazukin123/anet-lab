@@ -825,7 +825,7 @@ if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TG
 goto :summary
 
 :mz_r1ksil_stages
-SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "STK=DefaultDQNAgent.perception.block.[stack].count=4 DefaultDQNAgent.perception.block.[stack].keys.mode=all"
 SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
 SET "R1K=AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001"
 SET "SILLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
@@ -857,7 +857,7 @@ goto :summary
 
 :mz_r1kl_stages
 call :use_ws AtariRnd-02 Atari.txt
-SET "STK=DefaultDQNAgent.frame_stack.count=4 DefaultDQNAgent.frame_stack.keys.mode=all"
+SET "STK=DefaultDQNAgent.perception.block.[stack].count=4 DefaultDQNAgent.perception.block.[stack].keys.mode=all"
 SET "VDMETSA=%VDMET%>metrics.scalar.@sail"
 SET "R1K=AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001"
 SET "ELIFE=E1.episodic_life=true"

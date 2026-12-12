@@ -62,9 +62,10 @@ ANET は、libtorch を基盤とする C++20 の強化学習実験フレーム�
 | 115 | [方策ベースの学習の共通部品](115_on_policy_learning.jp.md) | 行動の分布、advantage の推定、Head の合成 | Agent・フレームワーク開発者 |
 | 120 | [環境](120_environments.jp.md) | Env、BatchEnv、Reset、Step、Env 実装 | Env・フレームワーク開発者 |
 | 130 | [ニューラルネットワーク](130_neural_networks.jp.md) | NetworkModel、モジュール、forward、optimizer | NN・Agent 開発者 |
-| 135 | [Forwarder と Perception](135_forwarder_and_perception.jp.md) | 観測の spec、依頼ごとの変換、Actor と ReplayBuffer の履歴 | Agent・フレームワーク開発者 |
+| 135 | [Forwarder と Perception](135_forwarder_and_perception.jp.md) | 観測の spec、系列を要求する部品、束から Perception を作る流れ | Agent・フレームワーク開発者 |
 | 140 | [可観測性](140_observability.jp.md) | Event、Observer、メトリクス、可視化、profiling | フレームワーク・分析機能開発者 |
 | 150 | [ReplayBuffer](150_replay_buffer.jp.md) | Experience、N-step、PER、転送、prefetch、エピソード終端までの割引収益 | Agent・性能改善担当者 |
+| 155 | [LaneTimeTensorStore](155_lane_time_tensor_store.jp.md) | lane 別の系列保存、開始の印、範囲指定による取り出し | Agent・フレームワーク開発者 |
 | 160 | [アプリケーションとツール](160_applications_and_tools.jp.md) | Runner GUI、Metrics Viewer、補助ツール | アプリケーション開発者 |
 
 ### 3.5 具象実装仕様

@@ -1532,7 +1532,7 @@ torch::Tensor UQEActionPolicy::SelectFromValues(const torch::Tensor& q, const to
 // ======================================================
 
 Actor::Actor(std::shared_ptr<ActionPolicy> policy,
-    std::shared_ptr<anet::Forwarder> perception,
+    std::shared_ptr<anet::SpecForwarder> perception,
     torch::Device device,
     std::optional<seed_t> seed,
     std::shared_ptr<std::shared_mutex> mutex,
@@ -1541,8 +1541,9 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     const anet::nn::NetworkForwardConfig& forward_config,
     ActorActionValueConfig action_value, ActorQHintConfig hint,
     std::optional<anet::ProfiledValueConfig<step_t>> snapshot_sync_interval,
-    bool emit_snapshot_metrics, std::optional<SkipActorResources> skip)
-    : RandomHolder(seed), policy_(std::move(policy)), perception_(std::move(perception))
+    bool emit_snapshot_metrics, std::optional<SkipActorResources> skip,
+    const anet::TensorSpecMap& frame_specs, int num_lanes, const anet::TensorSpecMap& action_specs)
+    : RandomHolder(seed), policy_(std::move(policy)), perception_(std::move(perception)), frame_specs_(frame_specs)
     , device_(device), mutex_(std::move(mutex))
     , network_(std::move(network)), src_network_(std::move(src_network))
     , action_value_config_(std::move(action_value))
@@ -1555,6 +1556,20 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     , emit_snapshot_metrics_(emit_snapshot_metrics)
     , skip_(std::move(skip))
 {
+    if (perception_) {
+        // 要求範囲に合わせて履歴を確保し、行動が必要な場合だけ未行動の列を用意する。
+        series_ranges_ = perception_->GetRequiredSeries();
+        anet::RequireSameSpecs(perception_->GetInputSpecs(), anet::MakeSeriesSpecs(frame_specs_, action_specs, series_ranges_),
+            anet::SpecMatch::All, "Actor series input");
+        if (!series_ranges_.empty()) {
+            history_.emplace(1 + anet::GetSeriesLookback(series_ranges_), true, num_lanes);
+            for (const auto& [key, spec] : frame_specs_) frame_keys_.push_back(key);
+            if (std::ranges::find(series_ranges_, kActionSeriesKey, &anet::SeriesRange::key) != series_ranges_.end()) {
+                const auto dtype = action_specs.at(kActionSeriesKey).dtype;
+                unwritten_actions_ = torch::full({num_lanes}, -1, torch::TensorOptions().dtype(dtype).device(device_));
+            }
+        }
+    }
     // 設定の実行可否は計算部品へ委譲し、既存のacting/τ RNGとは独立した箱を作る。
     actor_forward_ = network_->CreateForwardExecutor(forward_config, anet::nn::NetworkForwardClock::kContinuingRows,
             anet::SeedMaker(GetSeed()).MakeNamedSeed("network_forward"));
@@ -1645,14 +1660,36 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
 
     // Actor は観測を device へ移し、CPU 上の開始の印を履歴の処理に渡す。
     auto perception = state.obs.To(device_, /*non_blocking=*/static_cast<bool>(perception_));
-    if (perception_) {
-        perception.Set(kPerceptionStartKey, state.episode_start);
-        perception = perception_->Forward(perception);
-        if (perception.Contains(kPerceptionStartKey)) {
-            ANET_SYSTEM_ERROR("Actor Perception output contains the start key '" << kPerceptionStartKey
-                << "'; expected the Forwarder to remove it before action selection.");
+    std::vector<anet::LaneTimeIndex> bases;
+    if (history_) {
+        const auto starts = state.episode_start.contiguous();
+        if (!starts.device().is_cpu() || starts.scalar_type() != torch::kBool || starts.dim() != 1) {
+            ANET_SYSTEM_ERROR("Actor episode_start must be a one-dimensional CPU bool tensor.");
         }
+        const auto lanes = starts.size(0);
+        const bool first_frame = history_->GetLatestTime(0) < 0;
+        if (first_frame) {
+            anet::TensorSpecMap observed;
+            for (const auto& [key, value] : perception) {
+                if (!value.defined() || value.dim() == 0 || value.size(0) != lanes) {
+                    ANET_SYSTEM_ERROR("Actor frame key='" << key << "' must have " << lanes << " rows.");
+                }
+                observed.emplace(key, anet::TensorSpec{
+                    .shape = value.sizes().slice(1).vec(), .dtype = value.scalar_type()});
+            }
+            anet::RequireSameSpecs(frame_specs_, observed, anet::SpecMatch::ShapeAndDtype, "Actor frame");
+        }
+        // Actor を途中から使い始めた場合も、初回の観測で存在しない履歴を埋める。
+        std::vector<uint8_t> marks(lanes, first_frame);
+        if (!first_frame) std::copy_n(starts.const_data_ptr<bool>(), lanes, marks.begin());
+        if (unwritten_actions_.defined()) perception.Set(kActionSeriesKey, unwritten_actions_);
+        history_->Append(perception, marks);
+        bases.reserve(lanes);
+        for (int64_t lane = 0; lane < lanes; ++lane)
+            bases.push_back({.lane = lane, .time = history_->GetLatestTime(lane)});
+        perception = history_->Take(bases, frame_keys_, series_ranges_);
     }
+    if (perception_) perception = perception_->Forward(perception);
 
     // 行動選択の時計を進め、同じ選択内の全forwardへ不透明な実行情報を渡す。
     const anet::nn::NetworkForwardCallInfo forward_info({
@@ -1693,6 +1730,10 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
             options.forced_actions);
     }
     if (!skip_ && options.forced_actions) act_info->ApplyForcedActions(*options.forced_actions);
+    if (unwritten_actions_.defined()) {
+        // 継続行動と強制行動を反映した、Env へ返す番号を保存する。
+        history_->Write(kActionSeriesKey, bases, act_info->GetAction().to(device_, /*non_blocking=*/true));
+    }
     if (action_value_config_.decomposed) {
         // IQNの追加full queryを、行動のrisk領域と初期優先度の近似へ混ぜない。
         const auto component = [&](const std::string& q_key, const std::string& dist_key) {

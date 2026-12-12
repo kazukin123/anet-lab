@@ -60,7 +60,6 @@ namespace anet::rl::dqn {
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerPerceptionSetup* perception_setup = nullptr,
             const LearnerForwardResources& forwards = {},
-            std::optional<ReplayFrameStack> frame_stack = std::nullopt,
             std::optional<anet::seed_t> learner_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe = nullptr,
             const std::string& log_suffix = "");
@@ -69,7 +68,7 @@ namespace anet::rl::dqn {
             const ActorRequest& request, NetworkModel& model,
             const std::shared_ptr<std::shared_mutex>& mutex, std::shared_ptr<ActionPolicy> policy,
             const anet::nn::NetworkForwardConfig& forward = anet::nn::NetworkForwardConfig::GetDefault(),
-            std::shared_ptr<anet::Forwarder> perception = nullptr,
+            std::shared_ptr<anet::SpecForwarder> perception = nullptr,
             bool emit_snapshot_metrics = false, ActorActionValueConfig action_value = {}, ActorQHintConfig hint = {},
             std::optional<anet::ProfiledValueConfig<step_t>> sync_interval = std::nullopt,
             std::optional<SkipActorResources> skip = std::nullopt);

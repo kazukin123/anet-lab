@@ -162,7 +162,10 @@ constexpr const char* kMaskKey = rl::ObsKeys::kActionMask;
 constexpr const char* kPolicyInfoKey = "policy_info";
 
 // γはcallerのfixtureが所有し、productionのReplayBufferConfigには渡さない。
-struct TestReplayConfig : rl::ReplayBufferConfig { float gamma = 0.99f; };
+struct TestReplayConfig : rl::ReplayBufferConfig {
+    float gamma = 0.99f;
+    bool stack_mask = true;
+};
 
 struct TestBuffer {
     std::shared_ptr<rl::ReplayBuffer> rb;
@@ -344,7 +347,8 @@ TestReplayConfig MakeConfig(
     config.capacity = capacity;
     config.n_step = n_step;
     config.gamma = gamma;
-    config.stack_count = stack_count;
+    if (stack_count > 1)
+        config.series_ranges.push_back({.key = kVectorKey, .name = kVectorKey, .first = 1 - stack_count});
     config.sampler_type = sampler_type;
     config.per_initial_priority = 1.0f;
     return config;
@@ -354,7 +358,12 @@ std::shared_ptr<rl::EpisodeReplayBuffer> MakeEpisodeReplay(
     const TestReplayConfig& config, int64_t num_envs, bool include_mask = false, uint64_t seed = 123,
     std::unique_ptr<rl::InitialPriorityEstimator> initial_priority_estimator = nullptr)
 {
-    return rl::CreateReplayBuffer(config, MakeEnvSpec(include_mask), num_envs, torch::kCPU, false,
+    auto replay_config = config;
+    if (include_mask && config.stack_mask && config.series_ranges.size() == 1) {
+        replay_config.series_ranges.push_back({.key = kMaskKey, .name = kMaskKey,
+            .first = config.series_ranges.front().first});
+    }
+    return rl::CreateReplayBuffer(replay_config, MakeEnvSpec(include_mask), num_envs, torch::kCPU, false,
         seed, std::move(initial_priority_estimator));
 }
 
@@ -1903,44 +1912,72 @@ TEST_CASE("Replay windows retain episode boundaries through ring wrap and transf
 TEST_CASE("Perception round trips actor observations through replay and decision windows", "[replay_buffer][perception]")
 {
     const int stack_count = GENERATE(1, 4);
+    constexpr char kOlder[] = "older_vector";
+    constexpr char kPrevious[] = "prev_action";
     const auto env = MakeEnvSpec(true);
-    const std::vector<std::string> stack_keys{ kVectorKey };
-    const std::string start_key = "test_start";
     anet::ConfigData data;
-    data.Set("perception.structure", "stack");
+    data.Set("perception.structure", "stack > older > prev");
     data.Set("perception.block.[stack].type", "FrameStack");
+    data.Set("perception.block.[stack].count", stack_count);
+    data.Set("perception.block.[stack].keys.mode", "listed");
+    data.Set("perception.block.[stack].keys.listed.names", kVectorKey);
+    data.Set("perception.block.[older].type", "Series");
+    data.Set("perception.block.[older].input_key", kVectorKey);
+    data.Set("perception.block.[older].output_key", kOlder);
+    data.Set("perception.block.[older].first", -7);
+    data.Set("perception.block.[older].last", -4);
+    data.Set("perception.block.[older].fill.mode", "repeat_first");
+    data.Set("perception.block.[prev].type", "PrevAction");
     const anet::ForwarderBuilder builder(data, "perception", 161);
-    auto replay_config = MakeConfig(32, 4, 0.5f, stack_count, rl::ReplaySamplerType::UNIFORM);
-    replay_config.stack_keys = stack_keys;
-    replay_config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 3);
-    CHECK(replay_config.stack_count == stack_count);
-    CHECK(replay_config.stack_keys == std::vector<std::string>{kVectorKey});
-    const auto replay = MakeBuffer(replay_config, 1, true);
     const auto& frame_specs = env.state_spec.obs_spec;
-    auto sequence_specs = frame_specs;
-    sequence_specs.emplace(start_key, anet::TensorSpec{ .dtype = torch::kBool });
-    const auto actor = builder.BuildForwarder(rl::MakePerceptionFromSequenceRequest(1, 161, start_key, stack_count, stack_keys), sequence_specs);
+    const auto action_specs = rl::MakeActionSeriesSpecs(env.action_spec);
+    const auto actor = builder.BuildForwarder(rl::MakePerceptionFromSeriesRequest(), frame_specs, action_specs);
+    const auto ranges = actor->GetRequiredSeries();
+    auto replay_config = MakeConfig(32, 4, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
+    replay_config.series_ranges = ranges;
+    replay_config.stack_mask = false;
+    replay_config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 3);
+    const auto replay = MakeBuffer(replay_config, 1, true);
     const auto store = builder.BuildForwarder(rl::MakeFrameWithStatsUpdateRequest(), frame_specs);
-    const auto recover = builder.BuildForwarder(rl::MakePerceptionFromStackRequest(stack_count, stack_keys), replay.rb->GetSampleObsSpecs());
-    const auto act = [&](anet::TensorDict frame, const torch::Tensor& starts) {
-        frame.Set(start_key, starts);
-        return actor->Forward(frame).At(kVectorKey).squeeze(0).clone();
+    data.Set("perception.structure", "prev > older > stack");
+    const anet::ForwarderBuilder reversed(data, "perception", 161);
+    const auto recover = reversed.BuildForwarder(rl::MakePerceptionFromSeriesRequest(), frame_specs, action_specs);
+    const std::array frame_keys{std::string(kVectorKey), std::string(kMaskKey)};
+    anet::LaneTimeTensorStore history(8, true, 1);
+    const auto act = [&](anet::TensorDict frame, const torch::Tensor& starts, const torch::Tensor& executed_action) {
+        const std::array<uint8_t, 1> marks{starts.item<bool>()};
+        frame.Set(rl::kActionSeriesKey, executed_action);
+        history.Append(frame, marks);
+        const std::array base{anet::LaneTimeIndex{.lane = 0, .time = history.GetLatestTime(0)}};
+        const auto bundle = history.Take(base, frame_keys, ranges);
+        const auto output = actor->Forward(bundle);
+        if (frame.At(kVectorKey).item<float>() == 15.f) {
+            RequireFlatApprox(bundle.At(kOlder), {8.f, 9.f, 10.f, 11.f});
+            RequireFlatApprox(output.At(kOlder), {8.f, 9.f, 10.f, 11.f});
+            if (stack_count == 4) {
+                RequireFlatApprox(bundle.At(kVectorKey), {12.f, 13.f, 14.f, 15.f});
+                RequireFlatApprox(output.At(kVectorKey), {12.f, 13.f, 14.f, 15.f});
+            }
+        }
+        return output;
     };
-    std::vector<torch::Tensor> actor_vectors;
-    torch::Tensor truncated_vector;
+    std::vector<anet::TensorDict> actor_inputs;
+    anet::TensorDict truncated_input;
     constexpr int kTruncation = 2;
     constexpr int kTerminal = 6;
     const std::array gammas{replay_config.gamma};
-    for (int step = 0; step < 16; ++step) {
+    for (int step = 0; step < 20; ++step) {
         const bool episode_start = step == 0 || step == kTruncation + 1 || step == kTerminal + 1;
         const bool truncated = step == kTruncation;
         anet::TensorDict info;
         info.Set(rl::BatchActionInfo::kKeyDecision, BoolTensor({episode_start}));
         auto experience = MakeBatch({float(step)}, {truncated ? -1.0f : float(step + 1)}, {1.0f},
             {step == kTerminal}, {truncated}, {episode_start}, true, info);
-        actor_vectors.push_back(act(experience.state.obs, experience.state.episode_start));
+        // 次の判断まではエピソード開始時に選んだ行動を繰り返す。
+        experience.action->GetAction().fill_(step > kTruncation && step <= kTerminal ? 1 : 0);
+        actor_inputs.push_back(act(experience.state.obs, experience.state.episode_start, experience.action->GetAction()));
         if (truncated) {
-            truncated_vector = act(experience.next_state.obs, BoolTensor({false}));
+            truncated_input = act(experience.next_state.obs, BoolTensor({false}), torch::full({1}, -1, torch::kLong));
         }
         experience.state.obs = store->Forward(experience.state.obs);
         experience.next_state.obs = store->Forward(experience.next_state.obs);
@@ -1963,20 +2000,26 @@ TEST_CASE("Perception round trips actor observations through replay and decision
         const int length = samples.window.lengths[row].item<int>();
         CAPTURE(stack_count, row, start, n, length);
         saw_first |= start == 0;
-        CHECK(torch::equal(current.At(kVectorKey)[row], actor_vectors.at(start)));
         const bool truncated = samples.next_state.truncated[row].item<bool>();
         const bool window_truncated = samples.window.truncated[row].item<bool>();
         saw_truncation |= truncated;
         saw_short_terminal |= n < replay_config.n_step && samples.next_state.terminals[row].item<bool>();
         saw_truncated_window |= window_truncated;
-        CHECK(torch::equal(next.At(kVectorKey)[row], truncated ? truncated_vector : actor_vectors.at(start + n)));
-        CHECK(torch::equal(window.At(kVectorKey)[row],
-            window_truncated ? truncated_vector : actor_vectors.at(start + length)));
+        for (const auto* key : {kVectorKey, kOlder, kPrevious}) {
+            CAPTURE(key);
+            CHECK(torch::equal(current.At(key)[row], actor_inputs.at(start).At(key)[0]));
+            CHECK(torch::equal(next.At(key)[row], (truncated ? truncated_input : actor_inputs.at(start + n)).At(key)[0]));
+            CHECK(torch::equal(window.At(key)[row],
+                (window_truncated ? truncated_input : actor_inputs.at(start + length)).At(key)[0]));
+        }
     }
     CHECK(saw_first);
     CHECK(saw_truncation);
     CHECK(saw_short_terminal);
     CHECK(saw_truncated_window);
+    REQUIRE(current.At(kMaskKey).select(1, 0).eq(15).any().item<bool>());
+    CHECK(torch::equal(samples.obs.At(kOlder), current.At(kOlder)));
+    CHECK(torch::equal(samples.obs.At(kVectorKey), current.At(kVectorKey)));
 }
 
 TEST_CASE("Replay decision windows preserve margins and sample lengths uniformly", "[replay_buffer][rfd0098]")
@@ -2420,8 +2463,7 @@ TEST_CASE("ReplayBufferConfig has default values", "[replay_buffer][config]")
     REQUIRE(config.sampler_type == rl::ReplaySamplerType::UNIFORM);
     REQUIRE(config.n_step == 1);
     REQUIRE(config.gamma == Catch::Approx(0.99f));
-    REQUIRE(config.stack_count == 1);
-    REQUIRE(config.stack_keys.empty());
+    REQUIRE(config.series_ranges.empty());
     REQUIRE(config.muzero.unroll_steps == 0);
 }
 
@@ -2717,6 +2759,194 @@ TEST_CASE("ReplayExperienceStorage initializes unwritten slot metadata", "[repla
             CHECK_FALSE(storage.IsHistoryStart(env_idx, physical_idx));
         }
     }
+}
+
+TEST_CASE("Replay selects previous actions at ordinary and terminal bootstrap positions", "[rfd0142][replay_buffer]")
+{
+    constexpr char kPrevious[] = "prev_action";
+    const int n_step = GENERATE(1, 3);
+    const bool truncated = GENERATE(false, true);
+    auto config = MakeConfig(24, n_step, 0.99f, 1, rl::ReplaySamplerType::UNIFORM);
+    config.series_ranges = {{.key = rl::kActionSeriesKey, .name = kPrevious, .first = -2, .last = -1,
+        .fill = {.constant = -1}}};
+    const auto source = MakeEpisodeReplay(config, 1);
+    CHECK(source->GetSampleObsSpecs().at(kPrevious).min_values == std::vector<double>{-1});
+    const std::array gammas{config.gamma};
+    constexpr int kEnd = 4;
+    for (int t = 0; t <= kEnd; ++t) {
+        const bool last = t == kEnd;
+        auto experience = MakeBatch({float(t)}, {last ? 100.f : float(t + 1)}, {1.f},
+            {last && !truncated}, {last && truncated}, {t == 0});
+        experience.action->GetAction().fill_(t % 2);
+        source->Push(experience, gammas);
+    }
+    const auto episode = source->ExportLastEpisode(0, 8);
+    const auto copy = MakeEpisodeReplay(config, 1);
+    copy->ReplaceLane(0, episode, {});
+    for (int t = kEnd + 1; t <= kEnd + n_step + 1; ++t) {
+        source->Push(MakeBatch({float(t)}, {float(t + 1)}, {1.f}, {false}, {false}, {t == kEnd + 1}), gammas);
+    }
+
+    const auto history = [](int time) {
+        return torch::tensor({time < 2 ? -1 : (time - 2) % 2, time < 1 ? -1 : (time - 1) % 2}, torch::kLong);
+    };
+    for (const auto& replay : {source, copy}) {
+        anet::RandomGenerator random(42);
+        rl::ExperienceSamples sample;
+        REQUIRE(replay->SampleUniqueUniform(sample, replay->Size(), random, gammas));
+        std::set<int> seen;
+        for (int64_t row = 0; row < sample.actions.size(0); ++row) {
+            const auto t = sample.obs.At(kVectorKey)[row].item<int>();
+            if (t > kEnd) continue;
+            CAPTURE(n_step, truncated, t, replay == copy);
+            CHECK(seen.insert(t).second);
+            CHECK(torch::equal(sample.obs.At(kPrevious)[row], history(t)));
+            const int base = std::min(t + n_step, kEnd + 1);
+            const bool start_of_next_episode = base == kEnd + 1 && replay == source && !truncated;
+            CHECK(torch::equal(sample.next_state.next_obs.At(kPrevious)[row], history(start_of_next_episode ? 0 : base)));
+        }
+        CHECK(seen == std::set<int>{0, 1, 2, 3, 4});
+    }
+}
+
+TEST_CASE("Replay samples previous actions only within retained episode rows", "[rfd0142][replay_buffer]")
+{
+    constexpr char kPrevious[] = "prev_action";
+    auto config = MakeConfig(8, 1, 0.99f, 1, rl::ReplaySamplerType::UNIFORM);
+    config.series_ranges = {{.key = rl::kActionSeriesKey, .name = kPrevious, .first = -2, .last = -1,
+        .fill = {.constant = -1}}};
+    const auto replay = MakeEpisodeReplay(config, 1);
+    const std::array gammas{config.gamma};
+    const bool wrapped = GENERATE(false, true);
+    const int end = wrapped ? 11 : 5;
+    for (int t = 0; t <= end; ++t) {
+        auto experience = MakeBatch({float(t)}, {float(t + 1)}, {1.f},
+            {!wrapped && t == end}, {false}, {t == 0});
+        experience.action->GetAction().fill_(t % 2);
+        replay->Push(experience, gammas);
+    }
+    std::set<int> expected;
+    auto sampled_replay = replay;
+    if (wrapped) {
+        expected = {6, 7, 8, 9, 10};
+    } else {
+        auto cropped = replay->ExportLastEpisode(0, 3);
+        REQUIRE_FALSE(cropped.starts_at_episode_start);
+        sampled_replay = MakeEpisodeReplay(config, 1);
+        sampled_replay->ReplaceLane(0, cropped, {});
+        expected = {5};
+    }
+    REQUIRE(sampled_replay->Size() == static_cast<int64_t>(expected.size()));
+    anet::RandomGenerator random(42);
+    rl::ExperienceSamples sample;
+    REQUIRE(sampled_replay->SampleUniqueUniform(sample, sampled_replay->Size(), random, gammas));
+    for (int64_t row = 0; row < sample.actions.size(0); ++row) {
+        const int t = sample.obs.At(kVectorKey)[row].item<int>();
+        CAPTURE(wrapped, t);
+        CHECK(expected.erase(t) == 1);
+        CHECK(torch::equal(sample.obs.At(kPrevious)[row], torch::tensor({(t - 2) % 2, (t - 1) % 2}, torch::kLong)));
+    }
+    CHECK(expected.empty());
+}
+
+TEST_CASE("Replay exports late and omitted info columns with zero fill", "[rfd0142][replay_buffer][storage]")
+{
+    constexpr char kEarly[] = "early_info";
+    constexpr char kLate[] = "late_info";
+    const auto config = MakeConfig(8, 1, 0.99f, 1, rl::ReplaySamplerType::UNIFORM);
+    rl::ReplayExperienceStorage storage(1, 8, MakeEnvSpec(), config, torch::kCPU, false);
+    const auto first = storage.Push(0, {{kVectorKey, torch::tensor({1.f})}}, torch::tensor(0, torch::kLong),
+        {{kEarly, torch::tensor(3, torch::kLong)}}, true);
+    storage.RecordStep(0, first, 0.f, false, false, false);
+    const auto last = storage.Push(0, {{kVectorKey, torch::tensor({2.f})}}, torch::tensor(1, torch::kLong),
+        {{kLate, torch::tensor(4, torch::kLong)}}, false);
+    storage.RecordStep(0, last, 0.f, true, false, false);
+
+    const auto episode = storage.ExportEpisode(0, 8);
+    CHECK(torch::equal(episode.info.At(kEarly), torch::tensor({3, 0}, torch::kLong)));
+    CHECK(torch::equal(episode.info.At(kLate), torch::tensor({0, 4}, torch::kLong)));
+    CHECK(torch::equal(episode.actions, torch::tensor({0, 1}, torch::kLong)));
+    REQUIRE(episode.obs.size() == 1);
+    CHECK(torch::equal(episode.obs.At(kVectorKey), torch::tensor({{1.f}, {2.f}})));
+    CHECK(episode.starts_at_episode_start);
+
+    constexpr char kRejected[] = "rejected_info";
+    CHECK_THROWS(storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
+        {{kEarly, torch::tensor(true)}, {kRejected, torch::tensor(5, torch::kLong)}}, true));
+    const auto after_rejection = storage.ExportEpisode(0, 8);
+    CHECK_FALSE(after_rejection.info.Contains(kRejected));
+    CHECK(torch::equal(after_rejection.info.At(kEarly), episode.info.At(kEarly)));
+
+    constexpr char kAction[] = "action";
+    CHECK_THROWS(storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
+        {{kVectorKey, torch::tensor(5, torch::kLong)}}, true));
+    CHECK_THROWS(storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
+        {{kAction, torch::tensor(5, torch::kLong)}}, true));
+    auto bad_spec = MakeEnvSpec();
+    bad_spec.state_spec.obs_spec.emplace(kAction, anet::TensorSpec{});
+    CHECK_THROWS(rl::ReplayExperienceStorage(1, 8, bad_spec, config, torch::kCPU, false));
+
+    auto replacement = episode;
+    replacement.info.Set(kRejected, torch::tensor({8, 9}, torch::kLong));
+    CHECK_THROWS(storage.ReplaceEpisode(0, replacement, {{kAction, torch::tensor({8, 9}, torch::kLong)}}));
+    CHECK_FALSE(storage.ExportEpisode(0, 8).info.Contains(kRejected));
+
+    constexpr char kReplacement[] = "replacement_info";
+    auto buffer = MakeBuffer(config, 1);
+    const auto memory = std::dynamic_pointer_cast<rl::EpisodeReplayBuffer>(buffer.rb);
+    REQUIRE(memory);
+    auto sample_episode = episode;
+    sample_episode.n_steps = torch::ones_like(episode.n_steps);
+    memory->ReplaceLane(0, sample_episode, {{kReplacement, torch::tensor({8, 9}, torch::kLong)}});
+    const auto sample = SampleOnlyIndex(buffer, IndexOf(buffer, 0, 1));
+    CHECK(sample.info.At(kReplacement).item<int64_t>() == 9);
+    CHECK(sample.info.At(kEarly).item<int64_t>() == 0);
+    storage.PushTerminalDummy(0, {{kVectorKey, torch::tensor({3.f})}});
+    const std::array terminal{anet::LaneTimeIndex{.lane = 0, .time = 2}};
+    const auto terminal_info = storage.GatherInfo(terminal);
+    CHECK(terminal_info.At(kEarly).item<int64_t>() == 0);
+    CHECK(terminal_info.At(kLate).item<int64_t>() == 0);
+}
+
+TEST_CASE("Replay ignores old start marks beyond the rows of a replacement lane", "[rfd0142][replay_buffer][storage]")
+{
+    const auto config = MakeConfig(8);
+    rl::ReplayExperienceStorage storage(1, 8, MakeEnvSpec(), config, torch::kCPU, false);
+    const auto dumped_rows = [&storage] {
+        anet::test::LogCaptureGuard logs;
+        storage.DumpToLog();
+        logs.Flush();
+        std::vector<std::string> rows;
+        for (const auto& record : logs.Records()) {
+            if (record.message.find("[idx=") != std::string::npos) rows.push_back(record.message);
+        }
+        return rows;
+    };
+    CHECK(dumped_rows().empty());
+    for (int64_t time = 0; time < 8; ++time) {
+        const auto slot = storage.Push(0, {{kVectorKey, torch::tensor({static_cast<float>(time)})}},
+            torch::tensor(0, torch::kLong), {}, time == 0 || time == 5);
+        storage.RecordStep(0, slot, 0.f, time == 4 || time == 7, false, false);
+    }
+    REQUIRE(storage.IsHistoryStart(0, 5));
+    const auto episode = storage.ExportEpisode(0, 8);
+    REQUIRE(episode.actions.size(0) == 3);
+    REQUIRE(episode.starts_at_episode_start);
+    CHECK_FALSE(storage.ExportEpisode(0, 2).starts_at_episode_start);
+
+    storage.ReplaceEpisode(0, episode, {});
+    CHECK(storage.IsHistoryStart(0, 0));
+    for (int64_t slot = 1; slot < 8; ++slot) CHECK_FALSE(storage.IsHistoryStart(0, slot));
+    const auto rows = dumped_rows();
+    REQUIRE(rows.size() == 4);
+    for (size_t slot = 0; slot < rows.size(); ++slot)
+        CHECK_THAT(rows[slot], Catch::Matchers::ContainsSubstring("[idx=" + std::to_string(slot) + "]"));
+
+    for (int64_t offset = 0; offset < 8; ++offset) {
+        const auto slot = storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(0, torch::kLong), {}, false);
+        storage.RecordStep(0, slot, 0.f, offset == 7, false, false);
+    }
+    CHECK_FALSE(storage.ExportEpisode(0, 8).starts_at_episode_start);
 }
 
 TEST_CASE("ReplayBuffer visualization accessors expose V1-compatible storage keys", "[replay_buffer][visualization]")
@@ -3393,9 +3623,9 @@ TEST_CASE("ValidIndexManager reuses sampleable index storage", "[replay_buffer][
         manager.AdvanceWriteCursor(0);
         if (index > 0) manager.MarkValid(0);
     }
-    const auto first = manager.GetValidIndices1D(1, 0, 1);
+    const auto first = manager.GetValidIndices1D(0, 0, 1);
     REQUIRE(first.numel() > 0);
-    const auto second = manager.GetValidIndices1D(1, 0, 1);
+    const auto second = manager.GetValidIndices1D(0, 0, 1);
     CHECK(first.data_ptr<int64_t>() == second.data_ptr<int64_t>());
 }
 
@@ -3408,14 +3638,14 @@ TEST_CASE("ValidIndexManager cloned indices survive subsequent enumeration", "[r
         manager.AdvanceWriteCursor(0);
         if (index > 0) manager.MarkValid(0);
     }
-    const auto snapshot = manager.GetValidIndices1D(1, 0, 1).clone();
-    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(1, 0, 1)) == TensorToInt64Vector(snapshot));
+    const auto snapshot = manager.GetValidIndices1D(0, 0, 1).clone();
+    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(0, 0, 1)) == TensorToInt64Vector(snapshot));
 
     // 候補数を増やしてもclone済みの内容は変わらない。旧ビューの内容は検査しない。
     manager.MarkWritten(0, 3);
     manager.AdvanceWriteCursor(0);
     manager.MarkValid(0);
-    const auto next = manager.GetValidIndices1D(1, 0, 1);
+    const auto next = manager.GetValidIndices1D(0, 0, 1);
     REQUIRE(next.numel() > snapshot.numel());
     CHECK(TensorToInt64Vector(snapshot) == std::vector<int64_t>{ 0, 1 });
 }
@@ -3424,7 +3654,7 @@ TEST_CASE("ValidIndexManager returns an empty index tensor before any samples ar
 {
     // 未書き込み状態でも、呼び出し側の空集合判定に使える1D Tensorを返す。
     const rl::ValidIndexManager manager(1, 8);
-    const auto indices = manager.GetValidIndices1D(1, 0, 1);
+    const auto indices = manager.GetValidIndices1D(0, 0, 1);
     REQUIRE(indices.dim() == 1);
     CHECK(indices.size(0) == 0);
     CHECK(indices.numel() == 0);
@@ -3443,8 +3673,8 @@ TEST_CASE("ValidIndexManager sampleability consumers agree before and after wrap
     manager.AdvanceWriteCursor(0);
     manager.MarkValid(0);
 
-    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(1, 0, 1)) == std::vector<int64_t>{ 0 });
-    CHECK(manager.GetSampleableCount(1, 0, 1) == 1);
+    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(0, 0, 1)) == std::vector<int64_t>{ 0 });
+    CHECK(manager.GetSampleableCount(0, 0, 1) == 1);
     CHECK(manager.IsLogicalReady(0, 0, 0, 1));
     CHECK_FALSE(manager.IsLogicalReady(0, 1, 0, 1));
     CHECK_FALSE(manager.IsOverwritingReady(0, 2, 0, 1));
@@ -3456,7 +3686,7 @@ TEST_CASE("ValidIndexManager sampleability consumers agree before and after wrap
     manager.MarkWritten(0, 3);
     manager.AdvanceWriteCursor(0);
     manager.MarkValid(0);
-    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(1, 0, 1)) == std::vector<int64_t>{ 0, 1, 2 });
+    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(0, 0, 1)) == std::vector<int64_t>{ 0, 1, 2 });
     CHECK(manager.IsOverwritingReady(0, 0, 0, 1));
     CHECK_FALSE(manager.IsOverwritingReady(0, 1, 0, 1));
 
@@ -3464,8 +3694,8 @@ TEST_CASE("ValidIndexManager sampleability consumers agree before and after wrap
     manager.MarkWritten(0, 0);
     manager.AdvanceWriteCursor(0);
     manager.MarkValid(0);
-    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(1, 0, 1)) == std::vector<int64_t>{ 1, 2, 3 });
-    CHECK(manager.GetSampleableCount(1, 0, 1) == 3);
+    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(0, 0, 1)) == std::vector<int64_t>{ 1, 2, 3 });
+    CHECK(manager.GetSampleableCount(0, 0, 1) == 3);
     CHECK_FALSE(manager.IsLogicalReady(0, 0, 0, 1));
     CHECK(manager.IsLogicalReady(0, 1, 0, 1));
     CHECK(manager.IsLogicalReady(0, 3, 0, 1));
@@ -3484,8 +3714,8 @@ TEST_CASE("ValidIndexManager keeps dummy filtering outside the shared logical ra
     manager.MarkDummy(0, 2);
 
     // n-step=2、unroll=1ではlogical 0..3が範囲内だが、列挙だけはdummy slotを除外する。
-    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(1, 1, 2)) == std::vector<int64_t>{ 0, 1, 3 });
-    CHECK(manager.GetSampleableCount(1, 1, 2) == 3);
+    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(0, 1, 2)) == std::vector<int64_t>{ 0, 1, 3 });
+    CHECK(manager.GetSampleableCount(0, 1, 2) == 3);
     CHECK(manager.IsLogicalReady(0, 2, 1, 2));
     CHECK_FALSE(manager.IsLogicalReady(0, 4, 1, 2));
 }
@@ -3509,9 +3739,9 @@ TEST_CASE("ValidIndexManager applies frame stack history margin per env lane", "
     }
 
     // stack=3のmarginはwrap済みlane 0だけに適用され、lane 1の初期paddingは維持される。
-    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(3, 0, 1))
+    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(2, 0, 1))
         == std::vector<int64_t>{ 3, 4, 5 });
-    CHECK(manager.GetSampleableCount(3, 0, 1) == 3);
+    CHECK(manager.GetSampleableCount(2, 0, 1) == 3);
 }
 
 TEST_CASE("ValidIndexManager filters dummy slots after applying frame stack history margin", "[replay_buffer][sampleability][valid_index][dummy]")
@@ -3526,9 +3756,9 @@ TEST_CASE("ValidIndexManager filters dummy slots after applying frame stack hist
 
     // ready range 2..6へstack=3のmarginを適用した4..6から、dummyのlogical 4だけを除外する。
     CHECK(manager.IsLogicalReady(0, 4, 0, 1));
-    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(3, 0, 1))
+    CHECK(TensorToInt64Vector(manager.GetValidIndices1D(2, 0, 1))
         == std::vector<int64_t>{ 0, 5 });
-    CHECK(manager.GetSampleableCount(3, 0, 1) == 2);
+    CHECK(manager.GetSampleableCount(2, 0, 1) == 2);
 }
 
 
@@ -5103,7 +5333,7 @@ TEST_CASE("ReplayBuffer reports the specs of sampled observations", "[replay_buf
 {
     const int count = GENERATE(1, 4);
     auto config = MakeConfig(20, 1, 0.99f, count);
-    config.stack_keys = { kVectorKey };
+    config.stack_mask = false;
     auto buffer = MakeBuffer(config, 1, true);
     for (int64_t step = 0; step <= count; ++step) {
         PushTime(buffer, step, {}, {}, BoolValues(1, step == 0), {}, true);
@@ -5125,7 +5355,7 @@ TEST_CASE("ReplayBuffer reports the specs of sampled observations", "[replay_buf
 TEST_CASE("ReplayBuffer stack_keys leaves non-stacked observations at latest frame", "[replay_buffer][frame_stack][stack_keys]")
 {
     auto config = MakeConfig(20, 1, 0.99f, 3);
-    config.stack_keys = { kVectorKey };
+    config.stack_mask = false;
     auto buffer = MakeBuffer(config, 1, true);
 
     for (int64_t t = 0; t <= 3; ++t) {

@@ -18,7 +18,6 @@
 #include "anet/nn.hpp"
 
 namespace anet::rl {
-    class FrameStacker;
 }
 
 namespace anet::rl::dqn {
@@ -41,7 +40,6 @@ namespace anet::rl::dqn {
         std::map<std::string, anet::ConfigData> nn_forward;
         NetworkModelConfig model;
         ConfigData perception_config;
-        FrameStackConfig frame_stack;
         std::map<std::string, DQNActorConfig> actor;
         ActionPolicyConfig target_policy;
         LearnerConfig learner;
@@ -109,9 +107,6 @@ namespace anet::rl::dqn {
             ReadLearner(config_data);
             ReadRewardScaler(config_data);
             perception_config = MakeReadScope(config_data, "perception");
-            ANET_READ_CONFIG(config_data, frame_stack.count);
-            ANET_READ_CONFIG(config_data, frame_stack.keys.mode);
-            ANET_READ_CONFIG(config_data, frame_stack.keys.listed.names);
             ReadHeadSelection(config_data);
             ReadSkip(config_data);
             ReadValueDecomposition(config_data, actor_read_scopes);
@@ -124,6 +119,8 @@ namespace anet::rl::dqn {
             learner.full_keys.CopyFieldFrom("quantile_mode", GetFullKeys(), "quantile_mode");
             learner.full_keys.CopyFieldFrom("num_quantiles", GetFullKeys(), "qr.num_quantiles");
             learner.ValidateTrainingValues();
+            // 履歴に依らず決まる制約を確かめ、実際の範囲に対する下限は Learner で検査する。
+            learner.ValidateTopEpisodeLearning(1, skip.enabled ? skip.max_length : 1);
             if (learner.sail.enabled) {
                 ValidateRange(!reward_scaler.use_dynamic_scaling, GetFullKey("reward_scaler.use_dynamic_scaling"),
                     reward_scaler.use_dynamic_scaling, "false with replay SAIL");
@@ -140,7 +137,6 @@ namespace anet::rl::dqn {
                 ValidateRange(!reward_scaler.use_auto_post_scale, GetFullKey("reward_scaler.use_auto_post_scale"),
                     reward_scaler.use_auto_post_scale, "false with top episodes");
             }
-            learner.ValidateTopEpisodeLearning(frame_stack.count, skip.enabled ? skip.max_length : 1);
         }
     private:
         // 元の接頭辞と記録先を明示し、opaque な値の型と受け取る部品のキー形式を保つ。
@@ -892,7 +888,6 @@ namespace anet::rl::dqn {
         std::map<std::string, std::shared_ptr<const anet::nn::NetworkForwardConfig>> forward_configs_; ///< Agent 所有の実行設定 Resource
         std::unique_ptr<anet::rl::dqn::NetworkModel> model_;
         std::unique_ptr<anet::ForwarderBuilder> perception_;
-        ReplayFrameStack replay_frame_stack_;
         std::shared_ptr<anet::SpecForwarder> frame_intake_;
         std::shared_ptr<anet::SpecForwarder> visualization_perception_;
         std::unique_ptr<anet::rl::RewardScaler> reward_scaler_ = nullptr;

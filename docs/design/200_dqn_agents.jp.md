@@ -242,9 +242,9 @@ DefaultDQNのIQNでは、各Policyが`tau_rule`（`num_taus`と`random|fixed|str
 
 IQN+UQEは任意の`full_distribution_query`を持つ。既定はdisabledで、enabled時はrisk tausとfull `[0,1]` tausを連結して1回だけforwardする。`q_values`/`uqe_values`/`q_quantiles`はrisk側、`full_q_values`/`full_q_quantiles`はfull側であり、Headが連結全体から返す平均`q`は使わない。point UQEのrisk側は同値なα 1本に縮約する。非IQN modeではenabled設定を休眠状態のまま保持して無視するため、quantile modeの切替時に同時変更する必要はない。IQNでenabledにしたままUQE以外のPolicyを選ぶ構成は設定エラーになる。
 
-DefaultDQNのActorは、観測をdeviceへ移し、CPU上の`episode_start`を加えて行動選択用Forwarderに渡す。得たPerceptionをPolicy呼出しと補助情報の付与に使う。RainbowのActorでは観測をdevice転送してからPolicyを呼ぶ。PolicyはLearnerへ依存せず、NetworkとRNGでActionを決定する。
+DefaultDQN の Actor は観測を device へ移し、開始の印と一緒に自身の系列ストアへ書く。最新行から束を作って行動選択用の Forwarder に渡し、得た Perception を方策と補助情報の生成に使う。行動列を要求する構成では、skip と強制行動を反映した行動番号を最新行へ書く。Rainbow の Actor は観測を device へ移して方策に渡す。
 
-DefaultDQNは可視化用のPerceptionの出力specをNetworkに渡し、行動選択用とSample用の出力specを構築時に照合する。重ねる対象の観測は `frame_stack.count=1` を含めて `[S, *frame_shape]` になり、dummy forward、Actor、Replay sample、可視化で同じstack軸を使う。保存時はEnvと同じ単フレームspecを使う。[Perception の構築と照合](135_forwarder_and_perception.jp.md#61-構築)、[NNモジュールでの軸の扱い](130_neural_networks.jp.md#22-frame-stack入力の軸contract)を参照。
+DefaultDQN は可視化用の Perception の出力 spec を Network に渡し、行動選択と Sample の出力 spec を構築時に照合する。`perception.block.[stack].count` が 1 のときも、範囲を要求した観測の形は `[S, *frame_shape]` になる。保存には Env と同じ単フレーム spec を使う。[Forwarder と Perception](135_forwarder_and_perception.jp.md#61-構築)を参照。
 
 ProfiledValueのrootの定数は `epsilon = 0.05` のようにbare値で指定し、`type` の既定は `constant` となる。実効typeがconstant以外の場合、bare値は `value` 欄に保持されるが、評価と型付きdumpには使われない。bare値だけで定数へ切り替えることはできないため、定数に戻す場合は `epsilon.type = constant` と意図するbare値を併記する。phase内の定数は `phase.[name].value` で指定する。
 
@@ -293,7 +293,7 @@ QR・IQNでPERに書き戻す優先度は、currentの分位点の平均とtarge
 | `DQNActionInfo` | Action、Q補助情報、Replay初期priority hint、評価済みγ・Munchausen値、snapshot診断を運ぶActionInfo |
 | `SpatialLadderSchedule` | 両端の時間の値と並べ方を所有し、laneのTensorと統計を保持する |
 | `ActionPolicy` | Network出力からActionを選択する基底component |
-| `dqn::Actor` | frame stacker、正規化、Policy、Network、RNG、同期StateをまとめるActor実装 |
+| `dqn::Actor` | 系列ストア、Forwarder、Policy、Network、RNG、同期StateをまとめるActor実装 |
 | `dqn::Learner` | 1 batch の更新の進行、通常 Q の計算、ReplayBuffer、optimizer、更新credit、target同期、PER更新をまとめる内部Learner |
 | `TDLearner` | 通常Qのとき選ばれる具象型。上書きを持たず、ReplayBufferとoptimizerを準備する。target・誤差・forward・TBOの変換は基底の`dqn::Learner`が担当する |
 | `QuantileLearnerBase` / `QRLearner` / `IQNLearner` | target quantileと方式別のquantile Huber lossを計算するLearner |
@@ -310,9 +310,9 @@ QR・IQNでPERに書き戻す優先度は、currentの分位点の平均とtarge
 | Rainbow | [rainbow_agent.hpp](../../src/algo/dqn/src/rainbow_agent.hpp)、[rainbow_agent.cpp](../../src/algo/dqn/src/rainbow_agent.cpp) |
 | ReplayBuffer | [replay_buffer.hpp](../../src/core/base/include/anet/replay_buffer.hpp)、[replay_buffer_impl.hpp](../../src/core/base/src/replay_buffer_impl.hpp)、[replay_buffer_impl.cpp](../../src/core/base/src/replay_buffer_impl.cpp) |
 | 内的報酬 | [intrinsic.hpp](../../src/core/base/include/anet/intrinsic.hpp)、[intrinsic.cpp](../../src/core/base/src/intrinsic.cpp)、[intrinsic_rnd.hpp](../../src/core/base/src/intrinsic_rnd.hpp)、[intrinsic_rnd.cpp](../../src/core/base/src/intrinsic_rnd.cpp)。詳細は[内的報酬](212_rnd_lifelong_novelty.jp.md) |
-| frame stack | [stacker.hpp](../../src/core/base/include/anet/stacker.hpp)、[stacker.cpp](../../src/core/base/src/stacker.cpp) |
+| 系列の保管と取り出し | [tensor_store.hpp](../../src/core/base/include/anet/tensor_store.hpp)、[tensor_store.cpp](../../src/core/base/src/tensor_store.cpp) |
 | Runner設定例 | [apps/runner/config](../../apps/runner/config) |
-| DQN test | DQNの各役割と具象Agentの `dqn_*_test.cpp`、[dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp)、[dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp)（探索ラダー）、[intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp)、[stacker_test.cpp](../../src/core/base/src/stacker_test.cpp) |
+| DQN test | DQNの各役割と具象Agentの `dqn_*_test.cpp`、[dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp)、[dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp)（探索ラダー）、[intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp)、[tensor_store_test.cpp](../../src/core/base/src/tensor_store_test.cpp) |
 
 ## 5. 静的構造
 
@@ -393,7 +393,7 @@ sequenceDiagram
     R->>G: CreateActor(actor_request)
     G->>G: カタログ項目のpolicyからPolicyを作り、source Networkを選ぶ
     opt DefaultDQN
-        G->>G: 行数と開始の印を含むspecでForwarderを作成
+        G->>G: 単フレームと行動のspecからForwarderを作成
     end
     opt modelを複製
         G->>N: sourceからcloneを作成
@@ -402,8 +402,8 @@ sequenceDiagram
     R->>A: MakeAction(step_counts, batch_state)
     A->>A: DefaultDQN Train snapshotを判定
     alt DefaultDQN
-        A->>A: 観測をdevice転送し、CPUのepisode_startを鍵として追加
-        A->>S: Forward(input)
+        A->>A: 観測をdevice転送し、系列を使う場合は開始の印とともに保存して束を取得
+        A->>S: Forward(観測の束)
         S-->>A: Network入力
     else Rainbow
         A->>A: 観測をdevice転送
@@ -417,6 +417,9 @@ sequenceDiagram
     P-->>A: DQNActionInfo
     opt PER有効かつ初期優先度がactor_approx
         A->>A: Q hintをfloat32 Bx5でpack
+    end
+    opt 行動の系列を使う場合
+        A->>A: 強制行動とスキップを反映した行動を同じ時刻に記録
     end
     A-->>R: DQNActionInfo
 ```
@@ -456,7 +459,10 @@ sequenceDiagram
         else 更新可能
             loop update creditが1以上
                 L->>B: Sample(minibatch, beta)
-                B-->>L: ExperienceSamples
+                B-->>L: ExperienceSamples（現在と次の観測の束）
+                opt DefaultDQN
+                    L->>L: Sample 用 Forwarder で束から Perception を作成
+                end
                 opt IQNLearner
                     L->>L: current/target用tausを独立生成
                 end
@@ -872,7 +878,7 @@ RFD0101の比較・実Run手順は[RFD0101検証資材](../../src/core/base/test
 
 TempoRL の window・Actor・learner・checkpoint・指標を変える場合は、[RFD0098検証資材](../../src/core/base/testdata/rfd0098/README.md) の契約テスト、4環境の無効時等価性、smoke、Atari性能比較を実行する。長時間学習の合否は短い検証とは分けて記録する。
 
-主なDQN testはDQNの各役割と具象Agentの `dqn_*_test.cpp`と[dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp)に置く。探索ラダーは[dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp)で検証する。DQNの検証には[intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp)、[stacker_test.cpp](../../src/core/base/src/stacker_test.cpp)も使う。Replay共通testは[replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp)に置く。
+主なDQN testはDQNの各役割と具象Agentの `dqn_*_test.cpp`と[dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp)に置く。探索ラダーは[dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp)で検証する。DQNの検証には[intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp)、[tensor_store_test.cpp](../../src/core/base/src/tensor_store_test.cpp)も使う。Replay共通testは[replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp)に置く。
 
 DQN系Agentを追加・変更する場合は、少なくとも次を確認する。
 

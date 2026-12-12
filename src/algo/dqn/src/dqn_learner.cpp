@@ -63,86 +63,6 @@ constexpr std::array<const char*, 12> kTopEpisodeStorageKeys{
     "top_episode_length_lost", "top_episode_expired_replaced", "top_episode_expired_count"
 };
 
-namespace {
-
-    // ======================================================
-    // 観測の変換
-    // ======================================================
-
-    class CompletedPerception final : public anet::SpecForwarder {
-    public:
-        CompletedPerception(std::shared_ptr<anet::SpecForwarder> forwarder, anet::TensorSpecMap output_specs,
-            std::vector<std::string> axis_keys, std::string start_key)
-            : forwarder_(std::move(forwarder)), output_specs_(std::move(output_specs)),
-              axis_keys_(std::move(axis_keys)), start_key_(std::move(start_key)) {}
-    public:
-        const anet::TensorSpecMap& GetInputSpecs() const override { return forwarder_->GetInputSpecs(); }
-        const anet::TensorSpecMap& GetOutputSpecs() const override { return output_specs_; }
-        anet::TensorDict Forward(const anet::TensorDict& input, anet::ForwardCapture* capture) override
-        {
-            const auto observation = forwarder_->Forward(input, capture);
-            // 後段へ渡す観測から開始の印を除き、不足する 1 枚分の軸を補う。
-            anet::TensorDict result;
-            for (const auto& [key, value] : observation) {
-                if (!start_key_.empty() && key == start_key_) continue;
-                if (std::ranges::find(axis_keys_, key) != axis_keys_.end()) {
-                    result.Set(key, value.unsqueeze(1));
-                } else {
-                    result.Set(key, value);
-                }
-            }
-            return result;
-        }
-    private:
-        std::shared_ptr<anet::SpecForwarder> forwarder_;
-        anet::TensorSpecMap output_specs_;
-        std::vector<std::string> axis_keys_;
-        std::string start_key_;
-    };
-
-}
-
-std::shared_ptr<anet::SpecForwarder> anet::rl::dqn::CompletePerception(std::shared_ptr<anet::SpecForwarder> forwarder,
-    const std::vector<std::string>& stack_keys, const std::string& start_key)
-{
-    // 部品列の最終 spec で、開始の印と軸の補完が必要なキーを確定する。
-    auto specs = forwarder->GetOutputSpecs();
-    const bool remove_start = !start_key.empty() && specs.erase(start_key) != 0;
-    std::vector<std::string> axis_keys;
-    for (auto& [key, spec] : specs) {
-        if (spec.has_stack_axis || std::ranges::find(stack_keys, key) == stack_keys.end()) continue;
-        spec.shape.insert(spec.shape.begin(), 1);
-        spec.has_stack_axis = true;
-        axis_keys.push_back(key);
-    }
-    // 補完が不要なら組み立てた Forwarder をそのまま返す。
-    if (axis_keys.empty() && !remove_start) return forwarder;
-    return std::make_shared<CompletedPerception>(
-        std::move(forwarder), std::move(specs), std::move(axis_keys), remove_start ? start_key : std::string{});
-}
-
-void anet::rl::dqn::RequirePerceptionSpecs(const anet::TensorSpecMap& expected, const anet::TensorSpecMap& actual,
-    const anet::ForwardKind& kind)
-{
-    // 件数とキーを揃えたうえで、用途ごとに必要な spec を照合する。
-    if (expected.size() != actual.size()) {
-        ANET_SYSTEM_ERROR(kind << " output has " << actual.size() << " keys; expected " << expected.size() << ".");
-    }
-    // 取り込み時は Replay に格納する形と dtype だけが一致すればよい。
-    const bool frame_intake = kind == kForwardKindFrameWithStatsUpdate;
-    for (const auto& [key, spec] : expected) {
-        const auto found = actual.find(key);
-        if (found == actual.end()) {
-            ANET_SYSTEM_ERROR(kind << " output is missing expected key='" << key << "'.");
-        }
-        const auto& actual_spec = found->second;
-        if (actual_spec.shape != spec.shape || actual_spec.dtype != spec.dtype
-            || (!frame_intake && actual_spec.ToJson() != spec.ToJson())) {
-            ANET_SYSTEM_ERROR(kind << " output spec key='" << key << "': got "
-                << actual_spec.ToJson().dump() << "; expected " << spec.ToJson().dump() << ".");
-        }
-    }
-}
 
 
 // ======================================================
@@ -248,12 +168,12 @@ static float CalculateSpearmanCorrelation(const torch::Tensor& lhs_cpu, const to
 Learner::Learner(const LearnerConfig& config, NetworkModel& model,
     const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
     std::shared_ptr<ActionPolicy> target_policy, const LearnerForwardResources& forward_resources,
-    std::optional<ReplayFrameStack> frame_stack, std::optional<anet::seed_t> target_seed,
+    std::optional<anet::seed_t> target_seed,
     std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config)
     : RandomHolder(target_seed), config_(config), learning_rate_(config.learning_rate), weight_decay_(config.weight_decay), per_beta_(config.per_beta), soft_update_tau_(model.GetSoftUpdateTauConfig()), gamma_(config.gamma), intrinsic_gamma_(config.GetIntrinsicGammaConfig()),
       munchausen_alpha_(config.munchausen.alpha), munchausen_entropy_tau_(config.munchausen.entropy_tau),
       munchausen_values_(config.munchausen.Resolve(munchausen_alpha_.Value(), munchausen_entropy_tau_.Value())),
-      has_optimizer_schedule_(config.learning_rate.type != kConstantScheduleType || config.weight_decay.type != kConstantScheduleType), frame_stack_(frame_stack), model_(model)
+      has_optimizer_schedule_(config.learning_rate.type != kConstantScheduleType || config.weight_decay.type != kConstantScheduleType), model_(model)
     , num_envs_(batch_env_spec.num_envs)
     , n_actions_(env_spec.action_spec.GetNumActions())//, state_dim_(env_spec.state_spec.CalcFlattenDim())
     , device_(std::move(device))
@@ -267,8 +187,6 @@ Learner::Learner(const LearnerConfig& config, NetworkModel& model,
 {
     // 名前付き参照と受け取ったResourceの対応を、NNの準備や資源確保より前に確認する。
     config_.ValidateTrainingValues();
-    config_.ValidateTopEpisodeLearning(frame_stack_ ? frame_stack_->count : 1,
-        model_.GetSkipOnlineNetwork() ? model_.GetSkipConfig().max_length : 1);
     config_.grad_noise.Validate(config_.full_keys, "grad_noise.");
     const auto validate_resource = [&](const std::string& purpose, const std::string& key,
         const anet::nn::NetworkForwardConfig& resource) {
@@ -1074,6 +992,17 @@ void Learner::SetupOptimizer()
 void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec, seed_t seed,
     const LearnerPerceptionSetup* perception_setup)
 {
+    std::vector<anet::SeriesRange> ranges;
+    if (perception_setup) {
+        // Sample の入力範囲を確定し、必要な履歴を含めて上位エピソードの長さを検査する。
+        sample_perception_ = perception_setup->builder.BuildForwarder(MakePerceptionFromSeriesRequest(),
+            env_spec.state_spec.obs_spec, MakeActionSeriesSpecs(env_spec.action_spec));
+        ranges = sample_perception_->GetRequiredSeries();
+        anet::RequireSameSpecs(perception_setup->expected_specs, sample_perception_->GetOutputSpecs(),
+            anet::SpecMatch::All, "Sample perception output");
+    }
+    config_.ValidateTopEpisodeLearning(1 + anet::GetSeriesLookback(ranges),
+        model_.GetSkipOnlineNetwork() ? model_.GetSkipConfig().max_length : 1);
     // 学習しないRunではcapacity分の確保が丸ごと無駄になるため構築しない。
     // 学習経路の無条件derefはUpdateFromBatchの早期returnで到達不能で、
     // metrics accessor側(GetScalar/GetTensor/GetTensorVector)は既にnullptrガード済み。
@@ -1128,10 +1057,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
     } else {
         rep_config.sampler_type = ReplaySamplerType::UNIFORM;
     }
-    if (frame_stack_) {
-        rep_config.stack_count = frame_stack_->count;
-        rep_config.stack_keys = frame_stack_->keys;
-    }
+    rep_config.series_ranges = std::move(ranges);
 
     // PER無効時のmodeはPER有効化に備えた設定値でしかない(sampler=UNIFORMでReplayBufferへ渡さない)。
     // estimatorもActorヒントも作らず完全に不活性にする。
@@ -1192,12 +1118,8 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         this->replay_buffer_ = std::make_shared<anet::rl::PrefetchingReplayBuffer>(this->replay_buffer_, device_);
     }
     if (perception_setup) {
-        const auto& stack = frame_stack_.value();
-        const auto request = MakePerceptionFromStackRequest(stack.count, stack.keys);
-        sample_perception_ = CompletePerception(
-            perception_setup->builder.BuildForwarder(request, replay_buffer_->GetSampleObsSpecs()), stack.keys);
-        RequirePerceptionSpecs(perception_setup->expected_specs,
-            sample_perception_->GetOutputSpecs(), kForwardKindPerceptionFromStack);
+        anet::RequireSameSpecs(sample_perception_->GetInputSpecs(), replay_buffer_->GetSampleObsSpecs(),
+            anet::SpecMatch::All, "Replay series input");
     }
 }
 
@@ -2501,10 +2423,10 @@ bool Learner::UsesIqnTaus() const
 QuantileLearnerBase::QuantileLearnerBase(const LearnerConfig& config, NetworkModel& model,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
     std::shared_ptr<ActionPolicy> target_policy, const LearnerForwardResources& forward_resources,
-    std::optional<ReplayFrameStack> frame_stack, std::optional<anet::seed_t> target_seed,
+    std::optional<anet::seed_t> target_seed,
     std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config)
     : Learner(config, model, batch_env_spec, env_spec, std::move(device), replay_seed, agent_seed,
-        std::move(target_policy), forward_resources, frame_stack, target_seed, std::move(noisy_probe_config))
+        std::move(target_policy), forward_resources, target_seed, std::move(noisy_probe_config))
 {
 }
 
@@ -2746,10 +2668,10 @@ IqnLossResult QuantileLearnerBase::ComputeIqnQuantileHuberLoss(
 TDLearner::TDLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
     std::shared_ptr<ActionPolicy> target_policy, const LearnerForwardResources& forward_resources,
-    std::optional<ReplayFrameStack> frame_stack, std::optional<anet::seed_t> target_seed,
+    std::optional<anet::seed_t> target_seed,
     std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config)
     : Learner(config, model, batch_env_spec, env_spec, device, replay_seed, agent_seed,
-        std::move(target_policy), forward_resources, frame_stack, target_seed, std::move(noisy_probe_config))
+        std::move(target_policy), forward_resources, target_seed, std::move(noisy_probe_config))
 {
     SetupReplayBuffer(batch_env_spec, env_spec, replay_seed, perception_setup);
     SetupOptimizer();
@@ -3310,10 +3232,10 @@ torch::Tensor Learner::MakeUpdateDiagnostics(const ExperienceSamples&,
 QRLearner::QRLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
     std::shared_ptr<ActionPolicy> target_policy, const LearnerForwardResources& forward_resources,
-    std::optional<ReplayFrameStack> frame_stack, std::optional<anet::seed_t> target_seed,
+    std::optional<anet::seed_t> target_seed,
     std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config)
     : QuantileLearnerBase(config, model, batch_env_spec, env_spec, std::move(device), replay_seed, agent_seed,
-        std::move(target_policy), forward_resources, frame_stack, target_seed, std::move(noisy_probe_config))
+        std::move(target_policy), forward_resources, target_seed, std::move(noisy_probe_config))
 {
     SetupReplayBuffer(batch_env_spec, env_spec, replay_seed, perception_setup);
     SetupOptimizer();
@@ -3340,10 +3262,10 @@ ElementError QRLearner::ComputeElementError(const torch::Tensor& current,
 IQNLearner::IQNLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
     const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, seed_t replay_seed, seed_t agent_seed,
     std::shared_ptr<ActionPolicy> target_policy, const LearnerForwardResources& forward_resources,
-    std::optional<ReplayFrameStack> frame_stack, std::optional<anet::seed_t> target_seed,
+    std::optional<anet::seed_t> target_seed,
     std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config)
     : QuantileLearnerBase(config, model, batch_env_spec, env_spec, std::move(device), replay_seed, agent_seed,
-        std::move(target_policy), forward_resources, frame_stack, target_seed, std::move(noisy_probe_config))
+        std::move(target_policy), forward_resources, target_seed, std::move(noisy_probe_config))
 {
     SetupReplayBuffer(batch_env_spec, env_spec, replay_seed, perception_setup);
     SetupOptimizer();

@@ -1,5 +1,6 @@
 #include "anet/test/catch.hpp"
 
+#include <array>
 #include "anet/forwarder.hpp"
 #include "anet/graphviz.hpp"
 #include "anet/scaler.hpp"
@@ -21,31 +22,19 @@ constexpr char kDropKeysType[] = "DropKeys";
 constexpr char kConstantMode[] = "constant";
 constexpr char kNoneMode[] = "none";
 constexpr char kRunningMode[] = "running";
-constexpr char kTestStartKey[] = "start";
 constexpr char kIdentityType[] = "ForwarderTestIdentity";
 constexpr char kIdentityKind[] = "ForwarderTest::Identity";
 
-static anet::TensorSpecMap MakeSequenceSpecs(anet::TensorSpecMap specs)
+static anet::TensorDict TakeActorBundle(anet::LaneTimeTensorStore& history, const anet::TensorDict& frame,
+    std::span<const uint8_t> marks, const anet::SpecForwarder& forwarder)
 {
-    specs.emplace(kTestStartKey, anet::TensorSpec{ .dtype = torch::kBool });
-    return specs;
-}
-
-static anet::TensorDict MakeSequenceInput(anet::TensorDict input, const torch::Tensor& starts)
-{
-    input.Set(kTestStartKey, starts);
-    return input;
-}
-
-static anet::TensorSpecMap MakeSampleSpecs(anet::TensorSpecMap specs, int count, const std::vector<std::string>& keys)
-{
-    if (count == 1) return specs;
-    for (const auto& key : keys) {
-        auto& spec = specs.at(key);
-        spec.shape.insert(spec.shape.begin(), count);
-        spec.has_stack_axis = true;
-    }
-    return specs;
+    history.Append(frame, marks);
+    std::vector<std::string> keys;
+    for (const auto& [key, value] : frame) keys.push_back(key);
+    std::vector<anet::LaneTimeIndex> bases;
+    for (int64_t lane = 0; lane < static_cast<int64_t>(marks.size()); ++lane)
+        bases.push_back({.lane = lane, .time = history.GetLatestTime(lane)});
+    return history.Take(bases, keys, forwarder.GetRequiredSeries());
 }
 
 namespace {
@@ -178,12 +167,219 @@ TEST_CASE("Builder reports earlier configuration errors before later ones across
     }
 }
 
+TEST_CASE("FrameStack declares the history that its Forwarder receives", "[rfd0142][perception]")
+{
+    anet::ConfigData config;
+    config.Set("perception.structure", "stack");
+    config.Set("perception.block.[stack].type", kFrameStackType);
+    config.Set("perception.block.[stack].count", 2);
+    config.Set("perception.block.[stack].keys.mode", kListedKeys);
+    config.Set("perception.block.[stack].keys.listed.names", kVector);
+    const anet::ForwarderBuilder builder(config, "perception", 42);
+    const anet::TensorSpecMap specs{
+        {kVector, {.shape = {1}}}, {kAux, {.shape = {1}}},
+    };
+
+    const auto intake = builder.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), specs);
+    CHECK(intake->GetRequiredSeries().empty());
+    const auto perception = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs);
+    const auto ranges = perception->GetRequiredSeries();
+    REQUIRE(ranges.size() == 1);
+    CHECK(ranges.front().key == kVector);
+    CHECK(ranges.front().first == -1);
+    CHECK(perception->GetInputSpecs().at(kVector).has_stack_axis);
+
+    anet::LaneTimeTensorStore store(2);
+    const std::array<uint8_t, 1> starts{1};
+    store.Append({{kVector, torch::tensor({{4.0f}})}, {kAux, torch::tensor({{8.0f}})}}, starts);
+    const std::array<anet::LaneTimeIndex, 1> bases{{{.lane = 0, .time = 0}}};
+    const std::array<std::string, 2> keys{kVector, kAux};
+    const auto output = perception->Forward(store.Take(bases, keys, ranges));
+    CHECK(torch::equal(output.At(kVector), torch::tensor({{{4.0f}, {4.0f}}})));
+    CHECK(torch::equal(output.At(kAux), torch::tensor({{8.0f}})));
+}
+
+constexpr char kPreviousActionKey[] = "prev_action";
+constexpr char kPreviousActionType[] = "PrevAction";
+constexpr char kSeriesType[] = "Series";
+
+TEST_CASE("Previous actions use the same bundle with either series configuration", "[rfd0142][perception]")
+{
+    const auto type = GENERATE(kPreviousActionType, kSeriesType);
+    anet::ConfigData config;
+    config.Set("perception.structure", "prev");
+    config.Set("perception.block.[prev].type", type);
+    if (std::string_view(type) == kPreviousActionType) {
+        config.Set("perception.block.[prev].count", 2);
+    } else {
+        config.Set("perception.block.[prev].input_key", anet::rl::kActionSeriesKey);
+        config.Set("perception.block.[prev].output_key", kPreviousActionKey);
+        config.Set("perception.block.[prev].first", -2);
+        config.Set("perception.block.[prev].last", -1);
+        config.Set("perception.block.[prev].fill.mode", "constant");
+        config.Set("perception.block.[prev].fill.constant.value", -1);
+    }
+    const anet::TensorSpecMap specs{{kVector, {.shape = {1}}}};
+    const anet::TensorSpecMap action_specs{{anet::rl::kActionSeriesKey, {.dtype = torch::kLong, .num_classes = 4}}};
+    const anet::ForwarderBuilder builder(config, "perception", 42);
+    const auto intake = builder.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), specs);
+    CHECK(intake->GetRequiredSeries().empty());
+    CHECK_FALSE(intake->GetOutputSpecs().contains(kPreviousActionKey));
+    const auto forwarder = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs, action_specs);
+    const auto& spec = forwarder->GetOutputSpecs().at(kPreviousActionKey);
+    CHECK(spec.shape == std::vector<int64_t>{2});
+    CHECK(spec.has_stack_axis);
+    CHECK(spec.dtype == torch::kLong);
+    CHECK(spec.num_classes == 4);
+    CHECK(spec.min_values == std::vector<double>{-1});
+
+    const anet::TensorDict frame{{kVector, torch::ones({1, 1})}};
+    const auto start = forwarder->Forward(anet::MakeStartSeries(frame, action_specs, forwarder->GetRequiredSeries()));
+    CHECK(torch::equal(start.At(kPreviousActionKey), torch::tensor({{-1, -1}}, torch::kLong)));
+    CHECK_FALSE(start.Contains(anet::rl::kActionSeriesKey));
+    anet::LaneTimeTensorStore history(3, true, 1);
+    auto row = frame;
+    row.Set(anet::rl::kActionSeriesKey, torch::tensor({3}, torch::kLong));
+    history.Append(row, std::array<uint8_t, 1>{1});
+    row.Set(anet::rl::kActionSeriesKey, torch::tensor({-1}, torch::kLong));
+    history.Append(row, std::array<uint8_t, 1>{0});
+    const std::array keys{std::string(kVector)};
+    const std::array bases{anet::LaneTimeIndex{.lane = 0, .time = 1}};
+    const auto output = forwarder->Forward(history.Take(bases, keys, forwarder->GetRequiredSeries()));
+    CHECK(torch::equal(output.At(kPreviousActionKey), torch::tensor({{-1, 3}}, torch::kLong)));
+    CHECK(torch::equal(output.At(kVector), frame.At(kVector)));
+}
+
+TEST_CASE("Series rejects invalid settings, ranges, and column specs", "[rfd0142][perception]")
+{
+    constexpr char kBlock[] = "perception.block.[history].";
+    const auto set_key = std::string(kBlock);
+    anet::ConfigData config;
+    config.Set("perception.structure", "history");
+    config.Set(set_key + "type", kSeriesType);
+    const std::pair<const char*, const char*> settings[]{
+        {"input_key", anet::rl::kActionSeriesKey}, {"output_key", kPreviousActionKey}, {"first", "-2"},
+        {"last", "-1"}, {"fill.mode", "constant"}, {"fill.constant.value", "-1"},
+    };
+    SECTION("Required keys are checked individually") {
+        const auto missing = GENERATE("input_key", "output_key", "first", "last", "fill.mode", "fill.constant.value");
+        for (const auto& [key, value] : settings) {
+            if (std::string_view(key) != missing) config.Set(set_key + key, value);
+        }
+        CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "perception", 42),
+            Catch::Matchers::ContainsSubstring("Missing required setting " + set_key + missing));
+    }
+    SECTION("Invalid explicit settings") {
+        for (const auto& [key, value] : settings) config.Set(set_key + key, value);
+        const auto invalid = GENERATE(
+            std::pair{"output_key", ""}, std::pair{"first", "0"}, std::pair{"fill.mode", "unknown"});
+        config.Set(set_key + invalid.first, invalid.second);
+        CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "perception", 42),
+            Catch::Matchers::ContainsSubstring(set_key + invalid.first));
+    }
+    SECTION("The previous action count must be positive") {
+        config.Set(set_key + "type", kPreviousActionType);
+        config.Set(set_key + "count", 0);
+        CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "perception", 42),
+            Catch::Matchers::ContainsSubstring(set_key + "count"));
+    }
+    SECTION("Invalid range requests") {
+        for (const auto& [key, value] : settings) config.Set(set_key + key, value);
+        anet::TensorSpecMap frames{{kVector, {.shape = {1}}}, {kAux, {.shape = {1}, .dtype = torch::kUInt8}}};
+        anet::TensorSpecMap actions{{anet::rl::kActionSeriesKey, {.dtype = torch::kLong, .num_classes = 4}}};
+        std::string message;
+        SECTION("Missing action spec") { actions.clear(); message = "expected a discrete action spec"; }
+        SECTION("Continuous action spec") { actions.at(anet::rl::kActionSeriesKey).num_classes = 0; message = "expected a discrete action spec"; }
+        SECTION("Unknown column") { config.Set(set_key + "input_key", "reward"); message = "unknown column=reward"; }
+        SECTION("Future observation") {
+            config.Set(set_key + "input_key", kVector);
+            config.Set(set_key + "last", 1);
+            message = "ending at or before 0";
+        }
+        SECTION("Current action") { config.Set(set_key + "last", 0); message = "ending at or before -1"; }
+        SECTION("Action repeating the start row") {
+            config.Set(set_key + "fill.mode", "repeat_first");
+            message = "expected constant padding";
+        }
+        SECTION("Invalid discrete fill") {
+            const auto value = GENERATE(-2.0, 4.0, 1.5);
+            config.Set(set_key + "fill.constant.value", value);
+            message = "expected -1 or a class index";
+        }
+        SECTION("Unrepresentable byte fill") {
+            const auto value = GENERATE(-1.0, 256.0, 1.5);
+            config.Set(set_key + "input_key", kAux);
+            config.Set(set_key + "fill.constant.value", value);
+            message = "expected a representable value";
+        }
+        SECTION("Float fill overflows") {
+            config.Set(set_key + "input_key", kVector);
+            config.Set(set_key + "fill.constant.value", 1e40);
+            message = "expected a representable value";
+        }
+        SECTION("Another column cannot take a frame key") {
+            config.Set(set_key + "output_key", kVector);
+            message = "cannot replace a frame key";
+        }
+        SECTION("Different ranges cannot share a bundle key") {
+            config.Set("perception.structure", "history > prev");
+            config.Set("perception.block.[prev].type", kPreviousActionType);
+            message = kPreviousActionKey;
+        }
+        const anet::ForwarderBuilder builder(config, "perception", 42);
+        CHECK_THROWS_WITH(builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), frames, actions),
+            Catch::Matchers::ContainsSubstring(message));
+    }
+}
+
+TEST_CASE("Bundle spec validation rejects a different series declaration", "[rfd0142][perception]")
+{
+    const anet::TensorSpecMap frame{{kVector, {.shape = {1}}}};
+    const std::array ranges{anet::SeriesRange{.key = kVector, .name = kVector, .first = -3, .last = 0}};
+    const auto expected = anet::MakeSeriesSpecs(frame, {}, ranges);
+    auto actual = expected;
+    actual.at(kVector).has_stack_axis = false;
+    CHECK_THROWS_WITH(anet::RequireSameSpecs(expected, actual, anet::SpecMatch::All, "Test series specs"),
+        Catch::Matchers::ContainsSubstring("differs from the expected spec"));
+}
+
+TEST_CASE("FrameStack rejects unsupported ranges and frame keys", "[rfd0142][perception]")
+{
+    anet::ConfigData config;
+    config.Set("perception.structure", "stack");
+    config.Set("perception.block.[stack].type", kFrameStackType);
+    SECTION("A nonpositive count") {
+        config.Set("perception.block.[stack].count", 0);
+        CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "perception", 42),
+            Catch::Matchers::ContainsSubstring("perception.block.[stack].count"));
+    }
+    SECTION("An unknown key mode") {
+        config.Set("perception.block.[stack].keys.mode", "unknown");
+        CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "perception", 42),
+            Catch::Matchers::ContainsSubstring("perception.block.[stack].keys.mode"));
+    }
+    SECTION("Listed mode without keys") {
+        config.Set("perception.block.[stack].keys.mode", kListedKeys);
+        CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "perception", 42),
+            Catch::Matchers::ContainsSubstring("perception.block.[stack].keys.listed.names"));
+    }
+    SECTION("A listed name absent from the frame") {
+        config.Set("perception.block.[stack].keys.mode", kListedKeys);
+        config.Set("perception.block.[stack].keys.listed.names", kAux);
+        const anet::ForwarderBuilder builder(config, "perception", 42);
+        const anet::TensorSpecMap specs{{kVector, {.shape = {1}}}};
+        CHECK_THROWS_WITH(builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs),
+            Catch::Matchers::ContainsSubstring("perception.block.[stack].keys.listed.names"));
+    }
+}
+
 TEST_CASE("FrameStack and DropKeys declare actual output specs for each Forward kind", "[perception]")
 {
     const int count = GENERATE(1, 4);
     anet::ConfigData config;
     config.Set("perception.structure", "stack > drop");
     config.Set("perception.block.[stack].type", kFrameStackType);
+    config.Set("perception.block.[stack].count", count);
     config.Set("perception.block.[drop].type", kDropKeysType);
     config.Set("perception.block.[drop].keys", kAux);
     const anet::ForwarderBuilder builder(config, "perception", 42);
@@ -192,7 +388,7 @@ TEST_CASE("FrameStack and DropKeys declare actual output specs for each Forward 
     const auto run = [&](const anet::ForwarderRequest& request, const anet::TensorSpecMap& specs,
         const anet::TensorDict& input, bool stacked) {
         const auto forwarder = builder.BuildForwarder(request, specs);
-        const auto output = forwarder->Forward(input);
+        const auto output = forwarder->Forward(anet::MakeStartSeries(input, {}, forwarder->GetRequiredSeries()));
         const int expected_size = stacked ? 1 : 2;
         CHECK(output.size() == expected_size);
         CHECK(forwarder->GetOutputSpecs().size() == expected_size);
@@ -207,23 +403,7 @@ TEST_CASE("FrameStack and DropKeys declare actual output specs for each Forward 
     };
 
     run(anet::rl::MakeFrameWithStatsUpdateRequest(), frame_specs, frame, false);
-    run(anet::rl::MakePerceptionFromFrameRequest(count, { kVector }), frame_specs, frame, true);
-    auto sequence_specs = frame_specs;
-    auto sequence = frame;
-    const std::string start_key = "example_start";
-    sequence_specs.emplace(start_key, anet::TensorSpec{ .dtype = torch::kBool });
-    sequence.Set(start_key, torch::ones({ 2 }, torch::kBool));
-    run(anet::rl::MakePerceptionFromSequenceRequest(2, 42, start_key, count, { kVector }),
-        sequence_specs, sequence, true);
-
-    auto sample_specs = frame_specs;
-    auto sample = frame;
-    if (count > 1) {
-        sample_specs.at(kVector).shape.insert(sample_specs.at(kVector).shape.begin(), count);
-        sample_specs.at(kVector).has_stack_axis = true;
-        sample.Set(kVector, torch::ones({ 2, count, 3 }));
-    }
-    run(anet::rl::MakePerceptionFromStackRequest(count, { kVector }), sample_specs, sample, true);
+    run(anet::rl::MakePerceptionFromSeriesRequest(), frame_specs, frame, true);
 }
 
 TEST_CASE("Running Normalize prepares its stats on intake and reuses them", "[perception]")
@@ -234,7 +414,7 @@ TEST_CASE("Running Normalize prepares its stats on intake and reuses them", "[pe
     config.Set("perception.block.[norm].mode", kRunningMode);
     const anet::ForwarderBuilder builder(config, "perception", 42);
     const anet::TensorSpecMap specs{ { kVector, { .shape = { 2 }, .scale = anet::ValueScale::Unscaled } } };
-    const auto view_request = anet::rl::MakePerceptionFromFrameRequest(1, { kVector });
+    const auto view_request = anet::rl::MakePerceptionFromSeriesRequest();
     CHECK_THROWS_WITH(builder.BuildForwarder(view_request, specs), Catch::Matchers::ContainsSubstring(kVector));
     const auto intake_request = anet::rl::MakeFrameWithStatsUpdateRequest();
     const auto intake = builder.BuildForwarder(intake_request, specs);
@@ -266,10 +446,10 @@ TEST_CASE("SetSpec changes only the requested declaration for the selected kind"
     config.Set("perception.block.[set].keys", kVector);
     config.Set("perception.block.[set].scale", kUnscaledValue);
     config.Set("perception.block.[set].forward_kinds.mode", kListedKeys);
-    config.Set("perception.block.[set].forward_kinds.listed.names", anet::rl::kForwardKindPerceptionFromFrame);
+    config.Set("perception.block.[set].forward_kinds.listed.names", anet::rl::kForwardKindPerceptionFromSeries);
     const anet::ForwarderBuilder builder(config, "perception", 42);
     const anet::TensorSpecMap specs{ { kVector, { .shape = { 2 } } } };
-    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromFrameRequest(1, { kVector }), specs);
+    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs);
     const auto intake = builder.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), specs);
     CHECK(view->GetOutputSpecs().at(kVector).scale == anet::ValueScale::Unscaled);
     CHECK(intake->GetOutputSpecs().at(kVector).scale == anet::ValueScale::Scaled);
@@ -285,6 +465,7 @@ TEST_CASE("SetSpec validates changed attributes against one frame", "[perception
     anet::ConfigData config;
     config.Set("perception.structure", "stack > set");
     config.Set("perception.block.[stack].type", kFrameStackType);
+    config.Set("perception.block.[stack].count", 4);
     config.Set("perception.block.[set].type", kSetSpecType);
     config.Set("perception.block.[set].keys", kVector);
     config.Set("perception.block.[set].labels.mode", kSetMode);
@@ -294,7 +475,7 @@ TEST_CASE("SetSpec validates changed attributes against one frame", "[perception
     config.Set("perception.block.[set].max_values.mode", kSetMode);
     config.Set("perception.block.[set].max_values.set.values", "3");
     anet::TensorSpecMap specs{ { kVector, { .shape = { 2 } } } };
-    const auto request = anet::rl::MakePerceptionFromFrameRequest(4, { kVector });
+    const auto request = anet::rl::MakePerceptionFromSeriesRequest();
     SECTION("A stacked input uses one frame's attribute widths") {
         const anet::ForwarderBuilder builder(config, "perception", 42);
         const auto output = builder.BuildForwarder(request, specs);
@@ -390,7 +571,7 @@ TEST_CASE("Intake Normalize tracks a dropped key unless SetSpec marks it scaled"
         REQUIRE(count.has_value());
         CHECK(*count == 2);
     }
-    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromFrameRequest(1, { kVector, kAux }), specs);
+    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs);
     CHECK_FALSE(view->Forward(input).Contains(kAux));
 }
 
@@ -410,19 +591,12 @@ TEST_CASE("SetSpec can select a previously scaled float key for normalization", 
     const anet::TensorSpecMap specs{ { kVector, { .shape = { 2 } } } };
     const auto stacked = torch::full({ 2, 1, 2 }, 4.0f);
     const auto frame = stacked.squeeze(1);
-    const auto starts = torch::ones({ 2 }, torch::kBool);
-    const auto check = [&](const anet::ForwarderRequest& request, const anet::TensorSpecMap& input_specs,
-        const anet::TensorDict& input) {
-        const auto forwarder = builder.BuildForwarder(request, input_specs);
-        const auto& spec = forwarder->GetOutputSpecs().at(kVector);
-        CHECK(spec.has_stack_axis);
-        CHECK(spec.scale == anet::ValueScale::Scaled);
-        CHECK(torch::equal(forwarder->Forward(input).At(kVector), torch::ones_like(stacked)));
-    };
-    check(anet::rl::MakePerceptionFromFrameRequest(1, { kVector }), specs, anet::TensorDict{ { kVector, frame } });
-    check(anet::rl::MakePerceptionFromStackRequest(1, { kVector }), specs, anet::TensorDict{ { kVector, frame } });
-    check(anet::rl::MakePerceptionFromSequenceRequest(2, 42, kTestStartKey, 1, { kVector }),
-        MakeSequenceSpecs(specs), MakeSequenceInput(anet::TensorDict{ { kVector, frame } }, starts));
+    const auto forwarder = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs);
+    const auto& spec = forwarder->GetOutputSpecs().at(kVector);
+    CHECK(spec.has_stack_axis);
+    CHECK(spec.scale == anet::ValueScale::Scaled);
+    const auto bundle = anet::MakeStartSeries({{kVector, frame}}, {}, forwarder->GetRequiredSeries());
+    CHECK(torch::equal(forwarder->Forward(bundle).At(kVector), torch::ones_like(stacked)));
 }
 
 TEST_CASE("Perception from a frame matches the stacked spec", "[perception]")
@@ -431,17 +605,18 @@ TEST_CASE("Perception from a frame matches the stacked spec", "[perception]")
     anet::ConfigData config;
     config.Set("perception.structure", kStackBlock);
     config.Set("perception.block.[stack].type", kFrameStackType);
+    config.Set("perception.block.[stack].count", stack_count);
     const anet::TensorSpec frame_spec{ .shape = { 3 } };
     const anet::TensorSpecMap frame_specs{ { kVector, frame_spec } };
     const anet::ForwarderBuilder builder(config, "perception", 42);
-    const auto forwarder = builder.BuildForwarder(anet::rl::MakePerceptionFromFrameRequest(stack_count, { kVector }), frame_specs);
+    const auto forwarder = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), frame_specs);
     const auto& stacked_spec = forwarder->GetOutputSpecs().at(kVector);
     CHECK(stacked_spec.shape == std::vector<int64_t>{ stack_count, 3 });
     CHECK(stacked_spec.dtype == frame_spec.dtype);
     CHECK(stacked_spec.has_stack_axis);
 
     const auto vector = torch::arange(6, torch::TensorOptions().dtype(frame_spec.dtype)).reshape({ 2, 3 });
-    const auto perception = forwarder->Forward(anet::TensorDict{ { kVector, vector } });
+    const auto perception = forwarder->Forward(anet::MakeStartSeries({{kVector, vector}}, {}, forwarder->GetRequiredSeries()));
     const auto& stacked = perception.At(kVector);
     CHECK(stacked.sizes().slice(1).vec() == stacked_spec.shape);
     CHECK(stacked.scalar_type() == stacked_spec.dtype);
@@ -455,12 +630,14 @@ TEST_CASE("FrameStack aligns actor history and replay frames without changing st
     anet::ConfigData config;
     config.Set("perception.structure", kStackBlock);
     config.Set("perception.block.[stack].type", kFrameStackType);
-    const std::vector<std::string> stack_keys{ kVector };
+    config.Set("perception.block.[stack].count", count);
+    config.Set("perception.block.[stack].keys.mode", kListedKeys);
+    config.Set("perception.block.[stack].keys.listed.names", kVector);
     const anet::TensorSpec spec{ .shape = { 1 } };
     const anet::TensorSpecMap frame_specs{ { kVector, spec }, { kUnstacked, spec } };
     const anet::ForwarderBuilder builder(config, "perception", 42);
-    auto actor = builder.BuildForwarder(anet::rl::MakePerceptionFromSequenceRequest(2, 17, kTestStartKey, count, stack_keys),
-        MakeSequenceSpecs(frame_specs));
+    const auto actor = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), frame_specs);
+    anet::LaneTimeTensorStore history(count, true, 2);
     const auto& output_specs = actor->GetOutputSpecs();
     CHECK(output_specs.at(kVector).has_stack_axis);
     CHECK_FALSE(output_specs.at(kUnstacked).has_stack_axis);
@@ -469,17 +646,16 @@ TEST_CASE("FrameStack aligns actor history and replay frames without changing st
     const auto second = torch::tensor({ { 2.0f }, { 12.0f } });
     const anet::TensorDict first_frame{ { kVector, first }, { kUnstacked, first } };
     const anet::TensorDict second_frame{ { kVector, second }, { kUnstacked, second } };
-    const auto initial = actor->Forward(MakeSequenceInput(first_frame, torch::tensor({ true, true }, torch::kBool)));
+    const auto initial = actor->Forward(TakeActorBundle(history, first_frame, std::array<uint8_t, 2>{1, 1}, *actor));
     CHECK(torch::equal(initial.At(kVector), first.unsqueeze(1).expand({ 2, count, 1 })));
-    const auto next = actor->Forward(MakeSequenceInput(second_frame, torch::tensor({ false, true }, torch::kBool)));
+    const auto next = actor->Forward(TakeActorBundle(history, second_frame, std::array<uint8_t, 2>{0, 1}, *actor));
     auto expected = second.unsqueeze(1).expand({ 2, count, 1 }).clone();
     expected.select(0, 0).narrow(0, 0, count - 1).fill_(1.0f);
     CHECK(torch::equal(next.At(kVector), expected));
     CHECK(torch::equal(next.At(kUnstacked), second));
 
-    const anet::TensorDict replay{ { kVector, count == 1 ? second : expected }, { kUnstacked, second } };
-    const auto sample = builder.BuildForwarder(anet::rl::MakePerceptionFromStackRequest(count, stack_keys),
-        MakeSampleSpecs(frame_specs, count, stack_keys));
+    const anet::TensorDict replay{{kVector, expected}, {kUnstacked, second}};
+    const auto sample = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), frame_specs);
     const auto sampled = sample->Forward(replay);
     CHECK(torch::equal(sampled.At(kVector), expected));
     CHECK(sampled.At(kUnstacked).is_same(second));
@@ -492,31 +668,27 @@ TEST_CASE("DropKeys hides keys from Perception and preserves them in the stored 
 {
     const int stack_count = GENERATE(1, 4);
     const auto structure = GENERATE("stack > drop >", "drop > stack");
-    const std::vector<std::string> stack_keys{ kVector, kAux };
     anet::ConfigData config;
     config.Set("perception.structure", structure);
     config.Set("perception.block.[stack].type", kFrameStackType);
+    config.Set("perception.block.[stack].count", stack_count);
     config.Set("perception.block.[drop].type", kDropKeysType);
     config.Set("perception.block.[drop].keys", kAux);
     const anet::TensorSpec spec{ .shape = { 1 } };
     const anet::TensorSpecMap frame_specs{ { kVector, spec }, { kAux, spec } };
     const anet::ForwarderBuilder builder(config, "perception", 42);
-    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromFrameRequest(stack_count, stack_keys), frame_specs);
+    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), frame_specs);
     const auto& output_specs = view->GetOutputSpecs();
     CHECK(output_specs.at(kVector).has_stack_axis);
     CHECK_FALSE(output_specs.contains(kAux));
 
     const auto value = torch::ones({ 2, 1 });
     const anet::TensorDict frame{ { kVector, value }, { kAux, value } };
-    auto sequence = builder.BuildForwarder(anet::rl::MakePerceptionFromSequenceRequest(2, 17, kTestStartKey, stack_count, stack_keys),
-        MakeSequenceSpecs(frame_specs));
-    const auto actor = sequence->Forward(MakeSequenceInput(frame, torch::ones({ 2 }, torch::kBool)));
-    const auto single = view->Forward(frame);
+    anet::LaneTimeTensorStore history(stack_count, true, 2);
+    const auto actor = view->Forward(TakeActorBundle(history, frame, std::array<uint8_t, 2>{1, 1}, *view));
+    const auto single = view->Forward(anet::MakeStartSeries(frame, {}, view->GetRequiredSeries()));
     const auto stacked = value.unsqueeze(1).expand({2, stack_count, 1});
-    const auto replay_input = stack_count == 1 ? frame : anet::TensorDict{{kVector, stacked}, {kAux, stacked}};
-    const auto sample = builder.BuildForwarder(anet::rl::MakePerceptionFromStackRequest(stack_count, stack_keys),
-        MakeSampleSpecs(frame_specs, stack_count, stack_keys));
-    const auto replay = sample->Forward(replay_input);
+    const auto replay = view->Forward({{kVector, stacked}, {kAux, stacked}});
     CHECK(single.At(kVector).sizes().slice(1).vec() == output_specs.at(kVector).shape);
     CHECK(single.At(kVector).scalar_type() == output_specs.at(kVector).dtype);
     for (const auto* perception : { &actor, &single, &replay }) {
@@ -536,9 +708,9 @@ TEST_CASE("Normalize applies one Frame's statistics across the stack", "[percept
     const anet::TensorSpecMap specs{ { kVector, unscaled }, { kScaled, scaled } };
     anet::ConfigData config;
     const auto structure = GENERATE("stack > norm", "norm > stack");
-    const std::vector<std::string> stack_keys{ kVector, kScaled };
     config.Set("perception.structure", structure);
     config.Set("perception.block.[stack].type", kFrameStackType);
+    config.Set("perception.block.[stack].count", 4);
     config.Set("perception.block.[norm].type", kNormalizeType);
     config.Set("perception.block.[norm].mode", mode);
     config.Set("perception.block.[norm].constant.mean", "1 1 1 1 1 1 1 1");
@@ -567,9 +739,7 @@ TEST_CASE("Normalize applies one Frame's statistics across the stack", "[percept
     REQUIRE(builder.GetScalar(count_key).has_value());
     CHECK(builder.GetScalar(count_key) == reference->GetScalar(count_key));
 
-    const auto sample = builder.BuildForwarder(anet::rl::MakePerceptionFromStackRequest(4, stack_keys),
-        MakeSampleSpecs(specs, 4, stack_keys));
-    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromFrameRequest(4, stack_keys), specs);
+    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs);
     const auto& output_specs = view->GetOutputSpecs();
     CHECK(output_specs.at(kVector).scale == (mode == kNoneMode ? anet::ValueScale::Unscaled : anet::ValueScale::Scaled));
     CHECK(output_specs.at(kVector).has_stack_axis);
@@ -580,26 +750,26 @@ TEST_CASE("Normalize applies one Frame's statistics across the stack", "[percept
     for (const auto& frame : frames) {
         normalized.push_back(reference->Normalize(anet::TensorDict{ { kVector, frame } }).At(kVector));
     }
-    const auto sampled = sample->Forward(stacked_input);
+    const auto sampled = view->Forward(stacked_input);
     CHECK(torch::equal(sampled.At(kVector), torch::stack(normalized, 1)));
     CHECK(sampled.At(kScaled).is_same(stacked));
 
     const anet::TensorDict frame{ { kVector, frames.front() }, { kScaled, frames.front() } };
     const auto expected = normalized.front().unsqueeze(1).expand({ 2, 4, 8 });
-    CHECK(torch::equal(view->Forward(frame).At(kVector), expected));
-    auto actor = builder.BuildForwarder(anet::rl::MakePerceptionFromSequenceRequest(2, 17, kTestStartKey, 4, stack_keys),
-        MakeSequenceSpecs(specs));
+    CHECK(torch::equal(view->Forward(anet::MakeStartSeries(frame, {}, view->GetRequiredSeries())).At(kVector), expected));
+    anet::LaneTimeTensorStore history(4, true, 2);
     anet::TensorDict actor_output;
     for (std::size_t index = 0; index < frames.size(); ++index) {
         const anet::TensorDict frame_at_step{ { kVector, frames[index] }, { kScaled, frames[index] } };
-        actor_output = actor->Forward(MakeSequenceInput(frame_at_step, torch::full({ 2 }, index == 0, torch::kBool)));
+        actor_output = view->Forward(TakeActorBundle(history, frame_at_step,
+            std::array<uint8_t, 2>{index == 0, index == 0}, *view));
         if (index == 0) CHECK(torch::equal(actor_output.At(kVector), expected));
     }
     CHECK(torch::equal(actor_output.At(kVector), sampled.At(kVector)));
     CHECK(builder.GetScalar(count_key) == reference->GetScalar(count_key));
 }
 
-TEST_CASE("FrameStack provides a one-frame axis to Normalize in each Perception kind", "[perception]")
+TEST_CASE("FrameStack provides a one-frame axis to Normalize", "[perception]")
 {
     anet::ConfigData config;
     config.Set("perception.structure", "stack > norm");
@@ -611,20 +781,14 @@ TEST_CASE("FrameStack provides a one-frame axis to Normalize in each Perception 
     const anet::ForwarderBuilder builder(config, "perception", 42);
     const anet::TensorSpecMap specs{ { kVector, { .shape = { 3 }, .scale = anet::ValueScale::Unscaled } } };
     const anet::TensorDict frame{ { kVector, torch::tensor({ { 3.0f, 4.0f, 5.0f }, { 5.0f, 6.0f, 7.0f } }) } };
-    const auto check = [&](const anet::ForwarderRequest& request, const anet::TensorSpecMap& input_specs,
-        const anet::TensorDict& input) {
-        const auto forwarder = builder.BuildForwarder(request, input_specs);
-        const auto& output_spec = forwarder->GetOutputSpecs().at(kVector);
-        CHECK(output_spec.has_stack_axis);
-        CHECK(output_spec.shape == std::vector<int64_t>{ 1, 3 });
-        CHECK(output_spec.scale == anet::ValueScale::Scaled);
-        const auto values = forwarder->Forward(input).At(kVector);
-        CHECK(torch::equal(values, torch::tensor({ { 1.0f, 1.0f, 1.0f }, { 2.0f, 2.0f, 2.0f } }).unsqueeze(1)));
-    };
-    check(anet::rl::MakePerceptionFromFrameRequest(1, { kVector }), specs, frame);
-    check(anet::rl::MakePerceptionFromStackRequest(1, { kVector }), specs, frame);
-    check(anet::rl::MakePerceptionFromSequenceRequest(2, 42, kTestStartKey, 1, { kVector }), MakeSequenceSpecs(specs),
-        MakeSequenceInput(frame, torch::ones({ 2 }, torch::kBool)));
+    const auto forwarder = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs);
+    const auto& output_spec = forwarder->GetOutputSpecs().at(kVector);
+    CHECK(output_spec.has_stack_axis);
+    CHECK(output_spec.shape == std::vector<int64_t>{1, 3});
+    CHECK(output_spec.scale == anet::ValueScale::Scaled);
+    const auto bundle = anet::MakeStartSeries(frame, {}, forwarder->GetRequiredSeries());
+    const auto values = forwarder->Forward(bundle).At(kVector);
+    CHECK(torch::equal(values, torch::tensor({{1.f, 1.f, 1.f}, {2.f, 2.f, 2.f}}).unsqueeze(1)));
 }
 
 TEST_CASE("Frame intake preserves the normalizer clip ratio without changing the frame", "[perception]")
@@ -662,11 +826,7 @@ TEST_CASE("Frame intake preserves the normalizer clip ratio without changing the
     CHECK(builder.GetScalar(key) == expected);
 
     const anet::TensorDict zeros{{kVector, torch::zeros_like(value)}};
-    auto actor = builder.BuildForwarder(anet::rl::MakePerceptionFromSequenceRequest(2, 161, kTestStartKey, 1, { kVector }),
-        MakeSequenceSpecs(state_spec.obs_spec));
-    actor->Forward(MakeSequenceInput(zeros, torch::ones({ 2 }, torch::kBool)));
-    builder.BuildForwarder(anet::rl::MakePerceptionFromFrameRequest(1, { kVector }), state_spec.obs_spec)->Forward(zeros);
-    builder.BuildForwarder(anet::rl::MakePerceptionFromStackRequest(1, { kVector }), state_spec.obs_spec)->Forward(zeros);
+    builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), state_spec.obs_spec)->Forward(zeros);
     CHECK(builder.GetScalar(key) == expected);
 }
 
@@ -680,7 +840,6 @@ TEST_CASE("Perception rejects invalid block declarations during construction", "
         { kAux, { .shape = { 2 } } } };
     config.Set("perception.block.[norm].mode", kNoneMode);
     std::string expected;
-    int count = 1;
     bool at_build = false;
     SECTION("Unknown block") {
         config.Set("perception.structure", "stack > missing");
@@ -689,11 +848,6 @@ TEST_CASE("Perception rejects invalid block declarations during construction", "
     SECTION("Unknown type") {
         config.Set("perception.block.[norm].type", "missing");
         expected = "perception.block.[norm].type";
-    }
-    SECTION("Invalid stack count in the request") {
-        count = 0;
-        at_build = true;
-        expected = "stack_count";
     }
     SECTION("Pre-stacked input") {
         specs.at(kVector).has_stack_axis = true;
@@ -729,31 +883,13 @@ TEST_CASE("Perception rejects invalid block declarations during construction", "
     }
     if (at_build) {
         const anet::ForwarderBuilder builder(config, "perception", 42);
-        CHECK_THROWS_WITH(builder.BuildForwarder(anet::rl::MakePerceptionFromFrameRequest(count, { kVector }), specs),
+        CHECK_THROWS_WITH(builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs),
             Catch::Matchers::ContainsSubstring(expected));
     } else {
         CHECK_THROWS_WITH(anet::ForwarderBuilder(config, "perception", 42), Catch::Matchers::ContainsSubstring(expected));
     }
 }
 
-TEST_CASE("FrameStack rejects an invalid sequence start spec during construction", "[perception]")
-{
-    anet::ConfigData config;
-    config.Set("perception.structure", kStackBlock);
-    config.Set("perception.block.[stack].type", kFrameStackType);
-    const anet::ForwarderBuilder builder(config, "perception", 42);
-    const auto request = anet::rl::MakePerceptionFromSequenceRequest(2, 42, kTestStartKey, 1, { kVector });
-    auto specs = MakeSequenceSpecs({ { kVector, { .shape = { 3 } } } });
-
-    SECTION("The start spec must declare bool") {
-        specs.at(kTestStartKey).dtype = torch::kFloat32;
-    }
-    SECTION("One row of the start spec must be scalar") {
-        specs.at(kTestStartKey).shape = { 1 };
-    }
-    CHECK_THROWS_WITH(builder.BuildForwarder(request, specs),
-        Catch::Matchers::ContainsSubstring(kTestStartKey) && Catch::Matchers::ContainsSubstring("scalar bool"));
-}
 
 TEST_CASE("Perception leaves former settings unread and ignores unused block definitions", "[perception]")
 {
@@ -763,7 +899,7 @@ TEST_CASE("Perception leaves former settings unread and ignores unused block def
     config.Set("perception.block.[unused].unexpected", "anything");
     const anet::TensorSpecMap specs{ { kVector, { .shape = { 8 } } } };
     const anet::ForwarderBuilder builder(config, "perception", 42);
-    const auto view_request = anet::rl::MakePerceptionFromFrameRequest(1, { kVector });
+    const auto view_request = anet::rl::MakePerceptionFromSeriesRequest();
     const auto bare = builder.BuildForwarder(view_request, specs);
     CHECK_FALSE(bare->GetOutputSpecs().at(kVector).has_stack_axis);
     const auto unread = config.GetUnreadKeys();
@@ -789,14 +925,15 @@ TEST_CASE("Perception diagrams describe ordered blocks, tensor shapes and named 
     anet::ConfigData config;
     config.Set("perception.structure", "stack > norm");
     config.Set("perception.block.[stack].type", kFrameStackType);
+    config.Set("perception.block.[stack].count", 4);
     config.Set("perception.block.[norm].type", kNormalizeType);
     config.Set("perception.block.[norm].mode", kNoneMode);
-    const auto request = anet::rl::MakePerceptionFromFrameRequest(4, { kVector, kAux });
+    const auto request = anet::rl::MakePerceptionFromSeriesRequest();
     const anet::ForwarderBuilder builder(config, "perception", 42);
     const auto view = builder.BuildForwarder(request, specs);
     REQUIRE(view->MakeGraphViz(false));
     const auto structure = view->MakeGraphViz(false)->ToDotString();
-    for (const auto* fragment : { anet::rl::kForwardKindPerceptionFromFrame, "input", "output", kStackBlock, kFrameStackType, kNormBlock, kNormalizeType, kVector, kAux, "block_0\" -> \"block_1" }) {
+    for (const auto* fragment : { anet::rl::kForwardKindPerceptionFromSeries, "input", "output", kStackBlock, kFrameStackType, kNormBlock, kNormalizeType, kVector, kAux, "block_0\" -> \"block_1" }) {
         CHECK(structure.find(fragment) != std::string::npos);
     }
     CHECK(structure.find("\"input\" -> \"block_0\"") != std::string::npos);
@@ -810,7 +947,7 @@ TEST_CASE("Perception diagrams describe ordered blocks, tensor shapes and named 
         REQUIRE(start != std::string::npos);
         return detail.substr(start, detail.find('\n', start) - start);
     };
-    CHECK(node_attributes("input").find("shape&quot;:[8]") != std::string::npos);
+    CHECK(node_attributes("input").find("shape&quot;:[4,8]") != std::string::npos);
     const auto stack_node = node_attributes("block_0");
     CHECK(stack_node.find(">count</TD><TD ALIGN=\"RIGHT\">4</TD>") != std::string::npos);
     CHECK(stack_node.find("shape&quot;:[4,8]") != std::string::npos);

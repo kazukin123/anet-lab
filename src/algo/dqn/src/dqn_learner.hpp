@@ -460,10 +460,6 @@ namespace anet::rl::dqn {
         const anet::TensorSpecMap& expected_specs; // 呼び出し元の可視化 Forwarder 等が持つ比較基準。
     };
 
-    std::shared_ptr<anet::SpecForwarder> CompletePerception(std::shared_ptr<anet::SpecForwarder> forwarder,
-        const std::vector<std::string>& stack_keys, const std::string& start_key = {});
-    void RequirePerceptionSpecs(const anet::TensorSpecMap& expected, const anet::TensorSpecMap& actual,
-        const anet::ForwardKind& kind);
 
 
     // ======================================================
@@ -479,7 +475,6 @@ namespace anet::rl::dqn {
             torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<ReplayFrameStack> frame_stack = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences) override;
@@ -630,7 +625,6 @@ namespace anet::rl::dqn {
         std::shared_ptr<anet::nn::NetworkForwardExecutor> skip_current_forward_;
         TargetForwards target_forwards_;
         TargetForwards diagnostic_forwards_;
-        std::optional<ReplayFrameStack> frame_stack_;
         std::shared_ptr<ActionPolicy> target_policy_;
         NetworkModel& model_;
         std::shared_ptr<anet::SpecForwarder> sample_perception_;
@@ -781,7 +775,6 @@ namespace anet::rl::dqn {
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<ReplayFrameStack> frame_stack = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
         virtual ~QuantileLearnerBase() = default;
@@ -833,7 +826,6 @@ namespace anet::rl::dqn {
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<ReplayFrameStack> frame_stack = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
 
@@ -850,7 +842,6 @@ namespace anet::rl::dqn {
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<ReplayFrameStack> frame_stack = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
     private:
@@ -872,7 +863,6 @@ namespace anet::rl::dqn {
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<ReplayFrameStack> frame_stack = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
     private:

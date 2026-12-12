@@ -15,6 +15,7 @@
 #include <type_traits>
 #include <c10/util/SmallVector.h>
 #include <torch/torch.h>
+#include "anet/tensor_store.hpp"
 #include "anet/tensor_util.hpp"
 
 namespace anet::rl {
@@ -73,9 +74,9 @@ namespace anet::rl {
         /// Stack/Unroll 制約を考慮し、安全に引ける 1D インデックス列のビューを返す。
         /// owner (DefaultReplayBuffer) の metadata_mutex_ 排他下で呼ぶ。自身では同期しない。
         /// 返り値の内容は同じinstanceへの次回呼び出しまで有効。それ以降の内容は未規定。
-        torch::Tensor GetValidIndices1D(int stack_count, int unroll_steps, int n_step) const;
+        torch::Tensor GetValidIndices1D(int history_lookback, int unroll_steps, int n_step) const;
 
-        int64_t GetSampleableCount(int stack_count, int unroll_steps, int n_step) const;
+        int64_t GetSampleableCount(int history_lookback, int unroll_steps, int n_step) const;
 
         bool IsOverwritingReady(int64_t env_idx, int64_t time_idx, int unroll_steps, int n_step) const;
         /// 指定logical indexが上書き境界、未来観測、unroll終端の全条件を満たすか判定する。
@@ -83,14 +84,14 @@ namespace anet::rl {
 
         // snapshotを所有する利用側へsampleable slotを列挙し、集計だけならTensorを作らない。
         template <class Fn>
-        void ForEachSampleableIndex(int64_t env, int stack_count, int unroll_steps, int n_step, Fn&& fn) const
+        void ForEachSampleableIndex(int64_t env, int history_lookback, int unroll_steps, int n_step, Fn&& fn) const
         {
             const auto range = GetLogicalReadyRange(env, unroll_steps, n_step);
             if (!range.has_value()) return;
 
             // ring折り返し後は、上書き済みの過去frameを必要とする先頭側を候補から除外する。
             const int64_t retained_start = range->start;
-            const int64_t history_margin = retained_start > 0 ? stack_count - 1 : 0;
+            const int64_t history_margin = retained_start > 0 ? history_lookback : 0;
             const int64_t sample_start = retained_start + history_margin;
             if (sample_start > range->end) return;
 
@@ -171,9 +172,11 @@ namespace anet::rl {
         torch::Device GetDevice() const { return device_; }
     public:
         // Extractor向けの読み出し
-        const anet::TensorDict& GetObs() const { return obs_storage_; }
-        const anet::TensorDict& GetInfo() const { return info_storage_; }
-        const torch::Tensor& GetActions() const { return actions_; }
+        int64_t GetTimeForSlot(int64_t lane, int64_t slot) const;
+        TensorDict TakeObservations(std::span<const LaneTimeIndex> bases, std::span<const SeriesRange> ranges) const;
+        TensorDict GatherObservations(std::span<const LaneTimeIndex> rows, const std::string& key = {}) const;
+        TensorDict GatherInfo(std::span<const LaneTimeIndex> rows) const;
+        torch::Tensor GatherActions(std::span<const LaneTimeIndex> rows) const;
         const torch::Tensor& GetTargetReturns() const { return target_returns_; }
         const torch::Tensor& GetTerminals() const { return terminals_; }
         const torch::Tensor& GetActualNSteps() const { return actual_n_steps_; }
@@ -199,20 +202,24 @@ namespace anet::rl {
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override;
     private:
+        void RequireInfoColumns(const TensorDict& info, bool batched) const;
+        void AddInfoColumns(const TensorDict& info, bool batched);
+    private:
         int64_t num_envs_;
         int64_t capacity_per_env_;
-        std::vector<int64_t> write_cursors_;
         int reward_component_count_;
         torch::Device device_;
     private:
         // 保存した観測・行動とメタデータ
-        anet::TensorDict obs_storage_;
-        anet::TensorDict info_storage_;
-        torch::Tensor actions_;
+        LaneTimeTensorStore series_;
+        TensorSpecMap frame_specs_;
+        TensorSpecMap info_specs_;
+        std::vector<std::string> frame_keys_;
+        std::vector<std::string> info_keys_;
+        torch::Tensor dummy_action_;
         torch::Tensor target_returns_;
         torch::Tensor terminals_;
         torch::Tensor actual_n_steps_;
-        std::vector<uint8_t> history_starts_;
         std::vector<float> step_rewards_;
         std::vector<uint8_t> step_flags_;
         // 書き戻しは lane 内を CPU で連続してたどり、抽選した値だけをサンプルの device へ送る。
@@ -254,7 +261,7 @@ namespace anet::rl {
             ExperienceSamples& out_samples,
             const ReplayExperienceStorage& storage,
             const IndexSampleResult& idx_result,
-            int stack_count, int unroll_steps, ReplayExperienceSampler& sampler, std::span<const float> gammas) const = 0;
+            int unroll_steps, ReplayExperienceSampler& sampler, std::span<const float> gammas) const = 0;
         virtual ~ExperienceSampleExtractor() = default;
     };
 
@@ -490,6 +497,7 @@ namespace anet::rl {
         int64_t capacity_per_env_;
     private:
         std::unique_ptr<ReplayExperienceStorage> storage_;
+        int history_lookback_ = 0; ///< Sample の各基準点より前に必要な行数。
         int sample_n_step_ = 1; ///< sampleableだけに適用する未来側の幅。readyの幅はconfig_.n_step。
         std::unique_ptr<ValidIndexManager> index_manager_;
     private:

@@ -255,7 +255,6 @@ TEST_CASE("DQN initial priority estimator matches scalar learner TD priority", "
             kTestAgentSeed,
             target_policy,
             dqn::LearnerForwardResources{},
-            std::nullopt,
             456);
 
         rl::ExperienceSamples samples;

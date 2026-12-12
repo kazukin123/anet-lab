@@ -510,13 +510,13 @@ public:
             kTestAgentSeed,
             std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}),
             forward_resources,
-            std::nullopt,
             456,
             std::move(noisy_probe_config))
     {
     }
 
     using dqn::Learner::MakeBatchUpdateResult;
+    using dqn::Learner::SetupReplayBuffer;
     using dqn::Learner::Optimize;
     using dqn::Learner::ApplyPerPriorityUpdate;
     using dqn::Learner::PreparePerPriorityUpdate;
@@ -836,7 +836,7 @@ anet::ConfigData MakeNativeStackConfigData()
     config_data.Set("DefaultDQNAgent.head.use_dueling", false);
     config_data.Set("DefaultDQNAgent.perception.structure", "stack");
     config_data.Set("DefaultDQNAgent.perception.block.[stack].type", "FrameStack");
-    config_data.Set("DefaultDQNAgent.frame_stack.count", 4);
+    config_data.Set("DefaultDQNAgent.perception.block.[stack].count", 4);
 
     config_data.Set("DefaultDQNAgent.learner.replay_capacity", 16);
     config_data.Set("DefaultDQNAgent.learner.replay_batch_size", 2);
@@ -1186,7 +1186,6 @@ public:
             kTestAgentSeed,
             std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}),
             dqn::LearnerForwardResources{},
-            std::nullopt,
             replay_seed + 1)
         , jitter_(std::move(jitter))
     {

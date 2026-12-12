@@ -322,7 +322,7 @@ namespace anet::rl::dqn {
     class Actor : public anet::rl::Actor, public anet::RandomHolder {
     public:
         Actor(std::shared_ptr<ActionPolicy> policy,
-            std::shared_ptr<anet::Forwarder> perception,
+            std::shared_ptr<anet::SpecForwarder> perception,
             torch::Device device,
             std::optional<seed_t> seed,
             std::shared_ptr<std::shared_mutex> mutex,
@@ -333,7 +333,9 @@ namespace anet::rl::dqn {
             ActorQHintConfig hint = {},
             std::optional<anet::ProfiledValueConfig<step_t>> snapshot_sync_interval = std::nullopt,
             bool emit_snapshot_metrics = false,
-            std::optional<SkipActorResources> skip = std::nullopt);
+            std::optional<SkipActorResources> skip = std::nullopt,
+            const anet::TensorSpecMap& frame_specs = {}, int num_lanes = 0,
+            const anet::TensorSpecMap& action_specs = {});
         std::shared_ptr<BatchActionInfo> MakeAction(const StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override;
         void Sync() override;
         bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower> follower) override;
@@ -351,7 +353,12 @@ namespace anet::rl::dqn {
             const std::optional<anet::rl::ForcedActions>& forced_actions) const;
     private:
         std::shared_ptr<ActionPolicy> policy_;
-        std::shared_ptr<anet::Forwarder> perception_;
+        std::shared_ptr<anet::SpecForwarder> perception_;
+        anet::TensorSpecMap frame_specs_;
+        std::vector<std::string> frame_keys_;
+        std::vector<anet::SeriesRange> series_ranges_;
+        mutable std::optional<anet::LaneTimeTensorStore> history_;
+        torch::Tensor unwritten_actions_;
         torch::Device device_;
         std::shared_ptr<std::shared_mutex> mutex_;
         std::shared_ptr<anet::nn::Network> network_;

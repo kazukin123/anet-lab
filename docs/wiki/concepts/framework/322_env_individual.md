@@ -24,7 +24,7 @@ updated: 2026-12-12
 - DropMergeは行動モードで選択命令を判定し、NOOPへの罰をEnvのStepあたり1回加算する。Directの列0や実行されないDROPには加算せず、NOOPが移動へ変換される場合は加算する（出典: [環境](../../../design/120_environments.jp.md)、§7.6）。
 - 環境ごとの実装と初期化関数は`src/env/`に置き、基盤の公開ヘッダを使う（出典: [ソース配置とライブラリの境界](../../../design/011_source_layout.jp.md)、「ライブラリとアプリ」）。
 - Envの公開初期化関数は、何度呼ばれてもEnvのfactoryとViewのcreatorを1回だけ登録し、途中で失敗したら以後の呼び出しも失敗する（出典: [環境](../../../design/120_environments.jp.md)、§3）。
-- AtariEnvは観測を1枚ずつ返す。重ねる枚数と対象のキーはDefaultDQNの`frame_stack.*`が持ち、行動選択用のForwarderの`FrameStack`がActorの履歴を重ね、ReplayBufferが同じ枚数とキーでSampleを組み直す（出典: [Atari環境](../../../design/220_atari_env.jp.md)、§2）。
+- AtariEnv は観測を1枚ずつ返す。`perception.block.[stack]` で枚数とキーを指定し、Actor と ReplayBuffer が同じ範囲で観測を重ねる（出典: [Atari環境](../../../design/220_atari_env.jp.md)、§2）。
 - AtariEnv の RAM メトリクスは 12 種の畳み方と、回数と滞在を数える語に付ける `when` の条件を持ち、進行中の値は補助データの鍵 `ram_metric` の Tensor 1 本に載せて要素のラベルを `EnvSpec.aux_spec` に宣言する。Step 結果は `game_steps`・`last_reward_steps`・`since_reward_steps` を返す（出典: [Atari Env](../../../design/220_atari_env.jp.md)、§4.7・§4.9）
 
 ## 成立の経緯
@@ -68,7 +68,8 @@ updated: 2026-12-12
 - 2026-12-05: Atari の RAM メトリクスに、step を単位に数える畳み方、別の番地を見る条件、ゲームの終わりの値なしを足す（出典: [ADR 0104](../../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md)、本文）。
 - 2026-12-05: 補助データの要素のラベルは、Env の仕様で宣言する（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、本文）。
 - 2026-12-11: Env が出来事に結び付けて返す報酬の値は、`<Env>.reward.<出来事の名前>` に置き、名前に符号の語を持たせないと決めた。報酬の単位がモードで変わるときは `reward.mode` を置く（出典: [ADR 0106](../../../adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event.md)、本文）。
-- 2026-12-11: LunarLander の `obs_include_action`（env が観測に直前の行動を足す入れ方）を、Agent の並びの部品（`PrevAction`）へ移して、env のフラグを消すと決めた。DropMerge の `obs_include_prev_action` は残す。移す前との一致を確かめられるのは、ReplayBuffer が一周するまでである（一周したあとは、抽出できる位置が lane ごとに 1 つ減る。開発者が受け入れた）。RND を使う Run プロファイル（`run.@rnd`）は書き換えず、env のフラグを消すと、RND の入力は、観測と直前の行動の 12 次元から、観測だけの 8 次元になる（2026-12-12）。未実装（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.4 D36〜D39・D47）。
+- 2026-12-11: LunarLander の `obs_include_action`（env が観測に直前の行動を足す入れ方）を、Agent の並びの部品（`PrevAction`）へ移して、env のフラグを消すと決めた。DropMerge の `obs_include_prev_action` は残す。移す前との一致を確かめられるのは、ReplayBuffer が一周するまでである（一周したあとは、抽出できる位置が lane ごとに 1 つ減る。開発者が受け入れた）。RND を使う Run プロファイル（`run.@rnd`）は書き換えず、env のフラグを消すと、RND の入力は、観測と直前の行動の 12 次元から、観測だけの 8 次元になる（2026-12-12）。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.4 D36〜D39・D47）。
+  - LunarLander は8値の観測を返し、既定の DQN は `PrevAction` から4つの直前行動を受ける。（出典: [設計文書](../../../design/020_user_guide_run.jp.md)）
 
 ## 選ばなかった形
 
@@ -211,6 +212,7 @@ updated: 2026-12-12
 - [RFD0115](../../../memo/0115_heatmap_image_ownership_and_dropmerge_noop_penalty_10rfd.md) — RFD0115: 画像メモリの所有権とDropMergeのNOOP判定の修正
 - [RFD0117](../../../memo/0117_warn_policy_and_unread_config_10rfd.md) — RFD0117: WARN の意味の線引きと、読まれない設定の検出 RFD
 - [RFD0126](../../../memo/0126_atari_ram_metric_distinct_and_bit_reducers_10rfd.md) — Atari の RAM メトリクスに値の種類数とビットの変化を数える畳み方を足し、RAM 定義と縮小方式の読み取りを整理する RFD
+- [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md) — 直近の系列の置き場の統一と、直前の行動を Perception に足す部品
 - [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md) — 観測パイプライン（観測加工の定義と spec の一元化）と強制行動の `MakeAction` 入力化 暫定 RFD
 - [RFD0182](../../../memo/0182_source_layout_10rfd.md) — ソース配置の見直し（置き場の規則、Agent の系統ごとのライブラリ、DQN のファイル分割、テストの参照範囲）RFD
 - [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md) — RFD0192: 監査で見つかった不具合 5 件をまとめて直す（Notifier の同時実行、動画の画像の大きさ、強制行動の device、重複登録、QValuePanel の平滑化）
@@ -255,11 +257,10 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-969184](../../../management/issues/issue-20261103-969184.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 318_rl_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0174](../../../memo/0174_llm_actor_10rfd.md) | 残件有り | LLM Actor（LLM の事前知識で行動する Actor。単独 Agent と DQN ハイブリッド） |
 | [issue-20261116-cc631d](../../../management/issues/issue-20261116-cc631d.md) | 未着手 | 0.6 | — | コード | その他 | 322_env_individual | Env | 機能追加 | — | 残件有り | ImageClsでFood-101以外のデータセット（CIFAR-100・ImageNetなど）を学習・評価に使えるようにする |
 | [issue-20261103-124da5](../../../management/issues/issue-20261103-124da5.md) | 未着手 | 1.5 | [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) | コード | RFD | 321_agent_core, 318_rl_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0167](../../../memo/0167_smdp_transition_duration_10rfd.md) | 残件有り | SMDP 対応（遷移ごとの経過時間を割引に通す） |
-| [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | 未着手 | 1.4 | [issue-20261103-9bd71e](../../../management/issues/issue-20261103-9bd71e.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md), [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) | コード | RFD | 324_dqn, 321_agent_core, 318_rl_core, 322_env_individual, 110_runner_app | アルゴリズム | 機能追加 | [RFD0173](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) | 残件有り | 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 |
+| [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | 未着手 | 1.4 | [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md), [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) | コード | RFD | 324_dqn, 321_agent_core, 318_rl_core, 322_env_individual, 110_runner_app | アルゴリズム | 機能追加 | [RFD0173](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) | 残件有り | 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 |
 | [issue-20261103-13bc20](../../../management/issues/issue-20261103-13bc20.md) | 未着手 | 0.8 | [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) | コード | RFD | 322_env_individual | Env | 機能追加 | [RFD0086](../../../memo/0086_dropmerge_macro_actions_10rfd.md) | 残件有り | DropMerge のマクロ行動（落ち着くまで待つ・繰り返し回数の離散化） |
 | [issue-20261103-5a783c](../../../management/issues/issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](../../../management/issues/issue-20261103-124da5.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
 着手できる 23 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
-- 関連する課題: [issue-20261103-9bd71e](../../../management/issues/issue-20261103-9bd71e.md) — 直前行動観測の共通部品（`prev_action` フレーム段）
 - 関連する課題: [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) — n-step の目標値の補正（窓の途中の Munchausen の項・方策オフの補正）
 <!-- issues:end -->

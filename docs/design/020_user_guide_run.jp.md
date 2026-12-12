@@ -128,14 +128,14 @@ RNDのtarget/predictorを設定し、`run.@rnd`を選んだDefaultDQNの構成�
 | カタログ | `[key]`をidentityとして名前で参照される部品定義群 | `net.block.[Linear_120]`、`run.eval.[test1]`、`metrics.scalar.@baseline.[21_eval/01_target_reward]` |
 | 上書き層 | 環境別ファイルでチェーンの末尾に置く差分用の通常prefix。A1/A2/A3はAgent、E1はEnv、M1/M2はMetrics、P1はappで、番号が大きいほど一時的 | `A2.learner.per_alpha = 0.2` |
 | Runプロファイル | 1つのRunを特徴づける選択と値の組を`run.@<name>`で命名したもの。`run.$`で選ぶ | `run.@repro` |
-| 個別指定 | `=`でその設定キーに直接与える値。ベースより強い | `E1.obs_include_action = true` |
+| 個別指定 | `=`でその設定キーに直接与える値。ベースより強い | `E1.enable_wind = true` |
 | 既定キー | `?=`で書く既定値。その設定のベースが同じキーを供給するときだけ負ける | `AtariEnv.game ?= pong` |
 
 ### 3.3 記法一覧
 
 | 記法 | 実例 | 意味 |
 |---|---|---|
-| `key = value` | `E1.obs_include_action = true` | 個別指定。ベースと既定キーより強い |
+| `key = value` | `E1.enable_wind = true` | 個別指定。ベースと既定キーより強い |
 | `key ?= value` | `AtariEnv.game ?= pong` | 既定キー。その設定の`.$`が同じキーを供給しなければ残る |
 | `Owner.@name : key = v` | `LunarLanderEnv.@trunk : wind_power = 3.0`、`DefaultDQNAgent.@qr  : quantile_mode = qr` | プロファイルの定義。境界は`:`で区切り、`.`で続けない。`:`は`.`と同じ意味で、プロファイルの境界にだけ使う |
 | `@vars : key = v` | `@vars : max_exp_step  = 100,000,000` | 値スロット。`${@vars.max_exp_step}`で参照する |
@@ -329,6 +329,10 @@ run.@repro : backend.$ = backend.@deterministic
 ```
 
 通常のRunでは`cudnn_benchmark`、`cudnn_deterministic`、`deterministic_algorithms`の3キーが`@non-deterministic`の値になり、`deterministic_warn_only`など残りの既定キーはそのまま残る。`run.$=run.@repro`で起動するとチェーンが`@deterministic`に置き換わるが、既定キーは影響を受けない。
+
+**LunarLander の直前行動**
+
+既定の `LunarLander.txt` を使うと、Q Network は 4 枚の観測と対応する 4 つの直前行動を受け取る。別の構成で使うときは、Agent の `perception.structure` に `PrevAction` 型の部品を追加し、Network の branch の `bind` に `prev_action` を指定する。重ねる枚数に合わせる場合は部品の `count` を同じ値にする。束に含まれる値は [Forwarder と Perception](135_forwarder_and_perception.jp.md#71-設定キー) を参照する。
 
 **DropMergeEnv のデフォルト設定とチェーン**
 

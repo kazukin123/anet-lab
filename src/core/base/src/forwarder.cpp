@@ -1,15 +1,17 @@
 #include "anet/forwarder.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+#include <limits>
 #include <mutex>
 #include "anet/init.hpp"
 #include "anet/log.hpp"
 #include "anet/profile.hpp"
+#include "anet/rl.hpp"
 #include "anet/str_util.hpp"
 #include "anet/graphviz.hpp"
 #include "anet/scaler.hpp"
-#include "anet/stacker.hpp"
 
 using namespace anet;
 
@@ -85,6 +87,10 @@ void ForwardCapture::Reset()
 // ======================================================
 
 constexpr char kFrameStackType[] = "FrameStack";
+constexpr char kPrevActionType[] = "PrevAction";
+constexpr char kSeriesType[] = "Series";
+constexpr char kPreviousActionKey[] = "prev_action";
+constexpr char kRepeatFirstMode[] = "repeat_first";
 constexpr char kDropKeysType[] = "DropKeys";
 constexpr char kNormalizeType[] = "Normalize";
 constexpr char kSetSpecType[] = "SetSpec";
@@ -291,10 +297,13 @@ namespace {
 
     class BuiltForwarder final : public SpecForwarder {
     public:
-        BuiltForwarder(ForwardKind kind, const TensorSpecMap& input_specs, std::vector<BuiltForwarderBlock> blocks)
-            : kind_(std::move(kind)), input_specs_(input_specs), blocks_(std::move(blocks)) {}
+        BuiltForwarder(ForwardKind kind, TensorSpecMap input_specs, std::vector<BuiltForwarderBlock> blocks,
+            std::vector<SeriesRange> ranges)
+            : kind_(std::move(kind)), input_specs_(std::move(input_specs)), blocks_(std::move(blocks)),
+              ranges_(std::move(ranges)) {}
     public:
         const TensorSpecMap& GetInputSpecs() const override { return input_specs_; }
+        std::vector<SeriesRange> GetRequiredSeries() const override { return ranges_; }
         const TensorSpecMap& GetOutputSpecs() const override
         {
             return blocks_.empty() ? input_specs_ : blocks_.back().forwarder->GetOutputSpecs();
@@ -352,6 +361,7 @@ namespace {
         ForwardKind kind_;
         TensorSpecMap input_specs_;
         std::vector<BuiltForwarderBlock> blocks_;
+        std::vector<SeriesRange> ranges_;
     };
 
 }
@@ -461,7 +471,7 @@ ForwarderBuilder::ForwarderBuilder(const ConfigData& config_data, const std::str
 ForwarderBuilder::~ForwarderBuilder() = default;
 
 std::shared_ptr<SpecForwarder> ForwarderBuilder::BuildForwarder(const ForwarderRequest& request,
-    const TensorSpecMap& input_specs) const
+    const TensorSpecMap& input_specs, const TensorSpecMap& extra_specs) const
 {
     // 依頼の用途と最初の入力 spec を確認する。
     if (input_specs.empty()) {
@@ -473,9 +483,24 @@ std::shared_ptr<SpecForwarder> ForwarderBuilder::BuildForwarder(const ForwarderR
         ANET_SYSTEM_ERROR("ForwarderBuilder does not support ForwardKind='" << forward_kind
             << "'; supported kinds=" << json(*supported).dump() << ".");
     }
+    // どの部品も、並びの位置によらず同じ一行分の spec から範囲を答える。
+    std::vector<SeriesRange> ranges;
+    if (forward_kind == rl::kForwardKindPerceptionFromSeries) {
+        for (const auto& block : definition_->blocks) {
+            for (auto& range : block.module->GetRequiredSeries(request, input_specs, extra_specs)) {
+                const auto existing = std::ranges::find(ranges, range.name, &SeriesRange::name);
+                if (existing == ranges.end()) ranges.push_back(std::move(range));
+                else if (*existing != range)
+                    ANET_SYSTEM_ERROR("Forwarder block=" << block.name << " requests conflicting series name="
+                        << range.name << ".");
+            }
+        }
+    }
+    auto actual_input = MakeSeriesSpecs(input_specs, extra_specs, ranges);
+
     // 直前の出力 spec を次の部品の入力として渡す。
     std::vector<BuiltForwarderBlock> blocks;
-    const TensorSpecMap* specs = &input_specs;
+    const TensorSpecMap* specs = &actual_input;
     for (const auto& block : definition_->blocks) {
         auto forwarder = block.module->CreateForwarder(request, *specs);
         if (!forwarder) {
@@ -484,7 +509,8 @@ std::shared_ptr<SpecForwarder> ForwarderBuilder::BuildForwarder(const ForwarderR
         specs = &forwarder->GetOutputSpecs();
         blocks.push_back({ .name = block.name, .type = block.type, .seed = block.seed, .forwarder = std::move(forwarder) });
     }
-    return std::make_shared<BuiltForwarder>(forward_kind, input_specs, std::move(blocks));
+    return std::make_shared<BuiltForwarder>(forward_kind, std::move(actual_input), std::move(blocks),
+        std::move(ranges));
 }
 
 std::optional<float> ForwarderBuilder::GetScalar(const std::string& key, int64_t index) const
@@ -503,24 +529,9 @@ std::optional<torch::Tensor> ForwarderBuilder::GetTensor(const std::string& key,
     return std::nullopt;
 }
 
-constexpr char kStackCountOption[] = "stack_count";
-constexpr char kStackKeysOption[] = "stack_keys";
-constexpr char kRowCountOption[] = "row_count";
-constexpr char kStartKeyOption[] = "start_key";
-constexpr char kSeedOption[] = "seed";
-
-static ConfigData MakeFrameStackOptions(int count, const std::vector<std::string>& keys)
-{
-    ConfigData options;
-    options.Set(kStackCountOption, count);
-    options.Set(kStackKeysOption, keys);
-    return options;
-}
-
 static std::vector<ForwardKind> GetPerceptionForwardKinds()
 {
-    return { rl::kForwardKindFrameWithStatsUpdate, rl::kForwardKindPerceptionFromStack,
-        rl::kForwardKindPerceptionFromFrame, rl::kForwardKindPerceptionFromSequence };
+    return { rl::kForwardKindFrameWithStatsUpdate, rl::kForwardKindPerceptionFromSeries };
 }
 
 using GraphVizDetails = std::vector<std::pair<std::string, std::string>>;
@@ -580,137 +591,213 @@ namespace {
         TensorDictFunction transform_;
     };
 
-    class SequenceStackForwarder final : public ConfiguredForwarder {
-    public:
-        SequenceStackForwarder(const TensorSpecMap& input_specs, TensorSpecMap output_specs, GraphVizDetails details,
-            int count, int row_count, std::string start_key, std::vector<std::string> keys)
-            : ConfiguredForwarder(input_specs, std::move(output_specs), std::move(details)),
-              count_(count), row_count_(row_count), start_key_(std::move(start_key)), keys_(std::move(keys)) {}
-    public:
-        TensorDict Forward(const TensorDict& input, ForwardCapture*) override
+    struct FrameStackBlockConfig final : ForwarderBlockConfig {
+        int count = 1;
+        struct {
+            std::string mode = kAllKeys;
+            struct { std::vector<std::string> names; } listed;
+        } keys;
+
+        FrameStackBlockConfig(const ConfigData& data, BlockConfigRead read) : ForwarderBlockConfig(data, read)
         {
-            ANET_PROFILE_FUNC();
-            // 履歴を更新する前に、各環境の開始の印を検証する。
-            const auto starts = input.Get(start_key_);
-            if (!starts || !starts->defined() || !starts->device().is_cpu() || starts->scalar_type() != torch::kBool
-                || starts->dim() != 1 || starts->size(0) != row_count_) {
-                ANET_SYSTEM_ERROR("FrameStack key='" << start_key_ << "'; expected CPU bool with shape [" << row_count_ << "].");
-            }
-            // 実際の入力 device が分かる初回に、device ごとの履歴を用意する。
-            if (groups_.empty()) {
-                for (const auto& key : keys_) {
-                    const auto device = input.At(key).device();
-                    auto group = std::ranges::find(groups_, device, &StackGroup::device);
-                    if (group == groups_.end()) {
-                        groups_.push_back({ .device = device, .keys = { key } });
-                    } else {
-                        group->keys.push_back(key);
-                    }
-                }
-                for (auto& group : groups_) {
-                    group.stacker.emplace(count_, row_count_, group.device, group.keys);
-                }
-            }
-            // 開始の印を除き、対象キーの値だけを重ねた結果へ差し替える。
-            TensorDict output;
-            for (const auto& [key, value] : input) {
-                if (key != start_key_) output.Set(key, value);
-            }
-            for (auto& group : groups_) {
-                TensorDict frames;
-                for (const auto& key : group.keys) frames.Set(key, input.At(key));
-                const auto stacked = group.stacker->Stack(frames, *starts);
-                for (const auto& [key, value] : stacked) output.Set(key, value);
-            }
-            return output;
+            ANET_READ_CONFIG(data, count);
+            ANET_READ_CONFIG(data, keys.mode);
+            ANET_READ_CONFIG(data, keys.listed.names);
+            if (!ReadsValues()) return;
+            if (count < 1)
+                ANET_SYSTEM_ERROR("Invalid " << data.GetFullKey("count") << "=" << count << "; expected >= 1.");
+            if (keys.mode != kAllKeys && keys.mode != kListedKeys)
+                ANET_SYSTEM_ERROR("Invalid " << data.GetFullKey("keys.mode") << "=" << keys.mode
+                    << "; expected " << kAllKeys << " or " << kListedKeys << ".");
+            if (keys.mode == kListedKeys && keys.listed.names.empty())
+                ANET_SYSTEM_ERROR("Invalid " << data.GetFullKey("keys.listed.names") << "; expected at least one key.");
         }
-    private:
-        struct StackGroup {
-            torch::Device device;
-            std::vector<std::string> keys;
-            std::optional<rl::DictFrameStacker> stacker;
-        };
-    private:
-        int count_;
-        int row_count_;
-        std::string start_key_;
-        std::vector<std::string> keys_;
-        std::vector<StackGroup> groups_;
     };
 
     class FrameStackModule final : public ForwarderModule {
     public:
-        std::shared_ptr<SpecForwarder> CreateForwarder(const ForwarderRequest& request,
+        explicit FrameStackModule(FrameStackBlockConfig config) : config_(std::move(config)) {}
+    public:
+        std::vector<SeriesRange> GetRequiredSeries(const ForwarderRequest& request, const TensorSpecMap& input_specs,
+            const TensorSpecMap&) const override
+        {
+            if (request.GetForwardKind() != rl::kForwardKindPerceptionFromSeries) return {};
+            const auto keys = config_.keys.mode == kAllKeys ? SortedSpecKeys(input_specs) : config_.keys.listed.names;
+            std::vector<SeriesRange> ranges;
+            ranges.reserve(keys.size());
+            for (const auto& key : keys) {
+                const auto spec = input_specs.find(key);
+                if (spec == input_specs.end())
+                    ANET_SYSTEM_ERROR("Invalid " << config_.GetFullKey("keys.listed.names") << " entry=" << key
+                        << "; expected a frame key.");
+                if (spec->second.has_stack_axis)
+                    ANET_SYSTEM_ERROR("FrameStack key='" << key << "' stack_axis=true; expected a single frame.");
+                ranges.push_back({ .key = key, .name = key, .first = 1 - config_.count });
+            }
+            return ranges;
+        }
+
+        std::shared_ptr<SpecForwarder> CreateForwarder(const ForwarderRequest&,
             const TensorSpecMap& input_specs) const override
         {
-            const auto& kind = request.GetForwardKind();
-            if (kind == rl::kForwardKindFrameWithStatsUpdate) return MakePassThroughForwarder(input_specs);
-            const auto& options = request.GetOptions();
-            const auto count = options.Get<int>(kStackCountOption);
-            if (count < 1) {
-                ANET_SYSTEM_ERROR("FrameStack " << kStackCountOption << "=" << count << "; expected >= 1.");
-            }
-            // Replay から既に重なったキーは保ち、それ以外に必要な軸を付ける。
-            const bool from_stack = kind == rl::kForwardKindPerceptionFromStack;
-            auto output_specs = input_specs;
-            std::vector<std::string> keys_to_stack;
-            for (const auto& key : options.Get<std::vector<std::string>>(kStackKeysOption)) {
-                const auto found = output_specs.find(key);
-                if (found == output_specs.end()) continue;
-                if (std::ranges::find(keys_to_stack, key) != keys_to_stack.end()) continue;
-                auto& spec = found->second;
-                if (from_stack && spec.has_stack_axis) continue;
-                if (spec.has_stack_axis || (from_stack && count > 1)) {
-                    ANET_SYSTEM_ERROR("FrameStack kind='" << kind << "' key='" << key << "' stack_axis="
-                        << spec.has_stack_axis << "; expected " << (from_stack && count > 1) << ".");
-                }
-                spec.shape.insert(spec.shape.begin(), count);
-                spec.has_stack_axis = true;
-                keys_to_stack.push_back(key);
-            }
-            GraphVizDetails details{ { "count", std::to_string(count) }, { "keys", json(keys_to_stack).dump() } };
-            // 履歴を持つ用途の開始の印は、入力で検証し、出力 spec から外す。
-            if (kind == rl::kForwardKindPerceptionFromSequence) {
-                auto start_key = options.Get(kStartKeyOption);
-                const auto start = output_specs.find(start_key);
-                if (start == output_specs.end()) {
-                    ANET_SYSTEM_ERROR("FrameStack key='" << start_key << "'; expected a start key in the input specs.");
-                }
-                const auto& start_spec = start->second;
-                if (start_spec.dtype != torch::kBool || !start_spec.shape.empty() || start_spec.has_stack_axis) {
-                    ANET_SYSTEM_ERROR("FrameStack key='" << start_key << "' spec=" << start_spec.ToJson().dump()
-                        << "; expected scalar bool without a stack axis.");
-                }
-                output_specs.erase(start);
-                const auto row_count = options.Get<int>(kRowCountOption);
-                if (row_count < 1) {
-                    ANET_SYSTEM_ERROR("FrameStack " << kRowCountOption << "=" << row_count << "; expected >= 1.");
-                }
-                return std::make_shared<SequenceStackForwarder>(input_specs, std::move(output_specs), std::move(details),
-                    count, row_count, std::move(start_key), std::move(keys_to_stack));
-            }
-            return std::make_shared<TransformForwarder>(input_specs, std::move(output_specs), std::move(details),
-                [count, keys = std::move(keys_to_stack)](const TensorDict& input) {
-                    ANET_PROFILE_SCOPE(ExpandFrameStack);
-                    auto output = input;
-                    for (const auto& key : keys) {
-                        auto frame = input.At(key).unsqueeze(1);
-                        auto shape = frame.sizes().vec();
-                        shape[1] = count;
-                        output.Set(key, frame.expand(shape));
-                    }
-                    return output;
-                });
+            return std::make_shared<TransformForwarder>(input_specs, input_specs,
+                GraphVizDetails{{"count", std::to_string(config_.count)}, {"keys.mode", config_.keys.mode}});
         }
+    private:
+        FrameStackBlockConfig config_;
     };
 
     class FrameStackFactory final : public ForwarderModuleFactory {
     public:
         std::optional<std::vector<ForwardKind>> GetForwardKinds() const override { return GetPerceptionForwardKinds(); }
-        std::shared_ptr<ForwarderModule> CreateModule(const ConfigData&, const ForwarderModuleContext&) const override
+        void ReadConfigKeys(const ConfigData& data) const override
         {
-            return std::make_shared<FrameStackModule>();
+            (void)FrameStackBlockConfig(data, BlockConfigRead::Keys);
         }
+        std::shared_ptr<ForwarderModule> CreateModule(const ConfigData& data,
+            const ForwarderModuleContext&) const override
+        {
+            return std::make_shared<FrameStackModule>(FrameStackBlockConfig(data, BlockConfigRead::Values));
+        }
+    };
+
+}
+
+static bool CanRepresentSeriesFill(double value, torch::Dtype dtype)
+{
+    if (!std::isfinite(value)) return false;
+    const bool integral = c10::isIntegralType(dtype, true);
+    if (!integral && !c10::isFloatingType(dtype)) return false;
+    const auto converted = torch::scalar_tensor(value, torch::kFloat64).to(dtype).item<double>();
+    return integral ? converted == value : std::isfinite(converted);
+}
+
+namespace {
+
+    struct SeriesBlockConfig final : ForwarderBlockConfig {
+        SeriesRange range;
+        std::string context;
+        SeriesBlockConfig(const ConfigData& data, BlockConfigRead read, bool previous_action)
+            : ForwarderBlockConfig(data, read)
+        {
+            if (previous_action) {
+                int count = 1;
+                ANET_READ_CONFIG(data, count);
+                if (!ReadsValues()) return;
+                context = data.GetFullKey("count");
+                if (count < 1) ANET_SYSTEM_ERROR("Invalid " << context << "=" << count << "; expected >= 1.");
+                range = {.key = rl::kActionSeriesKey, .name = kPreviousActionKey, .first = -count,
+                    .last = -1, .fill = {.constant = -1}};
+                return;
+            }
+
+            std::string input_key, output_key;
+            int64_t first = 0, last = 0;
+            struct {
+                std::string mode;
+                struct {
+                    double value = 0;
+                } constant;
+            } fill;
+            ANET_READ_CONFIG(data, input_key);
+            ANET_READ_CONFIG(data, output_key);
+            ANET_READ_CONFIG(data, first);
+            ANET_READ_CONFIG(data, last);
+            ANET_READ_CONFIG(data, fill.mode);
+            ANET_READ_CONFIG(data, fill.constant.value);
+            if (!ReadsValues()) return;
+
+            context = data.GetFullKey("input_key");
+            for (const auto* field : {"input_key", "output_key", "first", "last", "fill.mode"}) {
+                if (!data.Has(field)) ANET_SYSTEM_ERROR("Missing required setting " << data.GetFullKey(field) << ".");
+            }
+            if (input_key.empty() || output_key.empty()) {
+                ANET_SYSTEM_ERROR("Invalid " << data.GetFullKey(input_key.empty() ? "input_key" : "output_key")
+                    << "; expected a nonempty key.");
+            }
+            if (first > last) {
+                ANET_SYSTEM_ERROR("Invalid " << data.GetFullKey("first") << "=" << first
+                    << "; expected <= " << data.GetFullKey("last") << "=" << last << ".");
+            }
+            SeriesFill padding;
+            if (fill.mode == kConstantMode) {
+                if (!data.Has("fill.constant.value"))
+                    ANET_SYSTEM_ERROR("Missing required setting " << data.GetFullKey("fill.constant.value") << ".");
+                padding.constant = fill.constant.value;
+            } else if (fill.mode != kRepeatFirstMode) {
+                ANET_SYSTEM_ERROR("Invalid " << data.GetFullKey("fill.mode") << "=" << fill.mode
+                    << "; expected " << kRepeatFirstMode << " or " << kConstantMode << ".");
+            }
+            range = {.key = std::move(input_key), .name = std::move(output_key),
+                .first = first, .last = last, .fill = padding};
+        }
+    };
+
+    class SeriesModule final : public ForwarderModule {
+    public:
+        explicit SeriesModule(SeriesBlockConfig config) : config_(std::move(config)) {}
+        std::vector<SeriesRange> GetRequiredSeries(const ForwarderRequest& request, const TensorSpecMap& frame_specs,
+            const TensorSpecMap& extra_specs) const override
+        {
+            if (request.GetForwardKind() != rl::kForwardKindPerceptionFromSeries) return {};
+            const auto& range = config_.range;
+            const bool action = range.key == rl::kActionSeriesKey;
+            const auto& columns = action ? extra_specs : frame_specs;
+            const auto column = columns.find(range.key);
+            if (action && (column == columns.end() || !column->second.IsDiscrete())) {
+                ANET_SYSTEM_ERROR(config_.context << " requests column=" << range.key << "; expected a discrete action spec.");
+            }
+            if (column == columns.end()) {
+                ANET_SYSTEM_ERROR(config_.context << " requests unknown column=" << range.key << ".");
+            }
+            const int last_allowed = action ? -1 : 0;
+            if (range.last > last_allowed || range.first <= -std::numeric_limits<int>::max()) {
+                ANET_SYSTEM_ERROR(config_.context << " requests range [" << range.first << "," << range.last
+                    << "]; expected a representable history range ending at or before " << last_allowed << ".");
+            }
+            if (action && !range.fill.constant) {
+                ANET_SYSTEM_ERROR(config_.context << " requests column=" << range.key << "; expected constant padding.");
+            }
+            if (range.fill.constant) {
+                const auto value = *range.fill.constant;
+                const auto& spec = column->second;
+                if (spec.IsDiscrete() && value != -1 && !(value >= 0 && value < spec.num_classes && std::trunc(value) == value)) {
+                    ANET_SYSTEM_ERROR(config_.context << " has fill value=" << value << " for column=" << range.key
+                        << "; expected -1 or a class index in [0," << spec.num_classes << ").");
+                }
+                if (!CanRepresentSeriesFill(value, spec.dtype)) {
+                    ANET_SYSTEM_ERROR(config_.context << " has fill value=" << value << " for column=" << range.key
+                        << "; expected a representable value for dtype=" << c10::toString(spec.dtype) << ".");
+                }
+            }
+            return {range};
+        }
+        std::shared_ptr<SpecForwarder> CreateForwarder(const ForwarderRequest&, const TensorSpecMap& input_specs) const override
+        {
+            const auto& range = config_.range;
+            return std::make_shared<TransformForwarder>(input_specs, input_specs, GraphVizDetails{
+                {"input_key", range.key}, {"output_key", range.name},
+                {"first", std::to_string(range.first)}, {"last", std::to_string(range.last)}});
+        }
+    private:
+        SeriesBlockConfig config_;
+    };
+
+    class SeriesFactory final : public ForwarderModuleFactory {
+    public:
+        explicit SeriesFactory(bool previous_action) : previous_action_(previous_action) {}
+
+        std::optional<std::vector<ForwardKind>> GetForwardKinds() const override { return GetPerceptionForwardKinds(); }
+        void ReadConfigKeys(const ConfigData& data) const override
+        {
+            (void)SeriesBlockConfig(data, BlockConfigRead::Keys, previous_action_);
+        }
+        std::shared_ptr<ForwarderModule> CreateModule(const ConfigData& data, const ForwarderModuleContext&) const override
+        {
+            return std::make_shared<SeriesModule>(SeriesBlockConfig(data, BlockConfigRead::Values, previous_action_));
+        }
+    private:
+        bool previous_action_;
     };
 
     class NormalizeModule final : public ForwarderModule {
@@ -1084,30 +1171,17 @@ ForwarderRequest rl::MakeFrameWithStatsUpdateRequest()
     return ForwarderRequest(kForwardKindFrameWithStatsUpdate);
 }
 
-ForwarderRequest rl::MakePerceptionFromStackRequest(int stack_count, std::vector<std::string> stack_keys)
+ForwarderRequest rl::MakePerceptionFromSeriesRequest()
 {
-    return ForwarderRequest(kForwardKindPerceptionFromStack, MakeFrameStackOptions(stack_count, stack_keys));
-}
-
-ForwarderRequest rl::MakePerceptionFromFrameRequest(int stack_count, std::vector<std::string> stack_keys)
-{
-    return ForwarderRequest(kForwardKindPerceptionFromFrame, MakeFrameStackOptions(stack_count, stack_keys));
-}
-
-ForwarderRequest rl::MakePerceptionFromSequenceRequest(int row_count, seed_t seed, std::string start_key,
-    int stack_count, std::vector<std::string> stack_keys)
-{
-    auto options = MakeFrameStackOptions(stack_count, stack_keys);
-    options.Set(kRowCountOption, row_count);
-    options.Set(kStartKeyOption, start_key);
-    options.Set(kSeedOption, seed);
-    return ForwarderRequest(kForwardKindPerceptionFromSequence, std::move(options));
+    return ForwarderRequest(kForwardKindPerceptionFromSeries);
 }
 
 void anet::rl::detail::InitForwarderModules()
 {
     static const auto failure = CaptureRegistrationFailure([] {
         RegisterForwarderModuleFactory(kFrameStackType, std::make_shared<FrameStackFactory>());
+        RegisterForwarderModuleFactory(kPrevActionType, std::make_shared<SeriesFactory>(true));
+        RegisterForwarderModuleFactory(kSeriesType, std::make_shared<SeriesFactory>(false));
         RegisterForwarderModuleFactory(kNormalizeType, std::make_shared<NormalizeFactory>());
         RegisterForwarderModuleFactory(kDropKeysType, std::make_shared<DropKeysFactory>());
         RegisterForwarderModuleFactory(kSetSpecType, std::make_shared<SetSpecFactory>());

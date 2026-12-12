@@ -1169,6 +1169,15 @@ NetworkBoundaryPreprocessor::NetworkBoundaryPreprocessor(
     const anet::TensorSpecMap& specs, const std::vector<std::string>& raw_keys)
     : specs_(specs), raw_keys_(raw_keys.begin(), raw_keys.end())
 {
+    for (const auto& [key, spec] : specs_) {
+        if (!spec.IsDiscrete() || spec.min_values.empty()) continue;
+        const auto lower = std::ranges::min(spec.min_values);
+        if (lower < 0 && lower != -1) {
+            ANET_SYSTEM_ERROR("Discrete network input key='" << key << "' has lower bound=" << lower
+                << "; expected -1 or a nonnegative lower bound.");
+        }
+        if (lower == -1) zero_for_missing_keys_.insert(key);
+    }
 }
 
 anet::TensorDict NetworkBoundaryPreprocessor::Format(const anet::TensorDict& raw_input) const
@@ -1201,7 +1210,13 @@ anet::TensorDict NetworkBoundaryPreprocessor::Format(const anet::TensorDict& raw
         // 離散値は One-Hot 化する
         if (spec.IsDiscrete()) {
             t = t.to(torch::kInt64);
-            t = torch::one_hot(t, spec.num_classes).to(torch::kFloat32);
+            if (zero_for_missing_keys_.contains(key)) {
+                const auto missing = t.eq(-1);
+                t = torch::one_hot(t.masked_fill(missing, 0), spec.num_classes).to(torch::kFloat32);
+                t.masked_fill_(missing.unsqueeze(-1), 0.0);
+            } else {
+                t = torch::one_hot(t, spec.num_classes).to(torch::kFloat32);
+            }
             auto new_dim = t.dim();
             // Shapeの補正: PyTorchのone_hotは末尾に次元(クラス数)を足すので余計なサイズ1次元を補正
 
@@ -1755,7 +1770,9 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
                     // Envからの入力（依存なし）
                     bound_input_keys.insert(bind_key);
                     const auto& spec = input_specs.at(bind_key);
-                    const bool folds_stack_axis = spec.type == SpaceType::Grid && spec.IsDiscrete()
+                    const bool single_discrete_vector = spec.type == SpaceType::Vector
+                        && spec.shape.size() == 1 && spec.shape.front() == 1;
+                    const bool folds_stack_axis = (spec.type == SpaceType::Grid || single_discrete_vector) && spec.IsDiscrete()
                         && std::ranges::find(all_raw_keys, bind_key) == all_raw_keys.end();
                     if (spec.has_stack_axis && !folds_stack_axis && !blocks.empty()
                         && !blocks.front()->GetModule()->HandlesStackAxis()) {

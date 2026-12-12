@@ -40,6 +40,8 @@ $env:ANET_RFD0072_ROOT = (& ./.venv/Scripts/python.exe -c "import sys; sys.path.
 
 ## golden の更新方針
 
+RFD0142 では固定コミットを保ち、17 構成の `frame_stack.*` のキーを `perception.block.[stack].*` に移した。
+
 RFD0161 では固定コミットを保ち、解決側の固定入力へ `perception_migration.py` を適用した。17 構成の解決結果から Perception に移したキーと値を採り、各 golden のそれ以外の値と `resolution/` の既存の記録期待値との一致を確かめた。
 RFD0200 では同じ手順で、重ねる設定の `frame_stack.count` と `frame_stack.keys.mode` の項目だけを置き換えた。
 

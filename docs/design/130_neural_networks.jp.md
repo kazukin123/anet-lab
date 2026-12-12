@@ -40,7 +40,7 @@ Agentは、そのNetworkへの入力として使うspecを選ぶ。ImageClsAgent
 
 spec の尺度と stack 軸の属性は、観測を作る側が宣言する。 [Forwarder と Perception](135_forwarder_and_perception.jp.md#22-観測の-spec)
 
-`DefaultDQNAgent` は可視化用の Forwarder の出力 spec を Network の入力に使い、行動選択用と Sample 用をその spec と構築時に照合する。stack 対象キーには枚数が1のときも先頭に stack 軸があり、`stack_axis` は真になる。構築時の dummy input、Actor、Learner は batch 軸を加えた `[B, S, *original_shape]` を使う。
+`DefaultDQNAgent` は可視化用の Forwarder の出力 spec を Network の入力に使い、行動選択用と Sample 用をその spec と構築時に照合する。範囲から得たキーには、観測 1 枚や `prev_action` 1 つでも先頭に stack 軸があり、`stack_axis` は真になる。構築時の dummy input、Actor、Learner は batch 軸を加えた `[B, S, *original_shape]` を使う。
 
 Network構成では、stack軸を暗黙に復元せず、目的に応じて次のmoduleを明示する。
 
@@ -55,6 +55,8 @@ Network構成では、stack軸を暗黙に復元せず、目的に応じて次�
 `StackMerge` は `[B, S, C, H, W]` を受け付ける。離散 Grid を整形する `NetworkBoundaryPreprocessor` は spec の `stack_axis` を参照し、one-hot 化したクラスと stack を channel へまとめる。この経路の branch は `[B, S*C, H, W]` を受け取る。連続 Grid や整形を無効にした Grid は stack 軸を保つ。
 
 stack 軸を持つ入力が branch に届く場合、先頭 module が軸を扱う宣言を持たなければ、構築時に branch・module・キー・形を WARN に出す。`Flatten`・`StackMerge`・`Permute`・`Reshape` と、DropMerge の2つの Embedder は stack 軸を扱う。
+
+離散値の入力は Network の入口で one-hot に変換する。spec の `min_values` の最小が −1 なら、−1 の要素を全ゼロにする。下限を省くか 0 以上を指定した場合はクラス番号をそのまま one-hot にする。負の下限は −1 だけを受け付ける。例えば離散 Vector の `prev_action` の数が 1 なら `[B, 1]` が `[B, クラス数]` になり、4 なら `[B, 4, クラス数]` になる。
 
 ### 2.3 BodyとHead
 

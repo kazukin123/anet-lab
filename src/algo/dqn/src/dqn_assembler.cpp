@@ -341,13 +341,13 @@ std::shared_ptr<Learner> DqnComponentAssembler::CreateLearner(
     const BatchEnvSpec& batch, const EnvSpec& env, const torch::Device& device,
     anet::seed_t replay_seed, anet::seed_t agent_seed, std::shared_ptr<ActionPolicy> target_policy,
     const LearnerPerceptionSetup* perception_setup, const LearnerForwardResources& forwards,
-    std::optional<ReplayFrameStack> frame_stack, std::optional<anet::seed_t> learner_seed,
+    std::optional<anet::seed_t> learner_seed,
     std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe, const std::string& log_suffix)
 {
     // 型ごとの分岐からも同じ引数列を通し、構築時の入力を1か所にまとめる。
     const auto create = [&]<typename ConcreteLearner>() -> std::shared_ptr<Learner> {
         return std::make_shared<ConcreteLearner>(config, model, perception_setup, batch, env, device,
-            replay_seed, agent_seed, target_policy, forwards, frame_stack, learner_seed, noisy_probe);
+            replay_seed, agent_seed, target_policy, forwards, learner_seed, noisy_probe);
     };
     std::shared_ptr<Learner> learner;
     if (quantile_mode == ActionPolicyConfig::kQuantileModeIqn) {
@@ -369,7 +369,7 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
     const ActorRequest& request, NetworkModel& model,
     const std::shared_ptr<std::shared_mutex>& mutex, std::shared_ptr<ActionPolicy> policy,
     const anet::nn::NetworkForwardConfig& forward,
-    std::shared_ptr<anet::Forwarder> perception,
+    std::shared_ptr<anet::SpecForwarder> perception,
     bool emit_snapshot_metrics, ActorActionValueConfig action_value, ActorQHintConfig hint,
     std::optional<anet::ProfiledValueConfig<step_t>> sync_interval,
     std::optional<SkipActorResources> skip)
@@ -390,7 +390,9 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
         && ParseReplayInitialPriorityMode(learner_config) == ReplayInitialPriorityMode::ACTOR_APPROX;
     return std::make_shared<Actor>(std::move(policy), std::move(perception),
         request.device, request.seed, mutex, network, source, forward, std::move(action_value),
-        std::move(hint), sync_interval, emit_snapshot_metrics, std::move(skip));
+        std::move(hint), sync_interval, emit_snapshot_metrics, std::move(skip),
+        request.env_spec.state_spec.obs_spec, request.batch_env_spec.num_envs,
+        MakeActionSeriesSpecs(request.env_spec.action_spec));
 }
 
 std::optional<float> DqnComponentAssembler::GetScalar(

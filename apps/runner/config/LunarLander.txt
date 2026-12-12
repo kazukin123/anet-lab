@@ -201,7 +201,6 @@ app.online.eval_panel.eval_config_tag = eval_panel
 
 E1.terrain_noise_height = 0.25
 
-E1.obs_include_action = true   # 風POMDP対策: 直前actionをobsに含める(032)
 
 #A2.learner.per_initial_priority = 10
 A2.learner.per_initial_priority_mode = max
@@ -277,7 +276,8 @@ net.block.[Linear128].linear.out_features = 128
 net.block.[Linear128].init.mode = xavier
 
 
-DefaultDQNAgent.net.branch.[main_feature].bind = vector
+DefaultDQNAgent.net.branch.[main_feature].bind = vector, prev_action
+DefaultDQNAgent.net.branch.[main_feature].bind_concat_dim = -1
 
 #DefaultDQNAgent.net.branch.[main_feature].structure = Flatten > Linear256 > ReLU > Linear128 > ReLU
 #DefaultDQNAgent.net.branch.[main_feature].structure = Flatten > Linear256 > SiLU > Linear128 > SiLU
@@ -371,8 +371,12 @@ A1.actor.[eval].policy.spatial.uqe.tau.first = 0.25
 A1.actor.[eval].policy.spatial.uqe.tau.last = 0.25
 A1.actor.[eval].policy.uqe.use_tail_mean = false
 
-A1.frame_stack.count = 4
-#A1.frame_stack.count = 8
+# 風のある構成では、重ねた観測に対応する直前行動も Q Network に渡す。
+A1.perception.structure = stack > prev > norm
+A1.perception.block.[stack].count = 4
+A1.perception.block.[prev].type = PrevAction
+A1.perception.block.[prev].count = 4
+#A1.perception.block.[stack].count = 8
 
 A1.learner.use_tbo = true
 
@@ -544,7 +548,6 @@ LunarLanderEnv.world_half_width ?= 2.5 # 2.5 10
 LunarLanderEnv.world_height ?= 4.0 #2.0
 LunarLanderEnv.ground_y ?= 0.5
 LunarLanderEnv.gravity ?= -10.0
-#LunarLanderEnv.obs_include_action ?= true   # 風POMDP対策: 直前actionをobsに含める(032)
 LunarLanderEnv.wind_power ?= 15.0
 LunarLanderEnv.turbulence_power ?= 1.5
 LunarLanderEnv.init.x_range ?= 1.0

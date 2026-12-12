@@ -7,6 +7,7 @@
 #include <vector>
 #include "anet/common.hpp"
 #include "anet/random.hpp"
+#include "anet/tensor_store.hpp"
 
 namespace anet::graphviz { class GraphViz; }
 
@@ -54,6 +55,7 @@ namespace anet {
     public:
         virtual const TensorSpecMap& GetInputSpecs() const = 0;
         virtual const TensorSpecMap& GetOutputSpecs() const = 0;
+        virtual std::vector<SeriesRange> GetRequiredSeries() const { return {}; }
         /// Network と異なり、図に対応しない実装は空を返す。
         virtual std::unique_ptr<graphviz::GraphViz> MakeGraphViz(bool detail) const;
         virtual std::vector<std::pair<std::string, std::string>> GetGraphVizDetails() const { return {}; }
@@ -86,7 +88,7 @@ namespace anet {
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
     public:
         std::shared_ptr<SpecForwarder> BuildForwarder(const ForwarderRequest& request,
-            const TensorSpecMap& input_specs) const;
+            const TensorSpecMap& input_specs, const TensorSpecMap& extra_specs = {}) const;
     private:
         struct Definition;
     private:
@@ -104,6 +106,8 @@ namespace anet {
         virtual void ValidateForwardKinds(const std::optional<std::vector<ForwardKind>>&) const {}
         virtual std::shared_ptr<SpecForwarder> CreateForwarder(const ForwarderRequest& request,
             const TensorSpecMap& input_specs) const = 0;
+        virtual std::vector<SeriesRange> GetRequiredSeries(const ForwarderRequest&, const TensorSpecMap&,
+            const TensorSpecMap&) const { return {}; }
     };
 
     std::shared_ptr<SpecForwarder> MakePassThroughForwarder(const TensorSpecMap& specs);
@@ -137,14 +141,9 @@ namespace anet::rl {
     // ======================================================
 
     inline constexpr char kForwardKindFrameWithStatsUpdate[] = "FrameWithStatsUpdate";
-    inline constexpr char kForwardKindPerceptionFromStack[] = "PerceptionFromStack";
-    inline constexpr char kForwardKindPerceptionFromFrame[] = "PerceptionFromFrame";
-    inline constexpr char kForwardKindPerceptionFromSequence[] = "PerceptionFromSequence";
+    inline constexpr char kForwardKindPerceptionFromSeries[] = "PerceptionFromSeries";
 
     ForwarderRequest MakeFrameWithStatsUpdateRequest();
-    ForwarderRequest MakePerceptionFromStackRequest(int stack_count, std::vector<std::string> stack_keys);
-    ForwarderRequest MakePerceptionFromFrameRequest(int stack_count, std::vector<std::string> stack_keys);
-    ForwarderRequest MakePerceptionFromSequenceRequest(int row_count, seed_t seed, std::string start_key,
-        int stack_count, std::vector<std::string> stack_keys);
+    ForwarderRequest MakePerceptionFromSeriesRequest();
 
 }

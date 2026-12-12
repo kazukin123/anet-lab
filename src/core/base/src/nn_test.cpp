@@ -5509,6 +5509,35 @@ TEST_CASE("Discrete grid boundary uses the declared stack axis", "[nn][perceptio
     CHECK_THROWS(stack.Format(raw_frame));
 }
 
+TEST_CASE("Network encodes the declared missing discrete value as all zeros", "[nn][rfd0142][perception]")
+{
+    EnsureNNInitialized();
+    constexpr char kHistory[] = "prev_action";
+    constexpr char kFeatures[] = "features";
+    anet::ConfigData data;
+    data.Set("net.branch.[encoded].bind", kHistory);
+    data.Set("net.branch.[encoded].structure", "");
+    data.Set("net.body.output.[features]", "encoded");
+    const anet::nn::NetworkConfig config(data);
+    anet::TensorSpec spec{.shape = {1}, .dtype = torch::kLong, .num_classes = 3,
+        .min_values = {-1}, .has_stack_axis = true};
+    const auto build = [&](const anet::TensorSpec& input) {
+        return anet::nn::NetworkBuilder::BuildNetwork(config, {{kHistory, input}}, nullptr, 0, torch::kCPU);
+    };
+    const auto net = build(spec);
+    const auto input = torch::tensor({{-1}, {0}, {2}}, torch::kLong);
+    const auto features = net->Forward({{kHistory, input}}).At(kFeatures);
+    CHECK(features.sizes().vec() == std::vector<int64_t>{3, 3});
+    CHECK(torch::equal(features, torch::tensor({{0.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, {0.f, 0.f, 1.f}})));
+
+    spec.min_values = {0};
+    CHECK(torch::equal(build(spec)->Forward({{kHistory, input.narrow(0, 1, 2)}}).At(kFeatures),
+        features.narrow(0, 1, 2)));
+    CHECK_THROWS(build(spec)->Forward({{kHistory, input}}));
+    spec.min_values = {-2};
+    CHECK_THROWS_WITH(build(spec), Catch::Matchers::ContainsSubstring(kHistory));
+}
+
 TEST_CASE("Stacked branch diagnoses an undeclared first module and still constructs the Network", "[nn][perception]")
 {
     EnsureNNInitialized();

@@ -15,6 +15,7 @@
 #include "anet/config.hpp"
 #include "anet/random.hpp"
 #include "anet/rl.hpp"
+#include "anet/tensor_store.hpp"
 
 namespace anet::rl {
 
@@ -97,9 +98,7 @@ namespace anet::rl {
         float per_initial_priority = 1.0f; ///< FIXEDで使うraw初期優先度
         ReplayInitialPriorityMode per_initial_priority_mode = ReplayInitialPriorityMode::FIXED; ///< 初期優先度の決定方式
 
-        // Stacking
-        int stack_count = 1;                    ///< 過去方向へのスライス数 (Frame Stacking)
-		std::vector<std::string> stack_keys;    ///< Stacking対象のDictキー。空の場合は全てのキーをスタッキングする
+        std::vector<SeriesRange> series_ranges; ///< Sample の各基準点から取り出す系列。
 
 		// MuZero系
         struct {

@@ -56,7 +56,7 @@ anet::rl::EnvSpec LunarLanderEnv::GetSpec() const
     // obs_spec
     anet::TensorSpec obs_spec {
         .type = anet::SpaceType::Vector,
-        .shape = { config_.obs_include_action ? 8 + kActionCount : 8 },
+        .shape = { 8 },
         .dtype = torch::kFloat32,
         .num_classes = 0,   // 連続値
         .labels = { "x", "y", "vx", "vy", "angle", "v_angle", "leg_l", "leg_r" },
@@ -64,11 +64,6 @@ anet::rl::EnvSpec LunarLanderEnv::GetSpec() const
         .max_values = {  1.5,  2.0,  5.0,  5.0,  3.14,  5.0, 1.0, 1.0 },
         .scale = anet::ValueScale::Unscaled,
     };
-    if (config_.obs_include_action) {
-        obs_spec.labels.insert(obs_spec.labels.end(), { "a_noop", "a_left", "a_main", "a_right" });
-        obs_spec.min_values.insert(obs_spec.min_values.end(), kActionCount, 0.0);
-        obs_spec.max_values.insert(obs_spec.max_values.end(), kActionCount, 1.0);
-    }
 
     // StateSpec
     anet::rl::StateSpec state_spec;
@@ -646,7 +641,6 @@ std::shared_ptr<const anet::rl::SingleResetResult> LunarLanderEnv::Reset()
 
     // 状態変数初期化
     step_count_ = 0;
-    last_action_ = -1;
     body_contact_ = false;
     left_leg_contact_ = false;
     right_leg_contact_ = false;
@@ -791,7 +785,7 @@ anet::rl::SingleState LunarLanderEnv::makeState() const
         anet::rl::SingleState s {
             .obs = anet::TensorDict(
                 anet::rl::ObsKeys::kVector,
-                torch::zeros({ config_.obs_include_action ? 8 + kActionCount : 8 }, float_opt_)),
+                torch::zeros({ 8 }, float_opt_)),
             .done = true,
             .truncated = false,
             .episode_start = false
@@ -819,12 +813,6 @@ anet::rl::SingleState LunarLanderEnv::makeState() const
     float right_contact = right_leg_contact_ ? 1.0f : 0.0f;
 
     std::vector<float> obs_values = { x, y, vx, vy, angle, angular_vel, left_contact, right_contact };
-    if (config_.obs_include_action) {
-        obs_values.reserve(8 + kActionCount);
-        for (int64_t action = 0; action < kActionCount; ++action) {
-            obs_values.push_back(last_action_ == action ? 1.0f : 0.0f);
-        }
-    }
 
     anet::rl::SingleState s {
         .obs = { anet::rl::ObsKeys::kVector, torch::tensor(obs_values) },
@@ -914,7 +902,6 @@ std::shared_ptr<const anet::rl::SingleStepResult> LunarLanderEnv::Step(int64_t a
     ANET_PROFILE_FUNC();
 
     step_count_++;
-    last_action_ = action;
 
     applyWind();
     applyActionForce(action);

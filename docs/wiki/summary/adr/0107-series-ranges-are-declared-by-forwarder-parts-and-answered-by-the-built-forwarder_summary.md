@@ -20,6 +20,7 @@ updated: 2026-12-12
 ## 要点
 
 - RFD0142 の決定で、ADR 0095 を改め、ADR 0094 と ADR 0096 の一部を改める。
+- 実装の公開 API と部品の組み立て方は [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md) と [LaneTimeTensorStore](../../../design/155_lane_time_tensor_store.jp.md) を参照。
 - 直近の系列は、並びの外の置き場（`LaneTimeTensorStore` の実体。Actor ごとと、ReplayBuffer の保存）が持つ。
 - 要る範囲は、並びの部品の設定に書き、1 行ぶんの spec から作った Forwarder が、範囲と束の spec を答える。
 - 置き場の持ち主（Actor と、Learner が作る ReplayBuffer）が、その範囲で置き場を作って束を切り出し、Forwarder に渡す。

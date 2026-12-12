@@ -237,6 +237,7 @@ namespace anet::nn {
     private:
         anet::TensorSpecMap specs_;
         std::set<std::string> raw_keys_; // 検索速度のため set に保持
+        std::set<std::string> zero_for_missing_keys_;
     };
 
     class NetworkBody : public torch::nn::Module {

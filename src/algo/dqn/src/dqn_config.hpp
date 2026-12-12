@@ -216,31 +216,6 @@ namespace anet::rl::dqn {
 
 
         // ======================================================
-        // 入力フレームの構築
-        // ======================================================
-
-        struct ReplayFrameStack {
-            int count = 1;
-            std::vector<std::string> keys; ///< 空の一覧は全キーを重ねる。
-        };
-
-        struct FrameStackConfig {
-            static constexpr char kAllKeys[] = "all";
-            static constexpr char kListedKeys[] = "listed";
-
-            int count = 1;
-            struct {
-                std::string mode = kAllKeys;
-                struct {
-                    std::vector<std::string> names;
-                } listed;
-            } keys;
-        };
-
-        inline constexpr char kPerceptionStartKey[] = "episode_start";
-
-
-        // ======================================================
         // Munchausen
         // ======================================================
 

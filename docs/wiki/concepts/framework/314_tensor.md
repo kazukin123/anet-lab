@@ -23,7 +23,7 @@ updated: 2026-12-12
 - `LaneTimeTensorStore`は、lane一式のtensorを`Append`で時間順に保持し、laneと時間を指定して読む。たまっている範囲の全体は`GetAll`で、キーごとに`[ためた時刻の数, lane数, …]`の形のまま、複製を作らずに器の記憶域を指して読め、空の器で呼ぶと止まる。RNDのrolloutの補助学習と、PPO系のrolloutに使う。ためた経験を1回の更新で使い切る学習は、器が埋まったら`GetAll`で全体を読み、更新のあとに`Clear`で空にする（出典: [ReplayBuffer](../../../design/150_replay_buffer.jp.md)、§3；[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md)、§5；[方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md)、§5）。
 - `Forwarder` は TensorDict を受け渡す共通の口で、Network も実装する。`ForwarderBuilder` は依頼と入力 spec を受けて、入出力 spec を持つ `SpecForwarder` を作る。部品の種類は公開の登録口で追加できる（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§1・§5）。
 - Forwarder の部品は基盤の外で書ける拡張点で、`anet/forwarder.hpp` の `ForwarderModule`・`ForwarderModuleFactory` を実装し、`RegisterForwarderModuleFactory` で登録する。変更の要らない依頼の部品は `MakePassThroughForwarder` を使える（出典: [ANETフレームワーク全体概要](../../../design/010_framework_overview.jp.md)、§4.3；[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§5）。
-- 標準の部品は `FrameStack`（重ねる）・`Normalize`（`none`・`constant`・`running`）・`DropKeys`（Perception からキーを除く）・`SetSpec`（spec の宣言を変え、値は通す）の 4 つである。並びは設定の宣言順に組み、各部品が自分に届いた spec を検査する。`running` の統計を更新するのは経験の受入れの依頼だけで、Perception を作る依頼は統計を読むだけである（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§3・§4）。
+- 標準の部品は `FrameStack`（重ねる）・`Normalize`（`none`・`constant`・`running`）・`DropKeys`（Perception からキーを除く）・`SetSpec`（spec の宣言を変え、値は通す）・`PrevAction`（直前の離散行動）・`Series`（任意の列の範囲）の 6 つである。並びは設定の宣言順に組み、各部品が自分に届いた spec を検査する。`running` の統計を更新するのは経験の受入れの依頼だけで、Perception を作る依頼は統計を読むだけである（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§3・§4）。
 - 観測の `TensorSpec` は、値のスケール（`scale`。作る側か正規化がスケールを決めた `Scaled` と、正規化でそろえる連続値の `Unscaled`）と、先頭が stack 軸か（`has_stack_axis`）を宣言する。整数の dtype と離散のキーは `Unscaled` にできない（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§2）。
 
 ## 成立の経緯
@@ -62,8 +62,10 @@ updated: 2026-12-12
 - 2026-11-25: Forwarder の並びは、全 block の未読キーを確かめ、次に値の型と値域、最後に並びで使える Forward の種類との組み合わせを確かめる。外部の工場と部品にもこの順を適用する（出典: [RFD0200](../../../memo/0200_forwarder_public_interface_rework_10rfd.md)、§6.3・§6.7）。
 - 2026-11-25: 方策ベースの学習の共通部品として、`LaneTimeTensorStore`に、たまっている範囲の全体を時刻×laneの形のまま複製せずに読む口（`GetAll`）を足した（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§6.1・§7.7）。
 - 2026-12-01 ProfiledValue の存在判定と scaler の変換・clip の共通部分を整理した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
-- 2026-12-11: 直近の系列（観測と行動）の置き場を `LaneTimeTensorStore` を広げた 1 つのクラスにし、Actor ごとの実体と ReplayBuffer の保存が同じ口（書く、範囲で取る）を使う形と、要る範囲を並びの部品の設定に書いて出来た Forwarder が答える形を決めた。未実装（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.1・§5.2。[ADR 0107](../../../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md)）。
-- 2026-12-12: 範囲の指定に、束での名前を足し、同じ列を、違う名前で、別々の範囲で取れる形にした。ReplayBuffer の、行動に付く info は、あとから足す列（`AddKey`。すでにある行は全 lane でゼロ、行を書くときに省ける）として同じ置き場に載せ、位置で読む口に、列を選ぶ呼び方を足す。未実装（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D21、§5.1 D46、§6.2）。
+- 2026-12-11: 直近の系列（観測と行動）の置き場を `LaneTimeTensorStore` を広げた 1 つのクラスにし、Actor ごとの実体と ReplayBuffer の保存が同じ口（書く、範囲で取る）を使う形と、要る範囲を並びの部品の設定に書いて出来た Forwarder が答える形を決めた。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.1・§5.2。[ADR 0107](../../../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md)）。
+  - 実装では、Actor と ReplayBuffer の保存が `LaneTimeTensorStore` の範囲取得を共有する。（出典: [設計文書](../../../design/155_lane_time_tensor_store.jp.md)）
+- 2026-12-12: 範囲の指定に、束での名前を足し、同じ列を、違う名前で、別々の範囲で取れる形にした。ReplayBuffer の、行動に付く info は、あとから足す列（`AddKey`。すでにある行は全 lane でゼロ、行を書くときに省ける）として同じ置き場に載せ、位置で読む口に、列を選ぶ呼び方を足す。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D21、§5.1 D46、§6.2）。
+  - `MakeSeriesSpecs` と `Take` は束での名前を返す。`AddKey` はすでに書いた行をゼロで初期化する。（出典: [設計文書](../../../design/155_lane_time_tensor_store.jp.md)）
 
 ## 選ばなかった形
 
@@ -147,7 +149,6 @@ updated: 2026-12-12
 - [forwarder.hpp](../../../../src/core/base/include/anet/forwarder.hpp)
 - [image.hpp](../../../../src/core/base/include/anet/image.hpp)
 - [scaler.hpp](../../../../src/core/base/include/anet/scaler.hpp)
-- [stacker.hpp](../../../../src/core/base/include/anet/stacker.hpp)
 - [tensor_check.hpp](../../../../src/core/base/include/anet/tensor_check.hpp)
 - [tensor_store.hpp](../../../../src/core/base/include/anet/tensor_store.hpp)
 - [tensor_util.hpp](../../../../src/core/base/include/anet/tensor_util.hpp)
@@ -156,7 +157,6 @@ updated: 2026-12-12
 - [image.cpp](../../../../src/core/base/src/image.cpp) / [image_test.cpp](../../../../src/core/base/src/image_test.cpp)
 - [scaler_test.cpp](../../../../src/core/base/src/scaler_test.cpp)
 - [scaler_impl.cpp](../../../../src/core/base/src/scaler_impl.cpp) / [scaler_impl.hpp](../../../../src/core/base/src/scaler_impl.hpp)
-- [stacker.cpp](../../../../src/core/base/src/stacker.cpp) / [stacker_test.cpp](../../../../src/core/base/src/stacker_test.cpp)
 - [tensor_check.cpp](../../../../src/core/base/src/tensor_check.cpp)
 - [tensor_store.cpp](../../../../src/core/base/src/tensor_store.cpp) / [tensor_store_test.cpp](../../../../src/core/base/src/tensor_store_test.cpp)
 - [tensor_util.cpp](../../../../src/core/base/src/tensor_util.cpp)
@@ -166,10 +166,8 @@ updated: 2026-12-12
 
 点検が作り直す。手で直さない。
 
-- [RFD0061](../../../memo/done/0061_eval_slot_policy_override_10rfd.md) — PRD 061: Actor 設定カタログと eval スロットごとの方策 / network 指定
 - [RFD0069](../../../memo/done/0069_metrics_trace_channel_10rfd.md) — メトリクス trace チャネル: 統計（scalar）とは別に「1 件 = 1 レコード」を識別子付きで出す
 - [RFD0070](../../../memo/done/0070_device_spec_auto_10rfd.md) — PRD 070: device 指定の auto 対応とキー体系統一
-- [RFD0083](../../../memo/done/0083_action_context_retire_10rfd.md) — ActionContext の廃止（Actor が RNG と frame stacker を直接持つ）
 - [RFD0094](../../../memo/done/0094_evalpanel_step_history_10rfd.md) — Evaluation Trace — EvalPanel の遷移を step trace として表で見て、その時点を再生する PRD
 - [RFD0116](../../../memo/0116_rnd_lifelong_novelty_10rfd.md) — RND による一生の新しさだけの腕（内的報酬の第一の腕）暫定 RFD
 - [RFD0117](../../../memo/0117_warn_policy_and_unread_config_10rfd.md) — RFD0117: WARN の意味の線引きと、読まれない設定の検出 RFD
@@ -177,6 +175,7 @@ updated: 2026-12-12
 - [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md) — RFD0122: 小さなリファクタリングとテストの空白をまとめて片づける
 - [RFD0127](../../../memo/0127_eval_trace_intrinsic_reward_columns_10rfd.md) — Evaluation Trace で RND の内的報酬を見る（統計を変えない採点と step 診断の鍵）RFD
 - [RFD0130](../../../memo/0130_rnd_estimate_statistics_perf_10rfd.md) — RFD0130: RND の採点の統計の区間を軽くし、2 つの統計方式を型で分ける RFD
+- [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md) — 直近の系列の置き場の統一と、直前の行動を Perception に足す部品
 - [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md) — 観測パイプライン（観測加工の定義と spec の一元化）と強制行動の `MakeAction` 入力化 暫定 RFD
 - [RFD0182](../../../memo/0182_source_layout_10rfd.md) — ソース配置の見直し（置き場の規則、Agent の系統ごとのライブラリ、DQN のファイル分割、テストの参照範囲）RFD
 - [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) — RFD0191: RND の設定を段階ごとに組み替え、誤差で割らない内的報酬の式と、ためてからエポックで学ぶ predictor の補助学習を足す（Burda らの形へ寄せる） RFD
@@ -195,8 +194,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261128-29cd97](../../../management/issues/issue-20261128-29cd97.md) | 調査中 | 1.1 | — | コード | RFD | 314_tensor, 318_rl_core, 321_agent_core | 学習基盤 | リファクタリング | [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md) | 残件有り | 直近の系列（観測・行動・報酬・開始の印）を並びの外のバッファに置き、Forwarder の部品がいつでも見る形になっておらず、フレーム積層と直前の行動の観測が系列を別々に持つ |
-| [issue-20261122-4c0af5](../../../management/issues/issue-20261122-4c0af5.md) | 調査中 | 0.8 | — | コード | RFD | 318_rl_core, 314_tensor, 321_agent_core | 学習基盤 | リファクタリング | [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md) | 残件有り | 観測をためる仕組み（フレーム積層の履歴、Replay の観測の置き場、補助学習の rollout の置き場）が別々に実装されていて、共通の置き場の部品へ載せ替えていない |
 | [issue-20261202-fbdd6c](../../../management/issues/issue-20261202-fbdd6c.md) | 未着手 | 4.0 | — | 文書 | 監査 | 314_tensor, 324_dqn | 学習基盤 | 不整合 | — | 未確認 | 設計 135 に、選んでいない部品の定義を黙って無視すること、running の既定値、obs_norm の診断値、PPO と上位エピソード記憶の場合が書かれておらず、ADR 0026 の注記も ADR 0095 に追いついていない |
 | [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 未確認 | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
@@ -209,5 +206,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-f40ae8](../../../management/issues/issue-20261103-f40ae8.md) | 未着手 | 0.9 | — | コード | RFD | 317_metrics, 314_tensor, 318_rl_core | UI | 性能改善 | [RFD0056](../../../memo/0056_timehistogram_fine_grid_10rfd.md) | 残件有り | TimeHistogram fine-bin保持・描画時集約 |
 | [issue-20261122-ba42c9](../../../management/issues/issue-20261122-ba42c9.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | RND の観測の加工（byte を float に直す、自前の統計で正規化する）が、Q の側の Forwarder の並びと別に書かれている |
 
-着手できる 13 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
+着手できる 11 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

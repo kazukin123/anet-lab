@@ -447,7 +447,7 @@ TEST_CASE("Munchausen learners mix the full target distribution in every log pol
         const auto spec = SoftEnvSpec();
         const auto update = [&]<typename ConcreteLearner>() {
             ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, spec,
-                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 67011);
+                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, 67011);
             online->clear();
             target->clear();
             return learner.UpdateFromSamples(SoftSamples(device));
@@ -485,7 +485,7 @@ TEST_CASE("Munchausen learners mix the full target distribution in every log pol
         torch::Tensor hard_actions;
         if (kind == "qr" && risk_mode == 1 && scenario == 2) {
             SoftHardSelector selector(config, model, BatchEnvSpec{ 2, 2 }, spec,
-                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 67011);
+                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, 67011);
             hard_actions = selector.SelectHardTargetAction(SoftSamples(device).next_state.next_obs,
                 selector.MakeTargetEvaluation(false))->GetAction(device);
         }
@@ -661,7 +661,7 @@ TEST_CASE("Munchausen target capture exposes only next state rows", "[dqn][munch
     const auto spec = SoftEnvSpec();
     const auto update = [&]<typename ConcreteLearner>() {
         ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, spec,
-            device, 67030, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 67031);
+            device, 67030, kTestAgentSeed, policy, LearnerForwardResources{}, 67031);
         learner.ConfigureScalarMetricSubscriptions({
             ScalarMetricSubscription{ .source_key = "plasticity_feature_norm", .event = EventType::LEARN,
                 .interval = 1, .scope = RunnerScope::TRAIN },
@@ -738,7 +738,7 @@ TEST_CASE("Replay fit TD and quantile losses match independent fixed-distributio
     std::shared_ptr<const anet::rl::BatchUpdateResult> measured;
     const auto run = [&]<typename ConcreteLearner>() {
         ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
-            torch::kCPU, 73041, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 73042);
+            torch::kCPU, 73041, kTestAgentSeed, policy, LearnerForwardResources{}, 73042);
         std::vector<ScalarMetricSubscription> subscriptions;
         for (const auto* key : kReplayFitMetricKeys) subscriptions.push_back(ScalarMetricSubscription{
             .source_key = key, .event = EventType::LEARN, .target = EventField::UPDATE_RESULT,
@@ -843,7 +843,7 @@ TEST_CASE("Replay fit preserves stochastic training and uses fixed eval distribu
         const auto keep = [&](const torch::Tensor& value) { observed.push_back(value.detach().clone()); };
         const auto run = [&]<typename ConcreteLearner>() {
             ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
-                torch::kCPU, 73012, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 73013);
+                torch::kCPU, 73012, kTestAgentSeed, policy, LearnerForwardResources{}, 73013);
             std::vector<ScalarMetricSubscription> subscriptions;
             if (enabled) for (const auto* key : kReplayFitMetricKeys) subscriptions.push_back(ScalarMetricSubscription{
                 .source_key = key, .event = EventType::LEARN, .target = EventField::UPDATE_RESULT,
@@ -970,7 +970,7 @@ TEST_CASE("DQN target evaluation preserves the RFD0073 pre-change baseline", "[d
         : std::shared_ptr<ActionPolicy>(std::make_shared<EpsilonGreedyActionPolicy>(policy_config));
     const auto run = [&]<typename ConcreteLearner>() {
         ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
-            device, 73001, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 73002);
+            device, 73001, kTestAgentSeed, policy, LearnerForwardResources{}, 73002);
         // PER更新の対象slotを公開収集経路から用意し、実在する第1世代keyを使用する。
         const auto initial = SoftSamples(device);
         const auto flags = torch::zeros({ 2 }, torch::kBool);
@@ -1051,7 +1051,7 @@ TEST_CASE("RFD0125 Bellman target preserves returns, discounts, and terminal bon
     const auto spec = SoftEnvSpec();
     BellmanTargetReader learner(config, model,
         BatchEnvSpec{ .num_envs = kBatchSize, .num_threads = 2 }, spec,
-        torch::kCPU, 12501, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 12502);
+        torch::kCPU, 12501, kTestAgentSeed, policy, LearnerForwardResources{}, 12502);
     auto samples = SoftSamples(torch::kCPU);
     samples.target_returns = torch::tensor({ 1.25f, -2.0f });
     samples.n_steps = torch::tensor({ 1, 3 }, torch::kInt64);
