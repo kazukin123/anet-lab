@@ -126,6 +126,7 @@ ActorQHintValues anet::rl::dqn::ResolveActorQHintValues(
 {
     ActorQHintValues values{.munchausen = action_value.munchausen.Resolve(munchausen_alpha, munchausen_entropy_tau),
         .use_tbo = action_value.use_tbo, .tbo_epsilon = action_value.tbo_epsilon};
+    if (auto it = aux.find(ObsKeys::kActionMask); it != aux.end()) values.legal = it->second;
     if (action_value.decomposed) {
         values.extrinsic_q = aux.at(kExtrinsicQValues);
         values.intrinsic_q = aux.at(kIntrinsicQValues);
@@ -164,27 +165,31 @@ torch::Tensor anet::rl::dqn::MakeActorQHint(const torch::Tensor& q_values,
             ? real(config.extrinsic_scores.defined() ? config.extrinsic_scores : config.extrinsic_q) : combined_real;
         torch::Tensor external_value, internal_value;
         if (config.munchausen.enabled) {
-            const auto external_log = MakeScaledLogPolicy(external_scores, config.munchausen.entropy_tau);
-            const auto internal_log = MakeScaledLogPolicy(combined_real, config.munchausen.entropy_tau);
-            external_value = ((external_log / config.munchausen.entropy_tau).exp() * (external_real - external_log)).sum(1);
-            internal_value = ((internal_log / config.munchausen.entropy_tau).exp() * internal_real).sum(1);
+            const auto external_log = MakeScaledLogPolicy(external_scores, config.munchausen.entropy_tau, config.legal);
+            const auto internal_log = MakeScaledLogPolicy(combined_real, config.munchausen.entropy_tau, config.legal);
+            const auto probability = ComputePolicyProbabilities(external_log, config.munchausen.entropy_tau, config.legal);
+            const auto entropy_log = config.legal.defined() ? external_log.masked_fill(probability.eq(0), 0) : external_log;
+            external_value = (probability * (external_real - entropy_log)).sum(1);
+            internal_value = (ComputePolicyProbabilities(internal_log, config.munchausen.entropy_tau, config.legal) * internal_real).sum(1);
             terms = config.munchausen.alpha * external_log.clamp(config.munchausen.clip_value_min, 0.0f);
         } else {
-            external_value = gather(external_real, external_scores.argmax(1));
-            internal_value = gather(internal_real, combined_real.argmax(1));
+            external_value = ZeroEmptyRows(gather(external_real, SelectLegalArgmax(external_scores, config.legal)), config.legal);
+            internal_value = ZeroEmptyRows(gather(internal_real, SelectLegalArgmax(combined_real, config.legal)), config.legal);
         }
         return PackActorQHint(gather(config.extrinsic_q, action), transformed(external_value),
             gather(terms, action), gather(config.intrinsic_q, action), transformed(internal_value));
     }
     auto q_sa = GatherSelectedActionValues(q_values, action.to(torch::kInt64));
-    auto state_value = std::get<0>(q_values.max(1));
+    auto state_value = ComputeLegalMax(q_values, config.legal);
     auto terms = torch::zeros_like(q_values);
     if (config.munchausen.enabled) {
         // log_policy_modeはLearner専用。Actorは常に既存のaction scoreから近似する。
         const auto& munchausen = config.munchausen;
         const auto real_score = config.use_tbo ? TransformHInv(q_values, config.tbo_epsilon) : q_values;
-        const auto scaled_log = MakeScaledLogPolicy(real_score, munchausen.entropy_tau);
-        const auto soft_value = ((scaled_log / munchausen.entropy_tau).exp() * (real_score - scaled_log)).sum(1);
+        const auto scaled_log = MakeScaledLogPolicy(real_score, munchausen.entropy_tau, config.legal);
+        const auto probability = ComputePolicyProbabilities(scaled_log, munchausen.entropy_tau, config.legal);
+        const auto entropy_log = config.legal.defined() ? scaled_log.masked_fill(probability.eq(0), 0) : scaled_log;
+        const auto soft_value = (probability * (real_score - entropy_log)).sum(1);
         state_value = config.use_tbo ? TransformH(soft_value, config.tbo_epsilon) : soft_value;
         terms = munchausen.alpha * scaled_log.clamp(munchausen.clip_value_min, 0.0f);
     }
@@ -288,6 +293,12 @@ static torch::Tensor ComputeSelectedCrossingDepthP90(const torch::Tensor& quanti
         positive_count.gt(0), lane_p90, torch::zeros_like(lane_p90)).mean();
 }
 
+static torch::Tensor ReadActionMaskFromAux(const anet::rl::AuxData& aux)
+{
+    const auto it = aux.find(anet::rl::ObsKeys::kActionMask);
+    return it == aux.end() ? torch::Tensor() : it->second;
+}
+
 static void AttachQuantileTailPolicyDiagnostics(
     const std::shared_ptr<DQNActionInfo>& action_info,
     const torch::Tensor& tau_ordered_quantiles)
@@ -302,7 +313,8 @@ static void AttachQuantileTailPolicyDiagnostics(
     } else {
         const auto full_q = float_quantiles.mean(-1);
         const auto lower_risk_score = full_q - stats.lower_truncated_std;
-        disagreement = full_q.argmax(1).ne(lower_risk_score.argmax(1))
+        const auto legal = ReadActionMaskFromAux(action_info->GetAuxData());
+        disagreement = SelectLegalArgmax(full_q, legal).ne(SelectLegalArgmax(lower_risk_score, legal))
             .to(torch::kFloat32).mean();
     }
 
@@ -425,7 +437,8 @@ static std::optional<int64_t> ParseActionFullQMarginKey(const std::string& key)
     return ParseActionScalarIndex(key, kPrefix);
 }
 
-static torch::Tensor MakeValueSelectionDiagnostics(const anet::TensorDict& output, float beta, bool use_tbo, float epsilon)
+static torch::Tensor MakeValueSelectionDiagnostics(const anet::TensorDict& output, float beta, bool use_tbo, float epsilon,
+    const torch::Tensor& legal)
 {
     ANET_PROFILE_FUNC();
     const auto mean = [&](const std::string& scalar, const std::string& distribution) {
@@ -436,17 +449,22 @@ static torch::Tensor MakeValueSelectionDiagnostics(const anet::TensorDict& outpu
     };
     const auto external = mean(DecomposedHeadFactory::kExtrinsicQOutputKey, DecomposedHeadFactory::kExtrinsicQDistOutputKey);
     const auto internal = beta * mean(DecomposedHeadFactory::kIntrinsicQOutputKey, DecomposedHeadFactory::kIntrinsicQDistOutputKey);
-    const auto best_external = external.max(1);
-    const auto best_combined_action = (external + internal).argmax(1);
-    const auto disagreement = (best_combined_action != std::get<1>(best_external)).to(torch::kFloat32);
-    const auto regret = std::get<0>(best_external) - external.gather(1, best_combined_action.unsqueeze(1)).squeeze(1);
+    const auto best_external = legal.defined() ? SelectLegalArgmax(external, legal) : std::get<1>(external.max(1));
+    const auto best_combined_action = SelectLegalArgmax(external + internal, legal);
+    const auto disagreement = (best_combined_action != best_external).to(torch::kFloat32);
+    const auto regret = GatherSelectedActionValues(external, best_external) - GatherSelectedActionValues(external, best_combined_action);
     auto external_gap = torch::full_like(regret, std::numeric_limits<float>::quiet_NaN());
     auto internal_gap = external_gap;
     if (external.size(1) > 1) {
-        const auto external_top = std::get<0>(external.topk(2, 1));
-        const auto internal_top = std::get<0>(internal.topk(2, 1));
+        const auto external_top = std::get<0>(SelectLegalTopTwo(external, legal));
+        const auto internal_top = std::get<0>(SelectLegalTopTwo(internal, legal));
         external_gap = external_top.select(1, 0) - external_top.select(1, 1);
         internal_gap = internal_top.select(1, 0) - internal_top.select(1, 1);
+        if (legal.defined()) {
+            const auto excluded = legal.sum(1).lt(2);
+            external_gap.masked_fill_(excluded, std::numeric_limits<float>::quiet_NaN());
+            internal_gap.masked_fill_(excluded, std::numeric_limits<float>::quiet_NaN());
+        }
     }
     return StackDiagnosticColumns<ValueSelectionMetric::Count,
         ValueSelectionMetric::ExtrinsicArgmaxDisagreement, ValueSelectionMetric::ExtrinsicRegret,
@@ -488,7 +506,8 @@ std::optional<float> DQNActionInfo::ReadValueSelectionScalar(const std::string& 
                 << "; expected [0," << values.size(0) << ").");
         if (!value_selection_diagnostics_cpu_.defined()) value_selection_diagnostics_cpu_ = values.to(torch::kCPU);
         const auto column = value_selection_diagnostics_cpu_.select(1, static_cast<int64_t>(metric));
-        return lane_metric ? column[index].item<float>() : column.mean().item<float>();
+        if (lane_metric) return column[index].item<float>();
+        return (aux_.contains(anet::rl::ObsKeys::kActionMask) ? column.nanmean() : column.mean()).item<float>();
     });
 }
 
@@ -639,6 +658,8 @@ std::optional<float> DQNActionInfo::ReadEpisodeStartMargin(const std::string& ke
         }
         const int64_t batch_size = values.size(0);
         const int64_t num_actions = values.size(1);
+        if (batch_size > 0 && num_actions == 1 && episode_start_key->action_index == 0 && ReadActionMaskFromAux(aux_).defined())
+            return std::numeric_limits<float>::quiet_NaN();
         if (batch_size <= 0 || num_actions < 2) {
             ANET_SYSTEM_ERROR("DQNActionInfo: " << values_key
                 << " must have non-empty batch and at least two actions. actual=" << values.sizes());
@@ -674,6 +695,11 @@ std::optional<float> DQNActionInfo::ReadEpisodeStartMargin(const std::string& ke
         const auto episode_start_on_device = episode_start.device() == values.device()
             ? episode_start
             : episode_start.to(values.device());
+        if (const auto legal = ReadActionMaskFromAux(aux_); legal.defined()) {
+            const auto valid = episode_start_on_device & legal.select(1, action_index) & legal.sum(1).ge(2);
+            const auto other = ComputeBestOtherAction(MaskActionScores(values, legal), action_index);
+            return ComputeMaskedMean(values.select(1, action_index) - other, valid).item<float>();
+        }
         const auto reset_values = values.index({ episode_start_on_device });
         const auto selected = reset_values.select(1, action_index);
         const auto max_other = ComputeBestOtherAction(reset_values, action_index);
@@ -701,6 +727,8 @@ std::optional<float> DQNActionInfo::ReadUqeActionScalar(const std::string& key) 
     }
     const int64_t batch_size = uqe_values.size(0);
     const int64_t num_actions = uqe_values.size(1);
+    if (batch_size > 0 && num_actions == 1 && action_index == 0 && ReadActionMaskFromAux(aux_).defined())
+        return std::numeric_limits<float>::quiet_NaN();
     if (batch_size <= 0 || num_actions < 2) {
         ANET_SYSTEM_ERROR("DQNActionInfo: uqe_values must have non-empty batch and at least two actions. actual=" << uqe_values.sizes());
     }
@@ -709,12 +737,13 @@ std::optional<float> DQNActionInfo::ReadUqeActionScalar(const std::string& key) 
     }
 
     const auto selected = uqe_values.select(1, action_index);
-    const auto max_other = ComputeBestOtherAction(uqe_values, action_index);
+    const auto legal = ReadActionMaskFromAux(aux_);
+    const auto valid = legal.defined() ? legal.select(1, action_index) & legal.sum(1).ge(2) : torch::Tensor();
+    const auto max_other = ComputeBestOtherAction(MaskActionScores(uqe_values, legal), action_index);
     if (parsed_key->kind == ActionUqeScalarKind::kWinRate) {
-        const auto win_rate = selected.ge(max_other).to(torch::kFloat32).mean();
-        return win_rate.item<float>();
+        return ComputeMaskedMean(selected.ge(max_other).to(torch::kFloat32), valid).item<float>();
     }
-    const auto margin = (selected - max_other).mean();
+    const auto margin = ComputeMaskedMean(selected - max_other, valid);
     return margin.item<float>();
 }
 
@@ -955,7 +984,17 @@ torch::Tensor anet::rl::dqn::ActionPolicy::GetSpatialTauTensor(int64_t num_envs,
     return PrepareSpatialTensorForAction(spatial_tau_tensor_, spatial_num_envs_, num_envs, device, kUqeTauMetricKey);
 }
 
-torch::Tensor anet::rl::dqn::ActionPolicy::MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, float epsilon, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd) const
+// 各行の合法手を左から数え、一様に引いた順番の行動を選ぶ。
+static torch::Tensor DrawRandomActions(int64_t lanes, int64_t actions, const torch::Device& device,
+    const torch::Generator& generator, const torch::Tensor& legal)
+{
+    if (!legal.defined())
+        return torch::randint(0, actions, {lanes}, generator, torch::TensorOptions().dtype(torch::kInt64).device(device));
+    const auto rank = torch::rand({lanes, 1}, generator, torch::TensorOptions().device(device)) * legal.sum(1, true);
+    return legal.cumsum(1).gt(rank).to(torch::kLong).argmax(1);
+}
+
+torch::Tensor anet::rl::dqn::ActionPolicy::MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, float epsilon, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd, const torch::Tensor& legal) const
 {
     ANET_PROFILE_FUNC();
 
@@ -971,8 +1010,7 @@ torch::Tensor anet::rl::dqn::ActionPolicy::MakeEpsilonGreedyAction(const torch::
     auto mask = torch::rand({ num_envs }, gen, torch::TensorOptions().device(device)).lt(epsilon);    // mask: (N) bool, GPU上で生成
 
     // ランダム選択対象のアクションについて、乱数でアクション決定
-    auto random_actions = torch::randint(/*low=*/0, /*high=*/n_actions, { num_envs }, gen, // random actions(N) int64
-        torch::TensorOptions().dtype(torch::kInt64).device(device));
+    auto random_actions = DrawRandomActions(num_envs, n_actions, device, gen, legal);
 
     // actions: where(mask, random_actions, greedy)
     auto actions = torch::where(mask, random_actions, greedy_action);
@@ -981,7 +1019,7 @@ torch::Tensor anet::rl::dqn::ActionPolicy::MakeEpsilonGreedyAction(const torch::
 }
 
 torch::Tensor anet::rl::dqn::ActionPolicy::MakeEpsilonGreedyAction(
-    const torch::Tensor& greedy_action, const torch::Tensor& epsilon_tensor, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd) const
+    const torch::Tensor& greedy_action, const torch::Tensor& epsilon_tensor, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd, const torch::Tensor& legal) const
 {
     ANET_PROFILE_FUNC();
 
@@ -994,12 +1032,11 @@ torch::Tensor anet::rl::dqn::ActionPolicy::MakeEpsilonGreedyAction(
     auto epsilon = epsilon_tensor.device() == device ? epsilon_tensor : epsilon_tensor.to(device);
 
     auto mask = torch::rand({ num_envs }, gen, torch::TensorOptions().device(device)).lt(epsilon);
-    auto random_actions = torch::randint(/*low=*/0, /*high=*/n_actions, { num_envs }, gen,
-        torch::TensorOptions().dtype(torch::kInt64).device(device));
+    auto random_actions = DrawRandomActions(num_envs, n_actions, device, gen, legal);
     return torch::where(mask, random_actions, greedy_action);
 }
 
-std::shared_ptr<DQNActionInfo> anet::rl::dqn::ActionPolicy::MakeActionInfo(const torch::Tensor& action_values, const torch::Tensor& q_values, const torch::Tensor& q_quantiles) const
+std::shared_ptr<DQNActionInfo> anet::rl::dqn::ActionPolicy::MakeActionInfo(const torch::Tensor& action_values, const torch::Tensor& q_values, const torch::Tensor& q_quantiles, const torch::Tensor& legal) const
 {
     ANET_PROFILE_FUNC();
 
@@ -1007,8 +1044,8 @@ std::shared_ptr<DQNActionInfo> anet::rl::dqn::ActionPolicy::MakeActionInfo(const
     auto& aux = action_info->GetAuxData();
 
     // aux[max_q]
-    auto max_pair = q_values.max(1);
-    auto max_q = std::get<0>(max_pair).detach();
+    if (legal.defined()) aux[ObsKeys::kActionMask] = legal;
+    auto max_q = ComputeLegalMax(q_values, legal).detach();
     aux["max_q"] = max_q;
     aux[DQNActionInfo::kActionQValuesAuxKey] = q_values;
     aux["q_quantiles"] = q_quantiles;
@@ -1105,7 +1142,8 @@ std::shared_ptr<DQNActionInfo> EpsilonGreedyActionPolicy::SelectAction(const ane
     }
 
     // Q値GreedyなActionを生成
-    auto greedy_action = q_values.argmax(1, /*keepdim=*/false);        // greedy = argmax(q_values, dim=1)
+    const auto legal = forward.ReadMask(obs, q_values.size(1));
+    auto greedy_action = SelectLegalArgmax(q_values, legal);
 
     // Greedy指定ならargmxを返す
     if (evaluation) {
@@ -1113,8 +1151,8 @@ std::shared_ptr<DQNActionInfo> EpsilonGreedyActionPolicy::SelectAction(const ane
         result->forward_output = std::move(out);
         return result;
     }
-    const auto actions = ApplyEpsilonExploration(greedy_action, q_values, greedy_only, rnd);
-    auto action_info = MakeActionInfo(actions, q_values, q_quantiles);
+    const auto actions = ApplyEpsilonExploration(greedy_action, q_values, greedy_only, rnd, legal);
+    auto action_info = MakeActionInfo(actions, q_values, q_quantiles, legal);
     action_info->forward_output = std::move(out);
     return action_info;
 }
@@ -1270,20 +1308,22 @@ static void AttachIqnPolicyDiagnostics(const std::shared_ptr<DQNActionInfo>& act
     const torch::Tensor& full_q_values, int64_t risk_num_taus, bool estimate_margin_ratio)
 {
     const auto float_options = q_values.options().dtype(torch::kFloat32);
+    const auto legal = ReadActionMaskFromAux(action_info->GetAuxData());
     const auto A = q_values.size(1);
     const float nan = std::numeric_limits<float>::quiet_NaN();
     torch::Tensor margin_ratio = torch::full({}, nan, float_options);
     if (risk_num_taus >= 2 && estimate_margin_ratio) {
         const auto risk_quantiles_float = q_quantiles.detach().to(torch::kFloat32);
         const auto uqe_values_float = uqe_values.detach().to(torch::kFloat32);
-        const auto top2 = uqe_values_float.topk(/*k=*/2, /*dim=*/1);
+        const auto top2 = SelectLegalTopTwo(uqe_values_float, legal);
         const auto top2_values = std::get<0>(top2);
         const auto top2_indices = std::get<1>(top2);
         const auto mc_scale = risk_quantiles_float.std(/*dim=*/2, /*unbiased=*/true)
             / std::sqrt(static_cast<float>(risk_num_taus));
         const auto top2_scale = mc_scale.gather(1, top2_indices);
         const auto denominator = (top2_scale.square().sum(1)).sqrt() + 1.0e-6f;
-        margin_ratio = ((top2_values.select(1, 0) - top2_values.select(1, 1)) / denominator).mean();
+        margin_ratio = ComputeMaskedMean((top2_values.select(1, 0) - top2_values.select(1, 1)) / denominator,
+            legal.defined() ? legal.sum(1).ge(2) : torch::Tensor());
     }
 
     torch::Tensor disagreement = torch::full({}, nan, float_options);
@@ -1291,10 +1331,10 @@ static void AttachIqnPolicyDiagnostics(const std::shared_ptr<DQNActionInfo>& act
     if (full_q_values.defined()) {
         const auto uqe_values_float = uqe_values.detach().to(torch::kFloat32);
         const auto full_q_values_float = full_q_values.detach().to(torch::kFloat32);
-        disagreement = uqe_values_float.argmax(1).ne(full_q_values_float.argmax(1))
+        disagreement = SelectLegalArgmax(uqe_values_float, legal).ne(SelectLegalArgmax(full_q_values_float, legal))
             .to(torch::kFloat32).mean();
 
-        const auto full_top2 = full_q_values_float.topk(/*k=*/2, /*dim=*/1);
+        const auto full_top2 = SelectLegalTopTwo(full_q_values_float, legal);
         const auto top2_values = std::get<0>(full_top2);
         const auto top1_indices = std::get<1>(full_top2).select(1, 0).unsqueeze(1);
         const auto action_indices = torch::arange(A,
@@ -1303,7 +1343,13 @@ static void AttachIqnPolicyDiagnostics(const std::shared_ptr<DQNActionInfo>& act
             action_indices.eq(top1_indices),
             top2_values.select(1, 1).unsqueeze(1),
             top2_values.select(1, 0).unsqueeze(1));
-        full_q_margins = (full_q_values_float - max_other).mean(0);
+        const auto margins = full_q_values_float - max_other;
+        if (legal.defined()) {
+            const auto valid = legal & legal.sum(1, true).ge(2);
+            full_q_margins = margins.masked_fill(~valid, 0).sum(0) / valid.sum(0);
+        } else {
+            full_q_margins = margins.mean(0);
+        }
     }
     action_info->GetAuxData()[kIqnPolicyDiagnostics] = torch::cat({
         margin_ratio.reshape({ 1 }), disagreement.reshape({ 1 }), full_q_margins
@@ -1369,7 +1415,8 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
     }
 
     const auto uqe_values = EvaluateRiskScores(q_values, q_quantiles, tau, tau_tensor);
-    auto uqe_action_values = uqe_values.argmax(1);
+    const auto legal = forward.ReadMask(obs, q_values.size(1));
+    auto uqe_action_values = SelectLegalArgmax(uqe_values, legal);
     if (evaluation) {
         auto result = std::make_shared<DQNActionInfo>(uqe_action_values);
         result->forward_output = std::move(out);
@@ -1378,11 +1425,11 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
         return result;
     }
 
-    const auto actions = ApplyEpsilonExploration(uqe_action_values, q_values, greedy_only, rnd);
+    const auto actions = ApplyEpsilonExploration(uqe_action_values, q_values, greedy_only, rnd, legal);
 
     // q_quantilesは行動選択に使ったrisk分布、full_q_quantilesは独立した観測用分布として公開する。
     // どちらも同一forward由来なので、QValuePanelやmetricのための追加forwardは発生しない。
-    auto action_info = MakeActionInfo(actions, q_values, q_quantiles);
+    auto action_info = MakeActionInfo(actions, q_values, q_quantiles, legal);
     action_info->forward_output = std::move(out);
     action_info->risk_num_taus = risk_num_taus;
     action_info->selection_taus = tau_tensor;
@@ -1485,20 +1532,20 @@ torch::Tensor ActionPolicy::MakeActionScores(const torch::Tensor& q, const torch
 }
 
 torch::Tensor ActionPolicy::ApplyEpsilonExploration(const torch::Tensor& greedy, const torch::Tensor& q,
-    bool greedy_only, const std::shared_ptr<anet::RandomGenerator>& random) const
+    bool greedy_only, const std::shared_ptr<anet::RandomGenerator>& random, const torch::Tensor& legal) const
 {
     if (greedy_only) return greedy;
     const auto lanes = q.size(0);
     const auto actions = q.size(1);
     if (IsSpatialExplorationEnabled())
-        return MakeEpsilonGreedyAction(greedy, GetSpatialEpsilonTensor(lanes, q.device(), uses_uqe_), lanes, actions, random);
-    return MakeEpsilonGreedyAction(greedy, current_epsilon_, lanes, actions, random);
+        return MakeEpsilonGreedyAction(greedy, GetSpatialEpsilonTensor(lanes, q.device(), uses_uqe_), lanes, actions, random, legal);
+    return MakeEpsilonGreedyAction(greedy, current_epsilon_, lanes, actions, random, legal);
 }
 
 torch::Tensor ActionPolicy::SelectFromValues(const torch::Tensor& q, const torch::Tensor&,
-    std::shared_ptr<anet::RandomGenerator> random, bool greedy_only, const torch::Tensor&) const
+    std::shared_ptr<anet::RandomGenerator> random, bool greedy_only, const torch::Tensor&, const torch::Tensor& legal) const
 {
-    return ApplyEpsilonExploration(q.argmax(1), q, greedy_only, random);
+    return ApplyEpsilonExploration(SelectLegalArgmax(q, legal), q, greedy_only, random, legal);
 }
 
 torch::Tensor UQEActionPolicy::MakeActionScores(const torch::Tensor& q, const torch::Tensor& distribution,
@@ -1516,14 +1563,14 @@ torch::Tensor UQEActionPolicy::MakeActionScores(const torch::Tensor& q, const to
 }
 
 torch::Tensor UQEActionPolicy::SelectFromValues(const torch::Tensor& q, const torch::Tensor& distribution,
-    std::shared_ptr<anet::RandomGenerator> random, bool greedy_only, const torch::Tensor& selection_taus) const
+    std::shared_ptr<anet::RandomGenerator> random, bool greedy_only, const torch::Tensor& selection_taus, const torch::Tensor& legal) const
 {
     auto taus = selection_taus;
     if (!taus.defined() && config_.IsThompsonSampling() && !IsSpatialExplorationEnabled()
         && config_.quantile_mode != ActionPolicyConfig::kQuantileModeIqn)
         taus = torch::rand({q.size(0), 1}, random->GetTorchGenerator(q.device()), q.options());
-    const auto greedy = MakeActionScores(q, distribution, taus).argmax(1);
-    return ApplyEpsilonExploration(greedy, q, greedy_only, random);
+    const auto greedy = SelectLegalArgmax(MakeActionScores(q, distribution, taus), legal);
+    return ApplyEpsilonExploration(greedy, q, greedy_only, random, legal);
 }
 
 
@@ -1649,6 +1696,12 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard ng;
+    if (state.obs.Contains(ObsKeys::kActionMask) && (!perception_ || perception_->GetOutputSpecs().contains(ObsKeys::kActionMask))) {
+        // Runner を経ない直接の強制も、履歴や skip の残りを変える前に検査する。
+        ANET_CHECK_MSG(frame_specs_.contains(ObsKeys::kActionMask), "Missing Env spec for " << ObsKeys::kActionMask);
+        const auto& spec = frame_specs_.at(ObsKeys::kActionMask);
+        ValidateLegalRows(state, perception_.get(), spec.shape.at(0), false, options.forced_actions);
+    }
 
     // 方策状態はActorの実行境界だけで更新する。
     policy_->UpdateSchedule(step);
@@ -1706,7 +1759,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     const float action_beta = action_value_config_.decomposed ? intrinsic_beta_.Evaluate(step.exp_step) : 0.0f;
     const DqnForwardExecutor action_forward(*actor_forward_, action_value_config_.decomposed
         ? std::optional<float>(action_beta) : std::nullopt,
-        action_value_config_.use_tbo, action_value_config_.tbo_epsilon);
+        action_value_config_.use_tbo, action_value_config_.tbo_epsilon, perception_.get());
     if (network_ != src_network_) {
         // Clone済み: 自分専用のネットワークなので排他不要
         act_info = policy_->SelectAction(perception, false, action_forward, rnd_, forward_info, capture ? &*capture : nullptr, nullptr, additional_taus);
@@ -1750,11 +1803,17 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
         act_info->GetAuxData()[kExtrinsicActionScores] = policy_->MakeActionScores(external_q, external_dist, act_info->selection_taus);
         act_info->GetAuxData()[kCombinedActionScores] = policy_->MakeActionScores(act_info->GetAuxData().at(DQNActionInfo::kActionQValuesAuxKey),
             act_info->GetAuxData().at(kActionQQuantilesAuxKey), act_info->selection_taus);
+        const auto legal = ReadActionMaskFromAux(act_info->GetAuxData());
         auto diagnostics = MakeValueSelectionDiagnostics(act_info->forward_output,
-            action_beta, action_value_config_.use_tbo, action_value_config_.tbo_epsilon);
+            action_beta, action_value_config_.use_tbo, action_value_config_.tbo_epsilon, legal);
         act_info->GetAuxData()[kValueSelectionDiagnostics] = diagnostics;
         // Actorと同じdeviceでlane×stepを足し、session末の読出しまでCPUへ戻さない。
-        const auto sums = diagnostics.sum(0);
+        const auto sums = legal.defined() ? diagnostics.nansum(0) : diagnostics.sum(0);
+        if (legal.defined()) {
+            const auto counts = diagnostics.isnan().logical_not().sum(0);
+            if (!value_selection_session_counts_.defined()) value_selection_session_counts_ = counts;
+            else value_selection_session_counts_.add_(counts);
+        }
         if (!value_selection_session_sums_.defined()) value_selection_session_sums_ = sums;
         else value_selection_session_sums_.add_(sums);
         value_selection_session_lane_steps_ += diagnostics.size(0);
@@ -1823,6 +1882,13 @@ std::shared_ptr<DQNActionInfo> Actor::ApplySkip(std::shared_ptr<DQNActionInfo> p
     // episode 開始時と残り 0 の lane だけ、新しい行動と j を判断する。
     auto decision = single ? torch::ones_like(proposed_actions, torch::kBool)
         : episode_start.to(proposed_actions.device()).logical_or(skip_remaining_.eq(0));
+    if (!single) {
+        const auto& aux = proposal->GetAuxData();
+        if (auto it = aux.find(ObsKeys::kActionMask); it != aux.end()) {
+            // 前に選んだ行動が使えなければ、この step で長さも選び直す。
+            decision = decision | ~GatherSelectedActionValues(it->second, skip_actions_);
+        }
+    }
     // 継続中の lane は今回の提案を捨て、前に選んだ行動で上書きする。
     auto actions = single ? proposed_actions : torch::where(decision, proposed_actions, skip_actions_);
 
@@ -1899,6 +1965,7 @@ void Actor::ResetSessionDiagnostics() const
     skip_session_counts_cpu_ = torch::Tensor();
     skip_session_lane_steps_ = 0;
     value_selection_session_sums_ = torch::Tensor();
+    value_selection_session_counts_ = torch::Tensor();
     value_selection_session_cpu_ = torch::Tensor();
     value_selection_session_lane_steps_ = 0;
 }
@@ -1908,6 +1975,11 @@ std::optional<float> Actor::GetScalar(const std::string& key, int64_t index) con
     if (const auto value = ReadDiagnosticScalar(ParseDiagnosticMetric(key, kValueSelectionSessionKeys),
         [&](size_t metric) -> std::optional<float> {
             if (value_selection_session_lane_steps_ == 0) return std::nullopt;
+            if (value_selection_session_counts_.defined()) {
+                if (!value_selection_session_cpu_.defined())
+                    value_selection_session_cpu_ = (value_selection_session_sums_ / value_selection_session_counts_).cpu();
+                return value_selection_session_cpu_[static_cast<int64_t>(metric)].item<float>();
+            }
             if (!value_selection_session_cpu_.defined()) value_selection_session_cpu_ = value_selection_session_sums_.to(torch::kCPU);
             return value_selection_session_cpu_[static_cast<int64_t>(metric)].item<float>() / value_selection_session_lane_steps_;
         })) return value;

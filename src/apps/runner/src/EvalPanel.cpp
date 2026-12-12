@@ -290,6 +290,14 @@ void EvalPanel::DoStep(int64_t action)
             static_cast<long long>(action), action_spec_.GetNumActions() - 1), 0);
         return;
     }
+    if (action_spec_.is_discrete) {
+        runner_->EnsureEnvReset();
+        if (runner_->IsActionLegal(0, action) == false) {
+            wxGetApp().GetMainFrame()->SetStatusText(wxString::Format(
+                "Action %lld is not legal now.", static_cast<long long>(action)), 0);
+            return;
+        }
+    }
     if (before_live_action_) before_live_action_();
 	SyncBeforeManualStep();
     auto options = GetMakeActionOptions();

@@ -1,7 +1,6 @@
 #include "anet/test/catch.hpp"
 #include "anet/test/nn.hpp"
 #include "dqn_fixture_test.hpp"
-
 constexpr char kTopLossKey[] = "top_episode_lb_loss";
 constexpr char kTopActiveKey[] = "top_episode_lb_active";
 constexpr char kTdMeanKey[] = "td_mean";
@@ -301,7 +300,7 @@ TEST_CASE("Top episode concerns validate inactive values and active combinations
     }
 }
 
-TEST_CASE("Replay SAIL shifts ordinary scalar targets in real space", "[dqn][sail]")
+TEST_CASE("Replay SAIL shifts ordinary scalar targets in real space", "[dqn][sail][rfd0222]")
 {
     struct TargetProbe : dqn::Learner {
         using Learner::Learner;
@@ -351,6 +350,13 @@ TEST_CASE("Replay SAIL shifts ordinary scalar targets in real space", "[dqn][sai
     const auto corrected = (tbo ? dqn::TransformHInv(base, config.tbo_epsilon) : base) + torch::tensor({0.f, expected});
     CHECK(torch::allclose(targets(true, false), tbo ? dqn::TransformH(corrected, config.tbo_epsilon) : corrected, 1e-4, 1e-4));
     CHECK(targets(true, true).equal(targets(false, true)));
+    if (!tbo && !munch && known && g == 4.5f) {
+        // 行動 1 の Q=4 が無効なときの基準は、行動 0 の Q=2。
+        samples.actions.zero_();
+        samples.obs.Set(rl::ObsKeys::kActionMask, torch::tensor({{true, false}, {true, false}}));
+        samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({0.f, 2.5f}));
+        CHECK(torch::allclose(targets(true, false) - targets(false, false), torch::tensor({0.f, 0.45f})));
+    }
 }
 
 TEST_CASE("Replay SAIL schedules alpha without memory and emits one Munchausen warning", "[dqn][sail]")
@@ -798,7 +804,63 @@ TEST_CASE("Replay SAIL shifts every quantile of both windows by the same real ta
     }
 }
 
-TEST_CASE("Replay SAIL selects the bootstrap reference action and caps the recorded action", "[dqn][sail]")
+TEST_CASE("Hard targets select independently for the next state and the decision window", "[dqn][rfd0222]")
+{
+    struct Probe : dqn::Learner {
+        using Learner::Learner;
+        using Learner::MakeLearningTargets;
+        using Learner::MakeTargetEvaluation;
+        using Learner::SetupReplayBuffer;
+    };
+    anet::test::RegisterStandardNetworkModules();
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"A", "B", "C"};
+    const auto network = MakeAgentForwardNetworkConfig();
+    const anet::nn::WeightInitConfig init;
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 3}, .network_config = network,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(3, 3, dqn::SkipNetworkMode::ActionOut,
+            dqn::ActionPolicyConfig::kQuantileModeNone, 1, init), .seed = 99};
+    dqn::NetworkModel model({}, torch::kCPU, network, env.state_spec.obs_spec, 3,
+        std::make_shared<dqn::LinearHeadFactory>(3, init), false, 98, &skip);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& net : {model.GetOnlineNetwork(), model.GetTargetNetwork()})
+            for (const auto& p : net->parameters()) p.zero_();
+        constexpr char bias[] = "head.linear.bias";
+        model.GetOnlineNetwork()->named_parameters()[bias].copy_(torch::tensor({2.f, 9.f, 100.f}));
+        model.GetTargetNetwork()->named_parameters()[bias].copy_(torch::tensor({10.f, 5.f, 100.f}));
+    }
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.use_double_dqn = GENERATE(false, true);
+    config.use_tbo = config.use_per = config.use_rb_prefetch = false;
+    config.gamma.value = 0.5f;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    Probe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 222, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 222);
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    samples.obs.Set(key, torch::ones({2, 3}, torch::kBool));
+    samples.n_steps = torch::ones({2}, torch::kInt64);
+    samples.target_returns = torch::ones({2});
+    samples.next_state.terminals = torch::zeros({2}, torch::kBool);
+    samples.next_state.next_obs.Set(key, torch::tensor({{true, true, false}, {false, true, false}}));
+    samples.window.next_obs = samples.next_state.next_obs;
+    samples.window.next_obs.Set(key, torch::tensor({{true, false, false}, {false, false, false}}));
+    samples.window.returns = torch::full({2}, 3.f);
+    samples.window.lengths = torch::full({2}, 2, torch::kInt64);
+    samples.window.terminals = samples.next_state.terminals;
+    const auto targets = learner.MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs,
+        torch::zeros({2, 3}), learner.MakeTargetEvaluation(false));
+    CHECK(torch::allclose(targets.primary, torch::tensor({config.use_double_dqn ? 3.5f : 6.f, 3.5f})));
+    CHECK(torch::allclose(targets.window, torch::tensor({5.5f, 3.f})));
+}
+
+
+TEST_CASE("Replay SAIL selects the bootstrap reference action and caps the recorded action", "[dqn][sail][rfd0222]")
 {
     struct Probe : dqn::Learner {
         using Learner::Learner;
@@ -855,6 +917,25 @@ TEST_CASE("Replay SAIL selects the bootstrap reference action and caps the recor
     CHECK(torch::allclose(after.primary, before.primary + torch::tensor({combined ? combined_shift[action] : extrinsic_shift[action],
         combined ? 0.108f : 0.09f}), 1e-5, 1e-5));
     CHECK(before.intrinsic.equal(after.intrinsic));
+
+    if (action != 1 || config.munchausen.enabled) return;
+    // 合成で選ぶと外的 Q は 5、外的だけなら 10。行動 2 の 100 は選べない。
+    {
+        torch::NoGradGuard guard;
+        auto params = model.GetTargetNetwork()->named_parameters();
+        params[kRfd0121HeadExtrinsicLinearBias].copy_(torch::tensor({10.f, 5.f, 100.f}));
+        params[kRfd0121HeadIntrinsicLinearBias].copy_(torch::tensor({0.f, 20.f, 0.f}));
+    }
+    samples.obs.Set(rl::ObsKeys::kActionMask, torch::tensor({{true, true, false}, {true, true, false}}));
+    samples.next_state.next_obs.Set(rl::ObsKeys::kActionMask, samples.obs.At(rl::ObsKeys::kActionMask));
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({5.5f, 10.5f}));
+    const auto masked = targets(false);
+    const auto shifted = targets(true);
+    CHECK((shifted.primary - masked.primary)[combined ? 0 : 1].item<float>() == Catch::Approx(0.45f).margin(1e-5f));
+    const auto [bonus, active] = dqn::ComputeTopEpisodeSailBonus(torch::tensor({{10.f, 5.f, 100.f}, {10.f, 5.f, 100.f}}),
+        samples.actions, samples.info.At(rl::kEpisodeDiscountedReturnKey), 0.9f, 0.f, 1.f, samples.obs.At(rl::ObsKeys::kActionMask));
+    CHECK(torch::allclose(bonus, torch::tensor({0.f, 0.45f})));
+    CHECK(active.equal(torch::tensor({false, true})));
 }
 
 TEST_CASE("SAIL compares only the extrinsic target head in decomposed DQN", "[dqn][top_episode]")
@@ -910,6 +991,116 @@ TEST_CASE("SAIL compares only the extrinsic target head in decomposed DQN", "[dq
     const auto sail = targets(dqn::LearnerConfig::kTopEpisodeSail);
     CHECK(torch::allclose(sail.primary, plain.primary + torch::tensor({0.f, 0.45f})));
     CHECK(plain.intrinsic.equal(sail.intrinsic));
+}
+
+TEST_CASE("Masked action reductions exclude illegal values and retain legal competitors", "[dqn][rfd0222]")
+{
+    const auto legal = torch::tensor({{true, true, false}, {false, true, false}});
+    const auto choices = torch::tensor({1, 1}, torch::kLong);
+    const auto q = torch::tensor({{10.f, 5.f, 100.f}, {50.f, 3.f, 9.f}});
+    const auto [loss, match] = dqn::ComputeTopEpisodeMargin(q, choices, 0.25f, legal);
+    CHECK(torch::equal(loss, torch::tensor({5.25f, 0.f})));
+    const auto [shift, active] = dqn::ComputeTopEpisodeSailBonus(q, choices, torch::tensor({11.f, 5.f}),
+        1.f, -10.f, 10.f, legal);
+    CHECK(torch::equal(shift, torch::tensor({1.f, 2.f})));
+
+    dqn::ActorQHintValues hint;
+    hint.legal = legal;
+    const auto decode = [&] { return dqn::DecodeActorQHint(dqn::MakeActorQHint(q, choices, hint)); };
+    CHECK(torch::equal(decode().actor_state_value, torch::tensor({10.f, 3.f})));
+    hint.extrinsic_q = q;
+    hint.intrinsic_q = torch::tensor({{0.f, 10.f, 50.f}, {20.f, 4.f, 9.f}});
+    hint.combined_scores = q + hint.intrinsic_q;
+    CHECK(torch::equal(decode().actor_state_value, torch::tensor({5.f, 3.f})));
+    CHECK(torch::equal(decode().intrinsic_state_value, torch::tensor({10.f, 4.f})));
+    hint.extrinsic_bootstrap = true;
+    CHECK(torch::equal(decode().actor_state_value, torch::tensor({10.f, 3.f})));
+
+    const auto probe = torch::tensor({{true, false, false}, {true, true, true}});
+    const auto delta = torch::tensor({{2.f, 500.f, -500.f}, {4.f, 6.f, 8.f}});
+    const auto noisy = dqn::MeasureNoisyQProbe(q, 2, [&](int) { return q + delta; }, probe);
+    CHECK(noisy[0] == Catch::Approx(5.f));
+    CHECK(noisy[1] == 0.f);
+    CHECK(noisy[2] == 0.f);
+}
+
+TEST_CASE("NoisyNet probe ignores the scores of illegal actions on each draw", "[dqn][rfd0222]")
+{
+    anet::test::RegisterStandardNetworkModules();
+    anet::ConfigData projection;
+    projection.Set("noisy.enabled", true);
+    const auto env = MakeLearnerEnvSpec();
+    const anet::nn::WeightInitConfig init;
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 3,
+        std::make_shared<dqn::LinearHeadFactory>(3, init, projection), false, 222);
+    anet::ConfigData data;
+    data.Set("probe.noisy.mode", "sample");
+    data.Set("probe.noisy.hold", "call");
+    data.Set("probe.noisy.share", "batch");
+    constexpr char probe[] = "probe";
+    const anet::nn::NetworkForwardConfig config(probe, SelectForwardConfigData(data, probe));
+    auto network = model.GetOnlineNetwork();
+    auto executor = network->CreateForwardExecutor(config, anet::nn::NetworkForwardClock::kTransientRows, 222);
+    const auto obs = MakeAutocastProbeSamples(torch::kCPU).obs;
+    const auto key = dqn::HeadFactoryBase::kQOutputKey;
+    const auto mean = network->Forward(obs).At(key);
+    const auto legal = torch::tensor({{true, false, false}, {true, true, false}});
+    std::vector<torch::Tensor> draws;
+    for (int i = 0; i < 4; ++i) {
+        const anet::nn::NetworkForwardCallInfo info({.clock = static_cast<uint64_t>(i + 1)});
+        draws.push_back(executor->Forward(obs, info).At(key));
+    }
+    CHECK_FALSE(draws.front().equal(draws.back()));
+    const auto measure = [&](float outside) {
+        return dqn::MeasureNoisyQProbe(mean.masked_fill(~legal, outside), 4,
+            [&](int i) { return draws.at(i).masked_fill(~legal, -outside); }, legal);
+    };
+    const auto before = measure(-100.f);
+    const auto after = measure(100.f);
+    for (size_t i = 0; i < before.size(); ++i) {
+        REQUIRE(std::isfinite(before[i]));
+        CHECK(before[i] == after[i]);
+    }
+}
+
+TEST_CASE("Munchausen normalizes each state over its own legal choices", "[dqn][rfd0222]")
+{
+    dqn::MunchausenValues config;
+    config.entropy_tau = config.alpha = 1.f;
+    config.clip_value_min = -10.f;
+    const auto actions = torch::zeros({1}, torch::kLong);
+    const auto current = torch::tensor({{true, true, false, false}});
+    const auto next = torch::tensor({{true, false, true, false}});
+    const auto limit = std::numeric_limits<float>::max();
+    const auto scores = torch::tensor({{limit, -limit, 0.f, 0.f}});
+    auto extreme_terms = dqn::MakeMunchausenTargetTerms(scores, scores, scores, actions, config, true, -1, current, current);
+    CHECK(extreme_terms.next_scaled_log_policy.isfinite().all().item<bool>());
+    CHECK(extreme_terms.diagnostics.isfinite().all().item<bool>());
+    const auto tied = torch::zeros({2, 4});
+    for (bool empty : {false, true}) {
+        auto rows = torch::zeros({2, 4}, torch::kBool);
+        if (!empty) rows[0].copy_(next[0]);
+        auto terms = dqn::MakeMunchausenTargetTerms(tied, tied, tied, actions.repeat({2}), config, true, -1, rows, rows);
+        for (auto metric : {dqn::MunchausenMetric::SoftGap, dqn::MunchausenMetric::NextEntropy}) {
+            const auto value = terms.diagnostics[metric].item<float>();
+            if (empty) CHECK(std::isnan(value));
+            else CHECK(value == Catch::Approx(std::log(2.f)));
+        }
+    }
+    for (float extreme : {1.e6f, -1.e6f}) {
+        auto q = torch::tensor({{1.f, 2.f, extreme, extreme}});
+        auto next_q = torch::tensor({{3.f, extreme, 5.f, extreme}});
+        auto terms = dqn::MakeMunchausenTargetTerms(q, next_q, next_q, actions, config, true, -1, current, next);
+        const auto value = (terms.next_policy * (next_q - terms.next_scaled_log_policy)).sum();
+        CHECK(value.item<float>() == Catch::Approx(5.f + std::log1p(std::exp(-2.f))).epsilon(1e-5));
+        CHECK(terms.bonus.item<float>() == Catch::Approx(-std::log1p(std::exp(1.f))).epsilon(1e-5));
+        CHECK(terms.diagnostics[dqn::MunchausenMetric::SoftGap].item<float>() == Catch::Approx(std::log1p(std::exp(-2.f))).epsilon(1e-5));
+        CHECK(terms.next_scaled_log_policy.isfinite().all().item<bool>());
+        dqn::ActorQHintValues hint{.munchausen = config, .legal = next};
+        hint.munchausen.enabled = true;
+        auto decoded = dqn::DecodeActorQHint(dqn::MakeActorQHint(next_q, actions, hint));
+        CHECK(decoded.actor_state_value.item<float>() == Catch::Approx(value.item<float>()));
+    }
 }
 
 TEST_CASE("Memory margins use the quantile mean and stop at the requested gap", "[dqn][top_episode]")
@@ -3421,55 +3612,70 @@ TEST_CASE("DQN spectral normalization sentinel reports the invalid network and l
             && Catch::Matchers::ContainsSubstring("feature.Linear_0.linear"));
 }
 
-TEST_CASE("DQN learner reports greedy action churn for one optimizer update", "[dqn][policy_churn]")
+TEST_CASE("DQN learner reports greedy action churn for one optimizer update", "[dqn][policy_churn][rfd0222]")
 {
     // 1 update で action 0 から action 1 へ反転する合成 network と probe を準備する。
-    TestNetworkModel model(/*distributional=*/false, /*n_actions=*/2);
-    {
-        torch::NoGradGuard no_grad;
-        model.GetOnlineParameters().front().copy_(torch::tensor({
-            { 1.0f, 0.0f },
-            { 0.0f, 0.0f },
-        }));
-        model.GetOnlineNetwork()->CopyTo(*model.GetTargetNetwork());
-    }
-    dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-    config.replay_batch_size = 1;
-    config.update_warmup_steps = 0;
-    config.update_interval = 1;
-    config.replay_ratio = -1.0f;
-    config.use_per = false;
-    auto env_spec = MakeLearnerEnvSpec();
-    env_spec.action_spec.value_labels = { "a0", "a1" };
-    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
-    learner.UseSgd(1.0f);
-    learner.EnablePolicyChurnOptimizerUpdate();
-    auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
-    replay_buffer->SetSizeValues({ 1 });
-    replay_buffer->unique_sample_enabled = true;
-    replay_buffer->vector_value = 1.0f;
-    learner.UseReplayBuffer(replay_buffer);
-    std::vector<rl::ScalarMetricSubscription> subscriptions;
-    for (const auto* key : std::span(dqn::kPolicyChurnMetricKeys).first(dqn::PolicyChurnMetric::TargetPolicyDisagreement)) {
-        subscriptions.push_back(rl::ScalarMetricSubscription{
-            .source_key = key,
-            .event = rl::EventType::LEARN,
-            .target = rl::EventField::UPDATE_RESULT,
-            .interval = 1,
-            .scope = rl::RunnerScope::TRAIN,
-        });
-    }
-    learner.ConfigureScalarMetricSubscriptions(subscriptions);
+    const bool masked = GENERATE(false, true);
+    const auto measure = [&](float other) {
+        TestNetworkModel model(false, masked ? 3 : 2);
+        {
+            torch::NoGradGuard no_grad;
+            auto weights = torch::zeros({masked ? 3 : 2, 2});
+            weights[0][0] = 1.f;
+            model.GetOnlineParameters().front().copy_(weights);
+            model.GetOnlineNetwork()->CopyTo(*model.GetTargetNetwork());
+        }
+        dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
+        config.replay_batch_size = 1;
+        config.update_warmup_steps = 0;
+        config.update_interval = 1;
+        config.replay_ratio = -1.0f;
+        config.use_per = false;
+        auto env_spec = MakeLearnerEnvSpec();
+        env_spec.action_spec.value_labels = { "a0", "a1" };
+        if (masked) {
+            env_spec.action_spec.value_labels.push_back("a2");
+            config.policy_churn.probe.batch_size = 2;
+        }
+        TestLearner learner(config, model, rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env_spec, dqn::LearnerForwardResources{});
+        learner.UseSgd(1.0f);
+        learner.EnablePolicyChurnOptimizerUpdate();
+        auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
+        replay_buffer->SetSizeValues({ 1 });
+        replay_buffer->unique_sample_enabled = true;
+        replay_buffer->vector_value = 1.0f;
+        if (masked) {
+            // 1 行目は固定、2 行目だけ行動が変わる。Q の変化は合法な 4 要素のうち 1 要素で +2。
+            replay_buffer->probe_other = other;
+            replay_buffer->probe_legal = torch::tensor({{true, false, false}, {true, true, true}});
+        }
+        learner.UseReplayBuffer(replay_buffer);
+        std::vector<rl::ScalarMetricSubscription> subscriptions;
+        for (const auto* key : std::span(dqn::kPolicyChurnMetricKeys).first(dqn::PolicyChurnMetric::TargetPolicyDisagreement)) {
+            subscriptions.push_back(rl::ScalarMetricSubscription{
+                .source_key = key,
+                .event = rl::EventType::LEARN,
+                .target = rl::EventField::UPDATE_RESULT,
+                .interval = 1,
+                .scope = rl::RunnerScope::TRAIN,
+            });
+        }
+        learner.ConfigureScalarMetricSubscriptions(subscriptions);
 
-    // public update result から、probe 1 件の greedy action が反転した割合を読む。
-    const auto results = learner.UpdateFromBatch(rl::StepCounts{}, rl::BatchExperience{});
-    REQUIRE(results.size() == 1);
-    const auto churn = results.front()->GetScalar("policy_churn_action_ratio");
-    REQUIRE(churn.has_value());
-    CHECK(*churn == Catch::Approx(1.0f));
-    CHECK(*results.front()->GetScalar("policy_churn_q_delta_abs_mean") == Catch::Approx(1.0f));
-    CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_max") == Catch::Approx(2.0f));
-    CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_min") == Catch::Approx(0.0f));
+        // public update result から、probe 1 件の greedy action が反転した割合を読む。
+        const auto results = learner.UpdateFromBatch(rl::StepCounts{}, rl::BatchExperience{});
+        REQUIRE(results.size() == 1);
+        const auto churn = results.front()->GetScalar("policy_churn_action_ratio");
+        REQUIRE(churn.has_value());
+        CHECK(*churn == Catch::Approx(masked ? 0.5f : 1.0f));
+        CHECK(*results.front()->GetScalar("policy_churn_q_delta_abs_mean") == Catch::Approx(masked ? 0.5f : 1.0f));
+        CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_max") == Catch::Approx(2.0f));
+        CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_min") == Catch::Approx(0.0f));
+        return *churn;
+    };
+    const auto baseline = measure(1.f);
+    // 1 行目の第 2 特徴だけ変える。合法な行動 0 は第 1 特徴しか参照しない。
+    if (masked) CHECK(measure(-100.f) == baseline);
 }
 
 TEST_CASE("DQN replay fit evaluates the received PER batch before optimization", "[dqn][replay_fit][per_probe]")

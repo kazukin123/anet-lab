@@ -74,6 +74,7 @@ updated: 2026-12-09
 - 2026-11-29 Env の終端行と Learner の採用行を、学習 lane と episode_count で照合できる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 - 2026-12-01 Run の構築・評価・通知の処理を分け、episode group と lane の対応を BatchEnvSpec に集めた（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
 - 2026-12-05: Evaluation Trace のダンプに Env の仕様を渡し、`aux_spec` で宣言した補助データをラベルつきで出すようにした（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
+- 2026-12-13 キー操作と QValuePanel のクリックで、最初の操作から Env の `action_mask` を調べ、合法でない行動はステータス欄に知らせて評価を進めない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§7.7）。
 
 ## 選ばなかった形
 
@@ -324,6 +325,7 @@ updated: 2026-12-09
 - [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) — 上位エピソード記憶で、同じ点なら短いエピソードを残す RFD
 - [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md) — Atari のメトリクスに、最後の報酬からの長さと、RAM の滞在・条件・今の値・初めての時点の畳み方を足す RFD
 - [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md) — Env の出来事ごとの報酬の設定を `reward` にそろえ、Atari で Life を失った step に報酬を足す RFD
+- [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md) — DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない RFD
 
 ## 課題
 
@@ -337,6 +339,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261117-eedd0c](../../../management/issues/issue-20261117-eedd0c.md) | 調査中 | 2.6 | — | コード | 実装 | 110_runner_app | UI | 不具合 | — | 残件無し | Evaluation Trace の単一行選択テストが合成ドラッグ後に失敗する |
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261201-fe9b95](../../../management/issues/issue-20261201-fe9b95.md) | 未着手 | 6.0 | — | コード | 監査 | 110_runner_app, 319_gui | UI | 不具合 | — | 未確認 | Runner の Close 後に予約済みのレイアウト処理が AUI 管理解除済みの frame に届く |
+| [issue-20261213-073c53](../../../management/issues/issue-20261213-073c53.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 未確認 | View を登録していない Env で Runner を起動すると、TrainPanel と EvalPanel が nullptr の View を触って落ちる（View が無ければ WARN を出して続けたい） |
 | [issue-20261111-9e6e27](../../../management/issues/issue-20261111-9e6e27.md) | 未着手 | 3.6 | — | コード | RFD | 110_runner_app | UI | 機能改善 | — | 残件有り | 無人で走るRun（番号付きbat）でWARNに気づけない |
 | [issue-20261123-7bc755](../../../management/issues/issue-20261123-7bc755.md) | 未着手 | 3.5 | — | 文書 | 監査 | 110_runner_app, 319_gui | 開発 | 調査 | — | 残件有り | Logs の折り返し整列テストの失敗を 2 件の課題が扱い、調査中の 61ad60 は原因未特定のまま、RFD0113 の 15f115 が同じ失敗の原因と直す場所を特定している |
 | [issue-20261123-c455b5](../../../management/issues/issue-20261123-c455b5.md) | 未着手 | 3.3 | — | コード | 実装 | 311_dev_tools, 110_runner_app | 開発 | 不具合 | — | 判定不能 | 既定のスイートの batchrun_fatal_error_handling_test が、前の Run の重みを読む段を持つキューを既定にした bat で、重みが無い段を失敗に数えて落ちる |
@@ -377,7 +380,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-6661d2](../../../management/issues/issue-20261103-6661d2.md) | 未着手 | 1.3 | [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md), [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) | コード | RFD | 318_rl_core, 324_dqn, 110_runner_app | 学習基盤 | 機能追加 | [RFD0136](../../../memo/0136_best_checkpoint_10rfd.md) | 残件有り | best checkpoint の自動保存（eval 自己ベスト更新時の重み保持） |
 | [issue-20261103-578986](../../../management/issues/issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 
-着手できる 40 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
+着手できる 41 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) — 999: train/eval mode 整理後の排他精査 RFD（草案）
 - 関連する課題: [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) — 設定ファイルの配置（Agent 全体・具象 Agent・機能 include・フォルダ）

@@ -368,6 +368,7 @@ updated: 2026-12-12
 - [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md) — 上位エピソード記憶を、行動の差を作る形（SAIL の形と margin 損失）でも学べるようにする RFD
 - [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md) — SAIL項を Replay の全行に掛ける（各遷移の割引収益と、負の部分を含む形） RFD
 - [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) — 上位エピソード記憶で、同じ点なら短いエピソードを残す RFD
+- [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md) — DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない RFD
 
 ## 課題
 

@@ -46,22 +46,28 @@ TEST_CASE("DQN policies without UQE report an undefined tau", "[dqn][rfd0207][un
     CHECK(std::isnan(*tau));
 }
 
-TEST_CASE("Skip Actor retains an action and resets its duration on a new decision", "[dqn][rfd0098][forced_action]")
+TEST_CASE("Skip Actor retains an action and resets its duration on a new decision", "[dqn][rfd0098][rfd0222][forced_action]")
 {
     anet::test::RegisterStandardNetworkModules();
     torch::NoGradGuard no_grad;
+    constexpr char bias_key[] = "head.linear.bias";
     const bool cloned = GENERATE(false, true);
-    const auto spec = MakeLearnerEnvSpec().state_spec.obs_spec;
+    const bool masked = GENERATE(false, true);
+    const int count = masked ? 3 : 2;
+    const int duration = masked ? 4 : 3;
+    auto env = MakeLearnerEnvSpec();
+    const auto spec = env.state_spec.obs_spec;
     auto network_config = MakeAgentForwardNetworkConfig();
     anet::nn::WeightInitConfig init;
     const auto primary = anet::nn::NetworkBuilder::BuildNetwork(network_config, spec,
-        std::make_shared<dqn::LinearHeadFactory>(2, init), 98, torch::kCPU);
+        std::make_shared<dqn::LinearHeadFactory>(count, init), 98, torch::kCPU);
     const auto skip = anet::nn::NetworkBuilder::BuildNetwork(network_config, spec,
-        std::make_shared<dqn::SkipHeadFactory>(2, 3, anet::rl::dqn::SkipNetworkMode::ActionOut, "none", 1, init), 99, torch::kCPU);
+        std::make_shared<dqn::SkipHeadFactory>(count, duration, anet::rl::dqn::SkipNetworkMode::ActionOut, "none", 1, init), 99, torch::kCPU);
     for (auto& parameter : primary->parameters()) parameter.zero_();
-    primary->named_parameters()["head.linear.bias"].copy_(torch::tensor({3.0f, 1.0f}));
+    primary->named_parameters()[bias_key].copy_(masked
+        ? torch::tensor({1.0f, 2.0f, 9.0f}) : torch::tensor({3.0f, 1.0f}));
     for (auto& parameter : skip->parameters()) parameter.zero_();
-    skip->named_parameters()["head.linear.bias"].copy_(torch::tensor({0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f}));
+    skip->named_parameters()[bias_key].view({count, duration}).select(1, duration - 1).fill_(1);
     dqn::ActionPolicyConfig policy_config;
     policy_config.epsilon.value = 0.0f;
     policy_config.epsilon.start = 0.0f;
@@ -71,22 +77,63 @@ TEST_CASE("Skip Actor retains an action and resets its duration on a new decisio
     const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy_config);
     dqn::SkipConfig skip_config;
     skip_config.enabled = true;
-    skip_config.max_length = 3;
+    skip_config.max_length = duration;
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    if (masked) {
+        env.action_spec.value_labels = {"A", "B", "C"};
+        env.state_spec.obs_spec[key] = {.shape = {count}, .dtype = torch::kBool};
+    }
     const auto actor_primary = cloned ? primary->Clone() : primary;
     const auto actor_skip = cloned ? skip->Clone() : skip;
     dqn::Actor actor(policy, nullptr, torch::kCPU, 98, std::make_shared<std::shared_mutex>(),
         actor_primary, primary, anet::nn::NetworkForwardConfig::GetDefault(), {}, {.enabled = true}, std::nullopt, false,
         dqn::SkipActorResources{.config = skip_config, .policy = policy, .network = actor_skip, .source = skip,
-            .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>(anet::nn::NetworkForwardConfig::GetDefault())});
+            .forward_config = std::make_shared<const anet::nn::NetworkForwardConfig>(anet::nn::NetworkForwardConfig::GetDefault())},
+        env.state_spec.obs_spec, 1);
     const auto flags = torch::zeros({1}, torch::kBool);
     rl::BatchState state(anet::TensorDict{{kVectorKey, torch::ones({1, 2})}}, flags, flags, flags);
+    if (masked) {
+        state.obs.Set(key, torch::ones({1, count}, torch::kBool));
+        state.episode_start = torch::ones_like(flags);
+    }
     auto first = actor.MakeAction({}, state);
     CHECK(first->GetInfo().At(rl::BatchActionInfo::kKeyDecision).item<bool>());
-    CHECK(first->GetAction().item<int64_t>() == 0);
-    CHECK(first->GetAuxData().at("skip_length").item<int64_t>() == 3);
+    CHECK(first->GetAction().item<int64_t>() == (masked ? 2 : 0));
+    CHECK(first->GetAuxData().at(dqn::DQNActionInfo::kSkipLength).item<int64_t>() == duration);
+    // 継続できなければ、新しい行動と長さを同時に決める。
+    if (masked) {
+        auto next = state;
+        next.episode_start = flags;
+        next.obs.Set(key, torch::tensor({{false, true, false}}));
+        CHECK_THROWS_WITH(actor.MakeAction({}, next, {.forced_actions = rl::ForcedActions::ByLane(0, 2)}),
+            Catch::Matchers::ContainsSubstring("Invalid forced action."));
+        auto changed = actor.MakeAction({}, next);
+        CHECK(changed->GetAction().item<int64_t>() == 1);
+        CHECK(changed->GetInfo().At(rl::BatchActionInfo::kKeyDecision).item<bool>());
+        CHECK(changed->GetAuxData().at(dqn::DQNActionInfo::kSkipLength).item<int64_t>() == duration);
+
+        rl::ReplayBufferConfig config;
+        config.capacity = 32;
+        config.n_step = 1;
+        config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, duration);
+        const auto replay = rl::CreateReplayBuffer(config, env, 1, torch::kCPU, false, 98);
+        const std::array gammas{0.99f};
+        replay->Push({state, first, torch::ones({1}), next}, gammas);
+        for (int i = 0; i < duration; ++i) {
+            auto action = i == 0 ? changed : actor.MakeAction({}, next);
+            replay->Push({next, action, torch::ones({1}), next}, gammas);
+        }
+        // 最初の遷移だけが抽出可能。次の判断を越える窓は選べない。
+        REQUIRE(replay->Size() == 1);
+        rl::ExperienceSamples samples;
+        replay->Sample(samples, 1, 0.0f, gammas);
+        CHECK(samples.window.max_lengths.item<int>() == 1);
+        CHECK(samples.window.lengths.item<int>() == 1);
+        return;
+    }
     // primaryの提案を反転させても継続行動0を返し、hintは上書き後のactionから取る。
-    primary->named_parameters()["head.linear.bias"].copy_(torch::tensor({1.0f, 4.0f}));
-    skip->named_parameters()["head.linear.bias"].copy_(torch::tensor({2.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f}));
+    primary->named_parameters()[bias_key].copy_(torch::tensor({1.0f, 4.0f}));
+    skip->named_parameters()[bias_key].copy_(torch::tensor({2.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f}));
     const auto continuing = actor.MakeAction({}, state);
     CHECK_FALSE(continuing->GetInfo().At(rl::BatchActionInfo::kKeyDecision).item<bool>());
     CHECK(continuing->GetAction().item<int64_t>() == 0);
@@ -96,7 +143,7 @@ TEST_CASE("Skip Actor retains an action and resets its duration on a new decisio
     const auto forced = actor.MakeAction({}, state, {.forced_actions = rl::ForcedActions::ByLane(0, 1)});
     CHECK(forced->GetAction().item<int64_t>() == 1);
     CHECK(forced->GetInfo().At(rl::BatchActionInfo::kKeyDecision).item<bool>());
-    CHECK(forced->GetAuxData().at("skip_length").item<int64_t>() == 1);
+    CHECK(forced->GetAuxData().at(dqn::DQNActionInfo::kSkipLength).item<int64_t>() == 1);
     CHECK(actor.GetScalar("skip_session_decision_rate").value() == Catch::Approx(2.0 / 3.0));
     CHECK(actor.GetScalar("skip_session_length_mean") == 2.0f);
     const auto after_forced = actor.MakeAction({}, state);
@@ -109,7 +156,7 @@ TEST_CASE("Skip Actor retains an action and resets its duration on a new decisio
     const auto reset = actor.MakeAction({}, state);
     CHECK(reset->GetInfo().At(rl::BatchActionInfo::kKeyDecision).item<bool>());
     CHECK(reset->GetAction().item<int64_t>() == 1);
-    CHECK(reset->GetAuxData().at("skip_length").item<int64_t>() == 1);
+    CHECK(reset->GetAuxData().at(dqn::DQNActionInfo::kSkipLength).item<int64_t>() == 1);
 }
 
 TEST_CASE("Skip Actor session statistics count decision lanes and reset on Sync", "[dqn][rfd0103][skip_session]")
@@ -686,6 +733,52 @@ TEST_CASE("DQN Actor exposes NaN snapshot metrics when periodic sync is disabled
     CHECK(std::isnan(*action_info->GetScalar("train_actor_snapshot_age")));
 }
 
+TEST_CASE("DQN policies restrict greedy and random choices to legal actions", "[dqn][rfd0222]")
+{
+    auto network = MakePassthroughNetwork(5, 4);
+    auto executor = MakeDefaultExecutor(network);
+    auto random = std::make_shared<anet::RandomGenerator>(123);
+    const auto legal = torch::tensor({{0, 1, 0, 1, 0}, {1, 1, 1, 1, 1}}, torch::kInt8);
+    const auto q = torch::tensor({{1.f, 2.f, 0.f, 3.f, 9.f}}).repeat({2, 1});
+    const auto choose = [&](dqn::ActionPolicy& policy, const torch::Tensor& values, const torch::Tensor& mask, bool greedy) {
+        anet::TensorDict obs{{dqn::HeadFactoryBase::kQOutputKey, values}, {dqn::HeadFactoryBase::kQDistOutputKey, values.unsqueeze(2).expand({-1, -1, 4})},
+            {rl::ObsKeys::kActionMask, mask}};
+        return policy.SelectAction(obs, greedy, dqn::DqnForwardExecutor{*executor}, random,
+            anet::nn::NetworkForwardCallInfo({}));
+    };
+    dqn::ActionPolicyConfig config;
+    SECTION("Greedy scores and minimum ties") {
+        dqn::EpsilonGreedyActionPolicy epsilon(config);
+        dqn::UQEActionPolicy uqe(config);
+        dqn::ThompsonSamplingActionPolicy thompson(config);
+        for (dqn::ActionPolicy* policy : std::array<dqn::ActionPolicy*, 3>{&epsilon, &uqe, &thompson}) {
+            const auto result = choose(*policy, q, legal, true);
+            CHECK(torch::equal(result->GetAction(), torch::tensor({3, 4})));
+            CHECK(torch::equal(result->GetAuxData().at("max_q"), torch::tensor({3.f, 9.f})));
+            const auto tie = choose(*policy, torch::full_like(q, std::numeric_limits<float>::lowest()),
+                torch::tensor({{0, 1, 0, 0, 0}, {0, 1, 1, 0, 0}}), true);
+            CHECK(torch::equal(tie->GetAction(), torch::tensor({1, 1})));
+            REQUIRE(result->GetAuxData().count(rl::ObsKeys::kActionMask) == 1);
+            CHECK(torch::equal(result->GetAuxData().at(rl::ObsKeys::kActionMask), legal.to(torch::kBool)));
+        }
+    }
+    SECTION("Uniform exploration with scalar and spatial epsilon") {
+        config.epsilon.value = config.epsilon.start = config.epsilon.end = 1;
+        config.spatial.epsilon.first.value = config.spatial.epsilon.last.value = 1;
+        for (const bool spatial : {false, true}) {
+            config.spatial.enabled = spatial;
+            config.spatial.scale = "linear";
+            dqn::EpsilonGreedyActionPolicy policy(config, spatial, 20000, torch::Device(torch::kCPU));
+            const auto result = choose(policy, q.repeat({10000, 1}), legal.repeat({10000, 1}), false);
+            const auto actions = result->GetAction().view({10000, 2});
+            const auto lane = actions.select(1, 0);
+            CHECK(lane.eq(1).logical_or(lane.eq(3)).all().item<bool>());
+            CHECK(std::abs(lane.eq(1).sum().item<int64_t>() - 5000) <= 500);
+            for (int i = 0; i < 5; ++i) CHECK(actions.select(1, 1).eq(i).any().item<bool>());
+        }
+    }
+}
+
 TEST_CASE("ActionPolicy variants preserve action info keys and shapes", "[dqn][action_policy]")
 {
     auto network = MakePassthroughNetwork(3, 4);
@@ -1114,7 +1207,7 @@ TEST_CASE("IQN UQE point query exports a full distribution from the same forward
     CHECK(*disagreement == Catch::Approx(1.0f));
 }
 
-TEST_CASE("IQN UQE tail score excludes the optional full distribution", "[dqn][iqn][action_policy]")
+TEST_CASE("IQN UQE tail score excludes the optional full distribution", "[dqn][iqn][rfd0222][action_policy]")
 {
     dqn::ActionPolicyConfig config;
     config.quantile_mode = "iqn";
@@ -1175,6 +1268,23 @@ TEST_CASE("IQN UQE tail score excludes the optional full distribution", "[dqn][i
         Catch::Matchers::ContainsSubstring("index=2")
             && Catch::Matchers::ContainsSubstring("valid_range=[0,1]"));
     CHECK(state->forward_count == 1);
+
+    // 最初の行には比較相手がないので、もう一方の行だけで各指標が成立する。
+    auto masked_obs = obs;
+    masked_obs.Set(rl::ObsKeys::kActionMask, torch::tensor({{false, true}, {true, true}}));
+    const auto masked = policy.SelectAction(masked_obs, true,
+        dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_10, {});
+    CHECK(torch::equal(masked->GetAction(), torch::tensor({1, 0})));
+    state->first_score = 1.e6f;
+    const auto changed = policy.SelectAction(masked_obs, true,
+        dqn::DqnForwardExecutor{*MakeDefaultExecutor(network)}, rnd, call_info_10, {});
+    state->first_score.reset();
+    for (const auto* metric : {"iqn_policy_margin_mc_ratio", "iqn_uqe_full_q_argmax_disagreement",
+        "action_full_q_margin.[0]", "lower_risk_full_q_argmax_disagreement"}) {
+        CAPTURE(metric);
+        CHECK(*masked->GetScalar(metric) == Catch::Approx(*action_info->GetScalar(metric)));
+        CHECK(*changed->GetScalar(metric) == Catch::Approx(*masked->GetScalar(metric)));
+    }
 
     // full queryを無効化してもrisk診断は残り、full依存診断だけNaNになる。
     config.full_distribution_query.enabled = false;
@@ -1371,6 +1481,38 @@ TEST_CASE("DQNActionInfo exposes action UQE scalar metrics", "[dqn][action_polic
     CHECK_THROWS(win_info.GetScalar("action_uqe_margin.[3]"));
 }
 
+TEST_CASE("DQN action margins average only lanes with a legal alternative", "[dqn][rfd0222]")
+{
+    const auto q = torch::tensor({{10.f, 7.f, 2.f, 100.f}, {1.f, 20.f, 2.f, 4.f}, {4.f, 10.f, 2.f, 3.f}});
+    constexpr char risk_key[] = "uqe_values";
+    constexpr char start_key[] = "episode_start";
+    rl::AuxData aux;
+    aux[dqn::DQNActionInfo::kActionQValuesAuxKey] = q;
+    aux[risk_key] = q;
+    aux[start_key] = torch::ones({3}, torch::kBool);
+    aux[rl::ObsKeys::kActionMask] = torch::tensor({{true, true, true, false}, {false, true, false, false}, {true, false, true, false}});
+    dqn::DQNActionInfo info(torch::zeros({3}, torch::kLong), anet::TensorDict{}, aux);
+    auto alternate = aux;
+    const auto varied = q.masked_fill(~aux.at(rl::ObsKeys::kActionMask), -100.f);
+    alternate[dqn::DQNActionInfo::kActionQValuesAuxKey] = varied;
+    alternate[risk_key] = varied;
+    dqn::DQNActionInfo changed(torch::zeros({3}, torch::kLong), anet::TensorDict{}, alternate);
+    for (const auto& [metric, expected] : std::array<std::pair<const char*, float>, 4>{{
+        {"episode_start_action_q_margin.[1]", -3.f}, {"episode_start_action_uqe_margin.[1]", -3.f},
+        {"action_uqe_margin.[1]", -3.f}, {"action_uqe_win_rate.[1]", 0.f}}}) {
+        CAPTURE(metric);
+        CHECK(info.GetScalar(metric) == expected);
+        CHECK(changed.GetScalar(metric) == expected);
+    }
+    CHECK(std::isnan(*info.GetScalar("action_uqe_margin.[3]")));
+    for (auto& [name, value] : aux) {
+        if (value.dim() == 2) value = value.narrow(1, 0, 1);
+    }
+    dqn::DQNActionInfo single(torch::zeros({3}, torch::kLong), anet::TensorDict{}, aux);
+    CHECK(std::isnan(*single.GetScalar("episode_start_action_q_margin.[0]")));
+    CHECK(std::isnan(*single.GetScalar("action_uqe_win_rate.[0]")));
+}
+
 TEST_CASE("DQNActionInfo exposes episode-start action margin scalar metrics", "[dqn][action_policy][metrics]")
 {
     const auto make_info = [](const torch::Tensor& q_values, const torch::Tensor& uqe_values, const torch::Tensor& episode_start) {
@@ -1505,7 +1647,7 @@ TEST_CASE("Decomposed Actor hints reuse policy selection and exclude full querie
     CHECK(replacement.intrinsic_q_sa.item<float>() == Catch::Approx(iqn ? 3 : 0));
 }
 
-TEST_CASE("Extrinsic bootstrap preserves UQE risk selection in learning and diagnostics", "[rfd0121][dqn][decomposed_risk]")
+TEST_CASE("Extrinsic bootstrap preserves UQE risk selection in learning and diagnostics", "[rfd0121][dqn][rfd0222][decomposed_risk]")
 {
     ScopedNoopMetricsLogger logger;
     anet::test::RegisterStandardNetworkModules();
@@ -1574,6 +1716,14 @@ TEST_CASE("Extrinsic bootstrap preserves UQE risk selection in learning and diag
     const float expected = std::abs(external[0].mean().item<float>() - (tail ? 2.0f : 3.0f))
         + std::abs(internal[0].mean().item<float>() - (tail ? 1.0f : 0.5f));
     CHECK(torch::allclose(result->td_error, torch::full({2}, expected), 1e-5, 1e-5));
+    // 強い方の手を片方ずつ除く。外的・内的の両方が同じ合法手で bootstrap する。
+    samples.next_state.next_obs.Set(rl::ObsKeys::kActionMask, torch::eye(2).to(torch::kBool));
+    const auto restricted = learner.UpdateFromSamples(samples);
+    for (int lane = 0; lane < 2; ++lane) {
+        const auto td = std::abs(external[0].mean().item<float>() - (2.f + lane))
+            + std::abs(internal[0].mean().item<float>() - (0.5f + 0.5f * lane));
+        CHECK(restricted->td_error[lane].item<float>() == Catch::Approx(td).margin(1e-5f));
+    }
     learner.ConfigureScalarMetricSubscriptions({{.source_key = kRfd0121ReplayFitUniformTdMean, .event = rl::EventType::LEARN,
         .target = rl::EventField::UPDATE_RESULT, .interval = 1, .scope = rl::RunnerScope::TRAIN}});
     experience.state.episode_start.zero_();
@@ -2738,7 +2888,7 @@ TEST_CASE("RFD0101 spatial validation reports keys values and expected ranges", 
         && Catch::Matchers::ContainsSubstring(expected));
 }
 
-TEST_CASE("Decomposed Actor reports the intrinsic effect on action selection", "[rfd0121][dqn]")
+TEST_CASE("Decomposed Actor reports the intrinsic effect on action selection", "[rfd0121][dqn][rfd0222]")
 {
     // 非零値は相対1e-5、零値だけ絶対1e-6で検査する。
     const auto approximate = [](float expected) {
@@ -2777,14 +2927,42 @@ TEST_CASE("Decomposed Actor reports the intrinsic effect on action selection", "
     action_value.use_tbo = tbo;
     action_value.decomposed = true;
     action_value.beta.value = zero_beta ? 0.0f : 0.01f;
+    specs[rl::ObsKeys::kActionMask] = {.shape = {actions}, .dtype = torch::kBool};
     const auto make_actor = [&] {
         auto policy = dqn::DqnComponentAssembler::CreateActionPolicy(policy_config, mode, false, 2, torch::kCPU);
         return std::make_shared<dqn::Actor>(policy, nullptr, torch::kCPU, 121,
             std::make_shared<std::shared_mutex>(), network, network, anet::nn::NetworkForwardConfig::GetDefault(),
-            action_value, dqn::ActorQHintConfig{.enabled = true});
+            action_value, dqn::ActorQHintConfig{.enabled = true}, std::nullopt, false, std::nullopt, specs, 2);
     };
     const auto actor = make_actor();
     const auto flags = torch::zeros({2}, torch::kBool);
+    if (!single_action) {
+        auto input = observations;
+        input.Set(rl::ObsKeys::kActionMask, torch::tensor({{true, true, false}, {true, true, false}}));
+        const auto run = [&] {
+            return make_actor()->MakeAction({}, rl::BatchState(input, flags, flags, ~flags),
+                {.forced_actions = rl::ForcedActions::ByLane(0, 0)});
+        };
+        const auto masked = run();
+        for (auto key : {external_key, internal_key, external_dist_key, internal_dist_key}) {
+            auto varied = input.At(key).clone();
+            varied.select(1, 2).fill_(100.f);
+            input.Set(key, varied);
+        }
+        const auto varied = run();
+        for (auto key : {kRfd0121ExtrinsicQArgmaxDisagreementRate, kRfd0121ExtrinsicQRegretMean,
+            kRfd0121ExtrinsicQGapMean, kRfd0121IntrinsicQGapMean}) {
+            CAPTURE(key);
+            REQUIRE(std::isfinite(masked->GetScalar(key).value()));
+            CHECK(masked->GetScalar(key) == varied->GetScalar(key));
+        }
+        const auto before = dqn::DecodeActorQHint(masked->GetReplayInitialPriorityHint()->GetPayload());
+        const auto after = dqn::DecodeActorQHint(varied->GetReplayInitialPriorityHint()->GetPayload());
+        CHECK(torch::equal(before.actor_state_value, after.actor_state_value));
+        CHECK(torch::equal(before.intrinsic_state_value, after.intrinsic_state_value));
+        CHECK(torch::allclose(after.actor_q_sa, observations.At(external_key).gather(1, varied->GetAction().unsqueeze(1)).squeeze(1), 1e-5, 1e-6));
+        CHECK(varied->GetAction()[0].item<int>() == 0);
+    }
     const auto info = actor->MakeAction({}, rl::BatchState(observations, flags, flags, ~flags));
     REQUIRE(info->GetReplayInitialPriorityHint());
     const auto values = dqn::DecodeActorQHint(info->GetReplayInitialPriorityHint()->GetPayload());

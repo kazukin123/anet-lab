@@ -90,6 +90,8 @@ Metrics Viewerの内部仕様（cache schema、設定一覧、HTTP API、依存�
 
 離散の強制行動は、EvalPanelが初期化時に保持したActionSpecで有効範囲を確認する。範囲外なら指定値と有効範囲をstatus field 0へ英語で表示し、Runログには出さない。Live復帰・model同期より前に戻るため、環境、step数、Trace選択は変わらない。EvalRunnerも両コンストラクタで対象環境のActionSpecを保持し、直接渡された範囲外の強制行動はReset・Actor実行・Stepより前にfail-fastする。判定時にEnvSpecを再取得しない。
 
+範囲内の強制行動では、キー操作と QValuePanel のクリックのどちらも `EvalRunner::EnsureEnvReset` で初回の Reset を済ませ、`IsActionLegal` で lane 0 の行動を調べる。偽ならステータス欄 0 に `Action 2 is not legal now.` のように表示し、Live 復帰・同期・Step を行わない。問い合わせ自体は状態を変えず、Reset 前や `action_mask` がない場合には `nullopt` を返す。Runner は直接指定された場合も Agent の設定にかかわらず Env の観測で検査し、合法でなければ Actor に渡す前に止める。
+
 #### EvalPanel の終端表示
 
 EvalPanel は lane 0 のエピソードが終わると、View の外側の余白に約 0.5 秒間、3 DIP の枠を表示する。Done は暗い背景では明るい水色、明るい背景では濃い青、Truncated と両フラグ成立は琥珀色を使う。`app.eval_panel.episode_end_border = false` で枠を無効にできる（既定は有効）。

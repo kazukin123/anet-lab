@@ -205,6 +205,10 @@ namespace anet::rl {
         static constexpr const char* kActionMask = "action_mask";
     };
 
+    /// Env の [B, A] の bool・整数を合法手の印として読む。鍵がなければ nullopt。
+    /// 重ねた観測からは、呼び出し側が最新行を取り出して渡す。
+    std::optional<torch::Tensor> ReadActionMask(const anet::TensorDict& obs, int64_t action_count);
+
     // 観測仕様
     struct StateSpec {
         anet::TensorSpecMap obs_spec;
@@ -379,6 +383,8 @@ namespace anet::rl {
         static ForcedActions ByMask(torch::Tensor mask, torch::Tensor actions);
 
         void Validate(const ActionSpec& spec, int64_t lane_count) const;
+        /// 各強制行動が現在の観測で合法かを確認する。
+        void ValidateLegal(const torch::Tensor& action_mask) const;
         torch::Tensor Apply(const torch::Tensor& policy_actions, int64_t action_count) const;
         /// Validate または Apply が同じ lane 数で成功した指定の印を返す。
         torch::Tensor MakeMask(int64_t lane_count, torch::Device device) const;

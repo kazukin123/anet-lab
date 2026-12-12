@@ -33,6 +33,7 @@ RainbowAgent::RainbowAgent(
 {
     config_.ValidateQuantileConfig();
     config_.ValidatePolicyConfig();
+    ValidateActionMaskSpec(env_spec, nullptr);
     ANET_LOG_DEBUG("seed=" << GetSeed());
 
     // ログ：パラメータ記録
@@ -141,6 +142,7 @@ anet::rl::BatchUpdateResultList
 RainbowAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExperience& batch_exp)
 {
     ANET_PROFILE_FUNC();
+    ValidateLegalRows(batch_exp.next_state, nullptr, n_actions_, true);
 
     anet::rl::BatchUpdateResultList result_list;
     {

@@ -18,6 +18,14 @@ namespace anet::nn {
 
 namespace anet::rl {
 
+    // ======================================================
+    // Network の入力
+    // ======================================================
+
+    /// 行動の制約にだけ使う mask は、Network の未使用入力に数えない。
+    anet::TensorSpecMap MakeNetworkObservationSpecs(const anet::nn::NetworkConfig& config,
+        const anet::TensorSpecMap& observations);
+
 
     // ======================================================
     // AgentBase

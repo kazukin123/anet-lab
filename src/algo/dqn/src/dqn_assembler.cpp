@@ -139,7 +139,7 @@ public:
         const auto action = experience.action->GetAction(q->second.device());
         // 合成 Q の列は従来と同じ combined の変換と soft value で求める。
         const ActorQHintValues combined{.munchausen = values.munchausen,
-            .use_tbo = values.use_tbo, .tbo_epsilon = values.tbo_epsilon};
+            .use_tbo = values.use_tbo, .tbo_epsilon = values.tbo_epsilon, .legal = values.legal};
         auto hint = MakeActorQHint(q->second, action, combined).detach().to(torch::kCPU).contiguous();
         torch::Tensor component_hint;
         if (action_value_config_.decomposed) {

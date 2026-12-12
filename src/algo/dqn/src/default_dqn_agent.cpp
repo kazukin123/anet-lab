@@ -557,6 +557,7 @@ DefaultDQNAgent::DefaultDQNAgent(
     // 履歴を動かす前に、Actor の束と出力の spec を試作用の Forwarder で照合する。
     const auto probe_actor = perception_->BuildForwarder(request, frame_specs, action_specs);
     const auto ranges = probe_actor->GetRequiredSeries();
+    ValidateActionMaskSpec(env_spec, probe_actor.get());
     anet::GetSeriesLookback(ranges);
     anet::RequireSameSpecs(probe_actor->GetInputSpecs(), anet::MakeSeriesSpecs(frame_specs, action_specs, ranges),
         anet::SpecMatch::All, "Actor series input");
@@ -1092,6 +1093,7 @@ anet::rl::BatchUpdateResultList
 DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExperience& batch_exp)
 {
     ANET_PROFILE_FUNC();
+    ValidateLegalRows(batch_exp.next_state, visualization_perception_.get(), n_actions_, true);
 
     BatchUpdateResultList result_list;
 

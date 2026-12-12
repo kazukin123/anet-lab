@@ -29,7 +29,7 @@ DQN固有の構成と学習方式は[DQN系Agent](200_dqn_agents.jp.md)、PPO系
 - `Actor::MakeAction(step, state, options)`は`StepCounts`、`BatchState`、空の既定値つきの`MakeActionOptions`から`BatchActionInfo`を生成する。`Sync()`はActor固有のsourceから推論Resourceを強制同期する。
 - `MakeActionOptions.nn_trace`は既定で偽。その回に真を渡したときだけ、対応するActorが行動forwardのnn_traceを作り、AuxDataへ入れる。偽ではcapture、env 0の切り出し、FP32化、cloneを行わない。非対応のActorは最初の要求だけWARNし、nn_traceを入れずに続ける。要求は呼び出しごとに渡し、ActorやNotifierへ登録しない。
 - 同一Actor instanceの`MakeAction()`と`Sync()`は並行呼出ししない。必要な直列化はActorを利用するRunner側が守る。
-- `Agent::CreateActor(const ActorRequest&)`は対象spec、device、seed、`actor_key`を受け取る。Agentは構築時に読んだtyped Actorカタログから名前を解決し、方策、network、cloneを選ぶ。未定義名や非対応clone、sharedのdevice不一致は生成前にfail-fastする。
+- `Agent::CreateActor(const ActorRequest&)`は対象spec、device、seed、`actor_key`を受け取る。Agentは構築時に読んだtyped Actorカタログから名前を解決し、方策、network、cloneを選ぶ。未定義名や非対応clone、sharedのdevice不一致は生成前にfail-fastする。 評価と学習の Runner は `MakeAction` と `UpdateFromBatch` の例外に Runner 名、Env 名、`actor_key` を添え、元の文を残す。非同期の学習では次の step または `Shutdown` で結果を受け取るときに添える。
 - `Agent::CreateActor()`はrequest内に対象Envの`BatchEnvSpec`と`EnvSpec`を受け取り、そのActorを生成できるかを具象Agentが判断する。通常の同一state/action契約には`EnvSpec::CheckSameStateActionSpec()`を使用できるが、異なるspecを扱えるAgentへ共通層が一律制約を課さない。
 - `Learner`は`BatchExperience`を受け取り、0件以上の`BatchUpdateResult`を`BatchUpdateResultList`として返す。1回のExperience受入れが必ずparameter更新を発生させるとは限らない。
 - `AgentBase`はdevice、Envのspec、共有mutexなど、複数Agentに共通する実行資源を保持する。
@@ -40,7 +40,7 @@ DQN固有の構成と学習方式は[DQN系Agent](200_dqn_agents.jp.md)、PPO系
 
 `run.train.actor`は既定`train`、`run.eval.[tag].actor`は既定タグ名で、`<Agent>.actor.[key]`を参照する。EvalPanelは参照する評価タグの指定を使う。Actor用seedは`actor/<Runner名>`から派生し、各Actorが独立した乱数・方策状態を持つ。RunModeはEnvの用途選択だけに残る。
 
-強制行動はその回の `MakeActionOptions::forced_actions` で渡す。`ForcedActions::ByLane(lane, action)` は 1 lane を指定し、`ByMask(mask, actions)` は lane 数と同じ長さの bool と int64 のテンソルで指定する。印が真の lane にだけ行動が適用される。Eval Runner は Reset の前に指定を検査し、遷移の `forced` を lane ごとに記録する。Actor が返した行動を Env が実行する。
+強制行動はその回の `MakeActionOptions::forced_actions` で渡す。`ForcedActions::ByLane(lane, action)` は 1 lane を指定し、`ByMask(mask, actions)` は lane 数と同じ長さの bool と int64 のテンソルで指定する。印が真の lane にだけ行動が適用される。Eval Runner は Reset 前に指定の範囲を、Reset 後に Env の `action_mask` で合法かを検査し、遷移の `forced` を lane ごとに記録する。Actor が返した行動を Env が実行する。
 
 ActorはModuleでもあり、`Runner::GetActor()`とmetricsの`$actor`からepsilon・温度などを参照できる。方策スケジュールは`MakeAction`の学習側countsで進む。EvalRunnerは`Sync(source_counts)`で学習側countsを保持し、評価イベント自体のcountsは別に数える。
 
@@ -164,7 +164,7 @@ Actor内部のObservation加工、Network forward、Policy、snapshot同期は�
 
 DefaultDQNのskip網は `skip.network_mode=action_out|action_in` で構成を選ぶ。action_inはaction入力のbindを必須とし、action_outはそのbindを禁止する。有効時だけskip網を構築し、無効時は設定値だけを検証する。IQNの既定入力はprimaryの融合済み特徴で、skip側のtaus bindは必須にしない。Jはenvが既定を持ち、実装既定は未指定（0）。明示1は許し、明示0以下は無効時も拒否する。
 
-DefaultDQNのskip有効時は、Actorがlane別に継続行動・選択した長さ・残り回数を所有する。`episode_start`で継続を解除し、infoの`decision`で新しい判断を示す。RunnerのstepやEnvのframe skipは変えず、primaryのforwardも毎step行う。primary／skipのcloneと同期は同じAgentのロック内で行う。強制行動は `MakeActionOptions::forced_actions` で lane ごとに渡す。Actor は方策の選択を終えてから強制を反映し、その行動を Runner が実行する。TempoRL では強制した step を長さ 1 の判断として記録し、その lane は次の step で判断し直す。
+DefaultDQNのskip有効時は、Actorがlane別に継続行動・選択した長さ・残り回数を所有する。`episode_start`で継続を解除し、infoの`decision`で新しい判断を示す。RunnerのstepやEnvのframe skipは変えず、primaryのforwardも毎step行う。primary／skipのcloneと同期は同じAgentのロック内で行う。強制行動は `MakeActionOptions::forced_actions` で lane ごとに渡す。Actor は方策の選択を終えてから強制を反映し、その行動を Runner が実行する。TempoRL では強制した step を長さ 1 の判断として記録し、その lane は次の step で判断し直す。 継続中の行動が最新の `action_mask` で合法でなくなると、直前で判断の窓を閉じ、その lane の行動と長さを選び直す。長さには mask を適用しない。
 
 DefaultDQNのActorごとの `skip.max_length_mode` はfull・single・variableを選ぶ。full/variableは継続状態をActorが所有し、singleは毎step判断して方策の提案をそのまま使う。variableの整数ProfiledValueはMakeActionの学習側exp_stepで進める（評価側は直近Syncのcounts）。skip NetworkのforwardとJ本のauxはどのモードも維持する。幅と補助学習用の窓の組み合わせはAgentがカタログ全体に対して検証し、Runnerの用途を推測しない。具体的な契約は[DQN系列](200_dqn_agents.jp.md)のskip方策、確認手順は[RFD0104検証資材](../../src/core/base/testdata/rfd0104/README.md)を参照する。
 

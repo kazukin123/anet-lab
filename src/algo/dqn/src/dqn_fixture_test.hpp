@@ -676,6 +676,10 @@ public:
         ++unique_sample_count;
         if (!unique_sample_enabled) return false;
         Sample(out_samples, batch_size, 0.0f, gammas);
+        if (probe_legal.defined()) {
+            out_samples.obs.Set(rl::ObsKeys::kActionMask, probe_legal);
+            out_samples.obs.At(kVectorKey)[0][1] = probe_other;
+        }
         return true;
     }
 
@@ -731,6 +735,8 @@ public:
     mutable int unique_sample_count = 0;
     bool unique_sample_enabled = false;
     float vector_value = 0.0f;
+    torch::Tensor probe_legal;
+    float probe_other = 1.f;
     mutable int size_count = 0;
     int update_count = 0;
     std::optional<rl::ReplayPriorityUpdateResult> priority_update_result;
@@ -1655,6 +1661,7 @@ anet::TensorDict MakeSpatialUQEInput()
 struct TauEchoState {
     int forward_count = 0;
     torch::Tensor last_taus;
+    std::optional<float> first_score;
 };
 
 class TauEchoHead final : public anet::nn::NetworkHead {
@@ -1670,6 +1677,7 @@ public:
         state_->last_taus = taus.detach().clone();
 
         auto q_dist = torch::stack({ taus, skip_ ? torch::full_like(taus, 0.7f) : 1.0f - taus }, 1);
+        if (state_->first_score) q_dist[0][0].fill_(*state_->first_score);
         return anet::TensorDict{
             { skip_ ? "skip_q" : "q", q_dist.mean(2) },
             { skip_ ? "skip_q_dist" : "q_dist", q_dist },

@@ -20,6 +20,22 @@
 using namespace anet::rl;
 namespace LOG = anet::log;
 
+std::optional<torch::Tensor> anet::rl::ReadActionMask(const anet::TensorDict& obs, int64_t action_count)
+{
+    if (action_count < 1) {
+        ANET_SYSTEM_ERROR("Invalid " << ObsKeys::kActionMask << " action_count=" << action_count << ", expected >= 1.");
+    }
+    const auto mask = obs.Get(ObsKeys::kActionMask);
+    if (!mask) return std::nullopt;
+    if (!mask->defined() || !c10::isIntegralType(mask->scalar_type(), true)
+        || mask->dim() != 2 || mask->size(0) < 1 || mask->size(1) != action_count) {
+        ANET_SYSTEM_ERROR("Invalid " << ObsKeys::kActionMask << ": "
+            << (mask->defined() ? anet::ToDefString(*mask) : "undefined")
+            << ", expected bool or integer dtype and shape [B, action_count] with B >= 1, action_count=" << action_count);
+    }
+    return mask->to(torch::kBool);
+}
+
 ForcedActions ForcedActions::ByLane(int64_t lane, int64_t action)
 {
     return ForcedActions(Lane{.index = lane, .action = action});
@@ -62,6 +78,20 @@ void ForcedActions::Validate(const ActionSpec& spec, int64_t lane_count) const
         ANET_SYSTEM_ERROR("ForcedActions requires a discrete action space. lane_count=" << lane_count);
     }
     ValidateDiscrete(lane_count, spec.GetNumActions());
+}
+
+void ForcedActions::ValidateLegal(const torch::Tensor& action_mask) const
+{
+    // 強制しない lane の指定値は範囲外でもよいので、参照前に 0 に置き換える。
+    const auto lanes = action_mask.size(0);
+    const auto actions = Apply(torch::zeros({lanes}, action_mask.options().dtype(torch::kInt64)), action_mask.size(1));
+    const auto legal = action_mask.gather(1, actions.unsqueeze(1)).squeeze(1);
+    const auto invalid = MakeMask(lanes, action_mask.device()).logical_and(legal.logical_not()).nonzero();
+    if (invalid.numel() != 0) {
+        const auto lane = invalid[0].item<int64_t>();
+        ANET_SYSTEM_ERROR("Invalid forced action. lane=" << lane << " action=" << actions[lane].item<int64_t>()
+            << " is not legal in " << ObsKeys::kActionMask << ".");
+    }
 }
 
 torch::Tensor ForcedActions::Apply(const torch::Tensor& policy_actions, int64_t action_count) const

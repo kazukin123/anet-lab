@@ -53,6 +53,8 @@ namespace anet::rl {
         std::shared_ptr<Actor> GetActor() const override { return actor_; }
         std::shared_ptr<anet::rl::Notifier> GetNotifier() const override { return notifier_; }
     protected:
+        template<class Function>
+        auto RunAgentCall(Function call) const;
         void InitializeMetrics();
         void UpdateMetrics(std::shared_ptr<const BatchStepResult> result);
     protected:
@@ -65,6 +67,7 @@ namespace anet::rl {
     protected:
         // 内部状態
         std::string name_;
+        std::string actor_key_;
         RunnerStatus status_ = RunnerStatus::NOT_INITIALIZED;
         bool env_initialized_ = false;
 
@@ -138,6 +141,10 @@ namespace anet::rl {
             std::string name = "eval");
     public:
         void Sync(const StepCounts& source_counts);
+        /// Reset 前と mask の無い観測では nullopt。Env を進めず DoStep と同じスレッドで調べる。
+        std::optional<bool> IsActionLegal(int64_t lane, int64_t action) const;
+        /// DoStep と同じスレッドで初回の Reset だけを済ませる。
+        void EnsureEnvReset();
         /// 直近の DoStep で、指定 lane の属するエピソードが完了した場合の集計値。
         std::optional<CompletedEpisodeResult> GetCompletedEpisode(int64_t lane) const;
         void Shutdown() override { }

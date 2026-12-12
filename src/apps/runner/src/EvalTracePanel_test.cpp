@@ -11,6 +11,7 @@
 #include <wx/textdlg.h>
 
 #include "anet/agent.hpp"
+#include "anet/env.hpp"
 #include "anet/env/CartPole.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/observers.hpp"
@@ -98,18 +99,22 @@ private:
 // 実際のEval step数を測るときも、NNや学習を起動せず一定の行動を返す。
 class TraceUiActor final : public anet::rl::Actor {
 public:
-    explicit TraceUiActor(std::shared_ptr<TraceUiLifecycleState> lifecycle) : lifecycle_(std::move(lifecycle)) {}
+    TraceUiActor(std::shared_ptr<TraceUiLifecycleState> lifecycle, int64_t action_count)
+        : lifecycle_(std::move(lifecycle)), action_count_(action_count) {}
     std::shared_ptr<anet::rl::BatchActionInfo> MakeAction(
         const anet::rl::StepCounts&, const anet::rl::BatchState&, const anet::rl::MakeActionOptions& options = {}) const override
     {
         constexpr char kTraceInputKey[] = "nn_trace/main/00_Input";
-        auto result = std::make_shared<anet::rl::BatchActionInfo>(torch::zeros({1}, torch::kInt64));
+        auto actions = torch::zeros({1}, torch::kInt64);
+        if (options.forced_actions) actions = options.forced_actions->Apply(actions, action_count_);
+        auto result = std::make_shared<anet::rl::BatchActionInfo>(actions);
         if (options.nn_trace) result->GetAuxData()[kTraceInputKey] = torch::ones({1, 1, 2, 2});
         return result;
     }
     void Sync() override { ++lifecycle_->sync_calls; }
 private:
     std::shared_ptr<TraceUiLifecycleState> lifecycle_;
+    int64_t action_count_;
 };
 
 class TraceUiAgent final : public anet::rl::Agent {
@@ -118,7 +123,10 @@ public:
 public:
     std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const anet::rl::AgentStepDiagnosticsRequest& request) const override
     { lifecycle->requested_actor = request.actor; return std::make_unique<TraceUiDiagnosticsProvider>(lifecycle); }
-    std::shared_ptr<anet::rl::Actor> CreateActor(const anet::rl::ActorRequest&) const override { return std::make_shared<TraceUiActor>(lifecycle); }
+    std::shared_ptr<anet::rl::Actor> CreateActor(const anet::rl::ActorRequest& request) const override
+    {
+        return std::make_shared<TraceUiActor>(lifecycle, request.env_spec.action_spec.GetNumActions());
+    }
     std::shared_ptr<anet::rl::Learner> CreateLearner() override { return nullptr; }
     torch::Device GetDevice() const override { return torch::kCPU; }
 public:
@@ -1400,6 +1408,160 @@ TEST_CASE("Runner menu changes Eval steps and preserves Custom cancellation", "[
     dialogs.Unregister();
 }
 
+
+// ======================================================
+// 合法手を持つ評価画面
+// ======================================================
+
+namespace {
+
+constexpr char kMaskedEnvId[] = "MaskedTraceEnv";
+constexpr char kResetCount[] = "resets";
+
+class MaskedTraceEnv final : public anet::rl::SingleDiscreteEnvBase {
+public:
+    using SingleDiscreteEnvBase::SingleDiscreteEnvBase;
+    anet::rl::EnvSpec GetSpec() const override
+    {
+        anet::rl::EnvSpec spec;
+        spec.state_spec.obs_spec[anet::rl::ObsKeys::kVector] = {.shape = {4}};
+        spec.state_spec.obs_spec[anet::rl::ObsKeys::kActionMask] = {.shape = {3}, .dtype = torch::kInt8};
+        spec.action_spec.is_discrete = true;
+        spec.action_spec.value_labels = {"A", "B", "C"};
+        spec.reward_range = {-1.0f, 1.0f};
+        return spec;
+    }
+
+    std::shared_ptr<const anet::rl::SingleResetResult> Reset() override
+    {
+        ++resets_;
+        return std::make_shared<anet::rl::SingleResetResult>(MakeState(true));
+    }
+
+    std::shared_ptr<const anet::rl::SingleStepResult> Step(int64_t) override
+    {
+        return std::make_shared<anet::rl::DefaultSingleStepResult>(0.0f, MakeState(false));
+    }
+public:
+    std::optional<float> GetScalar(const std::string& key, int64_t) const override
+    {
+        if (key == kResetCount) return resets_;
+        return std::nullopt;
+    }
+    std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
+    std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t) const override { return std::nullopt; }
+private:
+    static anet::rl::SingleState MakeState(bool start)
+    {
+        return {.obs = {{anet::rl::ObsKeys::kVector, torch::zeros({4})},
+                        {anet::rl::ObsKeys::kActionMask, torch::tensor({1, 1, 0}, torch::kInt8)}},
+            .done = false, .truncated = false, .episode_start = start};
+    }
+private:
+    int resets_ = 0;
+};
+
+class MaskedTraceFactory final : public anet::rl::SingleDiscreteEnvFactory, public anet::rl::gui::ViewCreator {
+public:
+    std::string GetTargetClassId() const override { return kMaskedEnvId; }
+    std::string GetTargetEnvClassId() const override { return kMaskedEnvId; }
+    std::shared_ptr<anet::rl::SingleDiscreteEnv> CreateSingleEnv(const anet::ConfigData&, const torch::Device&,
+        const std::string& name, std::optional<anet::seed_t>, anet::rl::RunMode mode, const std::string&) override
+    {
+        return std::make_shared<MaskedTraceEnv>(name, mode);
+    }
+    std::shared_ptr<anet::rl::gui::View> CreateView(wxWindow* parent, const anet::ConfigData& config,
+        std::shared_ptr<anet::rl::Notifier> notifier) const override
+    {
+        // 4 要素の観測を表示する既存のビューを借りる。
+        return anet::rl::gui::ViewRepository::Instance().GetViewCreator("CartPoleEnv")->CreateView(parent, config, notifier);
+    }
+};
+
+} // namespace
+
+TEST_CASE("Masked manual actions are rejected before and after the first step", "[.][rfd0222_ui]")
+{
+    auto factory = std::make_shared<MaskedTraceFactory>();
+    anet::rl::EnvRepository::Instance().Regist(factory);
+    anet::rl::gui::ViewRepository::Instance().Register(factory);
+    const auto directory = TraceUiOutputDirectory();
+    std::filesystem::create_directories(directory);
+    constexpr char config_name[] = "rfd0222_keys.txt";
+    const auto config_path = directory / config_name;
+    {
+        std::ofstream config(config_path);
+        config << "env.class_id = " << kMaskedEnvId << "\nenv.worker_type = 1\nenv.device = cpu\n"
+            "agent.class_id = TraceUiAgent\nagent.device = cpu\nrun.eval_device = cpu\n"
+            "run.seed = 1\nrun.train.num_envs = 1\nrun.train.runner_type = serial\n"
+            "run.eval.[panel].run_mode = eval\napp.eval_panel.eval_config_tag = panel\n"
+            "app.train_auto_start = false\napp.save_agent_on_close = false\napp.show_error_dialog = false\n"
+            "app.main_view = train\napp.train_panel.fps = 0\napp.eval_panel.fps = 0\napp.eval_panel.auto_start = false\n"
+            "backend.torch_num_threads = 1\napp.run_name = run_{t}_rfd0222_keys\n"
+            "app.eval_trace_panel.columns.[200] = $runner exp_step label:step\n"
+            "app.eval_trace_panel.columns.[260] = $runner forced label:forced\n"
+            "app.eval_trace_panel.columns.[220] = $action_info action\n"
+            "app.runs_dir = " << directory.generic_string() << '\n';
+    }
+    auto executable = wxTheApp->argv[0].ToStdWstring();
+    auto config_arg = config_path.wstring();
+    wchar_t option[] = L"--config";
+    wchar_t* arguments[] = {executable.data(), option, config_arg.data()};
+    wxTheApp->argc = 3;
+    wxTheApp->argv.Init(3, arguments);
+    wxTheApp->SetExitOnFrameDelete(false);
+    struct AppCleanup {
+        ~AppCleanup() {
+            if (auto* frame = wxGetApp().GetMainFrame()) frame->Close(true);
+            wxTheApp->Yield(true);
+            wxTheApp->OnExit();
+        }
+    } cleanup;
+    REQUIRE(wxTheApp->OnInit());
+    REQUIRE(WaitForRunnerInitialization());
+    auto* frame = wxGetApp().GetMainFrame();
+    QValuePanel* qvalue = nullptr;
+    TrainPanel* train = nullptr;
+    for (auto* child : frame->GetChildren()) {
+        if (auto* candidate = dynamic_cast<TrainPanel*>(child)) train = candidate;
+        if (auto* candidate = dynamic_cast<QValuePanel*>(child)) qvalue = candidate;
+    }
+    REQUIRE(train);
+    REQUIRE(qvalue);
+    auto runner = wxGetApp().GetRunManager().GetEvalRunner("EvalPanel");
+    const auto key = [&](int code) {
+        wxKeyEvent raw(wxEVT_KEY_DOWN);
+        raw.m_keyCode = code;
+        anet::rl::gui::ForwardedKeyEvent event;
+        event.SetKeyEvent(raw);
+        event.SetWindow(train);
+        frame->GetEventHandler()->ProcessEvent(event);
+    };
+    const auto check_rejected = [&](int step) {
+        CHECK(frame->GetStatusBar()->GetStatusText(0) == "Action 2 is not legal now.");
+        CHECK(runner->GetCounts().exp_step == step);
+    };
+    key(WXK_NUMPAD2);
+    check_rejected(0);
+    key(WXK_NUMPAD1);
+    REQUIRE(runner->GetCounts().exp_step == 1);
+    CHECK(frame->GetStatusBar()->GetStatusText(0).StartsWith("Forced action:"));
+    CHECK(runner->GetBatchEnv()->GetScalar(kResetCount, 0) == 1.0f);
+    key(WXK_NUMPAD2);
+    check_rejected(1);
+
+    wxGrid* grid = nullptr;
+    for (auto* child : qvalue->GetChildren())
+        if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
+    REQUIRE(grid);
+    frame->SetStatusText("", 0);
+    wxGridEvent click(grid->GetId(), wxEVT_GRID_CELL_LEFT_CLICK, grid, 2, 0);
+    grid->GetEventHandler()->ProcessEvent(click);
+    check_rejected(1);
+    key(WXK_NUMPAD1);
+    CHECK(runner->GetCounts().exp_step == 2);
+}
+
 // RunnerAppの起動を含むため、このタグだけを別processで実行する。
 TEST_CASE("Runner forwards Trace arrows without steps and reports successful forced actions", "[.][rfd0105_ui_keys]")
 {
@@ -1673,6 +1835,7 @@ int main(int argc, char** argv)
             || argument.find("eval_steps_menu") != std::string_view::npos
             || argument.find("rfd0105_ui_keys") != std::string_view::npos
             || argument.find("[rfd0109_") != std::string_view::npos
+            || argument.find("[rfd0222_ui]") != std::string_view::npos
             || argument.find("[rfd0110_") != std::string_view::npos
             || argument.find("[rfd0117_startup]") != std::string_view::npos
             || argument.find("[rfd0117_mode_") != std::string_view::npos

@@ -2,6 +2,9 @@
 #include <string_view>
 #include "anet/test/nn.hpp"
 #include "anet/test/replay.hpp"
+#include "anet/test/agent.hpp"
+#include "anet/trainer.hpp"
+#include "anet/observers.hpp"
 #include "anet/agent.hpp"
 #include "anet/algo/dqn.hpp"
 #include "dqn_fixture_test.hpp"
@@ -13,6 +16,275 @@ constexpr char kScaled[] = "scaled";
 constexpr char kRunning[] = "running";
 
 constexpr char kRainbowClassId[] = "RainbowAgent";
+constexpr char kMaskedTrainActor[] = "train";
+constexpr char kMaskedEvalActor[] = "eval";
+constexpr char kTruncatedText[] = "truncated";
+const std::vector<std::string> kMaskedActionLabels{"A", "B", "C"};
+
+TEST_CASE("DQN validates manual actions and reports the Runner context on agent failures", "[dqn][rfd0222]")
+{
+    ScopedNoopMetricsLogger logger;
+    PrepareNativeStackNetworkTest();
+    auto spec = MakeLearnerEnvSpec();
+    spec.action_spec.value_labels = kMaskedActionLabels;
+    spec.state_spec.obs_spec[rl::ObsKeys::kActionMask] = {.shape = {3}, .dtype = torch::kBool};
+    const auto make = [&](int lanes) {
+        return std::make_shared<dqn::DefaultDQNAgent>(MakeDeviceForwardDefaultDqnConfig(),
+            MakeAgentForwardNetworkConfig(), rl::BatchEnvSpec{.num_envs = lanes, .num_threads = 1}, spec, torch::kCPU, 123);
+    };
+    using Catch::Matchers::ContainsSubstring;
+    SECTION("Manual actions") {
+        anet::test::CheckMaskedEval(spec, make(1), kMaskedEvalActor);
+    }
+    SECTION("An invalid current state stops evaluation before Step") {
+        auto env = std::make_shared<anet::test::MaskedBatchEnv>(spec, 2);
+        env->empty_reset = true;
+        rl::EvalRunner runner(env, make(2), std::make_shared<rl::Notifier>(), {.batch_env_spec = env->GetBatchSpec(),
+            .env_spec = spec, .device = torch::kCPU, .seed = 123, .actor_key = kMaskedEvalActor}, "eval-mask");
+        CHECK_THROWS_WITH(runner.DoStep(), ContainsSubstring("Runner 'eval-mask', Env 'mask-env', actor_key='eval'")
+            && ContainsSubstring("No legal action in action_mask. lane=1"));
+        CHECK(env->steps == 0);
+    }
+    SECTION("An invalid truncated state stops serial and pipeline training") {
+        const bool pipeline = GENERATE(false, true);
+        auto env = std::make_shared<anet::test::MaskedBatchEnv>(spec, 2);
+        env->truncate = true;
+        const rl::ActorRequest request{.batch_env_spec = env->GetBatchSpec(), .env_spec = spec,
+            .device = torch::kCPU, .seed = 123, .actor_key = kMaskedTrainActor};
+        auto notifier = std::make_shared<rl::Notifier>();
+        std::shared_ptr<rl::TrainRunner> runner;
+        if (pipeline) {
+            runner = std::make_shared<rl::PipelineTrainRunner>(env, make(2), notifier, request);
+            runner->DoStep();
+            runner->DoStep();
+        } else {
+            runner = std::make_shared<rl::SerialTrainRunner>(env, make(2), notifier, request);
+        }
+        CHECK_THROWS_WITH(runner->DoStep(), ContainsSubstring("Runner 'train', Env 'mask-env', actor_key='train'")
+            && ContainsSubstring("No legal action in action_mask. lane=1") && ContainsSubstring(kTruncatedText));
+        runner->Shutdown();
+    }
+}
+
+constexpr char kPerceptionStructure[] = "DefaultDQNAgent.perception.structure";
+constexpr char kDropKeys[] = "DropKeys";
+constexpr char kMaskDropBlock[] = "drop";
+constexpr char kMaskedMaxQ[] = "max_q";
+
+TEST_CASE("Actor uses the latest raw frame and recomputes forced hints after DropKeys", "[dqn][rfd0222]")
+{
+    // 実際の Perception に入る履歴を取り、出力に方策を判定する既知の値を添える。
+    struct RecordingForwarder final : anet::SpecForwarder {
+        const anet::TensorSpecMap& GetInputSpecs() const override { return inner->GetInputSpecs(); }
+        const anet::TensorSpecMap& GetOutputSpecs() const override { return inner->GetOutputSpecs(); }
+        std::vector<anet::SeriesRange> GetRequiredSeries() const override { return inner->GetRequiredSeries(); }
+        anet::TensorDict Forward(const anet::TensorDict& input, anet::ForwardCapture* capture) override
+        {
+            if (input.Contains(rl::ObsKeys::kActionMask)) history = input.At(rl::ObsKeys::kActionMask).clone();
+            auto out = inner->Forward(input, capture);
+            const auto q = torch::tensor({{1.f, 2.f, 9.f, 3.f, 4.f}}).repeat({2, 1});
+            if (!out.Contains(rl::ObsKeys::kActionMask)) q[0].copy_(torch::tensor({1.f, 2.f, 0.f, 3.f, 9.f}));
+            out.Set(dqn::HeadFactoryBase::kQOutputKey, q);
+            out.Set(dqn::HeadFactoryBase::kQDistOutputKey, q.unsqueeze(2).repeat({1, 1, 4}));
+            return out;
+        }
+    public:
+        std::shared_ptr<anet::SpecForwarder> inner;
+        torch::Tensor history;
+    };
+    PrepareNativeStackNetworkTest();
+    const auto dtype = GENERATE(torch::kBool, torch::kInt8);
+    const bool drop = GENERATE(false, true);
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    auto data = MakeNativeStackConfigData();
+    if (drop) {
+        data.Set(kPerceptionStructure, kMaskDropBlock);
+        data.Set("DefaultDQNAgent.perception.block.[drop].type", kDropKeys);
+        data.Set("DefaultDQNAgent.perception.block.[drop].keys", key);
+    }
+    const dqn::DefaultDQNAgentConfig config(WithDefaultForwardConfig(data));
+    anet::ForwarderBuilder builder(config.perception_config, config.GetConfigPrefix() + ".perception", 222);
+    auto frames = MakeLearnerEnvSpec().state_spec.obs_spec;
+    frames[key] = {.shape = {5}, .dtype = dtype};
+    auto perception = std::make_shared<RecordingForwarder>();
+    perception->inner = builder.BuildForwarder(rl::MakePerceptionFromSeriesRequest(), frames, {});
+    auto network = MakePassthroughNetwork(5, 4);
+    dqn::ActionPolicyConfig policy_config;
+    policy_config.policy_type = dqn::kActionPolicyTypeStr_Greedy;
+    auto policy = dqn::DqnComponentAssembler::CreateActionPolicy(policy_config, dqn::ActionPolicyConfig::kQuantileModeNone, false, 2, torch::kCPU);
+    dqn::Actor actor(policy, perception, torch::kCPU, 222, std::make_shared<std::shared_mutex>(),
+        network, network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {.enabled = true}, std::nullopt, false,
+        std::nullopt, frames, 2);
+    const auto mask = [&](int step) {
+        auto row = torch::tensor({{false, true, false, true, false}, {true, true, true, true, true}});
+        if (drop) row[1].zero_();
+        else if (step < 3) row = row.flip(0);
+        return row.to(dtype);
+    };
+    const auto flags = torch::zeros({2}, torch::kBool);
+    for (int step = 0; step < 4; ++step) {
+        rl::BatchState state(anet::TensorDict{{key, mask(step)}, {kVectorKey, torch::zeros({2, 2})}},
+            flags, flags, step == 0 ? ~flags : flags);
+        const auto result = actor.MakeAction({}, state);
+        const auto& aux = result->GetAuxData();
+        if (!drop) {
+            REQUIRE(perception->history.scalar_type() == dtype);
+            REQUIRE(ShapeOf(perception->history) == std::vector<int64_t>{2, 4, 5});
+            for (int i = 0; i < 4; ++i)
+                CHECK(torch::equal(perception->history.select(1, i), mask(std::max(0, step + i - 3))));
+            CHECK(torch::equal(aux.at(key), mask(step).to(torch::kBool)));
+            CHECK(torch::equal(result->GetAction(), step < 3 ? torch::tensor({2, 3}) : torch::tensor({3, 2})));
+        } else {
+            CHECK_FALSE(aux.contains(key));
+            CHECK(result->GetAction()[0].item<int>() == 4);
+        }
+        if (step != 3) continue;
+        const auto forced = actor.MakeAction({}, state, {.forced_actions = rl::ForcedActions::ByLane(0, 1)});
+        REQUIRE(forced->GetReplayInitialPriorityHint());
+        const auto hint = dqn::DecodeActorQHint(forced->GetReplayInitialPriorityHint()->GetPayload());
+        CHECK(hint.actor_q_sa[0].item<float>() == 2.f);
+        CHECK(hint.actor_state_value[0].item<float>() == (drop || step < 3 ? 9.f : 3.f));
+        CHECK(aux.at(kMaskedMaxQ)[0].item<float>() == hint.actor_state_value[0].item<float>());
+    }
+}
+
+TEST_CASE("DefaultDQN reads only the current action mask from Perception", "[dqn][rfd0222]")
+{
+    ScopedNoopMetricsLogger logger;
+    PrepareNativeStackNetworkTest();
+    constexpr auto structure_key = kPerceptionStructure;
+    constexpr char series_name[] = "rows";
+    constexpr auto drop_type = kDropKeys;
+    auto data = MakeNativeStackConfigData();
+    data.Set("net.branch.[main_feature].bind", kVectorKey);
+    data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    data.Set("DefaultDQNAgent.actor.[eval].network", "online");
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = kMaskedActionLabels;
+    env.state_spec.obs_spec[key] = {.shape = {3}, .dtype = torch::kBool};
+    const auto make = [&] {
+        return std::make_shared<dqn::DefaultDQNAgent>(dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(data)),
+            anet::nn::NetworkConfig(data), rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env, torch::kCPU, 161);
+    };
+    SECTION("Only the unbound mask is omitted from network inputs") {
+        constexpr char other[] = "unbound_test_sensor";
+        env.state_spec.obs_spec[other] = {.shape = {2}};
+        anet::test::LogCaptureGuard logs;
+        auto agent = make();
+        logs.Flush();
+        CHECK_FALSE(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {"input key 'action_mask'"}));
+        CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {other}));
+        data.Set("net.branch.[main_feature].bind", key);
+        const auto bound = make();
+        auto actor = bound->CreateActor({.batch_env_spec = {.num_envs = 1, .num_threads = 1}, .env_spec = env,
+            .device = torch::kCPU, .seed = 123, .actor_key = kMaskedTrainActor});
+        auto state = MakeDeterminismExperience(0, 1).state;
+        state.obs.Set(key, torch::tensor({{false, true, false}}));
+        state.obs.Set(other, torch::zeros({1, 2}));
+        auto action = actor->MakeAction({}, state, {.nn_trace = true});
+        const auto input = rl::ExtractNnTrace(action->GetAuxData()).At(kMainFeatureInput);
+        CHECK(torch::equal(input.to(torch::kBool).reshape({4, 3}), state.obs.At(key).repeat({4, 1})));
+    }
+    SECTION("A history or another column cannot replace the current mask") {
+        data.Set(structure_key, series_name);
+        const std::string prefix = "DefaultDQNAgent.perception.block.[rows].";
+        data.Set(prefix + "type", "Series");
+        const auto source = prefix + "input_key";
+        const auto last = prefix + "last";
+        data.Set(source, key);
+        data.Set(prefix + "output_key", key);
+        data.Set(prefix + "first", -2);
+        data.Set(last, -1);
+        data.Set(prefix + "fill.mode", "repeat_first");
+        CHECK_THROWS_WITH(make(), Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring("[-2, -1]"));
+        data.Set(structure_key, "rows > drop");
+        data.Set("DefaultDQNAgent.perception.block.[drop].type", drop_type);
+        data.Set("DefaultDQNAgent.perception.block.[drop].keys", key);
+        CHECK_NOTHROW(make());
+        env.state_spec.obs_spec.erase(key);
+        data.Set(structure_key, series_name);
+        data.Set(source, kVectorKey);
+        data.Set(last, 0);
+        CHECK_THROWS_WITH(make(), Catch::Matchers::ContainsSubstring(key));
+    }
+    SECTION("DropKeys bypasses the agent checks but not manual validation") {
+        data.Set(structure_key, kMaskDropBlock);
+        data.Set("DefaultDQNAgent.perception.block.[drop].type", drop_type);
+        data.Set("DefaultDQNAgent.perception.block.[drop].keys", key);
+        anet::test::CheckMaskedEval(env, make(), kMaskedEvalActor);
+        env.state_spec.obs_spec[key].dtype = torch::kFloat32;
+        auto agent = make();
+        auto batch = std::make_shared<anet::test::MaskedBatchEnv>(env);
+        const rl::ActorRequest request{.batch_env_spec = {.num_envs = 1, .num_threads = 1}, .env_spec = env, .device = torch::kCPU,
+            .seed = 123, .actor_key = kMaskedEvalActor};
+        rl::EvalRunner runner(batch, agent, std::make_shared<rl::Notifier>(), request);
+        CHECK_THROWS_WITH(runner.DoStep(rl::MakeActionOptions{.forced_actions = rl::ForcedActions::ByLane(0, 2)}),
+            Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring("dtype"));
+        auto exp = MakeDeterminismExperience(0, 1);
+        exp.state.obs.Set(key, torch::zeros({1, 3}));
+        exp.next_state.obs.Set(key, torch::zeros({1, 3}));
+        exp.next_state.truncated.fill_(true);
+        auto result = agent->CreateActor(request)->MakeAction({}, exp.state);
+        CHECK_FALSE(result->GetAuxData().contains(key));
+        const auto& q = result->GetAuxData().at(dqn::DQNActionInfo::kActionQValuesAuxKey);
+        CHECK(torch::equal(result->GetAuxData().at(kMaskedMaxQ), std::get<0>(q.max(1))));
+        CHECK_NOTHROW(agent->CreateLearner()->UpdateFromBatch({}, exp));
+    }
+    SECTION("FrameStack preserves the mask in history and Replay including the truncated observation") {
+        const auto dtype = GENERATE(torch::kBool, torch::kInt8);
+        env.state_spec.obs_spec[key].dtype = dtype;
+        data.Set("net.branch.[main_feature].bind", key);
+        auto agent = make();
+        auto actor = agent->CreateActor({.batch_env_spec = {.num_envs = 1, .num_threads = 1}, .env_spec = env,
+            .device = torch::kCPU, .seed = 123, .actor_key = kMaskedTrainActor});
+        rl::ReplayBufferConfig config;
+        config.capacity = 32;
+        config.n_step = 1;
+        config.series_ranges = {{.key = key, .name = key, .first = -3}, {.key = kVectorKey, .name = kVectorKey, .first = -3}};
+        const auto replay = rl::CreateReplayBuffer(config, env, 1, torch::kCPU, false, 161);
+        const std::array gammas{0.99f};
+        const auto mask = [&](int step) {
+            const int right = step >= 3 && step < 7 ? 1 : 0;
+            return torch::tensor({{1 - right, 0, right}}).to(dtype);
+        };
+        const auto state = [&](int step) {
+            auto flags = torch::zeros({1}, torch::kBool);
+            return rl::BatchState(anet::TensorDict{{key, mask(step)}, {kVectorKey, torch::full({1, 2}, float(step))}},
+                flags, torch::tensor({step == 8}), torch::tensor({step == 0}));
+        };
+        for (int step = 0; step < 8; ++step) {
+            auto current = state(step);
+            auto result = actor->MakeAction({.exp_step = static_cast<rl::step_t>(step)}, current, {.nn_trace = true});
+            const auto history = rl::ExtractNnTrace(result->GetAuxData()).At(kMainFeatureInput).reshape({4, 3});
+            // NN 入力だけは既存の int8 の正規化を経る。Replay は下で生の値を比べる。
+            for (int j = 0; j < 4; ++j) {
+                auto expected = mask(std::max(0, step + j - 3))[0].to(torch::kFloat32);
+                if (dtype == torch::kInt8) expected /= 255.0f;
+                CHECK(torch::equal(history[j], expected));
+            }
+            const auto& legal = result->GetAuxData().at(key);
+            CHECK(legal.scalar_type() == torch::kBool);
+            CHECK(torch::equal(legal, mask(step).to(torch::kBool)));
+            CHECK(result->GetAction().item<int64_t>() == (step >= 3 && step < 7 ? 2 : 0));
+            replay->Push({current, result, torch::ones({1}), state(step + 1)}, gammas);
+        }
+        anet::RandomGenerator random(161);
+        rl::ExperienceSamples samples;
+        REQUIRE(replay->SampleUniqueUniform(samples, 8, random, gammas));
+        for (const auto* frames : {&samples.obs, &samples.next_state.next_obs}) {
+            const auto& masks = frames->At(key);
+            CHECK(masks.scalar_type() == dtype);
+            REQUIRE(ShapeOf(masks) == std::vector<int64_t>{8, 4, 3});
+            for (int i = 0; i < 8; ++i) {
+                const auto step = frames->At(kVectorKey)[i][-1][0].item<int>();
+                for (int j = 0; j < 4; ++j)
+                    CHECK(torch::equal(masks[i][j], mask(std::max(0, step + j - 3))[0]));
+            }
+        }
+        CHECK(samples.next_state.next_obs.At(kVectorKey).max().item<float>() == 8.f);
+    }
+}
 
 TEST_CASE("DQN initialization keeps its first Agent factory registrations", "[init][idempotent]")
 {
@@ -147,6 +419,78 @@ TEST_CASE("DQN rejects nonfinite learner values read from settings or passed in 
         batch, MakeLearnerEnvSpec(), torch::kCPU, 123),
         Catch::Matchers::ContainsSubstring("Invalid " + key + "=")
         && Catch::Matchers::ContainsSubstring("expected finite value"));
+}
+
+TEST_CASE("DQN agents validate observation masks before acting and before Replay", "[dqn][rfd0222]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const bool rainbow = GENERATE(false, true);
+    CAPTURE(rainbow);
+    auto spec = MakeLearnerEnvSpec();
+    spec.action_spec.value_labels = {"a", "b", "c"};
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    const rl::BatchEnvSpec batch{.num_envs = 2, .num_threads = 1};
+    const auto make = [&](anet::TensorSpec mask) -> std::shared_ptr<rl::Agent> {
+        spec.state_spec.obs_spec[key] = mask;
+        if (rainbow) {
+            auto config = MakeDeviceForwardRainbowConfig();
+            config.learner.use_n_step = false;
+            return std::make_shared<dqn::RainbowAgent>(config,
+                MakeAgentForwardNetworkConfig(), batch, spec, torch::kCPU, 123);
+        }
+        auto config = MakeDeviceForwardDefaultDqnConfig();
+        config.learner.use_n_step = false;
+        return std::make_shared<dqn::DefaultDQNAgent>(config,
+            MakeAgentForwardNetworkConfig(), batch, spec, torch::kCPU, 123);
+    };
+    using Catch::Matchers::ContainsSubstring;
+    constexpr char kExpectedText[] = "expected";
+    SECTION("Env spec") {
+        CHECK_THROWS_WITH(make({.shape = {3}, .dtype = torch::kFloat32}), ContainsSubstring(key) && ContainsSubstring(kExpectedText) && ContainsSubstring("Float"));
+        CHECK_THROWS_WITH(make({.shape = {4}, .dtype = torch::kBool}), ContainsSubstring(key) && ContainsSubstring(kExpectedText) && ContainsSubstring("[4]"));
+        CHECK_THROWS_WITH(make({.shape = {3}, .dtype = torch::kInt64, .num_classes = 2}), ContainsSubstring(key) && ContainsSubstring(kExpectedText) && ContainsSubstring("num_classes=2"));
+        for (auto dtype : {torch::kBool, torch::kUInt8, torch::kInt8, torch::kInt64}) {
+            CHECK_NOTHROW(make({.shape = {3}, .dtype = dtype}));
+        }
+    }
+    SECTION("Empty rows") {
+        auto agent = make({.shape = {3}, .dtype = torch::kBool});
+        auto exp = MakeDeterminismExperience(0, 2);
+        auto mask = torch::tensor({{true, false, false}, {false, false, false}});
+        exp.state.obs.Set(key, mask);
+        for (auto actor_key : {kMaskedTrainActor, kMaskedEvalActor}) {
+            auto actor = agent->CreateActor({.batch_env_spec = batch, .env_spec = spec, .device = torch::kCPU,
+                .seed = 456, .actor_key = actor_key});
+            CHECK_THROWS_WITH(actor->MakeAction({}, exp.state), ContainsSubstring("No legal action in action_mask.") && ContainsSubstring("lane=1"));
+            auto valid = exp.state.Clone();
+            valid.obs.Set(key, torch::tensor({{false, true, false}, {false, false, true}}));
+            CHECK_THROWS_WITH(actor->MakeAction({}, valid, {.forced_actions = rl::ForcedActions::ByLane(0, 0)}),
+                ContainsSubstring("Invalid forced action."));
+            CHECK(torch::equal(actor->MakeAction({}, valid)->GetAction(), torch::tensor({1, 2})));
+        }
+        exp.state.obs.Set(key, torch::ones_like(mask));
+        exp.next_state.obs.Set(key, mask);
+        exp.next_state.truncated = torch::tensor({false, true});
+        exp.next_state.done = torch::zeros({2}, torch::kBool);
+        auto learner = agent->CreateLearner();
+        const auto stored = std::string(rl::ReplayBuffer::STATE_OBS) + "." + key;
+        REQUIRE(agent->GetTensorVector(stored).value().empty());
+        auto malformed = exp;
+        for (const auto& wrong : {torch::ones({1, 3}, torch::kBool), torch::ones({2, 4}, torch::kBool)}) {
+            malformed.next_state.obs.Set(key, wrong);
+            CHECK_THROWS_WITH(learner->UpdateFromBatch({}, malformed), ContainsSubstring(key) && ContainsSubstring(kExpectedText));
+        }
+        CHECK_THROWS_WITH(learner->UpdateFromBatch({}, exp), ContainsSubstring("No legal action in action_mask.") && ContainsSubstring("lane=1") && ContainsSubstring(kTruncatedText));
+        CHECK(agent->GetTensorVector(stored).value().empty());
+        exp.next_state.done = exp.next_state.truncated.clone();
+        CHECK_NOTHROW(learner->UpdateFromBatch({}, exp));
+        exp.state.episode_start = exp.next_state.done.clone();
+        exp.next_state.done.zero_();
+        exp.next_state.obs.Set(key, torch::ones_like(mask));
+        CHECK_NOTHROW(learner->UpdateFromBatch({.exp_step = 2}, exp));
+        CHECK_FALSE(agent->GetTensorVector(stored).value().empty());
+    }
 }
 
 TEST_CASE("DefaultDQN selects replay ratio or interval from the configured sign", "[dqn][rfd0207][learner_values]")
@@ -2500,6 +2844,7 @@ TEST_CASE("RainbowAgent TensorDictFunction accepts CPU input on CUDA agent", "[d
 {
     if (!torch::cuda::is_available()) return;
 
+    anet::test::RegisterStandardNetworkModules();
     ScopedNoopMetricsLogger metrics_logger;
     const torch::Device device(torch::kCUDA, 0);
     auto env_spec = MakeLearnerEnvSpec();
@@ -3551,6 +3896,7 @@ TEST_CASE("Rainbow validates directly modified quantile configuration before bui
 
 TEST_CASE("Rainbow Actor catalog selects its own epsilon", "[dqn][rfd0061][rainbow]")
 {
+    anet::test::RegisterStandardNetworkModules();
     ScopedNoopMetricsLogger metrics_logger;
     auto config = MakeDeviceForwardRainbowConfig();
     config.actor["train"].policy.epsilon.value = 1.0f;

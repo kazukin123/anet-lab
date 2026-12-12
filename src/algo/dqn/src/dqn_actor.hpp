@@ -156,7 +156,7 @@ namespace anet::rl::dqn {
         virtual torch::Tensor MakeActionScores(const torch::Tensor& q, const torch::Tensor& distribution,
             const torch::Tensor& selection_taus) const;
         virtual torch::Tensor SelectFromValues(const torch::Tensor& q, const torch::Tensor& distribution,
-            std::shared_ptr<anet::RandomGenerator> random, bool greedy_only = false, const torch::Tensor& selection_taus = {}) const;
+            std::shared_ptr<anet::RandomGenerator> random, bool greedy_only = false, const torch::Tensor& selection_taus = {}, const torch::Tensor& legal = {}) const;
         virtual torch::Tensor MakeValueQueryTaus(int64_t batch, const torch::Device& device, anet::RandomGenerator& random) const;
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
@@ -170,10 +170,10 @@ namespace anet::rl::dqn {
             const DqnForwardExecutor& forward, const anet::nn::NetworkForwardCallInfo& info, anet::ForwardCapture* capture,
             const torch::Tensor& additional_taus = {}) const;
         torch::Tensor ApplyEpsilonExploration(const torch::Tensor& greedy, const torch::Tensor& q,
-            bool greedy_only, const std::shared_ptr<anet::RandomGenerator>& random) const;
-        torch::Tensor MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, float epsilon, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd) const;
-        torch::Tensor MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, const torch::Tensor& epsilon_tensor, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd) const;
-        std::shared_ptr<DQNActionInfo> MakeActionInfo(const torch::Tensor& action_values, const torch::Tensor& q_values, const torch::Tensor& q_quantiles) const;
+            bool greedy_only, const std::shared_ptr<anet::RandomGenerator>& random, const torch::Tensor& legal) const;
+        torch::Tensor MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, float epsilon, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd, const torch::Tensor& legal) const;
+        torch::Tensor MakeEpsilonGreedyAction(const torch::Tensor& greedy_action, const torch::Tensor& epsilon_tensor, int64_t num_envs, int64_t n_actions, std::shared_ptr<anet::RandomGenerator> rnd, const torch::Tensor& legal) const;
+        std::shared_ptr<DQNActionInfo> MakeActionInfo(const torch::Tensor& action_values, const torch::Tensor& q_values, const torch::Tensor& q_quantiles, const torch::Tensor& legal) const;
     protected:
         //torch::Tensor GetQuantiles(const torch::Tensor& obs, bool use_target) const;
         void UpdateEpsilon(step_t step, bool is_uqe = false);
@@ -225,7 +225,7 @@ namespace anet::rl::dqn {
         torch::Tensor MakeActionScores(const torch::Tensor& q, const torch::Tensor& distribution,
             const torch::Tensor& selection_taus) const override;
         torch::Tensor SelectFromValues(const torch::Tensor& q, const torch::Tensor& distribution,
-            std::shared_ptr<anet::RandomGenerator> random, bool greedy_only = false, const torch::Tensor& selection_taus = {}) const override;
+            std::shared_ptr<anet::RandomGenerator> random, bool greedy_only = false, const torch::Tensor& selection_taus = {}, const torch::Tensor& legal = {}) const override;
         torch::Tensor MakeValueQueryTaus(int64_t batch, const torch::Device& device, anet::RandomGenerator& random) const override;
         virtual ~UQEActionPolicy() = default;
         std::optional<RiskScoreSpec> GetRiskScoreSpec() const override
@@ -292,6 +292,7 @@ namespace anet::rl::dqn {
         torch::Tensor extrinsic_scores;
         torch::Tensor combined_scores;
         bool extrinsic_bootstrap = false;
+        torch::Tensor legal;
     };
 
     ActorQHintValues ResolveActorQHintValues(const AuxData& aux, const ActorActionValueConfig& action_value,
@@ -390,6 +391,7 @@ namespace anet::rl::dqn {
         mutable int64_t skip_session_lane_steps_ = 0;
     private:
         mutable torch::Tensor value_selection_session_sums_;
+        mutable torch::Tensor value_selection_session_counts_;
         mutable torch::Tensor value_selection_session_cpu_;
         mutable int64_t value_selection_session_lane_steps_ = 0;
     private:

@@ -5,6 +5,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include "anet/test/agent.hpp"
 #include "anet/serialize.hpp"
 #include "anet/agent.hpp"
 #include "anet/observers.hpp"
@@ -23,6 +24,14 @@ constexpr char kCheckpointDirectory[] = "out/test-tmp/rfd0209";
 constexpr char kOtherCheckpointFormat[] = "OtherAgent-1";
 constexpr char kPolicyLagKey[] = "policy_lag";
 constexpr char kMissingCheckpointName[] = "no_such_checkpoint.bin";
+
+TEST_CASE("PPO evaluation rejects illegal manual actions before calling the Actor", "[ppo][rfd0222]")
+{
+    auto spec = MakeEnvSpec(4, 3);
+    spec.state_spec.obs_spec[anet::rl::ObsKeys::kActionMask] = {.shape = {3}, .dtype = torch::kBool};
+    auto rig = MakeRig(MakeConfigData(), spec, 1, torch::Device(torch::kCPU));
+    anet::test::CheckMaskedEval(spec, rig.agent, "eval");
+}
 
 TEST_CASE("PPO agent collects a rollout and returns one update result per optimizer step", "[ppo][rfd0209]")
 {

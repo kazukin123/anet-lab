@@ -268,7 +268,7 @@ PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ
 
 共通ReplayBufferはpayloadをopaqueな行として運び、DQNの`InitialPriorityEstimator`だけが`K = 5`を検証・decodeする。N-step確定後、確定収益へ開始hintのbonusを1回加え、bootstrap hintのstate valueと割引からLearner更新前のraw priorityを推定する。true terminalでもbonusを残し、bootstrapだけを使わない。TBO有効時はstate valueを実空間へ戻して合成し、完成targetをh空間へ変換する。
 
-通常Q/QRでは既存の平均Q、IQN+UQEでは行動選択と同じrisk-biased action scoreからhintを作る。`uqe.use_tail_mean=true`はupper-tail mean、`false`は`Zτ`であり、full queryを有効にしてもActor Qヒントへfull分布平均は使わない。Munchausen ONでも追加forwardは行わず、この既存scoreのsoft化による近似である。強制行動がある場合も、Actor は行動を確定してから、その行動の Q と bonus をヒントに入れる。`ActorActionValueConfig` は共通の `MunchausenConfig`、TBO、割引率、価値の分解と β の設定を持つ。`ActorQHintConfig` はヒントを出すかと、分解時に外的価値の bootstrap に使う方策を持つ。`munchausen.enabled` は Munchausen の計算、`ActorQHintConfig::enabled` はヒントの出力を制御する。共通設定の`log_policy_mode`はLearner専用でActorは参照しない。Rainbow は Munchausen を無効にし、PER が有効で初期優先度が `actor_approx` のときは同じ5列のヒントを出す。
+通常Q/QRでは既存の平均Q、IQN+UQEでは行動選択と同じrisk-biased action scoreからhintを作る。`uqe.use_tail_mean=true`はupper-tail mean、`false`は`Zτ`であり、full queryを有効にしてもActor Qヒントへfull分布平均は使わない。Munchausen ONでも追加forwardは行わず、この既存scoreのsoft化による近似である。強制行動がある場合も、Actor は行動を確定してから、その行動の Q と bonus をヒントに入れる。`ActorActionValueConfig` は共通の `MunchausenConfig`、TBO、割引率、価値の分解と β の設定を持つ。`ActorQHintConfig` はヒントを出すかと、分解時に外的価値の bootstrap に使う方策を持つ。`munchausen.enabled` は Munchausen の計算、`ActorQHintConfig::enabled` はヒントの出力を制御する。共通設定の`log_policy_mode`はLearner専用でActorは参照しない。Rainbow は Munchausen を無効にし、PER が有効で初期優先度が `actor_approx` のときは同じ5列のヒントを出す。 `action_mask` があれば状態の値と soft 価値は合法手だけで計算し、強制後の再計算も行動の aux にある同じ mask を使う。
 
 学習側の `learning_rate`・`weight_decay`・`gamma`・`munchausen.alpha`・`munchausen.entropy_tau` と `model.soft_update_tau` は、`UpdateFromBatch`の先頭で`exp_step`から評価する。warmup中も評価し、全optimizer groupのlrと通常groupのdecayへ反映する。σ専用groupのdecayは固定の `noisy_weight_decay` を維持する。soft updateはその時点のτを受け取る。`per_beta`だけはstep 0の値で始め、各更新末尾に評価して次の抽選要求へ渡す。prefetchを含む抽選の要求順序は変えない。
 
@@ -381,6 +381,10 @@ DqnLearner --> ActionPolicy : target用
 
 ### 6.1 Actor生成と行動選択
 
+DefaultDQN は Perception に `action_mask` が残ると、構築時に [Env の契約](120_environments.jp.md) と Actor・Learner の系列を検査する。同名の系列は Env の同じキーに由来し、現在の行で終わる必要がある。`has_stack_axis` が真なら `[B,S,A]` の最後の行を使う。Rainbow は Env の `[B,A]` を使う。Q・skip・RND は明示的に入力に指定でき、未使用の mask に警告を出さない。`DropKeys` で除くと DQN の合法手の検査と制限が外れる。評価 Runner の強制の検査と RND の入力は Env の観測に従う。
+
+Greedy・UQE・Thompson は各 score が最大の合法手を選び、同点は番号の小さい順とする。ε の探索は各 lane の合法手から一様に引く。Actor は CPU の観測に合法手がないと行動選択前に止まり、打ち切りで `done` が偽の次の観測は Agent が Replay に入れる前に同じ検査をする。学習時は合法手のない行の値を 0 とする。Double DQN の online 選択、QR・IQN の分位、価値分解、skip の窓の終点でも、その局面の合法手から行動を選び、元の値を取り出す。診断も [合法手だけで集計する](140_observability.jp.md)。
+
 ```mermaid
 sequenceDiagram
     participant R as Runner
@@ -489,6 +493,8 @@ DefaultDQNは外側AgentでRewardをscaleし、ObservationNormalizerの統計を
 
 ### 6.3 Munchausen RL
 
+`action_mask` がある場合、現在の bonus と次の soft 価値は各局面の合法手だけで正規化する。合法でない行動の確率と、確率 0 の項の寄与を 0 とする。
+
 全行の SAIL項で下側のクリップが負のときは減点が重なり、Learner が Run ごとに 1 回警告する。[6.6 全行の SAIL項](#66-全行の-sail項)
 
 DefaultDQNのTD / QR / IQNは`learner.munchausen.enabled=false`を既定とする。`log_policy_mode=target`、`alpha=0.9`、`entropy_tau=0.03`、`clip_value_min=-1`が既定値である。OFFでもmodeと値域を検証し、ONとDouble DQNまたは解決後のThompson targetとの併用は構築エラーにする。`use_optimistic_target`によるPolicyコピー後に判定する。
@@ -557,7 +563,7 @@ max_lengthを指定した場合はモードによらずProfiledValueの共通検
 
 Headは`features`を読み、TDでは`skip_q`、QR／IQNでは`skip_q_dist`と分位平均の`skip_q`を返す。既定の分離型は全action×Jを出し、`skip.network_mode=action_in`の包含型はJだけを出す。`skip.head.use_dueling=true`（既定false）はprimaryの選択actionの値をdetachし、`Q(s,a) + advantage(j) - advantage(1)`を分位ごとに組む。射影と初期化は`skip.head.projection.*`・`skip.head.init.*`で上書きでき、省略した項目はprimaryから継承する。
 
-Actorはprimaryを毎step全laneで実行する。判断laneだけが選択actionと長さjを採用し、残りj−1回は同じactionを返す。episode開始は残り回数を破棄する。skipのforwardは継続laneを含めて1回行い、方策用RNGをprimaryと分ける。既定のskip方策は同じActionPolicyの現在のε・τ・spatial配置を使用する。`actor.[key].skip.policy.*`を指定すると独立したPolicyを構築する。greedy評価はskipもgreedyにする。
+Actorはprimaryを毎step全laneで実行する。判断laneだけが選択actionと長さjを採用し、残りj−1回は合法な間だけ同じactionを返す。途中で合法でなくなったlaneはそのstepで判断し直し、行動と長さを選び直す。episode開始は残り回数を破棄する。skipのforwardは継続laneを含めて1回行い、方策用RNGをprimaryと分ける。既定のskip方策は同じActionPolicyの現在のε・τ・spatial配置を使用する。`actor.[key].skip.policy.*`を指定すると独立したPolicyを構築する。greedy評価はskipもgreedyにする。
 
 Actorの `skip.nn_forward_mode=shared`（既定）では、skip側のforwardはQ側の `nn_forward_key` と同じNN実行設定で動く。`dedicated` では `skip.nn_forward_key` で宣言済みのNN実行設定を選ぶ。設定を共用しても、用途別の実行オブジェクト・ノイズ・乱数状態は独立である。どちらのモードでもskip用のseed・時計・forwardの回数と順序は同じで、`single`でもskipのforwardを行う。Learner側のskipは引き続き `learner.current.nn_forward_key` の設定を使う。
 
@@ -576,6 +582,8 @@ Actorは判断時の長さ別回数をdevice上で累積し、`Sync()`（定期s
 畳み込みまでの共有と完全非共有を比べる独立profile、数値例、checkpoint・設定移行・Run等価性の確認は[RFD0103検証資材](../../src/core/base/testdata/rfd0103/README.md)を参照する。これらのprofileは既定のNetwork構造を変えず、既定構造のcheckpointとは互換にしない。
 
 ### 6.6 全行の SAIL項
+
+`action_mask` がある場合、基準の行動は合法手の中から選ぶ。合成の bootstrap では外的 Q と β 倍の内的 Q の和が最大になる行動、それ以外では外的 Q が最大になる行動の外的 Q を使う。
 
 通常の外的 TD 損失を掛ける行ごとに、現在の状態を target 網で評価する。TBO は分位点ごとに実空間へ戻してから平均する。基準行動の外的 Q を V、取った行動の値を q = min(Q(s,a), V) とする。
 

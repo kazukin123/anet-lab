@@ -11,6 +11,7 @@
 #include <utility>
 #include "anet/random.hpp"
 #include "anet/schedule.hpp"
+#include "anet/forwarder.hpp"
 #include "anet/nn_util.hpp"
 #include "anet/nn.hpp"
 #include "anet/rl.hpp"
@@ -21,6 +22,15 @@
 
 
 namespace anet::rl::dqn {
+
+    // ======================================================
+    // 行動の制約
+    // ======================================================
+
+    void ValidateActionMaskSpec(const EnvSpec& env, const anet::SpecForwarder* perception);
+    void ValidateLegalRows(const BatchState& state, const anet::SpecForwarder* perception, int64_t actions,
+        bool truncated_only, const std::optional<ForcedActions>& forced = std::nullopt);
+
 
     // ======================================================
     // 診断指標
@@ -167,6 +177,14 @@ namespace anet::rl::dqn {
 
     torch::Tensor GatherSelectedActionValues(const torch::Tensor& values, const torch::Tensor& choices);
 
+    /// Perception で重ねた場合だけ最新行を読む。鍵がなければ未定義。
+    torch::Tensor ReadPolicyMask(const anet::TensorDict& obs, int64_t actions, const anet::SpecForwarder* perception);
+
+    torch::Tensor MaskActionScores(const torch::Tensor& scores, const torch::Tensor& legal);
+    torch::Tensor SelectLegalArgmax(const torch::Tensor& scores, const torch::Tensor& legal);
+    torch::Tensor ZeroEmptyRows(const torch::Tensor& values, const torch::Tensor& legal);
+    torch::Tensor ComputeLegalMax(const torch::Tensor& scores, const torch::Tensor& legal);
+
 
     // ======================================================
     // 上位エピソード記憶の学習
@@ -174,11 +192,11 @@ namespace anet::rl::dqn {
 
     /// 記憶の行動と最も高いほかの行動の差から、margin 損失と厳密に最大の行を返す。
     std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeMargin(const torch::Tensor& q,
-        const torch::Tensor& actions, float width);
+        const torch::Tensor& actions, float width, const torch::Tensor& legal = {});
 
     /// 実空間の target Q [B,A] から、記憶行の SAIL項と G が最大 Q を超える行を返す。
     std::pair<torch::Tensor, torch::Tensor> ComputeTopEpisodeSailBonus(const torch::Tensor& q,
-        const torch::Tensor& actions, const torch::Tensor& returns, float alpha, float clip_min, float clip_max);
+        const torch::Tensor& actions, const torch::Tensor& returns, float alpha, float clip_min, float clip_max, const torch::Tensor& legal = {});
 
     /// 本体・plain 記憶の SAIL 項、G が基準値を上回る行、自己模倣の量を返す。
     std::tuple<torch::Tensor, torch::Tensor, torch::Tensor> ComputeReplaySailBonus(const torch::Tensor& q,
@@ -211,7 +229,8 @@ namespace anet::rl::dqn {
     MunchausenTargetTerms MakeMunchausenTargetTerms(
         const torch::Tensor& current_score, const torch::Tensor& next_score,
         const torch::Tensor& next_mean_q, const torch::Tensor& actions,
-        const MunchausenValues& config, bool collect_diagnostics = true, int64_t diagnostic_rows = -1);
+        const MunchausenValues& config, bool collect_diagnostics = true, int64_t diagnostic_rows = -1,
+        const torch::Tensor& current_legal = {}, const torch::Tensor& next_legal = {});
 
 
     // ======================================================
@@ -219,7 +238,12 @@ namespace anet::rl::dqn {
     // ======================================================
 
     std::array<float, 3> MeasureNoisyQProbe(const torch::Tensor& mean_q, int num_draws,
-        const std::function<torch::Tensor(int)>& draw);
+        const std::function<torch::Tensor(int)>& draw, const torch::Tensor& legal = {});
+
+    /// 比較できる行だけで平均する。対象なしは 0/0 で NaN。
+    torch::Tensor ComputeMaskedMean(const torch::Tensor& values, const torch::Tensor& valid);
+
+    std::tuple<torch::Tensor, torch::Tensor> SelectLegalTopTwo(const torch::Tensor& values, const torch::Tensor& legal);
 
 
     // ======================================================
@@ -341,8 +365,10 @@ namespace anet::rl::dqn {
     class DqnForwardExecutor {
     public:
         explicit DqnForwardExecutor(anet::nn::NetworkForwardExecutor& forward,
-            std::optional<float> beta = std::nullopt, bool use_tbo = false, float epsilon = 0.01f)
-            : forward_(forward), beta_(beta), use_tbo_(use_tbo), epsilon_(epsilon) {}
+            std::optional<float> beta = std::nullopt, bool use_tbo = false, float epsilon = 0.01f,
+            const anet::SpecForwarder* perception = nullptr)
+            : forward_(forward), beta_(beta), use_tbo_(use_tbo), epsilon_(epsilon), perception_(perception) {}
+        torch::Tensor ReadMask(const anet::TensorDict& obs, int64_t actions) const { return ReadPolicyMask(obs, actions, perception_); }
         anet::TensorDict Forward(const anet::TensorDict& input, const anet::nn::NetworkForwardCallInfo& info,
             anet::ForwardCapture* capture = nullptr) const;
     private:
@@ -350,6 +376,7 @@ namespace anet::rl::dqn {
         std::optional<float> beta_;
         bool use_tbo_;
         float epsilon_;
+        const anet::SpecForwarder* perception_; ///< Actor または Learner 所有。同期呼び出し中だけ参照する。
     };
 
     inline constexpr std::string_view kPlasticityProbePrefix = "plasticity_probe_";
@@ -392,7 +419,8 @@ namespace anet::rl::dqn {
 
     inline constexpr char kCombinedActionScores[] = "combined_action_scores";
 
-    torch::Tensor MakeScaledLogPolicy(const torch::Tensor& score, float entropy_tau);
+    torch::Tensor MakeScaledLogPolicy(const torch::Tensor& score, float entropy_tau, const torch::Tensor& legal = {});
+    torch::Tensor ComputePolicyProbabilities(const torch::Tensor& scaled_log, float entropy_tau, const torch::Tensor& legal);
 
     torch::Tensor MakeTauMidpointPositions(int64_t num_taus, const torch::TensorOptions& options);
 

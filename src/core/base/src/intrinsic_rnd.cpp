@@ -7,6 +7,7 @@
 #include <ATen/CPUGeneratorImpl.h>
 #include "anet/profile.hpp"
 #include "anet/nn_head.hpp"
+#include "anet/agent.hpp"
 
 using namespace anet::rl::intrinsic;
 
@@ -744,7 +745,7 @@ RndNoveltyEstimator::RndNoveltyEstimator(const RndNoveltyEstimatorConfig& config
     const auto build = [&](const char* name, const anet::nn::NetworkConfig& network_config) {
         const auto seed = seed_maker.MakeNamedSeed(name);
         ConstructionSeedScope scope(seed);
-        return anet::nn::NetworkBuilder::BuildNetwork(network_config, normalized_spec, head, seed, torch::kCPU);
+        return anet::nn::NetworkBuilder::BuildNetwork(network_config, anet::rl::MakeNetworkObservationSpecs(network_config, normalized_spec), head, seed, torch::kCPU);
     };
     target_ = build(kTargetSeed, config.target.net);
     predictor_ = build(kPredictorSeed, config.predictor.net);

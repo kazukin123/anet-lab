@@ -21,6 +21,7 @@
 #include "anet/image.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/nn_head.hpp"
+#include "anet/agent.hpp"
 #include "dqn_heads.hpp"
 
 using namespace anet::rl::dqn;
@@ -42,7 +43,7 @@ NetworkModel::NetworkModel(
     ANET_ASSERT(n_actions_ > 0);
 
     // メインネットワークを作る
-    online_net_ = anet::nn::NetworkBuilder::BuildNetwork(network_config, obs_spec, head_factory, network_seed, device);
+    online_net_ = anet::nn::NetworkBuilder::BuildNetwork(network_config, MakeNetworkObservationSpecs(network_config, obs_spec), head_factory, network_seed, device);
     online_net_->to(device);
     online_net_->eval();
 

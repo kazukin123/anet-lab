@@ -235,6 +235,7 @@ namespace anet::rl::dqn {
 
 		// Q Value Metrics Source Tensors
         torch::Tensor max_q;
+        torch::Tensor max_q_valid;
         mutable torch::Tensor max_q_cpu;
         torch::Tensor max_q_real;
         mutable torch::Tensor max_q_real_cpu;
@@ -614,6 +615,7 @@ namespace anet::rl::dqn {
         mutable torch::Tensor decomposition_metrics_cpu_;
     protected:
         std::vector<float> ComponentGammas() const;
+        torch::Tensor ReadActionMaskForBatch(const anet::TensorDict& obs, int64_t rows = 0) const;
     protected:
         anet::ProfiledValue<float> munchausen_alpha_, munchausen_entropy_tau_;
         MunchausenValues munchausen_values_;
@@ -805,7 +807,8 @@ namespace anet::rl::dqn {
             const anet::TensorDict& next_obs, const torch::Tensor& current_dist_all,
             const TargetEvaluation& evaluation);
     protected:
-        QuantileMetrics MakeQuantileMetrics(const torch::Tensor& current_dist, const torch::Tensor& q_values_mean) const;
+        QuantileMetrics MakeQuantileMetrics(const torch::Tensor& current_dist, const torch::Tensor& q_values_mean,
+            const torch::Tensor& legal = {}) const;
         torch::Tensor ComputeQuantileHuberLoss(
         	const torch::Tensor& current_dist, const torch::Tensor& target_dist, const torch::Tensor& taus) const;
         static torch::Tensor ComputeQuantileHuberLoss(

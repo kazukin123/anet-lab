@@ -1727,8 +1727,9 @@ TEST_CASE("EpisodeEvalObserver destructor catches a background failure", "[rfd00
 
     logs.Flush();
     CHECK(std::ranges::any_of(logs.Records(), [](const auto& record) {
-        return ContainsText(record.message,
-            "EpisodeEvalObserver[eval1] shutdown failed in destructor: forced destructor failure");
+        return ContainsText(record.message, "EpisodeEvalObserver[eval1] shutdown failed in destructor:")
+            && ContainsText(record.message, "Runner 'eval1'")
+            && ContainsText(record.message, "actor_key='eval': forced destructor failure");
     }));
 }
 

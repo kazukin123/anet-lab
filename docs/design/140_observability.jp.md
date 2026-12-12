@@ -335,6 +335,8 @@ EMA状態は`interval`と無関係に毎event更新する。`interval`を変え�
 
 行動選択の4指標は、`extrinsic_q_argmax_disagreement`・`extrinsic_q_regret`・`extrinsic_q_gap`・`intrinsic_q_gap`をlane指定の`$action_info`で読む。学習にはlane平均の別の鍵を`@train $action_info`で、評価にはsession累積の別の鍵を`$eval.[eval] $actor @session_end`・`$eval.[eval_target] $actor @session_end`で使う。任意の組`metrics.scalar.@value_decomposition`が`77_agent_value`へ記録する。既定の連鎖とTrace列へは足さない。12個の鍵と解釈は[行動選択への影響](214_value_decomposition.jp.md#52-行動選択への影響)を参照する。
 
+DQN の `action_mask` が有効なとき、最大値と argmax は合法手だけで求める。policy churn と Noisy probe の Q 差は合法な全要素で平均する。行動別の平均ではその行動が合法な行だけを数え、対象のない行動を除く。`q_gap`・`q_gap_rel`・UQE の margin 比など順位差には合法手が二つ以上必要である。行動別の勝率と margin は指定した行動と他の合法手がある行だけで求める。集計対象が空なら NaN とする。
+
 `GetScalar()`の`std::nullopt`は「指定keyを知らない、または委譲先でも処理できない」ことを表す。指定keyが既知だが現在の状態、タイミング、設定、入力不足で値が成立しない場合は`NaN`を返す。Observer、wrapper、aggregatorは`std::nullopt`を未知key、`NaN`を値未成立として扱い、未初期化EMA、episode未確定、PER無効、batch不足などを0、前回値、既定値へ読み替えない。
 
 IQN診断ではdevice同期をmetric keyごとに発生させない。Policy診断は複数scalarをdetached packed Tensorへまとめ、`DQNActionInfo`が最初のkey参照時だけCPUへmaterializeする。Learnerの既存IQN診断はPER有効時にpriority readbackへ同梱し、PER無効時も固定長の診断packだけを既存の非同期readback経路で回収する。`metrics.scalar.@iqn_search_p0`は`metrics.scalar.@full`全体を有効化せず、PER健全性とthroughputのP0選抜だけを合成するgroupである。
@@ -411,7 +413,7 @@ DefaultDQN の skip 指標は `50_agent_skip` 群を使う。metrics_scalar.txt�
 
 scalar tag内にも添字を含められる。たとえば設定key `metrics.scalar.[50_agent_skip/03_skip_length_rate.[01]]` のtagは、内側の閉じ括弧を保持した `50_agent_skip/03_skip_length_rate.[01]` になる。tagの添字は2桁、source keyの添字は`[1]`のままである。
 
-Actor 指標の `skip_length_mean`・`skip_length_rate.[j]`・`skip_q_gap` は判断laneだけを集計し、判断がないstepではNaNとなる。skip無効の場合も既知キーはNaNを返す。payloadはdevice上で集約し、初回の読出しでCPUへまとめて転送する。Learnerの7指標も結果オブジェクトが値を保持し、初回参照時に転送する。追加の`17_skip_primary_grad_norm`と`18_skip_primary_clip_ratio`はsplitのprimaryに入るskip勾配のclip前normと閾値超過のフラグで、split以外はNaNになる。`19_skip_primary_clip_ratio_ema`は18のフラグの既定係数のEMAで、split以外は出力されない。
+Actor 指標の `skip_length_mean`・`skip_length_rate.[j]`・`skip_q_gap` は判断laneだけを集計し、判断がないstepではNaNとなる。skip無効の場合も既知キーはNaNを返す。payloadはdevice上で集約し、初回の読出しでCPUへまとめて転送する。Learnerの7指標も結果オブジェクトが値を保持し、初回参照時に転送する。追加の`17_skip_primary_grad_norm`と`18_skip_primary_clip_ratio`はsplitのprimaryに入るskip勾配のclip前normと閾値超過のフラグで、split以外はNaNになる。`19_skip_primary_clip_ratio_ema`は18のフラグの既定係数のEMAで、split以外は出力されない。 継続する行動が `action_mask` で禁止された lane は新しい判断に数える。
 
 評価は`skip_session_decision_rate`・`skip_session_length_mean`・`skip_session_length_rate.[j]`を`$eval.[greedy] $actor @session_end`で読む。ActorがSync間の判断回数・選択長・lane step数を保持し、判断率・平均・長さ別割合を返す。tagは`21_greedy_decision_rate`、`22_greedy_length_mean`、`23_greedy_length_rate.[01]`～で、`runner=train`の学習側座標に並ぶ。複数lane・途中終了のあるsessionでは判断回数の近似指標である。GridMaze/LunarLander/DropMergeのgreedy報酬は`21_eval/09_greedy_reward`、EMA・episode steps・最大stepsは`10`～`12`。Atariのsession名も`greedy`で、既存の`53_evalg`群・評価条件は維持する。数値例・短縮Run・metrics定義の確認は[RFD0103検証資材](../../src/core/base/testdata/rfd0103/README.md)を参照する。
 

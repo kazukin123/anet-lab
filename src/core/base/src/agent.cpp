@@ -9,6 +9,22 @@
 using namespace anet::rl;
 namespace LOG = anet::log;
 
+anet::TensorSpecMap anet::rl::MakeNetworkObservationSpecs(const anet::nn::NetworkConfig& config,
+    const anet::TensorSpecMap& observations)
+{
+    constexpr auto key = ObsKeys::kActionMask;
+    if (!observations.contains(key)) return observations;
+    for (const auto& [name, branch] : config.branches)
+        for (const auto& term : branch.bind_terms)
+            for (const auto& input : term)
+                if (input == key) return observations;
+    for (const auto& [name, source] : config.output_keys)
+        if (source == key) return observations;
+    auto inputs = observations;
+    inputs.erase(key);
+    return inputs;
+}
+
 
 // ======================================================
 // AgentBase

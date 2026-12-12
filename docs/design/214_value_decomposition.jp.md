@@ -130,7 +130,7 @@ return_stdと`use_auto_post_scale=true`の同時指定は拒否する。Traceは
 
 ### 5.2 行動選択への影響
 
-Actorは、各Headの平均の実空間Qと、そのActorのβから次の4値を作る。分布型は個々の分位点を逆変換してから平均する。UQEやThompsonのスコア、ε探索、強制行動には依存しない。
+Actorは、各Headの平均の実空間Qと、そのActorのβから次の4値を作る。分布型は個々の分位点を逆変換してから平均する。UQEやThompsonのスコア、ε探索、強制行動には依存しない。 `action_mask` があれば各最大値と順位を合法手だけで求める。合法手が一つの lane は gap の集計から外す。
 
 | laneの鍵 | lane平均の鍵 | 評価session累積の鍵 | 値 |
 |---|---|---|---|

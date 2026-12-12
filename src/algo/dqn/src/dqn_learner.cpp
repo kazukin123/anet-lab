@@ -674,7 +674,7 @@ void Learner::CaptureNoisyDiagnostics()
         auto output = noisy_.sample_forward->Forward(input, info);
         AddCombinedActionValues(output);
         return output.At(HeadFactoryBase::kQOutputKey);
-    });
+    }, ReadActionMaskForBatch(input));
     for (size_t metric = NoisyMetric::QAbsDiff; metric < kNoisyMetricKeys.size(); ++metric) {
         if (request[metric]) noisy_.values[metric] = metrics[metric - NoisyMetric::QAbsDiff];
     }
@@ -829,24 +829,40 @@ void Learner::FinalizePolicyChurn(BatchUpdateResult& result)
         if (policy_churn_.request[index]) values[static_cast<int64_t>(index)] = value.to(torch::kCPU);
     };
 
+    const auto legal = policy_churn_.probe_obs.Defined() ? ReadActionMaskForBatch(policy_churn_.probe_obs) : torch::Tensor();
+    const auto disagreement = [&](const torch::Tensor& first, const torch::Tensor& second) {
+        const auto changed = SelectLegalArgmax(first, legal).ne(SelectLegalArgmax(second, legal)).to(torch::kFloat32);
+        return ComputeMaskedMean(changed, legal.defined() ? legal.any(1) : torch::Tensor());
+    };
     // online update 差分は before/after の両方が成立した場合だけ集計する。
     if (policy_churn_.online_before.defined() && policy_churn_.online_after.defined()) {
         const auto delta = policy_churn_.online_after - policy_churn_.online_before;
-        set_value(PolicyChurnMetric::ActionRatio, policy_churn_.online_before.argmax(1).ne(
-            policy_churn_.online_after.argmax(1)).to(torch::kFloat32).mean());
-        set_value(PolicyChurnMetric::QDeltaAbsMean, delta.abs().mean());
-        const auto action_mean = delta.mean(0);
-        set_value(PolicyChurnMetric::QDeltaSignedMax, action_mean.max());
-        set_value(PolicyChurnMetric::QDeltaSignedMin, action_mean.min());
+        set_value(PolicyChurnMetric::ActionRatio, disagreement(policy_churn_.online_before, policy_churn_.online_after));
+        set_value(PolicyChurnMetric::QDeltaAbsMean, ComputeMaskedMean(delta.abs(), legal));
+        if (legal.defined()) {
+            // 行動ごとの分母は、その行動が合法だった観測の件数。
+            const auto counts = legal.sum(0);
+            const auto means = delta.masked_fill(~legal, 0).sum(0) / counts.clamp_min(1);
+            const auto valid = counts.gt(0);
+            const auto extreme = [&](const torch::Tensor& values) {
+                return values.masked_fill(~valid, std::numeric_limits<float>::lowest()).max()
+                    .masked_fill(~valid.any(), std::numeric_limits<float>::quiet_NaN());
+            };
+            set_value(PolicyChurnMetric::QDeltaSignedMax, extreme(means));
+            set_value(PolicyChurnMetric::QDeltaSignedMin, -extreme(-means));
+        } else {
+            const auto action_mean = delta.mean(0);
+            set_value(PolicyChurnMetric::QDeltaSignedMax, action_mean.max());
+            set_value(PolicyChurnMetric::QDeltaSignedMin, action_mean.min());
+        }
     }
 
     // target 指標は通常 target update 後の online/target を同一 probe 上で比較する。
     if (policy_churn_.NeedsTargetAfter() && policy_churn_.online_after.defined()) {
         ANET_PROFILE_SCOPE_FULL(target_after_profile, "Learner::PolicyChurn.target_after");
         const auto target_after = ForwardPolicyChurnExpectedQ(true);
-        set_value(PolicyChurnMetric::TargetPolicyDisagreement, policy_churn_.online_after.argmax(1).ne(
-            target_after.argmax(1)).to(torch::kFloat32).mean());
-        set_value(PolicyChurnMetric::TargetQDeltaAbsMean, (policy_churn_.online_after - target_after).abs().mean());
+        set_value(PolicyChurnMetric::TargetPolicyDisagreement, disagreement(policy_churn_.online_after, target_after));
+        set_value(PolicyChurnMetric::TargetQDeltaAbsMean, ComputeMaskedMean((policy_churn_.online_after - target_after).abs(), legal));
     }
 
     if (policy_churn_.request[PolicyChurnMetric::TargetSyncAge] && model_.GetHardUpdateInterval() > 0) {
@@ -998,6 +1014,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         sample_perception_ = perception_setup->builder.BuildForwarder(MakePerceptionFromSeriesRequest(),
             env_spec.state_spec.obs_spec, MakeActionSeriesSpecs(env_spec.action_spec));
         ranges = sample_perception_->GetRequiredSeries();
+        ValidateActionMaskSpec(env_spec, sample_perception_.get());
         anet::RequireSameSpecs(perception_setup->expected_specs, sample_perception_->GetOutputSpecs(),
             anet::SpecMatch::All, "Sample perception output");
     }
@@ -2242,6 +2259,14 @@ torch::Tensor Learner::MakeBellmanTarget(const ExperienceSamples& samples,
     return target;
 }
 
+torch::Tensor Learner::ReadActionMaskForBatch(const anet::TensorDict& obs, int64_t rows) const
+{
+    auto legal = ReadPolicyMask(obs, n_actions_, sample_perception_.get());
+    // TempoRL では 1 つの現在観測に通常と窓末の 2 通りの目標を作る。
+    if (legal.defined() && rows == 2 * legal.size(0)) return torch::cat({legal, legal});
+    return legal;
+}
+
 LearningTargets Learner::MakeExtrinsicTarget(const ExperienceSamples& samples, const anet::TensorDict& obs,
     const TargetEvaluation& evaluation, const std::string& output_key, const torch::Tensor& bootstrap,
     const torch::Tensor& munchausen_bonus, const torch::Tensor& diagnostics, const torch::Tensor& policy_current,
@@ -2289,12 +2314,14 @@ LearningTargets Learner::MakeExtrinsicTarget(const ExperienceSamples& samples, c
                 return ComputeTargetActionMean(config_.use_tbo ? TransformHInv(fp32) : fp32);
             };
             const auto q = mean(values);
+            auto legal = ReadActionMaskForBatch(obs);
+            if (legal.defined()) legal = legal.narrow(0, first, count);
             const auto returns = samples.info.At(kEpisodeDiscountedReturnKey).narrow(0, first, count);
             const auto actions = samples.actions.narrow(0, first, count);
             if (all_rows) {
                 const auto& sail = config_.sail;
-                const auto reference = combined ? GatherSelectedActionValues(q, (q + intrinsic_beta_ * mean(intrinsic)).argmax(1))
-                    : std::get<0>(q.max(1));
+                const auto reference = combined ? ZeroEmptyRows(GatherSelectedActionValues(q,
+                    SelectLegalArgmax(q + intrinsic_beta_ * mean(intrinsic), legal)), legal) : ComputeLegalMax(q, legal);
                 const auto known = samples.info.At(kEpisodeDiscountedReturnKnownKey).narrow(0, first, count);
                 const auto [shift, active, imitation] = ComputeReplaySailBonus(q, reference, actions, returns, known,
                     sail_alpha_->Value(), sail.clip_min, sail.clip_max, sail.unknown_return_mode == LearnerConfig::kSailZero);
@@ -2307,7 +2334,7 @@ LearningTargets Learner::MakeExtrinsicTarget(const ExperienceSamples& samples, c
                 if (bonus.size(0) != batch) bonus.narrow(0, batch, count).add_(shift);
             } else {
                 const auto& sail = config_.top_episode.td.sail;
-                const auto [shift, active] = ComputeTopEpisodeSailBonus(q, actions, returns, sail_alpha_->Value(), sail.clip_min, sail.clip_max);
+                const auto [shift, active] = ComputeTopEpisodeSailBonus(q, actions, returns, sail_alpha_->Value(), sail.clip_min, sail.clip_max, legal);
                 bonus = bonus.defined() ? bonus.clone() : torch::zeros_like(samples.target_returns);
                 bonus.narrow(0, first, count).add_(shift);
                 result.sail_bonus = shift.mean();
@@ -2397,8 +2424,7 @@ std::shared_ptr<DQNActionInfo> Learner::SelectHardTargetAction(const anet::Tenso
 {
     // Double DQN では online 側で行動を選ぶ。価値の評価は呼び出し元が target 側で行う。
     const auto& source = config_.use_double_dqn ? evaluation.forwards->online : evaluation.forwards->target;
-    const auto forward = beta ? DqnForwardExecutor{*source, beta, config_.use_tbo, config_.tbo_epsilon}
-        : DqnForwardExecutor{*source};
+    const DqnForwardExecutor forward(*source, beta, config_.use_tbo, config_.tbo_epsilon, sample_perception_.get());
     const DiagnosticActionEvaluation action_evaluation{config_.replay_fit.iqn.num_taus};
     return target_policy_->SelectAction(next_obs, /*greedy_only=*/true, forward, GetRandomGenerator(),
         evaluation.info, {}, evaluation.diagnostic ? &action_evaluation : nullptr);
@@ -2459,7 +2485,8 @@ CurrentForwardResult QuantileLearnerBase::ForwardCurrentQuantiles(const Experien
     }
     const auto upper_tail_std = CalculateQuantileTailStatistics(ordered_dist).upper_truncated_std;
     const auto primary_count = GetPrimaryRowCount(samples);
-    auto metrics = MakeQuantileMetrics(SelectPrimaryRows(current_dist, primary_count), SelectPrimaryRows(output.At(HeadFactoryBase::kQOutputKey), primary_count));
+    auto metrics = MakeQuantileMetrics(SelectPrimaryRows(current_dist, primary_count), SelectPrimaryRows(output.At(HeadFactoryBase::kQOutputKey), primary_count),
+        SelectPrimaryRows(ReadActionMaskForBatch(input), primary_count));
     return CurrentForwardResult{
         .input = input, .output = std::move(output), .all_values = current_dist_all,
         .action_values = current_dist,
@@ -2523,7 +2550,8 @@ LearningTargets QuantileLearnerBase::MakeMunchausenTarget(
     const auto risk = target_policy_->GetRiskScoreSpec();
     const auto current_score = risk ? MakeRiskBiasedScore(risk->tau, current_real, risk->use_tail_mean) : current_real.mean(2);
     const auto next_score = risk ? MakeRiskBiasedScore(risk->tau, next_real, risk->use_tail_mean) : next_mean;
-    const auto terms = MakeMunchausenTargetTerms(current_score, next_score, next_mean, samples.actions, munchausen_values_, !evaluation.diagnostic, GetPrimaryRowCount(samples));
+    const auto terms = MakeMunchausenTargetTerms(current_score, next_score, next_mean, samples.actions, munchausen_values_, !evaluation.diagnostic, GetPrimaryRowCount(samples),
+        ReadActionMaskForBatch(obs, samples.actions.size(0)), ReadActionMaskForBatch(next_obs));
     const auto soft_dist = (terms.next_policy.unsqueeze(2)
         * (next_real - terms.next_scaled_log_policy.unsqueeze(2))).sum(1);
 
@@ -2531,16 +2559,29 @@ LearningTargets QuantileLearnerBase::MakeMunchausenTarget(
         terms.bonus, terms.diagnostics, values.current_values);
 }
 
-QuantileMetrics QuantileLearnerBase::MakeQuantileMetrics(const torch::Tensor& current_dist, const torch::Tensor& q_values_mean) const
+static void SetActionGap(QuantileMetrics& metrics, const torch::Tensor& q, const torch::Tensor& legal)
+{
+    if (q.size(1) < 2) return;
+    // 最大 Q が負でも相対差の符号を変えず、0 の近くでは分母に下限を持たせる。
+    const auto top = std::get<0>(SelectLegalTopTwo(q, legal));
+    const auto best = top.select(1, 0);
+    const auto gap = best - top.select(1, 1);
+    const auto valid = legal.defined() ? legal.sum(1).ge(2) : torch::Tensor();
+    metrics.q_gap = ComputeMaskedMean(gap, valid);
+    metrics.q_gap_rel = ComputeMaskedMean(gap / (best.abs() + 1e-6f), valid);
+}
+
+QuantileMetrics QuantileLearnerBase::MakeQuantileMetrics(const torch::Tensor& current_dist, const torch::Tensor& q_values_mean,
+    const torch::Tensor& legal) const
 {
     QuantileMetrics metrics;
     const int64_t B = current_dist.size(0);
     auto current_dist_metrics = current_dist.detach();
     auto q_values_metrics = q_values_mean.detach();
 
-    // 実際に選択された行動の期待値Qと、全行動中の最大期待値Qを記録する
+    // 実際に選択された行動の期待値と合法な行動の最大値を記録する。
     metrics.q_sa = current_dist_metrics.mean(1);
-    metrics.max_q = std::get<0>(q_values_metrics.max(1));
+    metrics.max_q = ComputeLegalMax(q_values_metrics, legal);
     ANET_ASSERT_SHAPE(metrics.max_q, { B });
 
     // 分布の広がりをQ stdとして保持する。N=1は不偏分散が未定義なので明示的に0とする。
@@ -2551,17 +2592,7 @@ QuantileMetrics QuantileLearnerBase::MakeQuantileMetrics(const torch::Tensor& cu
     }
     ANET_ASSERT_SHAPE(metrics.q_std, {});
 
-    if (n_actions_ >= 2) {
-        // top-1/top-2の差を、絶対値と相対値の両方で監視する
-        auto top2 = std::get<0>(q_values_metrics.topk(2, 1));
-        auto q_best = top2.select(1, 0);
-        auto q_second = top2.select(1, 1);
-        auto gap_batch = q_best - q_second;
-        metrics.q_gap = gap_batch.mean();
-
-        auto denom = q_best.abs() + 1e-6f;
-        metrics.q_gap_rel = (gap_batch / denom).mean();
-    }
+    SetActionGap(metrics, q_values_metrics, legal);
 
     return metrics;
 }
@@ -2819,7 +2850,7 @@ LearningTargets QuantileLearnerBase::MakeTarget(
     if (UsesIqnTaus()) input.Set(kKey_Taus, evaluation.target_taus(samples.actions.size(0)));
     const auto output = evaluation.forwards->target->Forward(input, evaluation.info, evaluation.target_capture);
     const auto next_dist = GatherActionQuantiles(output.At(HeadFactoryBase::kQDistOutputKey), actions);
-    const auto bootstrap = config_.use_tbo ? TransformHInv(next_dist) : next_dist;
+    const auto bootstrap = ZeroEmptyRows(config_.use_tbo ? TransformHInv(next_dist) : next_dist, ReadActionMaskForBatch(next_obs));
     return MakeExtrinsicTarget(samples, obs, evaluation, HeadFactoryBase::kQDistOutputKey, bootstrap);
 }
 
@@ -2859,7 +2890,8 @@ LearningTargets Learner::MakeTarget(
         ANET_PROFILE_SCOPE(munchausen_target);
         const auto current_q = config_.use_tbo ? TransformHInv(values.current_values.to(torch::kFloat32)) : values.current_values.to(torch::kFloat32);
         const auto next_q = config_.use_tbo ? TransformHInv(values.next_values.to(torch::kFloat32)) : values.next_values.to(torch::kFloat32);
-        const auto terms = MakeMunchausenTargetTerms(current_q, next_q, next_q, samples.actions, munchausen_values_, !evaluation.diagnostic, GetPrimaryRowCount(samples));
+        const auto terms = MakeMunchausenTargetTerms(current_q, next_q, next_q, samples.actions, munchausen_values_, !evaluation.diagnostic, GetPrimaryRowCount(samples),
+            ReadActionMaskForBatch(obs, samples.actions.size(0)), ReadActionMaskForBatch(next_obs));
         max_next_q = (terms.next_policy * (next_q - terms.next_scaled_log_policy)).sum(1);
         return MakeExtrinsicTarget(samples, obs, evaluation, HeadFactoryBase::kQOutputKey, max_next_q,
             terms.bonus, terms.diagnostics, values.current_values);
@@ -2873,7 +2905,7 @@ LearningTargets Learner::MakeTarget(
         auto next_q_target = next_q_out.At("q"); // (B, A)
         ANET_ASSERT_SHAPE(next_q_target, { B, A });
 
-        max_next_q = GatherSelectedActionValues(next_q_target, next_actions);
+        max_next_q = ZeroEmptyRows(GatherSelectedActionValues(next_q_target, next_actions), ReadActionMaskForBatch(next_obs));
     }
     ANET_ASSERT_SHAPE(max_next_q, { B });
     ANET_ASSERT_DTYPE(max_next_q, torch::kFloat32);
@@ -2949,11 +2981,13 @@ LearningTargets Learner::MakeDecomposedTargets(const ExperienceSamples& samples,
         const auto combined_next = external_next_real + intrinsic_beta_ * internal_next_real;
         const auto combined_terms = MakeMunchausenTargetTerms(score(combined_current), score(combined_next),
             ComputeTargetActionMean(combined_next), samples.actions, munchausen_values_,
-            !evaluation.diagnostic, GetPrimaryRowCount(samples));
+            !evaluation.diagnostic, GetPrimaryRowCount(samples),
+                ReadActionMaskForBatch(obs, samples.actions.size(0)), ReadActionMaskForBatch(next_obs));
         const auto external_terms = config_.intrinsic.extrinsic_bootstrap_mode == LearnerConfig::kBootstrapExtrinsic
             ? MakeMunchausenTargetTerms(score(external_current_real), score(external_next_real),
                 ComputeTargetActionMean(external_next_real), samples.actions, munchausen_values_,
-                !evaluation.diagnostic, GetPrimaryRowCount(samples))
+                !evaluation.diagnostic, GetPrimaryRowCount(samples),
+                    ReadActionMaskForBatch(obs, samples.actions.size(0)), ReadActionMaskForBatch(next_obs))
             : combined_terms;
         const bool has_distribution = external_next_real.dim() == 3;
         const auto external_policy = has_distribution ? external_terms.next_policy.unsqueeze(2) : external_terms.next_policy;
@@ -2973,13 +3007,14 @@ LearningTargets Learner::MakeDecomposedTargets(const ExperienceSamples& samples,
             const auto [values, distribution] = ReadExtrinsicBootstrapValues(*action_info, external_key);
             // 同じτとforwardへ方策を当て、探索を除く。Thompsonも抽選済みτを使い直す。
             external_action = target_policy_->SelectFromValues(values, distribution, GetRandomGenerator(),
-                /*greedy_only=*/true, action_info->selection_taus);
+                /*greedy_only=*/true, action_info->selection_taus, ReadActionMaskForBatch(next_obs));
         }
         auto input = next_obs;
         if (iqn) input.Set(anet::rl::dqn::kKey_Taus, evaluation.target_taus(batch));
         const auto target = evaluation.forwards->target->Forward(input, evaluation.info, evaluation.target_capture);
-        external_bootstrap = real(gather(target.At(external_key), external_action));
-        internal_bootstrap = real(gather(target.At(internal_key), action));
+        const auto legal = ReadActionMaskForBatch(next_obs);
+        external_bootstrap = ZeroEmptyRows(real(gather(target.At(external_key), external_action)), legal);
+        internal_bootstrap = ZeroEmptyRows(real(gather(target.At(internal_key), action)), legal);
     }
     auto component = samples;
     component.target_returns = samples.target_returns.select(1, 0);
@@ -3095,8 +3130,10 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
                 const auto internal = current.output.At(internal_key).narrow(0, primary_count, upper_count);
                 scores = DecomposedValueCombiner::ComputeMarginScores(external, internal, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
             }
+            auto legal = ReadActionMaskForBatch(obs);
+            if (legal.defined()) legal = legal.narrow(0, primary_count, upper_count);
             const auto [margins, match] = ComputeTopEpisodeMargin(scores, samples.actions.narrow(0, primary_count, upper_count),
-                config_.top_episode.margin.width);
+                config_.top_episode.margin.width, legal);
             const auto nan = torch::full({}, std::numeric_limits<float>::quiet_NaN(), scores.options());
             auto margin_loss = nan;
             auto margin_active = nan;
@@ -3177,6 +3214,10 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
     auto result = MakeBatchUpdateResult(diagnostic_loss, SelectPrimaryRows(td_error, primary_count), opt_result,
         SelectPrimaryRows(metrics.max_q, primary_count), SelectPrimaryRows(metrics.q_sa, primary_count), per_result,
         metrics.q_std, metrics.q_gap, metrics.q_gap_rel, skip_result);
+    if (obs.Contains(ObsKeys::kActionMask)) {
+        // 目標で 0 とした空行は診断の母集団から外す。抽出は購読時の CPU 転送まで遅らせる。
+        result->max_q_valid = SelectPrimaryRows(ReadActionMaskForBatch(obs), primary_count).any(1);
+    }
     result->top_episode_metrics = top_metrics;
     result->replay_sail_metrics = replay_sail_metrics;
     return result;
@@ -3200,17 +3241,9 @@ CurrentForwardResult Learner::ForwardCurrent(const ExperienceSamples& samples,
     // 最大 Q と top-1/top-2 の差は、学習グラフから切り離して集約する。
     const auto count = GetPrimaryRowCount(samples);
     const auto q_metrics = SelectPrimaryRows(q_all.detach(), count);
-    QuantileMetrics metrics{ .q_sa = SelectPrimaryRows(q_sa.detach(), count), .max_q = std::get<0>(q_metrics.max(1)) };
-    if (n_actions_ >= 2) {
-        const auto top2 = std::get<0>(q_metrics.topk(2, 1));
-        const auto q_best = top2.select(1, 0);
-        const auto q_second = top2.select(1, 1);
-        const auto gap_batch = q_best - q_second;
-        metrics.q_gap = gap_batch.mean();
-        // Q は負にもなるので絶対値を使い、初期値 0 での除算を避ける。
-        const auto denom = q_best.abs() + 1e-6f;
-        metrics.q_gap_rel = (gap_batch / denom).mean();
-    }
+    const auto legal = SelectPrimaryRows(ReadActionMaskForBatch(obs), count);
+    QuantileMetrics metrics{ .q_sa = SelectPrimaryRows(q_sa.detach(), count), .max_q = ComputeLegalMax(q_metrics, legal) };
+    SetActionGap(metrics, q_metrics, legal);
     return CurrentForwardResult{
         .input = obs, .output = std::move(output), .all_values = q_all, .action_values = q_sa,
         .metrics = std::move(metrics)
@@ -3727,11 +3760,19 @@ void BatchUpdateResult::TransQToCpu() const
 {
     if (max_q_cpu.defined()) return;
     // 未測定のupdateではmax_qがundefinedなので、real側と同じくCPU転送を試みない。
-    if (max_q.defined() && max_q.numel() > 0) max_q_cpu = max_q.cpu();
+    if (max_q.defined() && max_q.numel() > 0) {
+        auto values = max_q.cpu();
+        if (max_q_valid.defined()) values = values.masked_select(max_q_valid.cpu());
+        if (values.numel() > 0) max_q_cpu = values;
+    }
 }
 
 void BatchUpdateResult::TransRealQToCpu() const
 {
     if (max_q_real_cpu.defined()) return;
-    if (max_q_real.defined() && max_q_real.numel() > 0) max_q_real_cpu = max_q_real.cpu();
+    if (max_q_real.defined() && max_q_real.numel() > 0) {
+        auto values = max_q_real.cpu();
+        if (max_q_valid.defined()) values = values.masked_select(max_q_valid.cpu());
+        if (values.numel() > 0) max_q_real_cpu = values;
+    }
 }

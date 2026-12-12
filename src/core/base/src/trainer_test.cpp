@@ -214,6 +214,7 @@ public:
     rl::EnvSpec spec = MakeEnvSpec();
     mutable int spec_read_count = 0;
     int reset_count = 0;
+    torch::Tensor reset_mask;
     std::vector<int64_t> actions;
     torch::Tensor last_actions;
 public:
@@ -223,7 +224,9 @@ public:
     std::shared_ptr<const rl::BatchResetResult> Reset() override
     {
         ++reset_count;
-        return std::make_shared<TestResetResult>(batch_spec_.num_envs);
+        auto reset = std::make_shared<TestResetResult>(batch_spec_.num_envs);
+        if (reset_mask.defined()) reset->state.obs.Set(rl::ObsKeys::kActionMask, reset_mask);
+        return reset;
     }
 
     std::shared_ptr<const rl::BatchStepResult> Step(std::shared_ptr<rl::BatchActionInfo> action_info) override
@@ -249,8 +252,10 @@ public:
     {
     }
 
+    bool fail = false;
     std::shared_ptr<rl::BatchActionInfo> MakeAction(const rl::StepCounts& counts, const rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override
     {
+        if (fail) throw std::runtime_error("probe failure");
         // 次の判断へ渡された観測を公開経路の試験で確かめる。
         observed_states_.push_back(state.obs.At(rl::ObsKeys::kVector)[0][0].item<float>());
         last_counts_ = counts;
@@ -380,9 +385,11 @@ public:
         last_actor_key_ = request.actor_key;
         requests_.push_back(request);
         last_actor_ = std::make_shared<TestActor>(batch_env_spec.num_envs, request.env_spec.action_spec.GetNumActions());
+        last_actor_->fail = fail_actor;
         return last_actor_;
     }
 
+    bool fail_actor = false;
     const std::string& GetLastActorKey() const { return last_actor_key_; }
     const std::vector<rl::ActorRequest>& GetRequests() const { return requests_; }
 
@@ -982,6 +989,90 @@ TEST_CASE("Train runners fire LearnEvent only for a non-empty update result list
         CHECK(single.first == 1);
         CHECK(single.second == 1);
     }
+}
+
+TEST_CASE("ReadActionMask validates discrete observations before forced selection", "[trainer][rfd0222]")
+{
+    using Catch::Matchers::ContainsSubstring;
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    CHECK_FALSE(rl::ReadActionMask({}, 4));
+    CHECK_THROWS_WITH(rl::ReadActionMask({}, 0), ContainsSubstring("action_count"));
+    auto legal = torch::tensor({{false, true, false}, {true, false, false}});
+    CHECK(torch::equal(*rl::ReadActionMask(anet::TensorDict{{key, legal}}, 3), legal));
+    auto bytes = torch::tensor({{0, 1, 2, -1}}, torch::kInt8);
+    const auto mask = rl::ReadActionMask(anet::TensorDict{{key, bytes}}, 4);
+    REQUIRE(mask);
+    CHECK(mask->scalar_type() == torch::kBool);
+    CHECK(torch::equal(*mask, torch::tensor({{false, true, true, true}})));
+    for (auto shape : std::vector<std::vector<int64_t>>{{2, 5}, {4}, {2, 3, 4}, {1, 2, 3, 4}, {0, 4}}) {
+        auto obs = anet::TensorDict{{key, torch::ones(shape, torch::kBool)}};
+        CHECK_THROWS_WITH(rl::ReadActionMask(obs, 4), ContainsSubstring(rl::ObsKeys::kActionMask)
+            && ContainsSubstring("shape") && ContainsSubstring("action_count=4"));
+    }
+    auto invalid = anet::TensorDict{{key, torch::ones({2, 4})}};
+    CHECK_THROWS_WITH(rl::ReadActionMask(invalid, 4), ContainsSubstring(rl::ObsKeys::kActionMask) && ContainsSubstring("dtype"));
+    auto lanes = torch::tensor({false, true});
+    CHECK_NOTHROW(rl::ForcedActions::ByMask(lanes, torch::tensor({-1, 0}, torch::kLong)).ValidateLegal(legal));
+    CHECK_THROWS_WITH(rl::ForcedActions::ByMask(lanes, torch::tensor({-1, 1}, torch::kLong)).ValidateLegal(legal),
+        ContainsSubstring("lane=1 action=1 is not legal"));
+}
+
+TEST_CASE("EvalRunner checks the first forced action after a single reset", "[trainer][rfd0222]")
+{
+    auto env = std::make_shared<TestBatchEnv>("masked-env", 1, torch::kCPU);
+    env->spec.action_spec.value_labels = {"A", "B", "C"};
+    env->reset_mask = torch::tensor({{1, 1, 0}}, torch::kInt8);
+    auto agent = std::make_shared<TestAgent>(torch::kCPU);
+    const rl::ActorRequest request{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+        .device = torch::kCPU, .seed = 123, .actor_key = "eval"};
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, std::make_shared<rl::Notifier>(), request);
+
+    CHECK_FALSE(runner->IsActionLegal(0, 2).has_value());
+    const auto check_bounds = [&] {
+        for (auto [lane, action] : {std::pair{1, 1}, std::pair{0, -1}, std::pair{0, 3}}) {
+            CHECK_THROWS_WITH(runner->IsActionLegal(lane, action), Catch::Matchers::ContainsSubstring(
+                "lane=" + std::to_string(lane) + " action=" + std::to_string(action)
+                + " expected lane=[0, 0] action=[0, 2]"));
+        }
+    };
+    check_bounds();
+    CHECK(env->reset_count == 0);
+    CHECK_THROWS_WITH(runner->DoStep(ForceFirstLane(2)),
+        Catch::Matchers::ContainsSubstring("Invalid forced action. lane=0 action=2 is not legal in action_mask.")
+        && !Catch::Matchers::ContainsSubstring("actor_key="));
+    runner->EnsureEnvReset();
+    runner->EnsureEnvReset();
+    CHECK(runner->IsActionLegal(0, 2) == false);
+    CHECK(runner->IsActionLegal(0, 1) == true);
+    check_bounds();
+    CHECK(env->actions.empty());
+    CHECK(agent->GetLastActor()->GetObservedStates().empty());
+    CHECK(runner->GetCounts().exp_step == 0);
+    runner->DoStep(ForceFirstLane(1));
+    CHECK(env->actions == std::vector<int64_t>{1});
+    CHECK(env->reset_count == 1);
+    CHECK(runner->GetScalar(rl::EvalRunner::kKeyForced, 0) == 1.0f);
+    CHECK_FALSE(runner->IsActionLegal(0, 2).has_value());
+    runner->DoStep(ForceFirstLane(2));
+    CHECK(env->actions.back() == 2);
+}
+
+TEST_CASE("Runner error context covers arbitrary action selection failures", "[trainer][rfd0222]")
+{
+    const int mode = GENERATE(0, 1, 2);
+    auto env = std::make_shared<TestBatchEnv>("test-env", 1, torch::kCPU);
+    auto agent = std::make_shared<TestAgent>(torch::kCPU);
+    agent->fail_actor = true;
+    auto notifier = std::make_shared<rl::Notifier>();
+    rl::ActorRequest request{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+        .device = torch::kCPU, .seed = 123, .actor_key = "probe"};
+    std::shared_ptr<rl::RunnerBase> runner;
+    if (mode == 0) runner = std::make_shared<rl::EvalRunner>(env, agent, notifier, request);
+    if (mode == 1) runner = std::make_shared<rl::SerialTrainRunner>(env, agent, notifier, request);
+    if (mode == 2) runner = std::make_shared<rl::PipelineTrainRunner>(env, agent, notifier, request);
+    CHECK_THROWS_WITH(runner->DoStep({}), Catch::Matchers::ContainsSubstring("Env 'test-env', actor_key='probe': probe failure"));
+    CHECK(env->actions.empty());
+    runner->Shutdown();
 }
 
 TEST_CASE("EvalRunner rejects unavailable forced actions before side effects", "[trainer][eval_runner][manual_action]")
@@ -1893,7 +1984,7 @@ TEST_CASE("Runners retain transition results through evaluation cancellation and
     CHECK(agent->GetLastActor()->GetObservedStates() == std::vector<float>(mode == 3 ? 4 : 3, 0.0f));
 }
 
-TEST_CASE("Pipeline shutdown propagates its last learner failure without another Step", "[trainer][rfd0097_shutdown]")
+TEST_CASE("Pipeline shutdown propagates its last learner failure without another Step", "[trainer][rfd0222][rfd0097_shutdown]")
 {
     ScopedRunManagerMetricsLogger metrics_logger;
     auto env = std::make_shared<TestBatchEnv>("shutdown-failure", 1, torch::Device(torch::kCPU));
@@ -1904,7 +1995,10 @@ TEST_CASE("Pipeline shutdown propagates its last learner failure without another
         .device = torch::kCPU, .seed = 1, .actor_key = "train"});
     runner->DoStep();
     runner->DoStep();
-    CHECK_THROWS_WITH(runner->Shutdown(), "last learner failure");
+    CHECK_THROWS_WITH(runner->Shutdown(), Catch::Matchers::ContainsSubstring("Runner 'train'")
+        && Catch::Matchers::ContainsSubstring("shutdown-failure")
+        && Catch::Matchers::ContainsSubstring("actor_key='train'")
+        && Catch::Matchers::ContainsSubstring("last learner failure"));
     CHECK_NOTHROW(runner->Shutdown());
 }
 

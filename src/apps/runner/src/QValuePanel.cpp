@@ -9,6 +9,7 @@
 #include "anet/config.hpp"
 #include "anet/observers.hpp"
 #include "anet/heat_map.hpp"
+#include "RunnerApp.hpp"
 
 
 //static constexpr int kRowHeight = 24;   ///< 行の高さ（GridとHeatMapの同期用）
@@ -984,6 +985,12 @@ void QValuePanel::OnGridActionClick(wxGridEvent& event)
     if (action_handler_) {
         action_handler_(action);
     } else {
+        runner_->EnsureEnvReset();
+        if (runner_->IsActionLegal(0, action) == false) {
+            wxGetApp().GetMainFrame()->SetStatusText(wxString::Format(
+                "Action %lld is not legal now.", static_cast<long long>(action)), 0);
+            return;
+        }
         runner_->DoStep(anet::rl::MakeActionOptions{.forced_actions = anet::rl::ForcedActions::ByLane(0, action)});
     }
     grid_->ClearSelection();

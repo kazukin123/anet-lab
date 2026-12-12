@@ -33,6 +33,8 @@ RunnerとAgentが環境固有実装へ依存せず、同じState、Action、Rese
 
 標準Observationキーは`vector`、`grid`、`action_mask`である。`action_mask`は合法手を表すメタデータであり、通常のNetwork入力とは分けて扱う。
 
+離散行動数を A とすると、`action_mask` の `TensorSpec` は形 `[A]`、`num_classes = 0`、dtype は bool または整数とする。観測では `[B, A]` の 0 以外が合法を示す。`ReadActionMask` はこれを bool で返す。`done` が偽の局面は、打ち切り時の Reset 前の観測を含め、少なくとも一つの合法手を持つ。合法手を持たない局面は `done` を真にする。
+
 `BatchEnvSpec`は`num_envs`、`num_threads`、`episode_scope`を持つ。`episode_scope=PER_LANE`では各laneが一つのepisode group、`SHARED`ではbatch全体が一つのepisode groupである。JSON表記は`per_lane` / `shared`とする。 `GroupCount()` は group 数を返す。`LaneOfGroup()` と `EnvIndexOfGroup()` は group に対応する lane と通知用の Env index を、`GroupOfLane()` は lane が属する group を返す。
 
 ### 2.2 Reset・Stepと結果の所有

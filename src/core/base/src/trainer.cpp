@@ -24,6 +24,7 @@ constexpr std::chrono::seconds kSessionProgressInterval{30};
 RunnerBase::RunnerBase(
     std::shared_ptr<anet::rl::BatchEnv> env, std::shared_ptr<anet::rl::Agent> agent, std::shared_ptr<anet::rl::Notifier> notifier, const ActorRequest& request, std::string name)
     : name_(std::move(name))
+    , actor_key_(request.actor_key)
     , env_(env)
     , agent_(agent)
     , notifier_(notifier)
@@ -37,6 +38,18 @@ RunnerBase::RunnerBase(
     } catch (const std::exception& error) {
         ANET_SYSTEM_ERROR("Actor creation failed for Runner '" << name_ << "', actor_key='"
             << request.actor_key << "': " << error.what());
+    }
+}
+
+// 行動選択と学習結果の受け取りだけに文脈を添え、Runner 自身の検査とは区別する。
+template<class Function>
+auto RunnerBase::RunAgentCall(Function call) const
+{
+    try {
+        return call();
+    } catch (const std::exception& error) {
+        ANET_SYSTEM_ERROR("Runner '" << name_ << "', Env '" << env_->GetName()
+            << "', actor_key='" << actor_key_ << "': " << error.what());
     }
 }
 
@@ -252,12 +265,23 @@ struct EvalRunner::Transition {
     std::shared_ptr<const BatchStepResult> result;
 };
 
-EvalRunner::Transition EvalRunner::Advance(const MakeActionOptions& options)
+std::optional<bool> EvalRunner::IsActionLegal(int64_t lane, int64_t action) const
 {
-    ANET_PROFILE_FUNC();
-    // 強制行動の不正値は、Reset・Actor実行・環境更新より前に拒否する。
-    if (options.forced_actions) options.forced_actions->Validate(action_spec_, last_forced_.size());
+    const auto lanes = static_cast<int64_t>(last_forced_.size());
+    const auto count = action_spec_.GetNumActions();
+    if (lane < 0 || lane >= lanes || action < 0 || action >= count) {
+        ANET_SYSTEM_ERROR("Invalid action query. lane=" << lane << " action=" << action
+            << " expected lane=[0, " << lanes - 1 << "] action=[0, " << count - 1 << "].");
+    }
+    if (!env_initialized_) return std::nullopt;
+    const auto mask = ReadActionMask(state_.obs, count);
+    if (!mask) return std::nullopt;
+    ANET_CHECK_MSG(mask->size(0) == lanes, ObsKeys::kActionMask << " batch=" << mask->size(0) << " expected " << lanes);
+    return (*mask)[lane][action].item<bool>();
+}
 
+void EvalRunner::EnsureEnvReset()
+{
     if (!env_initialized_) {
         // 環境初期化
         auto reset_result = env_->Reset();
@@ -266,13 +290,28 @@ EvalRunner::Transition EvalRunner::Advance(const MakeActionOptions& options)
         env_initialized_ = true;
         ANET_LOG_DEBUG("env_->Reset() done. state=" << state_.ToString());
     }
+}
+
+EvalRunner::Transition EvalRunner::Advance(const MakeActionOptions& options)
+{
+    ANET_PROFILE_FUNC();
+    // 範囲外なら Reset 前、局面で禁じられた行動なら Reset 後かつ Actor の前に拒否する。
+    if (options.forced_actions) options.forced_actions->Validate(action_spec_, last_forced_.size());
+    EnsureEnvReset();
+    if (options.forced_actions) {
+        if (const auto mask = ReadActionMask(state_.obs, action_spec_.GetNumActions())) {
+            ANET_CHECK_MSG(mask->size(0) == static_cast<int64_t>(last_forced_.size()),
+                ObsKeys::kActionMask << " batch=" << mask->size(0) << " expected " << last_forced_.size());
+            options.forced_actions->ValidateLegal(*mask);
+        }
+    }
 
     // ステップ前情報
     auto train_step = step_counts_.train_step;
     ANET_LOG_DEBUG("step=" << train_step << " state=" << state_.ToString());
 
     // 行動選択
-    const auto action_info = actor_->MakeAction(source_counts_, state_, options);
+    const auto action_info = RunAgentCall([&] { return actor_->MakeAction(source_counts_, state_, options); });
 
     // 環境ステップ実行
     auto result = env_->Step(action_info);    // next_state, reward, done, truncated
@@ -567,7 +606,7 @@ StepCounts SerialTrainRunner::DoStep(const MakeActionOptions& options)
     const int N = state_.obs.Size(0);
 
     // 行動選択
-    auto action_info = actor_->MakeAction(step_counts_, state_, options);
+    auto action_info = RunAgentCall([&] { return actor_->MakeAction(step_counts_, state_, options); });
     //ANET_LOG_DEBUG("step=" << train_step << " action=" << action_info->ToString());
     ANET_ASSERT_SHAPE(action_info->GetAction(), {N});
 
@@ -606,7 +645,7 @@ StepCounts SerialTrainRunner::DoStep(const MakeActionOptions& options)
         result->reward.clone(),
         result->next_state.Clone()
         });
-    auto update_results = learner_->UpdateFromBatch(step_counts_, exp);
+    auto update_results = RunAgentCall([&] { return learner_->UpdateFromBatch(step_counts_, exp); });
 
     // LearnEvent
     ANET_PROFILE_SCOPE_NEXT(learn_event);
@@ -661,7 +700,7 @@ void PipelineTrainRunner::Shutdown()
         learn_pool_->WaitAll();
         learn_pool_->Stop();
     }
-    if (learn_future_.valid()) learn_future_.get();
+    if (learn_future_.valid()) RunAgentCall([&] { return learn_future_.get(); });
     TrainRunner::Shutdown();
 }
 
@@ -699,7 +738,7 @@ StepCounts PipelineTrainRunner::DoStep(const MakeActionOptions& options)
     // ==========================================================
     if (learn_future_.valid()) {
     	// Learn完了待ち＆結果取得
-        auto result_list = learn_future_.get();
+        auto result_list = RunAgentCall([&] { return learn_future_.get(); });
 
         // LearnEvent
         if (!result_list.empty()) {
@@ -724,7 +763,7 @@ StepCounts PipelineTrainRunner::DoStep(const MakeActionOptions& options)
     // ==========================================================
     // 推論 (GPUが空なので最速で終わる)
     // ==========================================================
-    auto action_info = actor_->MakeAction(step_counts_, state_, options);
+    auto action_info = RunAgentCall([&] { return actor_->MakeAction(step_counts_, state_, options); });
 
     // ==========================================================
     // 非同期学習の投入
