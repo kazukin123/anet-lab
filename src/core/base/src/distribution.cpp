@@ -1,4 +1,5 @@
 #include "anet/distribution.hpp"
+#include <limits>
 #include <string>
 #include "anet/tensor_util.hpp"
 #include "anet/diag.hpp"
@@ -46,7 +47,8 @@ torch::Tensor CategoricalDistribution::ComputeLogProb(const torch::Tensor& actio
 
 torch::Tensor CategoricalDistribution::ComputeEntropy() const
 {
-    // H(π) = −Σ_a π(a) log π(a)。xlogy は π(a) = 0 の項を 0 にするので、
-    // logits が −∞ の行動（合法手のマスクなど）があっても NaN にならない。
-    return torch::xlogy(probs_, probs_).sum(1).neg();
+    // H(π) = −Σ_a π(a) log π(a)。逆伝播で 0/0 を作らないよう、log の引数だけに下限を置く。
+    // 掛ける確率はそのままなので、確率 0 の項も、その logits への勾配も 0 になる。
+    const auto log_argument = probs_.clamp_min(std::numeric_limits<float>::min());
+    return torch::xlogy(probs_, log_argument).sum(1).neg();
 }

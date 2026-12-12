@@ -19,6 +19,8 @@ constexpr char kLossTotalKey[] = "loss_total";
 
 constexpr char kEpochsRunKey[] = "epochs_run";
 constexpr char kLearningRateKey[] = "learning_rate";
+constexpr char kRatioClipRangeKey[] = "ratio_clip_range";
+constexpr char kEntropyCoefKey[] = "entropy_coef";
 constexpr char kGradNormKey[] = "grad_norm";
 constexpr char kPolicyLagKey[] = "policy_lag";
 constexpr char kGradClippedKey[] = "grad_clipped";
@@ -28,6 +30,23 @@ constexpr char kGradNormSharedKey[] = "grad_norm_shared";
 constexpr char kGradNormPolicyKey[] = "grad_norm_policy";
 constexpr char kGradNormValueKey[] = "grad_norm_value";
 constexpr char kActionProb0Key[] = "action_prob_0";
+constexpr char kSignedZeroKey[] = "action_prob_-0";
+constexpr char kLeadingZeroKey[] = "action_prob_00";
+constexpr char kOverflowProbKey[] = "action_prob_99999999999999999999";
+constexpr char kOverflowFreqKey[] = "action_freq_99999999999999999999";
+constexpr char kFirstRatioDeviationKey[] = "first_ratio_deviation";
+constexpr char kApproxKlKey[] = "approx_kl";
+constexpr char kKlLastEpochKey[] = "kl_last_epoch";
+constexpr char kValueTargetMeanKey[] = "value_target_mean";
+constexpr char kBootstrapValueMeanKey[] = "bootstrap_value_mean";
+constexpr char kTerminatedRatioKey[] = "terminated_ratio";
+constexpr char kTruncatedRatioKey[] = "truncated_ratio";
+constexpr char kEpisodeEndCountKey[] = "episode_end_count";
+constexpr char kActionProb1Key[] = "action_prob_1";
+constexpr char kActionFreq0Key[] = "action_freq_0";
+constexpr char kActionFreq1Key[] = "action_freq_1";
+constexpr char kEntropyKey[] = "entropy";
+constexpr char kEntropyRatioKey[] = "entropy_ratio";
 
 static anet::ConfigData MakeLearnerConfigData(int rollout_length, int epochs, int minibatch_count,
     bool shared_body = false)
@@ -99,11 +118,11 @@ TEST_CASE("PPO Learner returns one result per optimizer step when a rollout is f
             CHECK(ReadScalar(results, kEpochsRunKey, i) == kEpochs);
         }
         // Network を共有する Actor で集めた rollout は、最初のミニバッチの比が 1 で、方策の古さが 0 である。
-        CHECK(ReadScalar(results, "first_ratio_deviation") <= 1e-5f);
+        CHECK(ReadScalar(results, kFirstRatioDeviationKey) <= 1e-5f);
         CHECK(ReadScalar(results, kPolicyLagKey) == 0.0f);
         // 最初のミニバッチは重みが変わる前なので、KL は 0 である。後のミニバッチでは、方策が動いている。
-        CHECK(ReadScalar(results, "approx_kl", 0) == Catch::Approx(0.0f).margin(1e-6));
-        CHECK(ReadScalar(results, "kl_last_epoch") >= 0.0f);
+        CHECK(ReadScalar(results, kApproxKlKey, 0) == Catch::Approx(0.0f).margin(1e-6));
+        CHECK(ReadScalar(results, kKlLastEpochKey) >= 0.0f);
     }
 }
 
@@ -185,13 +204,13 @@ TEST_CASE("PPO Learner bootstraps truncated steps from the pre-reset observation
     // value の目標 4 つ（時刻 2 × lane 2）の平均を、手計算と比べる。
     const float first_target = test_case.bootstraps ? truncation_value : 0.0f;
     const float expected_mean = (first_target + last_0 + last_1 + last_1) / 4.0f;
-    CHECK(ReadScalar(results, "value_target_mean") == Catch::Approx(expected_mean).margin(1e-5));
-    CHECK(ReadScalar(results, "bootstrap_value_mean") == Catch::Approx((last_0 + last_1) / 2.0f).margin(1e-5));
+    CHECK(ReadScalar(results, kValueTargetMeanKey) == Catch::Approx(expected_mean).margin(1e-5));
+    CHECK(ReadScalar(results, kBootstrapValueMeanKey) == Catch::Approx((last_0 + last_1) / 2.0f).margin(1e-5));
 
     // 終端と打ち切りの数え方。両方が真の step は、終端に数える。
-    CHECK(ReadScalar(results, "terminated_ratio") == Catch::Approx(test_case.done ? 0.25f : 0.0f));
-    CHECK(ReadScalar(results, "truncated_ratio") == Catch::Approx(test_case.done ? 0.0f : 0.25f));
-    CHECK(ReadScalar(results, "episode_end_count") == 1.0f);
+    CHECK(ReadScalar(results, kTerminatedRatioKey) == Catch::Approx(test_case.done ? 0.25f : 0.0f));
+    CHECK(ReadScalar(results, kTruncatedRatioKey) == Catch::Approx(test_case.done ? 0.0f : 0.25f));
+    CHECK(ReadScalar(results, kEpisodeEndCountKey) == 1.0f);
 }
 
 TEST_CASE("PPO Learner stops when a rollout holds actions from a policy two or more updates old",
@@ -259,8 +278,8 @@ TEST_CASE("PPO Learner reads its time-dependent values at the experience step of
     // 時間の値は、統計の購読が無くても読める。
     const auto at_start = FillRollout(rig, 1, kLaneCount, anet::rl::StepCounts{ .exp_step = 0 });
     CHECK(ReadScalar(at_start, kLearningRateKey) == Catch::Approx(0.01f));
-    CHECK(ReadScalar(at_start, "ratio_clip_range") == Catch::Approx(0.3f));
-    CHECK(ReadScalar(at_start, "entropy_coef") == Catch::Approx(0.02f));
+    CHECK(ReadScalar(at_start, kRatioClipRangeKey) == Catch::Approx(0.3f));
+    CHECK(ReadScalar(at_start, kEntropyCoefKey) == Catch::Approx(0.02f));
     const auto at_half = FillRollout(rig, 1, kLaneCount, anet::rl::StepCounts{ .exp_step = 50 });
     CHECK(ReadScalar(at_half, kLearningRateKey) == Catch::Approx(0.005f));
     const auto at_end = FillRollout(rig, 1, kLaneCount, anet::rl::StepCounts{ .exp_step = 400 });
@@ -373,15 +392,20 @@ TEST_CASE("PPO update result answers every documented metric key and nothing els
         }
 
         // 行動ごとの鍵は、行動数の範囲で値を持ち、確率も頻度も足して 1 になる。
-        CHECK(ReadScalar(results, kActionProb0Key) + ReadScalar(results, "action_prob_1")
+        CHECK(ReadScalar(results, kActionProb0Key) + ReadScalar(results, kActionProb1Key)
             == Catch::Approx(1.0f).margin(1e-5));
-        CHECK(ReadScalar(results, "action_freq_0") + ReadScalar(results, "action_freq_1")
+        CHECK(ReadScalar(results, kActionFreq0Key) + ReadScalar(results, kActionFreq1Key)
             == Catch::Approx(1.0f).margin(1e-5));
         // 行動数を超える番号は、既知の鍵だが値が成立しない。
         CHECK(std::isnan(ReadScalar(results, "action_prob_2")));
         CHECK(std::isnan(ReadScalar(results, "action_freq_2")));
+        CHECK(ReadScalar(results, kLeadingZeroKey) == ReadScalar(results, kActionProb0Key));
+        CHECK(std::isnan(ReadScalar(results, kOverflowProbKey)));
+        CHECK(std::isnan(ReadScalar(results, kOverflowFreqKey)));
         // 番号でないものと、表に無い鍵は、値なしである。
-        for (const auto* key : { "action_prob_", "action_prob_x", "action_prob_-1", "action_freq_1x", "unknown" }) {
+        for (const auto* key : { "action_prob_", "action_prob_x", "action_prob_-1", "action_freq_1x", "unknown",
+            kSignedZeroKey, "action_prob_-00", "action_freq_-0", "action_prob_+0", "action_prob_ 0",
+            "action_freq_０", "action_prob_99999999999999999999x" }) {
             INFO("key=" << key);
             CHECK_FALSE(results.front()->GetScalar(key).has_value());
         }
@@ -389,8 +413,55 @@ TEST_CASE("PPO update result answers every documented metric key and nothing els
         // rollout の単位の値は、同じ rollout のどの更新結果からも同じ値で読める。
         CHECK(ReadScalar(results, kExplainedVarianceKey, 0) == ReadScalar(results, kExplainedVarianceKey, 3));
         // entropy は ln(行動数) 以下で、その比は 1 以下である。
-        CHECK(ReadScalar(results, "entropy") <= std::log(static_cast<float>(kActionCount)) + 1e-5f);
-        CHECK(ReadScalar(results, "entropy_ratio") <= 1.0f + 1e-5f);
+        CHECK(ReadScalar(results, kEntropyKey) <= std::log(static_cast<float>(kActionCount)) + 1e-5f);
+        CHECK(ReadScalar(results, kEntropyRatioKey) <= 1.0f + 1e-5f);
+    }
+
+    SECTION("a signed zero does not enable device statistics")
+    {
+        rig.agent->ConfigureScalarMetricSubscriptions({ anet::rl::ScalarMetricSubscription{
+            .source_key = kSignedZeroKey, .event = anet::rl::EventType::LEARN } });
+        const auto results = FillRollout(rig, kRolloutLength, kLaneCount);
+        CHECK(std::isnan(ReadScalar(results, kLossTotalKey)));
+        CHECK(std::isnan(ReadScalar(results, kActionProb0Key)));
+    }
+
+    SECTION("leading zeros preserve the action subscription")
+    {
+        rig.agent->ConfigureScalarMetricSubscriptions({ anet::rl::ScalarMetricSubscription{
+            .source_key = kLeadingZeroKey, .event = anet::rl::EventType::LEARN } });
+        const auto results = FillRollout(rig, kRolloutLength, kLaneCount);
+        CHECK(std::isfinite(ReadScalar(results, kLossTotalKey)));
+        CHECK(std::isfinite(ReadScalar(results, kActionProb0Key)));
+    }
+
+    SECTION("an overflowing decimal index still enables device statistics")
+    {
+        const auto key = GENERATE(kOverflowProbKey, kOverflowFreqKey);
+        rig.agent->ConfigureScalarMetricSubscriptions({ anet::rl::ScalarMetricSubscription{
+            .source_key = key, .event = anet::rl::EventType::LEARN } });
+        const auto results = FillRollout(rig, kRolloutLength, kLaneCount);
+        CHECK(std::isfinite(ReadScalar(results, kLossTotalKey)));
+        CHECK(std::isnan(ReadScalar(results, key)));
+    }
+
+    SECTION("host subscriptions alone leave device statistics unavailable")
+    {
+        constexpr const char* kHostKeys[] = {
+            kLearningRateKey, kRatioClipRangeKey, kEntropyCoefKey, kPolicyLagKey, kEpochsRunKey };
+        std::vector<anet::rl::ScalarMetricSubscription> subscriptions;
+        for (const auto* key : kHostKeys) {
+            subscriptions.push_back({ .source_key = key, .event = anet::rl::EventType::LEARN });
+        }
+        rig.agent->ConfigureScalarMetricSubscriptions(subscriptions);
+        const auto results = FillRollout(rig, kRolloutLength, kLaneCount);
+        CHECK(std::isnan(ReadScalar(results, kLossTotalKey)));
+        CHECK(std::isnan(ReadScalar(results, kExplainedVarianceKey)));
+        CHECK(std::isnan(ReadScalar(results, kActionProb0Key)));
+        for (const auto* key : kHostKeys) {
+            INFO("key=" << key);
+            CHECK(std::isfinite(ReadScalar(results, key)));
+        }
     }
 
     SECTION("without subscriptions")
@@ -433,6 +504,83 @@ TEST_CASE("PPO update result answers every documented metric key and nothing els
         const auto total = ReadScalar(with_groups, kGradNormKey);
         CHECK(shared * shared + policy * policy + value * value == Catch::Approx(total * total).epsilon(1e-3));
     }
+}
+
+TEST_CASE("PPO metric names select their documented statistics slots", "[ppo][ppo_learner][rfd0223]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+
+    // 2 行目を使い、行の取り違えも分かるように全ての位置に違う値を入れる。
+    auto stats = std::make_shared<UpdateResult::RolloutStatistics>();
+    stats->row_count = 2;
+    stats->action_count = kActionCount;
+    constexpr int64_t kWidth = UpdateResult::kMinibatchStatCount + 2 * kActionCount;
+    const auto rollout = stats->row_count * kWidth;
+    const auto host = rollout + UpdateResult::kRolloutStatCount;
+    stats->device_values = torch::arange(host, torch::TensorOptions().device(device).dtype(torch::kFloat32));
+    for (size_t i = 0; i < stats->host_values.size(); ++i) stats->host_values[i] = static_cast<float>(host + i);
+    const UpdateResult result(stats, 1);
+
+    // 名前の一覧に欠けた項目があれば、文字列の照合に入る前に検出する。
+    for (const auto* key : UpdateResult::GetMinibatchStatKeys()) REQUIRE(key != nullptr);
+    for (const auto* key : UpdateResult::GetRolloutStatKeys()) REQUIRE(key != nullptr);
+    for (const auto* key : UpdateResult::GetHostStatKeys()) REQUIRE(key != nullptr);
+
+    // 期待する鍵と位置の対応は製品の一覧から引かない。
+    const auto check = [&](const char* key, int64_t position) {
+        INFO("key=" << key);
+        const auto value = result.GetScalar(key);
+        REQUIRE(value.has_value());
+        CHECK(*value == static_cast<float>(position));
+    };
+    check(kLossTotalKey, kWidth + UpdateResult::kLossTotal);
+    check("loss_policy", kWidth + UpdateResult::kLossPolicy);
+    check("loss_value", kWidth + UpdateResult::kLossValue);
+    check(kEntropyKey, kWidth + UpdateResult::kEntropy);
+    check(kEntropyRatioKey, kWidth + UpdateResult::kEntropyRatio);
+    check("max_prob_mean", kWidth + UpdateResult::kMaxProbMean);
+    check(kApproxKlKey, kWidth + UpdateResult::kApproxKl);
+    check("ratio_clip_fraction", kWidth + UpdateResult::kRatioClipFraction);
+    check(kValueClipFractionKey, kWidth + UpdateResult::kValueClipFraction);
+    check("ratio_mean", kWidth + UpdateResult::kRatioMean);
+    check("ratio_std", kWidth + UpdateResult::kRatioStd);
+    check("ratio_max", kWidth + UpdateResult::kRatioMax);
+    check("advantage_norm_abs_max", kWidth + UpdateResult::kAdvantageNormAbsMax);
+    check(kGradNormKey, kWidth + UpdateResult::kGradNorm);
+    check(kGradNormSharedKey, kWidth + UpdateResult::kGradNormShared);
+    check(kGradNormPolicyKey, kWidth + UpdateResult::kGradNormPolicy);
+    check(kGradNormValueKey, kWidth + UpdateResult::kGradNormValue);
+    check(kGradClippedKey, kWidth + UpdateResult::kGradClipped);
+
+    constexpr int64_t kProb = kWidth + UpdateResult::kMinibatchStatCount;
+    constexpr int64_t kFreq = kProb + kActionCount;
+    check(kActionProb0Key, kProb);
+    check(kActionProb1Key, kProb + 1);
+    check(kActionFreq0Key, kFreq);
+    check(kActionFreq1Key, kFreq + 1);
+
+    check("kl_first_epoch", rollout + UpdateResult::kKlFirstEpoch);
+    check(kKlLastEpochKey, rollout + UpdateResult::kKlLastEpoch);
+    check(kFirstRatioDeviationKey, rollout + UpdateResult::kFirstRatioDeviation);
+    check(kExplainedVarianceKey, rollout + UpdateResult::kExplainedVariance);
+    check("value_mean", rollout + UpdateResult::kValueMean);
+    check("value_std", rollout + UpdateResult::kValueStd);
+    check(kValueTargetMeanKey, rollout + UpdateResult::kValueTargetMean);
+    check("value_target_std", rollout + UpdateResult::kValueTargetStd);
+    check("value_error_std", rollout + UpdateResult::kValueErrorStd);
+    check(kBootstrapValueMeanKey, rollout + UpdateResult::kBootstrapValueMean);
+    check("advantage_mean", rollout + UpdateResult::kAdvantageMean);
+    check("advantage_std", rollout + UpdateResult::kAdvantageStd);
+    check(kTerminatedRatioKey, rollout + UpdateResult::kTerminatedRatio);
+    check(kTruncatedRatioKey, rollout + UpdateResult::kTruncatedRatio);
+    check(kEpisodeEndCountKey, rollout + UpdateResult::kEpisodeEndCount);
+
+    check(kLearningRateKey, host + UpdateResult::kLearningRate);
+    check(kRatioClipRangeKey, host + UpdateResult::kRatioClipRange);
+    check(kEntropyCoefKey, host + UpdateResult::kEntropyCoef);
+    check(kPolicyLagKey, host + UpdateResult::kPolicyLag);
+    check(kEpochsRunKey, host + UpdateResult::kEpochsRun);
 }
 
 TEST_CASE("PPO update result reports no shared gradient norm when the bodies are separate",

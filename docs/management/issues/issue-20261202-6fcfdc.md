@@ -1,7 +1,7 @@
 ---
 id: issue-20261202-6fcfdc
 title: PPO の行動別メトリクスが負号付きのゼロを行動0のキーとして受け付ける
-status: 調査中
+status: 解決
 raised: 2026-12-02
 phase: 監査
 scope: PPO の行動別統計の購読と値の取得
@@ -10,8 +10,8 @@ area:
   - 326_ppo
 type: 不具合
 domain: アルゴリズム
-ai_judge: 残件有り
-ai_judged: 2026-12-02
+ai_judge: 残件無し
+ai_judged: 2026-12-13
 docs:
   - docs/design/230_ppo_agents.jp.md
 rfd: "[[0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd]]"
@@ -23,8 +23,8 @@ urgency: 2
 risk: 2
 size: 1
 wsjf: 6
-resolved:
-resolution:
+resolved: 2026-12-13
+resolution: 対応済み
 memo:
 tags: []
 ---
@@ -49,6 +49,10 @@ Train の LEARN で `action_prob_-0` だけを購読しても device 統計が�
 
 - 2026-12-13 RFD0223: この課題を題材に、開発者の指示で問いを出さずに推奨の既定で RFD を起こした（決定 D1・D2、受入 1・2）。確かめ: RFD のレビュー（Claude と Codex）を 4 往復で受け、両方 OK。[RFD](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md)
 
+- 2026-12-13 RFD0223: 行動番号の判定を半角数字だけに限定し、整数範囲を超える番号と未知の鍵を区別した。確かめ: CPU と CUDA で負号付きの0は値なしで統計を有効にせず、先頭の0と桁あふれだけの購読はそれぞれ統計を有効にした。[RFD](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md)・[実装記録](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_20impl.md)
+
 ## 備考
 
 - 2026-12-13 状態を `未着手` から `調査中` へ変更。工程の出来事による（RFD0223 の起草を始めた。開発者の指示で、問いを出さずに推奨の既定で決めるグリル）。
+- 2026-12-13 状態を `調査中` から `対応中` へ変更。工程の出来事による（RFD0223 の実装計画を保存した）。
+- 2026-12-13 状態を `対応中` から `解決` へ変更。コミットの準備で解決の候補を選んだ。負号付きの0を値の取得と購読の両方で拒否するようにしたため、残件無しと判定した。

@@ -79,6 +79,60 @@ TEST_CASE("Categorical distribution keeps gradients through log probabilities an
     CHECK(logits.grad().abs().sum().item<float>() > 0.0f);
 }
 
+TEST_CASE("Categorical entropy keeps gradients finite at zero and subnormal probabilities",
+    "[distribution][rfd0223]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+
+    // 負の無限大と、指数を取ると 0 に丸まる有限値を別々に確かめる。
+    const auto negative_infinity = -std::numeric_limits<float>::infinity();
+    for (const auto& input : { torch::tensor({ { 0.0f, 0.0f, negative_infinity } }),
+        torch::tensor({ { 0.0f, -200.0f, 0.0f } }), torch::tensor({ { 0.0f, -90.0f } }) }) {
+        INFO("device=" << device << ", logits=" << input);
+        auto logits = input.to(device).requires_grad_(true);
+        const anet::rl::CategoricalDistribution distribution(logits);
+        const auto entropy = distribution.ComputeEntropy();
+        CHECK(torch::isfinite(entropy).all().item<bool>());
+        const auto actions = torch::zeros({ 1 }, torch::TensorOptions().device(device).dtype(torch::kInt64));
+        (entropy.sum() + distribution.ComputeLogProb(actions).sum()).backward();
+        const auto gradient = logits.grad();
+        REQUIRE(gradient.defined());
+        CHECK(torch::isfinite(gradient).all().item<bool>());
+
+        // −90 の成分は環境によって非正規化数か 0 になる。
+        const auto zero = distribution.GetProbs().eq(0);
+        if (input.size(1) == 3) CHECK(zero.sum().item<int64_t>() == 1);
+        CHECK(gradient.masked_select(zero).eq(0).all().item<bool>());
+    }
+}
+
+TEST_CASE("Categorical entropy matches xlogy values and gradients for normal probabilities",
+    "[distribution][rfd0223]")
+{
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+
+    anet::RandomGenerator random(12345);
+    const auto options = torch::TensorOptions().device(device).dtype(torch::kFloat32);
+    const auto batch = torch::randn({ 64, 6 }, random.GetTorchGenerator(device), options);
+    for (const auto& input : { batch, torch::tensor({ { 0.1f, -0.2f, 0.3f } }, options) }) {
+        INFO("device=" << device << ", rows=" << input.size(0));
+        // 同じ入力から独立した計算グラフを作り、従来式の勾配と比べる。
+        auto reference = input.clone().requires_grad_(true);
+        const auto probs = torch::log_softmax(reference, 1).exp();
+        REQUIRE(probs.ge(std::numeric_limits<float>::min()).all().item<bool>());
+        const auto expected = torch::xlogy(probs, probs).sum(1).neg();
+        expected.sum().backward();
+
+        auto logits = input.clone().requires_grad_(true);
+        const auto entropy = anet::rl::CategoricalDistribution(logits).ComputeEntropy();
+        entropy.sum().backward();
+        CHECK(torch::equal(entropy, expected));
+        CHECK(torch::equal(logits.grad(), reference.grad()));
+    }
+}
+
 TEST_CASE("Categorical distribution rejects invalid logits and actions", "[distribution][rfd0209]")
 {
     // logits は [行, 行動数] の浮動小数で、行動数は 2 以上。

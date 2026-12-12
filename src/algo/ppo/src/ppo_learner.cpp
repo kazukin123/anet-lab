@@ -63,8 +63,12 @@ static std::optional<int64_t> ParseActionIndex(const std::string& key, std::stri
     int64_t index = 0;
     const auto* first = key.data() + prefix.size();
     const auto* last = key.data() + key.size();
+    // 符号付きの 0 も番号から除く。残りの文字は変換が末尾に届いたかで確かめる。
+    if (*first < '0' || *first > '9') return std::nullopt;
     const auto result = std::from_chars(first, last, index);
-    if (result.ec != std::errc() || result.ptr != last || index < 0) return std::nullopt;
+    if (result.ptr != last) return std::nullopt;
+    // 桁あふれでも数字だけなら既知の鍵。行動数以上と判定できる最大値で表す。
+    if (result.ec == std::errc::result_out_of_range) return std::numeric_limits<int64_t>::max();
     return index;
 }
 
@@ -82,31 +86,68 @@ static std::optional<size_t> FindKey(const std::array<const char*, Count>& keys,
 
 const std::array<const char*, UpdateResult::kMinibatchStatCount>& UpdateResult::GetMinibatchStatKeys()
 {
-    // 並びは MinibatchStat と同じにする。
-    static const std::array<const char*, kMinibatchStatCount> keys{
-        "loss_total", "loss_policy", "loss_value", "entropy", "entropy_ratio", "max_prob_mean", "approx_kl",
-        "ratio_clip_fraction", "value_clip_fraction", "ratio_mean", "ratio_std", "ratio_max",
-        "advantage_norm_abs_max", "grad_norm", "grad_norm_shared", "grad_norm_policy", "grad_norm_value",
-        "grad_clipped" };
-    return keys;
+    // 読み書きで同じ位置を使うように、各鍵の格納先を列挙値で指定する。
+    static constexpr auto kKeys = [] {
+        std::array<const char*, kMinibatchStatCount> keys{};
+        keys[kLossTotal] = "loss_total";
+        keys[kLossPolicy] = "loss_policy";
+        keys[kLossValue] = "loss_value";
+        keys[kEntropy] = "entropy";
+        keys[kEntropyRatio] = "entropy_ratio";
+        keys[kMaxProbMean] = "max_prob_mean";
+        keys[kApproxKl] = "approx_kl";
+        keys[kRatioClipFraction] = "ratio_clip_fraction";
+        keys[kValueClipFraction] = "value_clip_fraction";
+        keys[kRatioMean] = "ratio_mean";
+        keys[kRatioStd] = "ratio_std";
+        keys[kRatioMax] = "ratio_max";
+        keys[kAdvantageNormAbsMax] = "advantage_norm_abs_max";
+        keys[kGradNorm] = "grad_norm";
+        keys[kGradNormShared] = "grad_norm_shared";
+        keys[kGradNormPolicy] = "grad_norm_policy";
+        keys[kGradNormValue] = "grad_norm_value";
+        keys[kGradClipped] = "grad_clipped";
+        return keys;
+    }();
+    return kKeys;
 }
 
 const std::array<const char*, UpdateResult::kRolloutStatCount>& UpdateResult::GetRolloutStatKeys()
 {
-    // 並びは RolloutStat と同じにする。
-    static const std::array<const char*, kRolloutStatCount> keys{
-        "kl_first_epoch", "kl_last_epoch", "first_ratio_deviation", "explained_variance", "value_mean", "value_std",
-        "value_target_mean", "value_target_std", "value_error_std", "bootstrap_value_mean", "advantage_mean",
-        "advantage_std", "terminated_ratio", "truncated_ratio", "episode_end_count" };
-    return keys;
+    static constexpr auto kKeys = [] {
+        std::array<const char*, kRolloutStatCount> keys{};
+        keys[kKlFirstEpoch] = "kl_first_epoch";
+        keys[kKlLastEpoch] = "kl_last_epoch";
+        keys[kFirstRatioDeviation] = "first_ratio_deviation";
+        keys[kExplainedVariance] = "explained_variance";
+        keys[kValueMean] = "value_mean";
+        keys[kValueStd] = "value_std";
+        keys[kValueTargetMean] = "value_target_mean";
+        keys[kValueTargetStd] = "value_target_std";
+        keys[kValueErrorStd] = "value_error_std";
+        keys[kBootstrapValueMean] = "bootstrap_value_mean";
+        keys[kAdvantageMean] = "advantage_mean";
+        keys[kAdvantageStd] = "advantage_std";
+        keys[kTerminatedRatio] = "terminated_ratio";
+        keys[kTruncatedRatio] = "truncated_ratio";
+        keys[kEpisodeEndCount] = "episode_end_count";
+        return keys;
+    }();
+    return kKeys;
 }
 
 const std::array<const char*, UpdateResult::kHostStatCount>& UpdateResult::GetHostStatKeys()
 {
-    // 並びは HostStat と同じにする。
-    static const std::array<const char*, kHostStatCount> keys{
-        "learning_rate", "ratio_clip_range", "entropy_coef", "policy_lag", "epochs_run" };
-    return keys;
+    static constexpr auto kKeys = [] {
+        std::array<const char*, kHostStatCount> keys{};
+        keys[kLearningRate] = "learning_rate";
+        keys[kRatioClipRange] = "ratio_clip_range";
+        keys[kEntropyCoef] = "entropy_coef";
+        keys[kPolicyLag] = "policy_lag";
+        keys[kEpochsRun] = "epochs_run";
+        return keys;
+    }();
+    return kKeys;
 }
 
 bool UpdateResult::IsDeviceStatKey(const std::string& key)

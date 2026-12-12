@@ -46,7 +46,8 @@ const auto entropy = distribution.ComputeEntropy();                      // [行
 | `GetActionCount()` | 行動数 | スカラー |
 
 - logitsはfloat32にしてから`log_softmax`で正規化する。半精度のlogitsでも、確率の和が1からずれない。
-- 確率が0の行動（logitsが負の無限大）は、entropyの項を0として数える。
+- 確率が0の行動（logitsが負の無限大、またはfloat32で確率が0に丸まる場合）は、entropyの項を0として数える。このときもentropyのlogitsに対する勾配は全成分が有限で、確率0の成分の勾配は0になる。
+- 確率が正でもfloat32の最小正規化数より小さいときは、logの引数だけを最小正規化数に引き上げ、値と勾配を有限に保つ。全成分の確率が最小正規化数以上の入力では、従来の`xlogy(p, p)`と値も勾配も変わらない。
 - logitsが勾配を持てば、log確率とentropyも勾配を持つ。行動選択のように勾配が要らない呼び出しは、使う側が勾配を切る。
 
 ### 2.2 エラー

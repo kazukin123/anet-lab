@@ -5,9 +5,6 @@
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261202-255bf8](issue-20261202-255bf8.md) | 調査中 | 7.0 | — | 文書 | 監査 | 318_rl_core | アルゴリズム | 不整合 | [RFD0224](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 残件有り | 設計115で GAE の λ=1 の説明に rollout 末尾の価値が抜けている |
-| [issue-20261201-14fade](issue-20261201-14fade.md) | 調査中 | 6.5 | — | コード | 監査 | 321_agent_core, 326_ppo | アルゴリズム | 不具合 | [RFD0223](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 残件有り | 確率0の行動を含むと PPO のエントロピー勾配が NaN になる |
-| [issue-20261202-2c105c](issue-20261202-2c105c.md) | 調査中 | 6.0 | — | 文書 | 監査 | 326_ppo | アルゴリズム | 不整合 | [RFD0223](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 未確認 | 設計230で CPU 上のキーだけを購読した場合の device 統計の扱いが分からない |
-| [issue-20261202-6fcfdc](issue-20261202-6fcfdc.md) | 調査中 | 6.0 | — | コード | 監査 | 326_ppo | アルゴリズム | 不具合 | [RFD0223](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 残件有り | PPO の行動別メトリクスが負号付きのゼロを行動0のキーとして受け付ける |
 | [issue-20261209-97677c](issue-20261209-97677c.md) | 調査中 | 6.0 | — | 文書 | 監査 | 318_rl_core, 316_config | 学習基盤 | 不整合 | [RFD0224](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計100 が、今は無い EvalRunner::DoStep(action, counts, options) と、役目を終えた旧 AutoMerge との golden 比較のテストを、今あるものとして書いている |
 | [issue-20261107-949e8a](issue-20261107-949e8a.md) | 対応中 | 5.0 | — | コード | その他 | 322_env_individual | Env | 機能追加 | [RFD0126](../../memo/0126_atari_ram_metric_distinct_and_bit_reducers_10rfd.md) | 残件無し | AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない |
 | [issue-20261125-8eff2e](issue-20261125-8eff2e.md) | 対応中 | 5.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | DQN の Learner が、forward のあとに「価値の分解なら合わせた Q を作る」処理を 6 か所に条件つきで書き、同じ目的の DqnForwardExecutor と 2 つの道になっている |
@@ -16,7 +13,6 @@
 | [issue-20261202-fbdd6c](issue-20261202-fbdd6c.md) | 調査中 | 4.0 | — | 文書 | 監査 | 314_tensor, 324_dqn | 学習基盤 | 不整合 | [RFD0224](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計 135 に、選んでいない部品の定義を黙って無視すること、running の既定値、obs_norm の診断値、PPO と上位エピソード記憶の場合が書かれておらず、ADR 0026 の注記も ADR 0095 に追いついていない |
 | [issue-20261201-b30f2f](issue-20261201-b30f2f.md) | 対応中 | 3.5 | — | コード | 監査 | 312_util, 110_runner_app | 開発 | 不具合 | [RFD0214](../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 残件有り | Windows の非 ASCII workspace で標準出力の転送先ログだけがコードページに依存する |
 | [issue-20261202-32cca5](issue-20261202-32cca5.md) | 調査中 | 3.5 | — | 文書 | 監査 | 321_agent_core, 324_dqn | 学習基盤 | 不整合 | [RFD0224](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計 212 の §7・§9 が、RFD0191 の割らない式、内的報酬スケーラと価値の分解を通る報酬の合成、RND の一部の設定キーを反映していない |
-| [issue-20261202-ac0073](issue-20261202-ac0073.md) | 調査中 | 3.5 | — | コード | 監査 | 326_ppo | アルゴリズム | リファクタリング | [RFD0223](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 残件有り | PPO の統計キーと値の対応が別々の配列の並び順で決まる |
 | [issue-20261202-b3f6cc](issue-20261202-b3f6cc.md) | 調査中 | 3.5 | — | 文書 | 監査 | 324_dqn, 321_agent_core | 学習基盤 | 不整合 | [RFD0224](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計 214 に、消えた「差し替え後に選び直す」ヒントの経路と、margin・上位エピソード記憶との組み合わせ・損失と値の空間の説明の欠けが残る |
 | [issue-20261125-0e98cb](issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
 | [issue-20261125-eb6135](issue-20261125-eb6135.md) | 調査中 | 3.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core | 学習基盤 | 不整合 | [RFD0224](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 残件有り | scalar の宣言の正本である設計140 §6 に、target を省いたときの探索順（出荷設定の 57 件が使う）・属性の既定・ema_alpha だけで EMA になること・$action_info などの event の制限が無く、§7 に動画の設定キーが無い |
@@ -209,7 +205,7 @@
 | [issue-20261103-578986](issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 192 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
+着手できる 188 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 

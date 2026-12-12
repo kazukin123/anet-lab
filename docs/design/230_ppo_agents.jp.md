@@ -335,7 +335,7 @@ A1.learner.learning_rate.steps = 500,000
 | `78_agent_ppo/11_approx_kl` | `approx_kl` | ミニバッチ | 収集時の方策からの離れ。0.01〜0.02を大きく超え続けるなら、更新が大きすぎる |
 | `78_agent_ppo/12_kl_first_epoch` | `kl_first_epoch` | rollout | 最初のepochの`approx_kl`の平均 |
 | `78_agent_ppo/13_kl_last_epoch` | `kl_last_epoch` | rollout | 実行した最後のepochの`approx_kl`の平均 |
-| `78_agent_ppo/14_epochs_run` | `epochs_run` | rollout | 実行したepochの数 |
+| `78_agent_ppo/14_epochs_run` | `epochs_run` | rollout | 【CPU】実行したepochの数 |
 | `78_agent_ppo/15_ratio_clip_fraction` | `ratio_clip_fraction` | ミニバッチ | 比がclipの幅を出た割合。clipがどれだけ効いているか |
 | `78_agent_ppo/16_value_clip_fraction` | `value_clip_fraction` | ミニバッチ | valueの変化がclipの幅を超えた割合（valueのclipが無効ならNaN） |
 | `78_agent_ppo/17_ratio_mean` | `ratio_mean` | ミニバッチ | 比の平均 |
@@ -357,29 +357,38 @@ A1.learner.learning_rate.steps = 500,000
 | `78_agent_ppo/53_grad_norm_policy` | `grad_norm_policy` | ミニバッチ | 方策のHeadと、方策のHeadにだけ届くparameterの勾配のノルム |
 | `78_agent_ppo/54_grad_norm_value` | `grad_norm_value` | ミニバッチ | 価値のHeadと、価値のHeadにだけ届くparameterの勾配のノルム |
 | `78_agent_ppo/55_grad_clipped` | `grad_clipped` | ミニバッチ | 勾配がclipされたら1、されなければ0。平均は、clipされたミニバッチの割合になる（勾配のclipが無効ならNaN） |
-| `78_agent_ppo/61_learning_rate` | `learning_rate` | rollout | そのrolloutに使った学習率 |
-| `78_agent_ppo/62_ratio_clip_range` | `ratio_clip_range` | rollout | そのrolloutに使った比のclipの幅 |
-| `78_agent_ppo/63_entropy_coef` | `entropy_coef` | rollout | そのrolloutに使ったentropyの係数 |
+| `78_agent_ppo/61_learning_rate` | `learning_rate` | rollout | 【CPU】そのrolloutに使った学習率 |
+| `78_agent_ppo/62_ratio_clip_range` | `ratio_clip_range` | rollout | 【CPU】そのrolloutに使った比のclipの幅 |
+| `78_agent_ppo/63_entropy_coef` | `entropy_coef` | rollout | 【CPU】そのrolloutに使ったentropyの係数 |
 | `79_agent_policy/01_entropy` | `entropy` | ミニバッチ | 方策のentropyの平均 |
 | `79_agent_policy/02_entropy_ratio` | `entropy_ratio` | ミニバッチ | entropyをlog（行動数）で割った値。1は一様、0は1つの行動に決まった方策 |
 | `79_agent_policy/03_max_prob_mean` | `max_prob_mean` | ミニバッチ | 確率が最大の行動の確率の平均 |
 | `79_agent_policy/31_terminated_ratio` | `terminated_ratio` | rollout | rolloutの遷移のうち、終端の割合 |
 | `79_agent_policy/32_truncated_ratio` | `truncated_ratio` | rollout | rolloutの遷移のうち、打ち切りの割合（終端でもある遷移は、終端に数える） |
 | `79_agent_policy/33_episode_end_count` | `episode_end_count` | rollout | rolloutの中で終わったepisodeの数 |
-| `79_agent_policy/34_policy_lag` | `policy_lag` | rollout | 方策の古さの平均（§6.3） |
+| `79_agent_policy/34_policy_lag` | `policy_lag` | rollout | 【CPU】方策の古さの平均（§6.3） |
 
 ### 9.3 行動ごとの鍵
 
-`action_prob_<n>`（行動nの確率の平均）と`action_freq_<n>`（ミニバッチの行動のうち、行動nの割合）は、ミニバッチごとの値である。nが0以上、行動数未満のときに値を返し、行動数以上ならNaNを返す。nが数字の並びでない鍵は、表に無い鍵と同じく、値なしを返す。
+`action_prob_<n>`（行動nの確率の平均）と`action_freq_<n>`（ミニバッチの行動のうち、行動nの割合）は、ミニバッチごとの値である。
+
+- nは1文字以上の半角数字（`0`〜`9`）を10進数として読む。先頭の0は許す。`action_prob_00`は`action_prob_0`と同じ行動を指す。
+- nが空か、符号・空白・全角数字など半角数字以外の文字を含むときは、未知の鍵と同じく値なしを返す。`action_prob_-0`もこれに当たる。
+- nが行動数未満ならその行動の値を返す（統計を作らないときはNaN）。行動数以上なら、整数の範囲を超える桁数でもNaNを返す。
 
 行動の数はenvで決まるので、tagはenvの設定が書く。出荷のCartPoleの設定は、`79_agent_policy/10_action_prob_0`・`11_action_prob_1`・`20_action_freq_0`・`21_action_freq_1`を書く。
 
 ### 9.4 購読と計算
 
-- 統計は、TrainのLEARNの購読に、§9.2の表か行動ごとの鍵のどれかがあるときだけ計算する。購読が無ければ、deviceの上の統計を作らず、鍵はNaNを返す。
-- 勾配の内訳（`grad_norm_shared`・`grad_norm_policy`・`grad_norm_value`）は、その鍵の購読があるときだけ計算する。
-- 時間の値・`policy_lag`・`epochs_run`は、CPUで分かっている値なので、購読が無くても返す。
-- 統計は、deviceの上で1本にまとめ、そのrolloutの更新結果が最初に読まれたときに、1回だけCPUへ写す。
+§9.2で【CPU】を付けた5つの鍵（`learning_rate`・`ratio_clip_range`・`entropy_coef`・`policy_lag`・`epochs_run`）は購読によらず値を返す。
+deviceの統計を有効にするのは、§9.2の残りの鍵と、§9.3で番号が半角数字だけの行動ごとの鍵である。行動数以上の番号も統計を有効にする。
+
+| TrainのLEARNで購読した鍵 | deviceの統計と読み戻し | deviceの鍵の値 | CPUの5つの鍵の値 |
+|---|---|---|---|
+| 統計を有効にする鍵が1つも無い。購読が空、CPUの5つの鍵だけ、未知の鍵や番号の書式が不正な鍵だけ、これらの組み合わせを含む | 作らず、読み戻しも無い | NaN | 返る |
+| 統計を有効にする鍵が1つ以上ある | device上で1本にまとめ、統計が最初に必要になったときにrolloutにつき1回だけCPUへ写す | 値を返す。成立しないときはNaN | 返る |
+
+勾配の内訳（`grad_norm_shared`・`grad_norm_policy`・`grad_norm_value`）は、TrainのLEARNでこのうち1つでも購読すると3つとも計算する。どれも購読しなければ、ほかの統計が有効でも内訳は計算しない。
 
 ### 9.5 成績
 
