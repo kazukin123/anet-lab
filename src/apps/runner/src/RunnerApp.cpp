@@ -32,6 +32,9 @@
 #ifdef ANET_HAS_ATARI
 #include "anet/env/Atari.hpp"
 #endif
+#ifdef ANET_RUNNER_EXTRA_INIT
+#include ANET_RUNNER_EXTRA_INIT_HEADER
+#endif
 #include "ErrorDialog.hpp"
 #include "RunnerFrame.hpp"
 #include "TrainPanel.hpp"
@@ -421,6 +424,10 @@ bool RunnerApp::OnInit()
     anet::rl::algo::InitPpo();
 #ifdef ANET_HAS_ATARI
     anet::rl::env::InitAtari();
+#endif
+#ifdef ANET_RUNNER_EXTRA_INIT
+    // 外のビルドが足した Env・Agent を登録する（src/apps/runner/CMakeLists.txt の ANET_RUNNER_EXTRA_*）。
+    ANET_RUNNER_EXTRA_INIT();
 #endif
 
     // RunnerFrame生成

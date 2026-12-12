@@ -66,6 +66,24 @@ if(ANET_ATARI_ENABLED)
     target_compile_definitions(AnetRLRunner PRIVATE ANET_HAS_ATARI)
 endif()
 
+# anet-lab を add_subdirectory で取り込む外のビルドが、自分の Env・Agent を Runner に足すための口。
+# 外のビルドは、取り込む前に次の 3 つを設定する。3 つとも空なら何も足さない。
+#   ANET_RUNNER_EXTRA_LIBS         リンクするライブラリ（ターゲット）の並び
+#   ANET_RUNNER_EXTRA_INIT_HEADER  登録の関数を宣言するヘッダ（上のライブラリの公開の include から引ける名前）
+#   ANET_RUNNER_EXTRA_INIT         登録の関数の名前（引数なし。名前空間を付けてよい）
+if(ANET_RUNNER_EXTRA_LIBS OR ANET_RUNNER_EXTRA_INIT_HEADER OR ANET_RUNNER_EXTRA_INIT)
+    if(NOT ANET_RUNNER_EXTRA_LIBS OR NOT ANET_RUNNER_EXTRA_INIT_HEADER OR NOT ANET_RUNNER_EXTRA_INIT)
+        message(FATAL_ERROR
+            "ANET_RUNNER_EXTRA_LIBS, ANET_RUNNER_EXTRA_INIT_HEADER and ANET_RUNNER_EXTRA_INIT must be set together. "
+            "LIBS='${ANET_RUNNER_EXTRA_LIBS}' INIT_HEADER='${ANET_RUNNER_EXTRA_INIT_HEADER}' INIT='${ANET_RUNNER_EXTRA_INIT}'")
+    endif()
+    target_link_libraries(AnetRLRunner PRIVATE ${ANET_RUNNER_EXTRA_LIBS})
+    target_compile_definitions(AnetRLRunner PRIVATE
+        ANET_RUNNER_EXTRA_INIT_HEADER="${ANET_RUNNER_EXTRA_INIT_HEADER}"
+        ANET_RUNNER_EXTRA_INIT=${ANET_RUNNER_EXTRA_INIT}
+    )
+endif()
+
 if (WIN32)
   set_target_properties(AnetRLRunner PROPERTIES
       WIN32_EXECUTABLE TRUE
