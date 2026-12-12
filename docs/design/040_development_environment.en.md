@@ -1,4 +1,4 @@
-<!-- translated-from: 040_development_environment.jp.md blob:b834861588f82cd0f2a4c6d9b9144007fb31270d date:2026-11-19 progress:done -->
+<!-- translated-from: 040_development_environment.jp.md blob:449c3c31d765745ab6b44fa590d2c90c2876c943 date:2026-12-12 progress:done -->
 # ANET Development Environment Setup Guide
 
 > Primary perspective: from initial setup to a completed IDE build
@@ -40,7 +40,7 @@ The currently verified environment for development and execution of the whole fr
 | Linux / macOS | Unverified |
 | Visual Studio | Verified with Visual Studio Community 2022 and MSVC v143 |
 | C++ | C++20 required |
-| CMake | Repository minimum is 3.20 |
+| CMake | Repository minimum is 3.22 |
 | Java | Metrics Viewer targets Java 17 |
 
 Select mutually compatible versions of libtorch, CUDA Toolkit, and the NVIDIA driver. Consult [Windows CI](../../.github/workflows/windows-ci.yml) as the authoritative source for versions currently used by repository CI.

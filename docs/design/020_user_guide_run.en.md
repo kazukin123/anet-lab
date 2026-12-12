@@ -1,4 +1,4 @@
-<!-- translated-from: 020_user_guide_run.jp.md blob:f2d68e061b9048e6029ec7ad56a934f99a48dfcb date:2026-11-23 progress:done -->
+<!-- translated-from: 020_user_guide_run.jp.md blob:61fce662a39d767b0994b7fff8f12a093414e204 date:2026-12-09 progress:done -->
 # Run Execution User Guide
 
 > Primary perspective: workflow (configuration, startup, operation, shutdown, and artifact inspection)
@@ -49,23 +49,23 @@ Enable only the intended Env configuration for a Run. See [3. Writing Configurat
 |---|---|
 | `app.run_name` | Run name. `{t}` expands to the startup time |
 | `app.runs_dir` | In workspace mode, Runner derives this as `<workspace>/runs`. Configuration and CLI changes are prohibited |
-| `app.train_auto_start` | Starts training after GUI initialization when `true` |
-| `app.show_error_dialog` | Whether to display a modal dialog in addition to an error log. Defaults to `true` |
+| `app.train_auto_start` | `true` starts training after GUI initialization. `false` waits for a manual start |
+| `app.show_error_dialog` | `true` (default) shows errors in the log and in a dialog. `false` records them only in the log |
 | `app.save_agent_on_close` | Whether to save `agent_close.anet` automatically on shutdown. Defaults to `true`. Manual Save Checkpoint remains available when `false` |
 | `app.drain_timeout_sec` | Overall upper limit, in seconds, for waiting for background Observers to finish on shutdown. Defaults to 3600. Accepts only positive integers |
-| `app.eval_panel.auto_start` | Whether to run the manual EvalPanel immediately after startup |
+| `app.eval_panel.auto_start` | `true` starts EvalPanel evaluation immediately after startup. `false` waits for a manual start |
 | `run.seed` | Base seed for the Run |
 | `run.train.num_envs` | Number of lanes in the training BatchEnv |
 | `run.train.actor` | Catalog name of the training Actor. Defaults to `train` |
 | `run.eval.[tag].actor` | Catalog name of the evaluation Actor. Defaults to the evaluation tag name |
-| `agent.class_id` | Agent implementation to use |
+| `agent.class_id` | Registered Agent class name. `DefaultDQNAgent` selects DQN, `RainbowAgent` selects Rainbow, `PPOAgent` selects PPO, `ImageClsAgent` selects image classification, and `MuZeroAgent` selects the MuZero prototype |
 | `agent.device` | Agent device, default `auto` |
-| `env.worker_type` / `env.worker_threads` | Env batch execution mode and worker count |
+| `env.worker_type` / `env.worker_threads` | When running single Envs together, set `worker_type` to `0` (auto), `1` (sequential), or `2` (thread pool). A single lane runs sequentially for any value. For `worker_threads` values, see [Env shared settings](120_environments.en.md#71-shared-settings) |
 | `env.device` | Env device, default `cpu` |
 | `run.eval_device` | Device for configured eval, default `auto` |
-| `backend.deterministic_algorithms` | Whether to require deterministic algorithms |
+| `backend.deterministic_algorithms` | `true` requires deterministic algorithms. `false` removes that constraint |
 
-Device values are `auto`, `cpu`, `cuda`, and `cuda:N`. `auto` selects the current CUDA device when CUDA is available and CPU otherwise. The requested device settings are recorded in `config/config_data.txt`. The effective devices are recorded in `json/agent.json`, `json/env.json`, and `json/run.json` as `effective_device` or `effective_eval_device`. When Env runs on the CPU and Agent and Eval on CUDA, include device transfer costs when assessing performance.
+Device values are `auto`, `cpu`, `cuda`, and `cuda:N`. `auto` selects the current GPU when CUDA is available and CPU otherwise. `cpu` selects the CPU, `cuda` the current GPU, and `cuda:N` GPU number N. The requested device settings are recorded in `config/config_data.txt`. The effective devices are recorded in `json/agent.json`, `json/env.json`, and `json/run.json` as `effective_device` or `effective_eval_device`. When Env runs on the CPU and Agent and Eval on CUDA, include device transfer costs when assessing performance.
 
 ### 2.4 Choosing an Evaluation Slot's Policy
 
@@ -177,7 +177,7 @@ backend.$ = backend.@non-deterministic             # ベースが cudnn_benchmar
 
 #### 3.4.2 Profiles `@name`
 
-Define a profile with `Owner.@name : key = v`. Separate the boundary with `:` and do not continue it with `.` (the canonical rule is Configuration File Profile Boundaries in the Configuration Files rules of [Implementation Quality Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB)). `:` means the same as `.` and is used only at a profile boundary.
+Define a profile with `Owner.@name : key = v`. Separate the boundary with `:` and do not continue it with `.` (the canonical rule is Configuration File Profile Boundaries in the Configuration Files rules of [Implementation Review Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB)). `:` means the same as `.` and is used only at a profile boundary.
 
 - A definition alone does not contribute values. Only the portion selected by a chain or partial selection enters the final values.
 - Short `@name` resolves in the namespace where it is written (the definition site). `Env.$ = @a` refers to `Env.@a`, and `Env.@a : $ = @b` refers to `Env.@b`. Even when used elsewhere as `Other.$ = Env.@a`, the `@b` inside `@a` still refers to `Env.@b`.
@@ -302,7 +302,7 @@ X.key ?= v              既定キー。X.$ に負ける
 | Workspace `config/_main.txt` | `$include` directives for the `<Env>.txt` files to enable | - |
 | bat, CLI | `run.$` selection and configuration key overrides | `=` |
 
-The convention is **`?=` for base definitions in shared files; in Env-specific files, `?=` only for defaults and generally `=` everywhere else** (the canonical rule is Configuration File Assignment Operators in the Configuration Files rules of [Implementation Quality Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB)). Do not use `?=` merely because a value might be overridden later. Group only the configuration keys that require `?=` to preserve existing effective values into defaults, with reasons. Block headings and comment styles are unrestricted (`DropMerge.txt` has a DropMergeEnv default-settings heading; `LunarLander.txt` has none). This is an editing and auditing convention; the resolver does not change behavior by file name or location. After adding or changing configuration, run the static check for `=` remaining in shared/default settings and `?=` mixed into Env-specific explicit assignments.
+The convention is **`?=` for base definitions in shared files; in Env-specific files, `?=` only for defaults and generally `=` everywhere else** (the canonical rule is Configuration File Assignment Operators in the Configuration Files rules of [Implementation Review Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB)). Do not use `?=` merely because a value might be overridden later. Group only the configuration keys that require `?=` to preserve existing effective values into defaults, with reasons. Block headings and comment styles are unrestricted (`DropMerge.txt` has a DropMergeEnv default-settings heading; `LunarLander.txt` has none). This is an editing and auditing convention; the resolver does not change behavior by file name or location. After adding or changing configuration, run the static check for `=` remaining in shared/default settings and `?=` mixed into Env-specific explicit assignments.
 
 ```bash
 .\.venv\Scripts\python.exe src/core/base/testdata/rfd0072/check_default_leaves.py
@@ -513,7 +513,7 @@ Use `View > Eval Steps per Frame` to change the number of automatic evaluation s
 
 Changing `View > Eval View FPS` or `View > Eval Steps per Frame` writes the new FPS and step count to an INFO log as `Evaluation speed changed fps=<F> step_per_frame=<S>`. If the status bar still shows the resume message `Evaluation resumed fps=<F> step_per_frame=<S>`, it is also updated to the new values. The status bar remains unchanged while another message is displayed or Eval is paused. Selecting a value in `View > Train View FPS` writes the selected FPS to an INFO log as `Train view FPS changed fps=<F>` (`0 (Off)` logs `fps=0`).
 
-The Steps toolbar displays `exp` and `train` counts in separate read-only text fields. Values can be selected and copied, and a standard separator divides the fields. The right side of the status bar shows `exp <N> steps/s    train <N> steps/s` and elapsed time. Before the SPS EMA initializes, its value is `-`; before the first Train snapshot, both step fields show `-` and elapsed time shows `--:--:--`. Elapsed time continues as wall-clock time during pauses.
+The Steps toolbar displays `exp` and `train` counts in separate read-only text fields. Values can be selected and copied, and a standard separator divides the fields. The right side of the status bar shows `eval <N> steps/s    exp <N> steps/s    train <N> steps/s` and elapsed time. The `eval` rate counts the combined `exp_step` transitions from all scheduled evaluations and live or manual EvalPanel steps. The `exp` rate includes all training and evaluation environment transitions. The `train` rate counts training steps. Trace history playback adds no transitions. Each rate averages the last three seconds. The display uses integers for `eval` and `exp` and two decimal places for `train`. A field shows `-` until its first step. When you pause training, `eval` and `exp` show the current rate followed by the rate at pause in parentheses. The `train` field shows the rate at pause in parentheses. For example, if only background evaluation continues at 3,200 transitions per second, once the training transitions leave the three-second window the bar can read `eval 3,200 (3,200) steps/s    exp 3,200 (16,000) steps/s    train (100.00) steps/s`. A measured current rate falls to zero after three seconds without progress. A field that was unmeasured at pause omits its parentheses. Resuming clears all parentheses. Before the first Train snapshot, both step fields show `-` and elapsed time shows `--:--:--`. Elapsed time continues as wall-clock time during pauses.
 
 ### 6.4 Stopping, Saving, and Loading a Checkpoint into a New Run
 
@@ -532,7 +532,7 @@ On a manual Close or `File > Exit`, if background evaluation that must be waited
 
 If saving `agent_close.anet` on close fails, the same notification policy applies, and log shutdown and GUI cleanup continue until the window closes. In that case, `agent_close.anet` may not be a valid checkpoint. If the Agent does not implement Save, a zero-byte file remains and a WARN includes the target path. Even successfully saved checkpoints should be loaded into a new Run only after checking that Agent, Network, and archive contracts match.
 
-To load a checkpoint into a new Run, specify the Agent-specific `auto_load_file` in a compatible configuration for a new Run. Current examples are `R.auto_load_file`, an alias for `DefaultDQNAgent.auto_load_file`, and `ImageClsAgent.auto_load_file`. Checkpoints with different Network structures or archive contracts cannot be loaded. Saved contents vary by Agent; current DQN Agents do not restore ReplayBuffer contents or sampling state. Loading creates a new Run directory and step series; it does not append to the old Run's `metrics.jsonl`. For DefaultDQN, optimizer settings such as the learning rate come from the new Run configuration, and values that differ from the checkpoint produce INFO logs. See [DQN Agents](200_dqn_agents.en.md) for what DQN saves.
+To load a checkpoint into a new Run, specify the Agent-specific `auto_load_file` in a compatible configuration for a new Run. Current examples are `A3.auto_load_file`, an override for `DefaultDQNAgent.auto_load_file`, and `ImageClsAgent.auto_load_file`. Checkpoints with different Network structures or archive contracts cannot be loaded. Saved contents vary by Agent; current DQN Agents do not restore ReplayBuffer contents or sampling state. Loading creates a new Run directory and step series; it does not append to the old Run's `metrics.jsonl`. For DefaultDQN, optimizer settings such as the learning rate come from the new Run configuration, and values that differ from the checkpoint produce INFO logs. See [DQN Agents](200_dqn_agents.en.md) for what DQN saves.
 
 Use `run.eval_schedule.[tag].offset` (default 0) to shift evaluation firings in learn steps. Set `warmup_count` (default 1) to the number of initial firings that should not run evaluations. Both must be non-negative integers. For evaluation-only Runs that need an immediate evaluation, set `warmup_count = 0` for each scheduled tag. Also set `offset = 0` when an inherited offset is unwanted.
 
@@ -564,7 +564,7 @@ Specify columns as follows. Numbers must be at least 1, gaps are allowed, and co
 |---|---|---|
 | 100–199 | Free (columns to show left of step) | — |
 | 200–299 | Action and outcome | 200 step, 210 ep_step, 220 action, 230 reward, 235 rnd_bonus (run.@rnd), 240 decision, 250 skip, 260 forced |
-| 300–349 | Main environment-specific values | Atari: 300 game_score, 310 lives |
+| 300–349 | Main environment-specific values | Atari: 300 `game_score`, 310 `lives`, 320 `since_reward_steps`. Appending `run.@montezuma_columns` to the end of the selection chain displays 330 `room` and 340 `x` |
 | 350–399 | Episode end | 350 done, 360 trunc |
 | 400–499 | Values | 400 Q_sa, 410 V_s, 420–429 skip values q1–q10 |
 | 500–599 | Priority | 500 prio, 510 prio_pct |
@@ -648,7 +648,7 @@ For comparison or reproduction, treat `config/config_data.txt` in the Run direct
 ## 9. Related Documents
 
 - [CONTEXT.md](../../CONTEXT.md) (canonical configuration terminology)
-- [Implementation Quality Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB), Configuration Files rules (Configuration File Assignment Operators) (operator usage rules)
+- [Implementation Review Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB), Configuration Files rules (Configuration File Assignment Operators) (operator usage rules)
 - [Analysis User Guide](030_user_guide_analysis.en.md)
 - [Development Environment](040_development_environment.en.md)
 - [Runtime Infrastructure and Configuration](100_runtime_and_configuration.en.md)

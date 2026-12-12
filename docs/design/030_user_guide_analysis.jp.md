@@ -96,7 +96,7 @@ workspaceを引数指定せずに起動した場合は、`YES`、`NO`、`DRY-RUN
 | `Reload` | Run一覧、tag、グラフのデータと設定表の設定を読み直す |
 | `Auto Reload` | 30秒ごとにmetadataを更新し、最新を表示中のgraphだけを更新する |
 | `Height` | 右上のスライダー。全graphの高さを150〜800pxの間で50px刻みに変える。スライダーを離したときに描き直す。幅900px以下の画面とスクリーンショットモードでは隠れ、保存した高さはそのまま使う |
-| `LOD: MinMax / Mean / Band` | 右上のScroll Lock直前にある全graph共通のLOD表示mode。変更時に再取得しない |
+| `LOD: MinMax / Mean / Band` | 全グラフの集約表示を選ぶ。`MinMax` は区間の最小値・最大値・最後の値を発生順に結び、`Mean` は区間平均を結ぶ。`Band` は最小値から最大値までの帯に平均線を重ねる。変更時の再取得は不要 |
 | グラフの`Log` | 正負と0を扱えるsigned-log表示を切り替える |
 | グラフの`p0–` / `–p100` | Y軸の下限と上限を、各Runの現在表示している有限値のpercentileで絞る。下限は押すたびに`p0–`→`p1–`→`p5–`→`p0–`、上限は`–p100`→`–p99`→`–p95`→`–p100`と巡り、上下を別々に選べる（`p5–`と`–p100`で下だけ切るなど）。`p0–`と`–p100`は制限なし |
 | `Scroll Lock` | グラフ操作を抑え、drag/swipeを縦scrollへ使う |
@@ -184,7 +184,7 @@ Run B: 0 - 70M exp_step
 
 IQN探索では、§6.7の`resolution`で`metrics.scalar.@iqn_search_p0`の選択を確認する。解決済み`config/config_data.txt`で、Policy/Learnerそれぞれのtau配置方式・本数`K/N/M`を確認する。診断値だけで採用を決めず、DropMergeのDouble Suika生成数・達成率、報酬、PER健全性、throughputを同じmatched `exp_step` windowで分けて読む。
 
-- `iqn_policy_margin_mc_ratio`はUQE上位2行動のgapをrisk quantileの有限本数scaleで正規化する。`random`ではMonte Carlo平均の安定度、`fixed`および`stratified`ではforward間の乱数分散ではなく積分解像度のproxyとして扱う。
+- `iqn_policy_margin_mc_ratio`はUQE上位2行動のgapをrisk quantileの有限本数scaleで正規化する。`random`ではMonte Carlo平均の安定度、`fixed`および`stratified`ではforward間の乱数分散ではなく積分解像度のproxyとして扱う。点のUQEを使う構成では、この指標の点は出ない。
 - `iqn_current_mc_scale`と`iqn_target_mc_scale`は`N`と`M`を分けて読む。`iqn_priority_mc_ratio`は現行の平均TD priority信号が両側の有限tau scaleに対してどの程度大きいかを表す。
 - `iqn_first_pair_abs_td`と`iqn_first_cancellation_ratio`は初回Learner priority更新行だけを対象とする。`per_sample_initial_count=0`の区間では`iqn_first_*`が`NaN`になるため、0への改善・悪化とは解釈しない。
 - TBO有効時のLearner診断は実空間ではなく、現行priorityと同じh空間の値である。TBO有効/無効Runの絶対値を直接比較しない。
@@ -328,7 +328,7 @@ DropMerge・Atariで`run.@attention`をRunチェーンの末尾へ加えると�
 
 sessionが空、combined、学習前などの未成立値を0へ読み替えないでください。
 
-損失・勾配・Qの10行はlearn_step、学習Actorの4行はtrain_step、evalのsession値は学習側のexp_stepです。同じtag群でも軸を確認して比較します。Head別のEvaluation Trace列は[Run実行ユーザーガイド](020_user_guide_run.jp.md#65-evaluation-traceで遷移を調べる)を参照してください。
+`01`・`02`・`07`・`08`・`11`〜`14`には、末尾に`_ema`を付けたEMAのtagがあります。軸は元の値と同じです。損失・勾配・Qはlearn_step、学習Actorの4指標はtrain_step、evalのsession値は学習側のexp_stepです。同じtag群でも軸を確認して比較します。Head別のEvaluation Trace列は[Run実行ユーザーガイド](020_user_guide_run.jp.md#65-evaluation-traceで遷移を調べる)を参照してください。
 
 ## 5. Optuna結果を分析する
 

@@ -21,12 +21,13 @@ public:
     EvalTracePanel(wxFrame& frame, wxAuiManager& manager, EvalPanel& eval, const anet::ConfigData& config);
     ~EvalTracePanel() override;
     void Initialize(std::shared_ptr<anet::rl::RunManager> manager, std::shared_ptr<anet::rl::EvalRunner> runner);
+public:
     void SetActive(bool active);
     void ReturnToLive();
     bool IsTraceMode() const { return player_.GetSelected().has_value(); }
     void MoveSelection(int delta);
+public:
     bool SetFont(const wxFont& font) override;
-
     template<class Pane>
     void RegisterFollower(Pane* pane)
     {
@@ -65,16 +66,19 @@ private:
         std::unordered_map<uint64_t, Snapshot> snapshots;
         anet::rl::gui::TraceDumpFormatter::Data dump_data;
     };
+private:
     void AddRow(const std::shared_ptr<anet::rl::StepTrace>& trace, const anet::rl::TrainEvent& event);
     void CompleteRow(const std::shared_ptr<anet::rl::StepTrace>& trace, std::span<const size_t> resolved_columns);
     void ApplyPercentiles(Row& row);
     void ApplySelection(bool force, bool ensure_visible);
     void LimitSelectionToTraceRow();
+private:
     void RefreshCaptions(anet::rl::step_t step);
     void SyncControls();
     void UpdateIcons();
     void UpdateAppearance();
     void UpdateMinimumSize();
+private:
     void ResetColumnWidths();
     void GrowColumnWidths(int row, std::span<const size_t> columns = {});
     void ClearRows();
@@ -83,12 +87,14 @@ private:
     void SyncPlayerRows();
     std::vector<float> GetDisplayedValues(const Row& row) const;
     void SelectIndex(int index, bool keep_playing = false);
+private:
     void DumpRow(int index);
+private:
     void OnTimer(wxTimerEvent& event);
     bool IsFollowerShown(const Binding& binding) const;
     bool IsPaneOpen(const wxAuiPaneInfo& pane) const;
     void Notify(const std::string& message);
-
+private:
     wxFrame& frame_; ///< 親RunnerFrameが所有
     wxAuiManager& manager_; ///< 親RunnerFrameが所有
     EvalPanel& eval_; ///< 親RunnerFrameが所有

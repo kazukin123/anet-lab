@@ -1,0 +1,388 @@
+{
+  "dot": "digraph \"Network\" {\n  rankdir=\"LR\";\n\n  \"input_obs\" [shape=ellipse, style=filled, color=\"#2E86AB\", fillcolor=\"#E8F4FA\", label=<<TABLE BORDER=\"0\" CELLBORDER=\"1\" CELLSPACING=\"0\"><TR><TD COLSPAN=\"2\"><B>input: obs</B></TD></TR></TABLE>>];\n  \"branch_feature\" [shape=box, style=filled, color=\"#7D6608\", fillcolor=\"#FCF3CF\", label=<<TABLE BORDER=\"0\" CELLBORDER=\"1\" CELLSPACING=\"0\"><TR><TD COLSPAN=\"2\"><B>branch: feature</B></TD></TR></TABLE>>];\n  \"block_feature.Linear_0.0\" [shape=plain, style=solid, label=<<TABLE BORDER=\"0\" CELLBORDER=\"1\" CELLSPACING=\"0\"><TR><TD COLSPAN=\"2\"><B>Linear_0</B></TD></TR></TABLE>>];\n  \"branch_readout\" [shape=box, style=filled, color=\"#7D6608\", fillcolor=\"#FCF3CF\", label=<<TABLE BORDER=\"0\" CELLBORDER=\"1\" CELLSPACING=\"0\"><TR><TD COLSPAN=\"2\"><B>branch: readout</B></TD></TR></TABLE>>];\n  \"block_readout.Linear_0.0\" [shape=plain, style=solid, label=<<TABLE BORDER=\"0\" CELLBORDER=\"1\" CELLSPACING=\"0\"><TR><TD COLSPAN=\"2\"><B>Linear_0</B></TD></TR></TABLE>>];\n  \"output_values\" [shape=ellipse, style=filled, color=\"#1E8449\", fillcolor=\"#E9F7EF\", label=<<TABLE BORDER=\"0\" CELLBORDER=\"1\" CELLSPACING=\"0\"><TR><TD COLSPAN=\"2\"><B>body output: values</B></TD></TR><TR><TD ALIGN=\"LEFT\">from</TD><TD ALIGN=\"RIGHT\">readout</TD></TR></TABLE>>];\n\n  \"input_obs\" -> \"branch_feature\" [style=solid, arrowhead=normal, penwidth=1, weight=1, label=\"obs\"];\n  \"branch_feature\" -> \"block_feature.Linear_0.0\" [style=solid, arrowhead=normal, penwidth=1, weight=1];\n  \"block_feature.Linear_0.0\" -> \"branch_readout\" [style=solid, arrowhead=normal, penwidth=1, weight=1, label=\"feature\"];\n  \"branch_readout\" -> \"block_readout.Linear_0.0\" [style=solid, arrowhead=normal, penwidth=1, weight=1];\n  \"block_readout.Linear_0.0\" -> \"output_values\" [style=solid, arrowhead=normal, penwidth=1, weight=1];\n}\n",
+  "forward": {
+    "device": "cpu",
+    "dtype": "Float",
+    "hash": 5665017518231644792,
+    "shape": [
+      2,
+      3
+    ]
+  },
+  "hard": {
+    "buffers": {
+      "body.branch_feature.network_struct.Linear_0.inner.sn_u_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 961956473028743434,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.sn_v_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 14932833039088590617,
+        "shape": [
+          2
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.sn_u_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 913379057464679781,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.sn_v_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 4740430403080106907,
+        "shape": [
+          3
+        ]
+      },
+      "integer_counter": {
+        "device": "cpu",
+        "dtype": "Long",
+        "hash": 17738401071001707019,
+        "shape": [
+          1
+        ]
+      }
+    },
+    "parameters": {
+      "body.branch_feature.network_struct.Linear_0.inner.linear.bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6082024272624116885,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.linear.sigma_bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 18381757640520377249,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.linear.sigma_weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17360016998046678085,
+        "shape": [
+          3,
+          2
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.linear.weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6831786101144700633,
+        "shape": [
+          3,
+          2
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6082024272624116885,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.sigma_bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 2113171663109018901,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.sigma_weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17372655750046101781,
+        "shape": [
+          3,
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 166475799665361436,
+        "shape": [
+          3,
+          3
+        ]
+      }
+    }
+  },
+  "noisy": [
+    [
+      "feature",
+      false,
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6831786101144700633,
+        "shape": [
+          3,
+          2
+        ]
+      },
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17360016998046678085,
+        "shape": [
+          3,
+          2
+        ]
+      }
+    ],
+    [
+      "feature",
+      true,
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6082024272624116885,
+        "shape": [
+          3
+        ]
+      },
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 18381757640520377249,
+        "shape": [
+          3
+        ]
+      }
+    ],
+    [
+      "readout",
+      false,
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 166475799665361436,
+        "shape": [
+          3,
+          3
+        ]
+      },
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17372655750046101781,
+        "shape": [
+          3,
+          3
+        ]
+      }
+    ],
+    [
+      "readout",
+      true,
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6082024272624116885,
+        "shape": [
+          3
+        ]
+      },
+      {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 2113171663109018901,
+        "shape": [
+          3
+        ]
+      }
+    ]
+  ],
+  "norms": [
+    {
+      "device": "cpu",
+      "dtype": "Float",
+      "hash": 11400077059041199147,
+      "shape": []
+    },
+    {
+      "device": "cpu",
+      "dtype": "Float",
+      "hash": 1631438918479488919,
+      "shape": []
+    },
+    {
+      "device": "cpu",
+      "dtype": "Float",
+      "hash": 11041174996620578529,
+      "shape": []
+    },
+    {
+      "device": "cpu",
+      "dtype": "Float",
+      "hash": 17239630575358345399,
+      "shape": []
+    },
+    {
+      "device": "cpu",
+      "dtype": "Float",
+      "hash": 12460729977455380621,
+      "shape": []
+    },
+    {
+      "device": "cpu",
+      "dtype": "Float",
+      "hash": 15273245997944061141,
+      "shape": []
+    },
+    {
+      "device": "cpu",
+      "dtype": "Float",
+      "hash": 5558979605539197941,
+      "shape": []
+    }
+  ],
+  "soft": {
+    "buffers": {
+      "body.branch_feature.network_struct.Linear_0.inner.sn_u_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 2353463635300798817,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.sn_v_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 3524993518556254754,
+        "shape": [
+          2
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.sn_u_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 12420200279159679033,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.sn_v_linear": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 11595030873326887134,
+        "shape": [
+          3
+        ]
+      },
+      "integer_counter": {
+        "device": "cpu",
+        "dtype": "Long",
+        "hash": 17738401071001707019,
+        "shape": [
+          1
+        ]
+      }
+    },
+    "parameters": {
+      "body.branch_feature.network_struct.Linear_0.inner.linear.bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6082024272624116885,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.linear.sigma_bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 18381757640520377249,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.linear.sigma_weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17360016998046678085,
+        "shape": [
+          3,
+          2
+        ]
+      },
+      "body.branch_feature.network_struct.Linear_0.inner.linear.weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 8040178418467979510,
+        "shape": [
+          3,
+          2
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 6082024272624116885,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.sigma_bias": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 2113171663109018901,
+        "shape": [
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.sigma_weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 17372655750046101781,
+        "shape": [
+          3,
+          3
+        ]
+      },
+      "body.branch_readout.network_struct.Linear_0.inner.linear.weight": {
+        "device": "cpu",
+        "dtype": "Float",
+        "hash": 10819552832868586721,
+        "shape": [
+          3,
+          3
+        ]
+      }
+    }
+  },
+  "spectral": [
+    "feature.Linear_0.linear",
+    "readout.Linear_0.linear"
+  ],
+  "statistics": {
+    "device": "cpu",
+    "dtype": "Float",
+    "hash": 15146590162478240796,
+    "shape": [
+      8
+    ]
+  },
+  "validity": {
+    "device": "cpu",
+    "dtype": "Float",
+    "hash": 5558979605539197941,
+    "shape": []
+  }
+}

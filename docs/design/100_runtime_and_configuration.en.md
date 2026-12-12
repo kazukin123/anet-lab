@@ -1,4 +1,4 @@
-<!-- translated-from: 100_runtime_and_configuration.jp.md blob:69ae36e95d73dd713ab09665a4327ed8011e2e08 date:2026-11-23 progress:done -->
+<!-- translated-from: 100_runtime_and_configuration.jp.md blob:7266d127579b9dae83895dd99058dfe3fcc3dc6f date:2026-12-09 progress:done -->
 # Runtime Infrastructure and Configuration
 
 > Primary perspective: function (runtime infrastructure and configuration, with internal processing stages in chronological order)
@@ -50,7 +50,7 @@ Ordinary prefixes appearing as sources in input selection declarations are retai
 
 **`$` supplies the base; partial selections and explicit assignments override it.** Since `A2 > A3` merges each source's completed values as differences, epsilon.end absent from A3 remains from A2. Even a deeply nested partial selection in A2 does not override the same key supplied by A3. Reassigning the same input key retains later-wins behavior: `Env.$ = A3` after `Env.$ = A2` selects only A3.
 
-The convention is **`?=` for base definitions in shared files; in Env-specific files, `?=` only for defaults and generally `=` elsewhere**. The canonical rule is Configuration File Assignment Operators in the Configuration Files rules of [Implementation Quality Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB); see Section 3.6 of the [Run Execution Guide](020_user_guide_run.en.md) for explanations and examples.
+The convention is **`?=` for base definitions in shared files; in Env-specific files, `?=` only for defaults and generally `=` elsewhere**. The canonical rule is Configuration File Assignment Operators in the Configuration Files rules of [Implementation Review Viewpoints](../quality/impl.md#%E8%A8%AD%E5%AE%9A%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB); see Section 3.6 of the [Run Execution Guide](020_user_guide_run.en.md) for explanations and examples.
 
 Write defaults at the same location with `?=` and intentional explicit assignments with `=`. Do not add a defaults profile at the beginning of the chain. `?=` is prohibited in Run profiles, CLI assignments, and selection declarations `.$`. After adding configuration, use `check_default_leaves.py` to check for `=` remaining in shared bases/defaults and `?=` mixed into Env-specific explicit assignments. Update the checker's classification reasons when changing a setting's role.
 
@@ -79,8 +79,7 @@ Explicit `--config` selects a fully self-contained mode, skipping workspace reso
 #### ProfiledValue Constants and Time-Varying Values
 
 Specify constants as bare values at the root, such as `epsilon = 0.05`. `type` defaults to `constant`.
-`linear` and `cosine` use `start`, `end`, and `steps`; `cosine_restart` also uses `cycle_mult`.
-`exponential` uses `start`, `end`, and `time_constant`. A root exponential continues approaching `end` asymptotically.
+`linear` changes linearly from `start` to `end` over `steps` steps, and `cosine` connects the same interval smoothly with a cosine curve. `cosine_restart` repeats the cosine curve and multiplies the length of each next cycle by `cycle_mult`. `exponential` approaches `end` from `start` with time constant `time_constant`. When specified at the root, it continues approaching `end` asymptotically.
 `phased` evaluates the `phase.[name]` entries listed in the whitespace-separated `phases` in order. Each phase ends after a positive number of `steps`; after the last phase, its final value is held. Specify phase constants with `phase.[name].value`.
 
 Reading configuration and recording it are separate. A bare value inherited under a nonconstant type is retained but is not used for evaluation or typed dumps. Dumps record only the fields referenced by the effective type. To switch back to constant later, also specify the intended bare value explicitly.
@@ -147,7 +146,6 @@ class ConfigManager
 class ConfigResolver
 class ConfigData
 class RunManager
-class RunManagerMetricsWiring["RunManager::MetricsWiring"]
 class ObserverFactory
 class BatchEnvBuilder
 class Agent
@@ -164,9 +162,8 @@ ConfigManager --> ConfigData
 ConfigData ..> RunManager : 構築入力
 RunManager *-- BatchEnvBuilder
 RunManager *-- Agent
-RunManager *-- RunManagerMetricsWiring : private
-RunManagerMetricsWiring --> ObserverFactory : 宣言を解析
-RunManagerMetricsWiring --> Notifier : scopeとeventへ購読を接続
+RunManager --> ObserverFactory : 宣言を解析
+RunManager --> Notifier : scopeとeventへ購読を接続
 RunManager *-- Notifier
 RunManager *-- TrainRunner
 RunManager o-- EvalRunner
@@ -179,7 +176,7 @@ TrainRunner uses the main Train Env; each EvalRunner gets its own Env and Actor.
 
 ### 5.1 Ownership of Metrics Wiring
 
-`RunManager` owns the private nested `MetricsWiring` and delegates scope resolution, INFO notifications once per Run for dormant tags, Observer registration by event, output of attached scalar/trace definitions, and notification of scalar subscription hints during Run construction. Its declaration is inside RunManager in trainer.hpp, and its definition is in trainer.cpp. Parsing by `ObserverFactory` and value retrieval/aggregation by Observers remain separate responsibilities. Trace wiring to mirror instances created after construction is outside this mechanism.
+During construction, `RunManager` calls `WireMetrics` in trainer.cpp to resolve scopes, log dormant tags once per Run, register Observers by event, write the attached scalar and trace definitions, and notify the Agent of scalar subscriptions. Parsing by `ObserverFactory` and value retrieval/aggregation by Observers remain separate responsibilities. Trace wiring to mirror instances created after construction is outside this mechanism.
 
 See the [RFD0094 validation resources](../../src/core/base/testdata/rfd0094/README.md) for validation procedures in this area.
 
@@ -204,8 +201,8 @@ sequenceDiagram
     CM-->>App: ConfigData + resolution JSON
     App->>App: MetricsLogger初期化 / config text・resolution metadata保存
     App->>App: backend / repository初期化
-    App->>RM: RunManager(config)
-    RM->>RM: train / configured Eval tag / EvalPanelのnameとeval scheduleを一括検証
+    App->>RM: RunManager(config, reserved_env_names)
+    RM->>RM: Validate train, configured Eval tags, app-reserved Env names, and eval schedules together
     RM->>EB: Train BatchEnvを生成
     EB-->>RM: EnvSpec / BatchEnvSpec
     RM->>AF: Agentを生成
@@ -216,7 +213,7 @@ sequenceDiagram
     RM-->>App: 実行可能なRun
 ```
 
-Type conversion, EnvSpec, device, class ID, Env-name collisions, and Config inconsistencies detected during construction fail before RunnerThread starts. The fixed name `train`, every configured Eval tag, and reserved name `EvalPanel` are validated together before constructing the first BatchEnv. Type-conversion failure follows the contract in [Configuration Resolution](#21-configuration-resolution).
+Type conversion, EnvSpec, device, class ID, Env-name collisions, and Config inconsistencies detected during construction fail before RunnerThread starts. Before constructing the first BatchEnv, RunManager validates the fixed name `train`, every configured Eval tag, and any names reserved by the application. Runner supplies `EvalPanel` as a reserved name. Type-conversion failure follows the contract in [Configuration Resolution](#21-configuration-resolution).
 
 `run.eval.[tag]` defines configured Eval; a definition alone creates nothing. Eval Env, Actor, Observer, and background worker are created only when `interval>0` in `run.eval_schedule.[tag]` periodically drives the same-named definition. Defined tags without schedules or with `interval=0` are dormant: only tag-name/schema validation and reservation occur. Metrics referencing dormant tags report INFO once per tag per Run and skip; references to undeclared tags and schedules targeting undefined tags are errors. For active configured Eval, `RunManager` wraps Env in `EvalSessionEnv`, treating parallel lane count `eval_batch_size` independently from adopted episode count `eval_episodes`. ImageCls requires the standard pair `ImageClsEnv.train.*` and `ImageClsEnv.eval.*`; untagged Eval uses standard Eval configuration, while configured Eval uses a `run.eval.[tag].env.eval.*` overlay.
 
@@ -337,9 +334,9 @@ The first step resets Env and submits no Learner update because no Experience is
 |---|---|
 | `run.seed` | Run master seed. The actual seed for 0 is determined and recorded at runtime |
 | `run.train.num_envs` | Main Train BatchEnv lane count |
-| `run.train.runner_type` | `serial` or `pipeline`, case-insensitive; other values stop construction |
+| `run.train.runner_type` | `serial` performs action selection, Env execution, and training updates in sequence. `pipeline` (the shipped default) trains on the previous experience while advancing the current action selection and Env processing. Case-insensitive; other values stop construction |
 | `run.train.actor` | Actor catalog name, default `train` |
-| `run.eval_device` | Device setting for configured Eval. The default is `auto`. See `effective_eval_device` in `json/run.json` for the effective device |
+| `run.eval_device` | `auto` (default) evaluates on the current GPU when CUDA is available and on the CPU otherwise. `cpu` evaluates on the CPU, `cuda` on the current GPU, and `cuda:N` on GPU number N. See `effective_eval_device` in `json/run.json` for the effective device |
 | `run.eval.[tag].*` | Configured Eval RunMode, parallel lane count `eval_batch_size`, adopted count `eval_episodes` (default 1), Env overrides, and Actor name reference |
 | `run.eval_schedule.[tag].*` | Required `interval`, learn-step shift `offset` (default `0`), initial suppressed-firing count `warmup_count` (default `1`), `use_background`, and `wait_on_exit` (default `true`) for periodic configured Eval |
 | `app.drain_timeout_sec` | Deadline in seconds for the entire background Observer drain. Default 3600; must be a positive integer |
@@ -390,7 +387,7 @@ Configuration DTOs support `std::optional<T>` for native `ConfigData` value type
 - [RFD0094 validation resources](../../src/core/base/testdata/rfd0094/README.md): columns, timing, diagnostics, playback, snapshots, and numerical equivalence across five configurations.
 
 - [config_test.cpp](../../src/core/base/src/config_test.cpp): conversion fail-fast, missing-key defaults, structured configuration, includes, selections, two-phase CLI handling, value references, and golden equivalence with old AutoMerge
-- [config_baseline_test.cpp](../../src/core/base/src/config_baseline_test.cpp): checks of the shipped configuration (`[shipped_config]`): common-layer defaults, resolution of every Actor reference, and the Atari protocol presets and per-group RAM metric alignment. What a test that reads the shipped configuration may pin is defined in the Tests rules of [Implementation Quality Viewpoints](../quality/impl.md#%E3%83%86%E3%82%B9%E3%83%88)
+- [config_baseline_test.cpp](../../src/core/base/src/config_baseline_test.cpp): checks of the shipped configuration (`[shipped_config]`): common-layer defaults, resolution of every Actor reference, and the Atari protocol presets and per-group RAM metric alignment. What a test that reads the shipped configuration may pin is defined in the Tests rules of [Implementation Review Viewpoints](../quality/impl.md#%E3%83%86%E3%82%B9%E3%83%88)
 - [metrics_logger_test.cpp](../../src/core/base/src/metrics_logger_test.cpp): file/Metrics master output boundaries for config text and JSON resolution metadata
 - [trainer_test.cpp](../../src/core/base/src/trainer_test.cpp): delegation of Train clone policy to Agent, prohibition of implicit Pipeline synchronization, and Eval Actor/Agent device consistency
 - [episode_end_test.cpp](../../src/core/base/src/episode_end_test.cpp): Runner episode-end notifications and forced actions in Eval

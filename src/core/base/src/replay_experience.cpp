@@ -5,9 +5,9 @@
 
 namespace anet::rl {
 
-// ===========================================================================
+// ======================================================
 // Queue
-// ===========================================================================
+// ======================================================
 
 void ExperienceQueue::Push(const QueueRecord& record)
 {
@@ -51,7 +51,6 @@ namespace {
         explicit NStepQueueController(int n_step) : n_step_(n_step)
         {
         }
-
         std::vector<ExperienceSequence> ExtractSequences(ExperienceQueue& queue) override
         {
             std::vector<ExperienceSequence> sequences;
@@ -91,8 +90,6 @@ namespace {
 
     class DefaultExperienceBuilder : public ReplayExperienceBuilder {
     public:
-
-
         ReplayExperience Build(const ExperienceSequence& sequence, std::span<const float> gammas) const override
         {
             ReplayExperience exp{};

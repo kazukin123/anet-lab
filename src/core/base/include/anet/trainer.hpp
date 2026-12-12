@@ -15,6 +15,8 @@
 
 namespace anet::rl {
 
+    class ObserverFactory;
+
 
     // ======================================================
     // RunnerBase
@@ -39,11 +41,13 @@ namespace anet::rl {
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
+    public:
         bool LastStepHadEpisodeEnd() const { return last_step_had_episode_end_; }
     public:
         RunnerStatus GetStatus() const override { return status_; }
         StepCounts GetCounts() const override { return step_counts_; }
         const std::string& GetName() const override { return name_; }
+    public:
         std::shared_ptr<anet::rl::BatchEnv> GetBatchEnv() const override { return env_; }
         std::shared_ptr<anet::rl::Agent> GetAgent() const override { return agent_; }
         std::shared_ptr<Actor> GetActor() const override { return actor_; }
@@ -51,6 +55,7 @@ namespace anet::rl {
     protected:
         void InitializeMetrics();
         void UpdateMetrics(std::shared_ptr<const BatchStepResult> result);
+    protected:
         bool AccumulateAndNotifyEpisodeEnd(
             std::shared_ptr<const Runner> self,
             std::shared_ptr<const BatchStepResult> result,
@@ -86,17 +91,19 @@ namespace anet::rl {
 
     namespace detail {
 
+        // ======================================================
+        // SessionProgressLog
+        // ======================================================
+
         /// 評価 session の途中経過を、一定の実時間ごとに 1 行の文言にする。
         class SessionProgressLog {
         public:
             using Clock = std::chrono::steady_clock;
-
+        public:
             SessionProgressLog(std::string name, int total_episodes, const StepCounts& counts,
                 Clock::time_point start, Clock::duration interval);
-
             /// 前の行（無ければ開始）から interval 以上たち、まだ全 episode が終わっていないときだけ行を返す。
             std::optional<std::string> Update(int completed, Clock::time_point now);
-
         private:
             std::string name_;
             int total_episodes_;
@@ -108,6 +115,7 @@ namespace anet::rl {
 
     } // namespace detail
 
+
     // ======================================================
     // EvalRunner (評価用Runner）
     // ======================================================
@@ -115,7 +123,7 @@ namespace anet::rl {
     class EvalRunner final : public RunnerBase, public std::enable_shared_from_this<EvalRunner> {
     public:
         static constexpr const char* kKeyForced = "forced";
-
+    public:
         EvalRunner(
             std::shared_ptr<anet::rl::BatchEnv> env,
             std::shared_ptr<anet::rl::Agent> agent,
@@ -128,21 +136,24 @@ namespace anet::rl {
             std::shared_ptr<anet::rl::Notifier> notifier,
             const ActorRequest& request,
             std::string name = "eval");
-
+    public:
         void Sync(const StepCounts& source_counts);
+        /// 直近の DoStep で、指定 lane の属するエピソードが完了した場合の集計値。
+        std::optional<CompletedEpisodeResult> GetCompletedEpisode(int64_t lane) const;
         void Shutdown() override { }
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
-
+    public:
         //RunnerStatus Initialize(const ConfigData& config_data);
-        StepCounts DoStep(int64_t action);
-        StepCounts DoStep(int64_t action, const StepCounts& event_counts, const MakeActionOptions& options = {});
         StepCounts DoStep(const StepCounts& event_counts);
+        StepCounts DoStep(const StepCounts& event_counts, const MakeActionOptions& options);
         StepCounts DoStep(const MakeActionOptions& options = {}) override;
         void RunSession(const StepCounts& event_counts, std::stop_token stop = {});
-
     private:
-        std::shared_ptr<const BatchStepResult> DoStepInternal(
-            int64_t action, const StepCounts& event_counts, bool notify_episode_end, const MakeActionOptions& options);
+        struct Transition;
+        Transition Advance(const MakeActionOptions& options);
+        void NotifyTransition(const Transition& step);
+    private:
         const ActionSpec action_spec_;
         std::vector<bool> last_forced_;
         std::shared_ptr<EvalSessionEnv> session_env_;
@@ -163,10 +174,9 @@ namespace anet::rl {
 
         virtual StepCounts DoStep(const MakeActionOptions& options = {}) override = 0;
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
+    public:
         std::string GetEnvClassId() const { return env_class_id_; }
-
         void Shutdown() override;
-
         virtual ~TrainRunner() = default;
     protected:
         void CalcPerformanceMetrics();
@@ -197,6 +207,7 @@ namespace anet::rl {
     // ======================================================
     // SerialTrainRunner (直列実行)
     // ======================================================
+
     class SerialTrainRunner final : public TrainRunner {
     public:
         SerialTrainRunner(
@@ -211,6 +222,7 @@ namespace anet::rl {
     // ======================================================
     // PipelineTrainRunner (並列実行)
     // ======================================================
+
     class PipelineTrainRunner final : public TrainRunner {
     public:
         PipelineTrainRunner(
@@ -236,6 +248,7 @@ namespace anet::rl {
     // ======================================================
     // RunnerFactory
     // ======================================================
+
     class RunnerFactory {
     public:
         static std::shared_ptr<TrainRunner> CreateMainRunner(
@@ -246,36 +259,45 @@ namespace anet::rl {
     };
 
 
-    // ----------------------------------------------------------------------
+    // ======================================================
     // RunManager
-    // ----------------------------------------------------------------------
+    // ======================================================
 
     class RunManager {
     public:
-        //RunManager(const ConfigData& config_data, const std::string& config_prefix = "train");
-        RunManager(const ConfigData& config_data);
+        /// アプリが後で作る評価 Runner の Env name も、初期構築前の重複検証に含める。
+        RunManager(const ConfigData& config_data, std::vector<std::string> reserved_env_names = {});
         ~RunManager();
-
+    public:
         std::shared_ptr<EvalRunner> CreateEvalRunner(
             const std::string& name,
             const std::string& config_tag = "");
-
         // アクセサ
         //std::shared_ptr<anet::rl::BatchEnv> GetBatchEnv() const { return env_; }  // EnvはRunnerインスタンス別なので隠蔽
         std::string GetEnvClassId() const { return env_class_id_; }
+    public:
         std::shared_ptr<anet::rl::Agent> GetAgent() const { return agent_; }
         std::shared_ptr<anet::rl::Notifier> GetNotifier() const { return notifier_; }
         std::shared_ptr<TrainRunner> GetTrainRunner() { return train_runner_; }
         std::shared_ptr<EvalRunner> GetEvalRunner(const std::string& name) { return eval_runners.at(name); }
+    public:
         anet::rl::RunnerStatus GetStatus() { return status_; }
     private:
+        struct EvalScheduleConfig;
+    private:
+        bool TryCreateTrainRunner(const ConfigData& config_data);
+        std::optional<int> ConfigureEval(const std::string& tag, const ConfigData& data,
+            const ConfigData* schedule_data, const EvalScheduleConfig* schedule, const ObserverFactory& factory);
+        std::shared_ptr<EvalRunner> BuildEvalRunner(const std::string& name, const std::string& tag,
+            const std::string& owner, const std::string& seed_group, int lanes, std::optional<int> eval_episodes,
+            std::vector<std::string> subscribed_env_keys);
         void EnsureEnvNameAvailable(const std::string& name, const std::string& requested_owner) const;
         void RegisterEnvName(const std::string& name, const std::string& owner);
         void LogEnvConfig(const BatchEnv& env);
     private:
         // パラメータ
-        class MetricsWiring;
         struct Config;
+    private:
         std::unique_ptr<Config> config_;
         std::string env_class_id_;
 
@@ -286,8 +308,6 @@ namespace anet::rl {
         std::shared_ptr<TrainRunner> train_runner_;
         std::unordered_map<std::string, std::shared_ptr<EvalRunner>> eval_runners;
         std::unordered_map<std::string, std::string> env_name_owners_;
-        std::unordered_set<std::string> dormant_eval_tags_;
-        std::unique_ptr<MetricsWiring> metrics_wiring_;
         std::unordered_map<std::string, RunMode> configured_eval_run_modes_;
         std::unordered_map<std::string, std::string> configured_actor_keys_;
         std::unordered_map<std::string, std::string> env_config_file_owners_;
@@ -299,13 +319,14 @@ namespace anet::rl {
     };
 
 
-    // ----------------------------------------------------------------------
+    // ======================================================
     // RunnerThread
-    // ----------------------------------------------------------------------
+    // ======================================================
 
     class RunnerThread : public anet::ThreadBase {
     public:
         using ExceptionFunction = std::function<void()>;
+    public:
         static void noop(void) {}
     public:
         explicit RunnerThread(
@@ -316,7 +337,6 @@ namespace anet::rl {
     protected:
         bool ProcessStep() override;
         void OnException() override;
-
     private:
         std::shared_ptr<anet::rl::Runner> runner_;
         anet::rl::Runner::ControlFunction pre_func_;

@@ -14,9 +14,9 @@
 
 namespace anet::rl {
 
-    // =============================================================
+    // ======================================================
     // ObservationNormalizer
-    // =============================================================
+    // ======================================================
 
     class ObservationNormalizer : virtual public Module, public anet::Serializable {
     public:
@@ -77,9 +77,10 @@ namespace anet::rl {
         ObservationNormalizerConfig config_;
     };
 
-    // =============================================================
+
+    // ======================================================
     // RewardScaler
-    // =============================================================
+    // ======================================================
 
     class RewardScaler : virtual public Module, public anet::Serializable {
     public:
@@ -97,20 +98,18 @@ namespace anet::rl {
          * @return [N] スケール済みの Tensor
          */
         virtual torch::Tensor Scale(const torch::Tensor& reward) = 0;
+    public:
+        static constexpr char kConstantState[] = "constant";
+        static constexpr char kRewardStdState[] = "reward_std";
+        static constexpr char kReturnStdState[] = "return_std";
+    public:
         /// 現在の統計で変換し、統計とclip率を更新しない。
         virtual torch::Tensor ScaleWithoutUpdate(const torch::Tensor& reward) const = 0;
         virtual void Reset() = 0;
         virtual std::string StateKind() const = 0;
-        static constexpr char kConstantState[] = "constant";
-        static constexpr char kRewardStdState[] = "reward_std";
-        static constexpr char kReturnStdState[] = "return_std";
 
         virtual ~RewardScaler() = default;
     };
-
-    // =============================================================
-    // RewardScalarFactory
-    // =============================================================
 
     struct RewardScalerConfig {
         bool use_clipping = false;

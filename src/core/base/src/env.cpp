@@ -26,6 +26,10 @@ namespace LOG = anet::log;
 
 namespace {
 
+// ======================================================
+// BatchEnv の実行
+// ======================================================
+
 // 同期的なEnv操作のworker例外を所有し、全laneの終了後に呼出元へ返す。
 class EnvTaskBatch {
 public:
@@ -36,6 +40,7 @@ public:
         // enqueue途中の失敗でも、ローカル変数を借りるworkerを残さない。
         if (!drained_) pool_.WaitAll();
     }
+
     template<typename Fn>
     void Enqueue(int64_t lane, int worker, Fn&& fn)
     {
@@ -67,9 +72,9 @@ private:
 } // namespace
 
 
-//----------------------------------------------
+// ======================================================
 // Env base classes
-//----------------------------------------------
+// ======================================================
 
 // Envログの出力元表記。評価セッション行の`eval.[<tag>]`と同じ設定記法で、BatchEnv nameを`env.[...]`へ包む。
 static std::string MakeEnvDisplayName(const std::string& batch_name)
@@ -178,8 +183,7 @@ void anet::rl::ValidateEpisodeStructure(
     }
     for (size_t lane = 0; lane < episode_start.size(); ++lane) {
         if (!episode_start[lane]) {
-            const int64_t group = batch_spec.episode_scope == EpisodeScope::PER_LANE
-                ? static_cast<int64_t>(lane) : 0;
+            const int64_t group = batch_spec.GroupOfLane(static_cast<int64_t>(lane));
             ANET_SYSTEM_ERROR("Reset must return a fresh episode group. env='" << env_name
                 << "' group=" << group << " lane=" << lane
                 << " mask=state.episode_start expected=true actual=false.");
@@ -208,11 +212,10 @@ std::vector<int64_t> anet::rl::ValidateEpisodeStructure(
     }
 
     std::vector<int64_t> completed_groups;
-    const int64_t group_count = batch_spec.episode_scope == EpisodeScope::PER_LANE
-        ? batch_spec.num_envs : 1;
+    const int64_t group_count = batch_spec.GroupCount();
     completed_groups.reserve(static_cast<size_t>(group_count));
     for (int64_t group = 0; group < group_count; ++group) {
-        const int64_t lane = batch_spec.episode_scope == EpisodeScope::PER_LANE ? group : 0;
+        const int64_t lane = batch_spec.LaneOfGroup(group);
         const bool completed = done[static_cast<size_t>(lane)] || truncated[static_cast<size_t>(lane)];
         if (episode_start[static_cast<size_t>(lane)] != completed) {
             ANET_SYSTEM_ERROR("Episode continuation structure mismatch. env='" << env_name
@@ -231,10 +234,14 @@ std::vector<int64_t> anet::rl::ValidateEpisodeStructure(
     return completed_groups;
 }
 
+
+// ======================================================
+// エピソードの集計
+// ======================================================
+
 EpisodeStatsAccumulator::EpisodeStatsAccumulator(BatchEnvSpec batch_spec)
     : batch_spec_(batch_spec)
-    , current_returns_(static_cast<size_t>(
-        batch_spec.episode_scope == EpisodeScope::PER_LANE ? batch_spec.num_envs : 1), 0.0f)
+    , current_returns_(static_cast<size_t>(batch_spec.GroupCount()), 0.0f)
     , current_steps_(current_returns_.size(), 0)
 {
     ANET_CHECK_MSG(batch_spec_.num_envs > 0,
@@ -265,29 +272,22 @@ std::vector<CompletedEpisodeResult> EpisodeStatsAccumulator::Add(const BatchStep
     auto rewards = result.reward.to(torch::kCPU).contiguous();
     ANET_ASSERT_SHAPE(rewards, { batch_spec_.num_envs });
     auto rewards_acc = rewards.accessor<float, 1>();
-    auto finished = (result.next_state.done.to(torch::kBool)
-        | result.next_state.truncated.to(torch::kBool)).to(torch::kCPU).contiguous();
+    const auto& finished = result.GetEpisodeEndMask();
     ANET_ASSERT_SHAPE(finished, { batch_spec_.num_envs });
     auto finished_acc = finished.accessor<bool, 1>();
 
     // scope に応じて lane reward を episode group へ畳み込む。
-    if (batch_spec_.episode_scope == EpisodeScope::PER_LANE) {
-        for (int64_t lane = 0; lane < batch_spec_.num_envs; ++lane) {
-            current_returns_[static_cast<size_t>(lane)] += rewards_acc[lane];
-        }
-    } else {
-        for (int64_t lane = 0; lane < batch_spec_.num_envs; ++lane) {
-            current_returns_[0] += rewards_acc[lane];
-        }
+    for (int64_t lane = 0; lane < batch_spec_.num_envs; ++lane) {
+        const auto group = batch_spec_.GroupOfLane(lane);
+        current_returns_[static_cast<size_t>(group)] += rewards_acc[lane];
     }
 
     std::vector<CompletedEpisodeResult> completed;
-    const int64_t group_count = batch_spec_.episode_scope == EpisodeScope::PER_LANE
-        ? batch_spec_.num_envs : 1;
+    const int64_t group_count = batch_spec_.GroupCount();
     for (int64_t group = 0; group < group_count; ++group) {
         // SHARED も group ごとに一度だけ数え、完了 Step 自身を含める。
         ++current_steps_[static_cast<size_t>(group)];
-        const int64_t lane = batch_spec_.episode_scope == EpisodeScope::PER_LANE ? group : 0;
+        const int64_t lane = batch_spec_.LaneOfGroup(group);
         if (!finished_acc[lane]) continue;
         completed.push_back({
             .group_index = group,
@@ -299,6 +299,11 @@ std::vector<CompletedEpisodeResult> EpisodeStatsAccumulator::Add(const BatchStep
     }
     return completed;
 }
+
+
+// ======================================================
+// EvalSessionEnv
+// ======================================================
 
 EvalSessionEnv::EvalSessionEnv(
     std::shared_ptr<BatchEnv> inner,
@@ -312,8 +317,7 @@ EvalSessionEnv::EvalSessionEnv(
     , inner_(std::move(inner))
     , batch_spec_(inner_->GetBatchSpec())
     , eval_episodes_(eval_episodes)
-    , group_count_(batch_spec_.episode_scope == EpisodeScope::PER_LANE
-        ? batch_spec_.num_envs : 1)
+    , group_count_(batch_spec_.GroupCount())
     , episode_stats_accumulator_(batch_spec_)
     , adopted_groups_(static_cast<size_t>(group_count_), false)
 {
@@ -341,13 +345,9 @@ EvalSessionEnv::EvalSessionEnv(
 
 bool EvalSessionEnv::HasAllFreshGroups(const BatchState& state) const
 {
-    auto episode_start = state.episode_start.to(torch::kCPU).contiguous();
-    ANET_ASSERT_SHAPE(episode_start, { batch_spec_.num_envs });
-    auto accessor = episode_start.accessor<bool, 1>();
-    for (int64_t lane = 0; lane < batch_spec_.num_envs; ++lane) {
-        if (!accessor[lane]) return false;
-    }
-    return true;
+    const auto starts = episode_structure_detail::ReadBoolMask(
+        GetName(), "continue_state.episode_start", state.episode_start, batch_spec_.num_envs);
+    return std::all_of(starts.begin(), starts.end(), [](bool start) { return start; });
 }
 
 void EvalSessionEnv::BeginSession()
@@ -394,8 +394,7 @@ void EvalSessionEnv::CaptureScalars(const BatchStepResult& result, int64_t group
 {
     ANET_PROFILE_SCOPE(capture);
 
-    const int64_t scalar_index = batch_spec_.episode_scope == EpisodeScope::PER_LANE
-        ? group_index : -1;
+    const int64_t scalar_index = batch_spec_.EnvIndexOfGroup(group_index);
     for (auto& subscription : subscriptions_) {
         // 自動Reset済みのenvではなく、採用episodeを終えた結果から値を溜める。
         subscription.accumulator.Add(result.GetScalar(subscription.base_key, scalar_index));
@@ -472,9 +471,9 @@ std::optional<std::vector<torch::Tensor>> EvalSessionEnv::GetTensorVector(
 }
 
 
-//----------------------------------------------
+// ======================================================
 // DiscreteBatchEnvBase Result
-//----------------------------------------------
+// ======================================================
 
 class DiscreteBatchEnvBase::Result : virtual public BatchEnvResult {
 public:
@@ -482,7 +481,6 @@ public:
     {
         single_results.resize(num_envs);
     }
-
     std::vector<AuxData> GetAuxDataList(int env_index = -1) const override
     {
         std::vector<AuxData> auxs;
@@ -525,6 +523,7 @@ public:
     {
         ;
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t lane) const override
     {
         if (const auto value = BatchStepResult::GetScalar(key, lane)) return value;
@@ -534,9 +533,9 @@ public:
 };
 
 
-//----------------------------------------------
+// ======================================================
 // DiscreteBatchEnvBase
-//----------------------------------------------
+// ======================================================
 
 DiscreteBatchEnvBase::DiscreteBatchEnvBase(
     const ConfigData& config_data,
@@ -719,9 +718,9 @@ std::optional<std::vector<torch::Tensor>> DiscreteBatchEnvBase::GetTensorVector(
 }
 
 
-//----------------------------------------------
+// ======================================================
 // VectorizedDiscreteBatchEnv
-//----------------------------------------------
+// ======================================================
 
 VectorizedDiscreteBatchEnv::VectorizedDiscreteBatchEnv(
     const ConfigData& configData,
@@ -811,9 +810,9 @@ std::shared_ptr<const BatchStepResult> VectorizedDiscreteBatchEnv::Step(std::sha
 }
 
 
-//----------------------------------------------
+// ======================================================
 // ThreadPoolDiscreteEnv
-//----------------------------------------------
+// ======================================================
 
 ThreadPoolDiscreteEnv::ThreadPoolDiscreteEnv(
     const ConfigData& configData,
@@ -955,13 +954,7 @@ std::shared_ptr<const BatchStepResult> ThreadPoolDiscreteEnv::Step(std::shared_p
     tasks.Wait();
 
     // カウント
-    auto done = result->next_state.done;
-    auto truncated = result->next_state.truncated;
-    auto episode_end = done.logical_or(truncated);
-    if (episode_end.device().is_cuda()) {
-        episode_end = episode_end.to(torch::kCPU);
-    }
-    result->n_episode_end = episode_end.sum().item<int>();
+    result->n_episode_end = result->GetEpisodeEndMask().sum().item<int>();
     result->n_transitions = N;
 
     // 返す
@@ -969,9 +962,9 @@ std::shared_ptr<const BatchStepResult> ThreadPoolDiscreteEnv::Step(std::shared_p
 }
 
 
-//----------------------------------------------
+// ======================================================
 // DiscreteBatchEnvBase
-//----------------------------------------------
+// ======================================================
 
 int WorkerThreadResolver::GetLogicalCores()
 {
@@ -1011,9 +1004,9 @@ int WorkerThreadResolver::Resolve(int worker_threads, int work_items)
 }
 
 
-//----------------------------------------------
+// ======================================================
 // BatchEnvBuilder
-//----------------------------------------------
+// ======================================================
 
 BatchEnvBuilder::BatchEnvBuilder(
     const BatchEnvBuilderConfig& config,
@@ -1130,9 +1123,9 @@ std::shared_ptr<SingleDiscreteEnvFactory> BatchEnvBuilder::GetSingleFactory() co
 }
 
 
-//----------------------------------------------
+// ======================================================
 // EnvRepository
-//----------------------------------------------
+// ======================================================
 
 void EnvRepository::Regist(std::shared_ptr<SingleDiscreteEnvFactory> factory)
 {

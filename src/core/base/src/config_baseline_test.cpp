@@ -121,7 +121,9 @@ TEST_CASE("Atari.txt presets and RAM metric groups follow the shipped rules", "[
         CHECK(scalar->has_ema == has_ema);
         if (has_ema) CHECK(scalar->ema_alpha == Catch::Approx(ema_alpha));
         CHECK(scalar->step_axis == reference->step_axis);
-        CHECK(scalar->runner == reference->runner);
+        constexpr char kRunnerField[] = "runner";
+        const auto json_defs = anet::rl::ScalarMetricDefsToJson({*scalar, *reference});
+        CHECK(json_defs.at(scalar->tag).at(kRunnerField) == json_defs.at(reference->tag).at(kRunnerField));
         CHECK(scalar->event == reference->event);
         CHECK(scalar->target == reference->target);
         CHECK(scalar->scope == reference->scope);
@@ -395,6 +397,7 @@ static std::set<std::string> NetworkCatalogPrefixes(const anet::ConfigData& data
             auto prefix = key.substr(0, pos);
             const auto branch = prefix.find(".branch.[");
             if (branch != std::string::npos) prefix.resize(branch);
+            if (prefix == "perception" || prefix.ends_with(".perception")) continue;
             prefixes.insert(std::move(prefix));
         }
     }

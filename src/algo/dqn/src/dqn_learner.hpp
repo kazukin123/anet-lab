@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <initializer_list>
 #include <optional>
 #include <limits>
 #include <span>
@@ -10,7 +11,7 @@
 #include <unordered_set>
 #include <utility>
 #include "anet/random.hpp"
-#include "anet/stacker.hpp"
+#include "anet/forwarder.hpp"
 #include "anet/schedule.hpp"
 #include "anet/nn_util.hpp"
 #include "anet/nn.hpp"
@@ -24,6 +25,10 @@
 #include "dqn_math.hpp"
 
 namespace anet::rl::dqn {
+
+    // ======================================================
+    // Learner の診断指標
+    // ======================================================
 
     struct IqnMetric {
         enum : size_t { CurrentMcScale, TargetMcScale, PriorityMcRatio, FirstPriorityMcRatio, FirstPairAbsTd, FirstCancellationRatio, FirstQuantileLossNorm, Count };
@@ -50,6 +55,30 @@ namespace anet::rl::dqn {
         { .index = PlasticityWeightNormMetric::ReadoutEffective, .key = "plasticity_weight_norm_readout_effective" },
         { .index = PlasticityWeightNormMetric::SpectralSigmaFeature, .key = "plasticity_spectral_sigma_feature" },
         { .index = PlasticityWeightNormMetric::SpectralSigmaReadout, .key = "plasticity_spectral_sigma_readout" },
+    }});
+
+    struct TopEpisodeUpdateMetric {
+        enum : size_t { LowerBoundLoss, LowerBoundActive, SailBonus, SailActive, ActionMatch, MarginLoss, MarginActive, Count };
+    };
+
+    inline constexpr auto kTopEpisodeUpdateMetricKeys = MakeDiagnosticMetricKeys<TopEpisodeUpdateMetric::Count>({{
+        { .index = TopEpisodeUpdateMetric::LowerBoundLoss, .key = "top_episode_lb_loss" },
+        { .index = TopEpisodeUpdateMetric::LowerBoundActive, .key = "top_episode_lb_active" },
+        { .index = TopEpisodeUpdateMetric::SailBonus, .key = "top_episode_sail_bonus" },
+        { .index = TopEpisodeUpdateMetric::SailActive, .key = "top_episode_sail_active" },
+        { .index = TopEpisodeUpdateMetric::ActionMatch, .key = "top_episode_act_match" },
+        { .index = TopEpisodeUpdateMetric::MarginLoss, .key = "top_episode_mg_loss" },
+        { .index = TopEpisodeUpdateMetric::MarginActive, .key = "top_episode_mg_active" },
+    }});
+
+    struct SailUpdateMetric {
+        enum : size_t { Bonus, Active, ReturnKnown, Imitation, Count };
+    };
+    inline constexpr auto kSailUpdateMetricKeys = MakeDiagnosticMetricKeys<SailUpdateMetric::Count>({{
+        {.index = SailUpdateMetric::Bonus, .key = "sail_bonus"},
+        {.index = SailUpdateMetric::Active, .key = "sail_active"},
+        {.index = SailUpdateMetric::ReturnKnown, .key = "sail_return_known"},
+        {.index = SailUpdateMetric::Imitation, .key = "sail_imitation"},
     }});
 
     struct SkipUpdateMetric {
@@ -181,11 +210,20 @@ namespace anet::rl::dqn {
         return ParseDiagnosticMetric(key, kPolicyChurnMetricKeys);
     }
 
+
+    // ======================================================
+    // 更新結果
+    // ======================================================
+
     class BatchUpdateResult : public anet::rl::BatchUpdateResult {
     public:
         // grad/loss/td
         std::optional<GradientNoiseMetrics> grad_noise;
         torch::Tensor grad_norm_tensor;
+        torch::Tensor top_episode_metrics;
+        torch::Tensor replay_sail_metrics;
+        mutable torch::Tensor replay_sail_metrics_cpu;
+        mutable torch::Tensor top_episode_metrics_cpu;
         torch::Tensor skip_metrics;
         mutable torch::Tensor skip_metrics_cpu;
         std::optional<float> grad_norm;
@@ -243,18 +281,15 @@ namespace anet::rl::dqn {
         torch::Tensor policy_churn_metrics;
         std::optional<NoisyMetrics> noisy_metrics; ///< 購読した更新だけに属する診断値。
         std::optional<ReplayFitMetrics> replay_fit_metrics; ///< 測定回だけ生成するCPU結果。
-
     public:
         BatchUpdateResult() = default;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
-
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override
         {
             if (key == "max_q") return max_q;
             return std::nullopt;
         }
-
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override
         {
             return std::nullopt;
@@ -269,17 +304,22 @@ namespace anet::rl::dqn {
         std::optional<float> GetPolicyChurnScalar(const std::string& key) const;
 
         std::optional<float> GetPlasticityScalar(const std::string& key) const;
-
+    private:
         static void ValidateSpectralNormSentinel(
             float invalid_count,
             const std::string& network_name,
             const std::shared_ptr<anet::nn::Network>& network);
-
+    private:
         void TransQToCpu() const;
         void TransRealQToCpu() const;
     };
 
-    struct NormalizedSampleObservations {
+
+    // ======================================================
+    // 学習バッチと目標値
+    // ======================================================
+
+    struct SamplePerception {
         anet::TensorDict obs;
         anet::TensorDict next_obs;
     };
@@ -302,6 +342,8 @@ namespace anet::rl::dqn {
         torch::Tensor window;
         torch::Tensor diagnostics;
         torch::Tensor intrinsic;
+        torch::Tensor sail_bonus, sail_active;
+        torch::Tensor replay_sail_metrics;
     };
 
     struct SkipLearningResult {
@@ -309,6 +351,7 @@ namespace anet::rl::dqn {
         torch::Tensor td;
         torch::Tensor k_mean;
         torch::Tensor kmax_mean;
+        torch::Tensor diagnostic_loss;
     };
 
     struct PerPriorityUpdateInfo {
@@ -366,7 +409,7 @@ namespace anet::rl::dqn {
         bool diagnostic = false;
         anet::nn::NetworkForwardCallInfo info{{}};
         const TargetForwards* forwards = nullptr; ///< 選択された用途ペア。同期target計算中だけ参照する。
-        anet::nn::NetworkForwardCapture* target_capture = nullptr; ///< 通常更新のtarget取得要求。診断ではnullptr。
+        anet::ForwardCapture* target_capture = nullptr; ///< 通常更新のtarget取得要求。診断ではnullptr。
         std::function<torch::Tensor(int64_t)> current_taus;
         std::function<torch::Tensor(int64_t)> target_taus;
     };
@@ -402,26 +445,45 @@ namespace anet::rl::dqn {
         torch::Tensor intrinsic_action_values;
     };
 
+
+    // ======================================================
+    // Learner の Forward
+    // ======================================================
+
     struct LearnerForwardResources {
         const anet::nn::NetworkForwardConfig current = anet::nn::NetworkForwardConfig::GetDefault();
         const anet::nn::NetworkForwardConfig target = anet::nn::NetworkForwardConfig::GetDefault();
     };
 
+    struct LearnerPerceptionSetup {
+        const anet::ForwarderBuilder& builder; // 呼び出し元が所有し、Learner 構築中だけ借りる。
+        const anet::TensorSpecMap& expected_specs; // 呼び出し元の可視化 Forwarder 等が持つ比較基準。
+    };
+
+
+
+    // ======================================================
+    // Learner
+    // ======================================================
+
     class Learner : public anet::rl::Learner, public anet::Module, public anet::Serializable, public anet::RandomHolder {
     public:
-        Learner(const LearnerConfig& config, NetworkModel& model, RuntimeVars& vars, std::shared_ptr<ObservationNormalizer> obs_norm,
+        static constexpr char kPerBetaMetricKey[] = "per_beta";
+    public:
+        Learner(const LearnerConfig& config, NetworkModel& model,
             const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec,
             torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<StuckerConfig> stucker_config = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
-
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences) override;
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& experiences, float beta);
+    public:
+        step_t GetLearnStep() const { return learn_step_; }
+    public:
         void ConfigureScalarMetricSubscriptions(const std::vector<ScalarMetricSubscription>& subscriptions);
-
+    public:
         virtual ~Learner() = default;
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
@@ -440,10 +502,13 @@ namespace anet::rl::dqn {
             const anet::TensorDict& obs, const anet::nn::NetworkForwardCallInfo& info);
         virtual torch::Tensor MakeUpdateDiagnostics(const ExperienceSamples& samples,
             const CurrentForwardResult& current, const torch::Tensor& target, const ElementError& error) const;
+    protected:
         void SetupOptimizer();                  ///< 共通初期化処理（Optimizer生成など）
-        void SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec, anet::seed_t seed);
-        anet::nn::NetworkForwardCapture* OnlineBranchCapture();
-        anet::nn::NetworkForwardCapture* TargetBranchCapture();
+        void SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec, anet::seed_t seed,
+            const LearnerPerceptionSetup* perception_setup = nullptr);
+        anet::ForwardCapture* OnlineBranchCapture();
+        anet::ForwardCapture* TargetBranchCapture();
+    protected:
         TargetEvaluation MakeTargetEvaluation(bool diagnostic);
         LearningTargets MakeLearningTargets(const ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_all, const TargetEvaluation& evaluation);
@@ -454,18 +519,33 @@ namespace anet::rl::dqn {
             const anet::nn::NetworkForwardCallInfo& info, const torch::Tensor& taus = {});
         torch::Tensor CombinePriorityErrors(const torch::Tensor& primary, const SkipLearningResult& skip) const;
         anet::nn::NetworkForwardCallInfo MakeCurrentForwardInfo() const;
-        virtual std::pair<torch::Tensor, torch::Tensor> MakeTarget(
+        virtual LearningTargets MakeTarget(
             const ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_all,
             const TargetEvaluation& evaluation);
-        MunchausenForwardResult ForwardMunchausenValues(const ExperienceSamples& samples,
+        LearningTargets MakeExtrinsicTarget(const ExperienceSamples& samples, const anet::TensorDict& obs,
+            const TargetEvaluation& evaluation, const std::string& output_key, const torch::Tensor& bootstrap,
+            const torch::Tensor& munchausen_bonus = {}, const torch::Tensor& diagnostics = {},
+            const torch::Tensor& policy_current = {}, const torch::Tensor& intrinsic_current = {});
+        void AddCombinedActionValues(anet::TensorDict& output) const;
+        std::vector<MunchausenForwardResult> ForwardMunchausenValues(const ExperienceSamples& samples,
             const anet::TensorDict& obs, const anet::TensorDict& next_obs,
-            const torch::Tensor& current_all, const TargetEvaluation& evaluation,
-            const std::string& output_key, bool use_taus);
+            const anet::TensorDict& current, const TargetEvaluation& evaluation,
+            std::initializer_list<std::string> output_keys, bool use_taus, const char* capture_context);
+        std::shared_ptr<DQNActionInfo> SelectHardTargetAction(const anet::TensorDict& next_obs,
+            const TargetEvaluation& evaluation, std::optional<float> beta = std::nullopt);
+        void SetTargetCaptureSlice(int64_t rows, int64_t offset);
+        bool UsesIqnTaus() const;
+        virtual std::pair<const std::string&, const std::string&> GetDecomposedTargetKeys() const;
+        virtual torch::Tensor ComputeTargetActionMean(const torch::Tensor& values) const;
+        virtual torch::Tensor ComputeMunchausenTargetScores(const torch::Tensor& values,
+            const std::optional<RiskScoreSpec>& risk) const;
+        virtual std::pair<torch::Tensor, torch::Tensor> ReadExtrinsicBootstrapValues(
+            const DQNActionInfo& selection, const std::string& key) const;
         virtual ElementError ComputeElementError(const torch::Tensor& current,
             const torch::Tensor& target, const torch::Tensor& taus, const ElementErrorRequest& request,
             const torch::Tensor& current_mean = {}) const;
-        NormalizedSampleObservations NormalizeSampleObservations(const anet::rl::ExperienceSamples& samples) const;
+        SamplePerception MakeSamplePerception(const anet::rl::ExperienceSamples& samples) const;
         OptimizerStepResult Optimize(const torch::Tensor& primary_loss, const torch::Tensor& weighted_element_loss,
             const torch::Tensor& skip_loss = {}, const torch::Tensor& intrinsic_loss = {});
     protected:
@@ -502,6 +582,7 @@ namespace anet::rl::dqn {
         void UpdatePerBeta(step_t step);
         void UpdateTargetNetwork(step_t step);
         void ValidateDeviceSamples(const anet::rl::ExperienceSamples& samples, int64_t batch_size) const;
+        std::optional<anet::TensorDict> SampleProbeObservation(int batch_size, anet::RandomGenerator& random) const;
         torch::Tensor CaptureAttentionEntropy();
         void CaptureNoisyDiagnostics();
         std::optional<GradientNoiseMetrics> CaptureGradientNoise(const torch::Tensor& weighted_element_loss);
@@ -520,6 +601,7 @@ namespace anet::rl::dqn {
         int n_actions_;
         float earned_credit_;
         LearnerConfig config_;
+    protected:
         anet::ProfiledValue<float> learning_rate_;
         anet::ProfiledValue<float> weight_decay_;
         anet::ProfiledValue<float> per_beta_;
@@ -527,34 +609,49 @@ namespace anet::rl::dqn {
         anet::ProfiledValue<float> gamma_;
         anet::ProfiledValue<float> intrinsic_gamma_;
         float intrinsic_beta_ = 0.0f;
+    protected:
         torch::Tensor decomposition_metrics_;
         mutable torch::Tensor decomposition_metrics_cpu_;
+    protected:
         std::vector<float> ComponentGammas() const;
+    protected:
         anet::ProfiledValue<float> munchausen_alpha_, munchausen_entropy_tau_;
         MunchausenValues munchausen_values_;
+    protected:
         const bool has_optimizer_schedule_;
         std::vector<bool> optimizer_sigma_groups_;
+    protected:
         std::shared_ptr<anet::nn::NetworkForwardExecutor> current_forward_;
         std::shared_ptr<anet::nn::NetworkForwardExecutor> skip_current_forward_;
         TargetForwards target_forwards_;
         TargetForwards diagnostic_forwards_;
-        std::optional<StuckerConfig> stucker_config_;
         std::shared_ptr<ActionPolicy> target_policy_;
         NetworkModel& model_;
-        RuntimeVars& vars_;
-        std::shared_ptr<ObservationNormalizer> obs_norm_;
+        std::shared_ptr<anet::SpecForwarder> sample_perception_;
+    protected:
+        std::shared_ptr<anet::rl::TopEpisodeMemory> top_episode_memory_;
+        std::shared_ptr<anet::rl::EpisodeReplayBuffer> top_episode_replay_;
+        std::shared_ptr<anet::rl::MixedReplayBuffer> mixed_replay_;
+        std::optional<anet::ProfiledValue<int>> top_episode_count_;
+        std::optional<anet::ProfiledValue<float>> top_episode_weight_;
+        std::optional<anet::ProfiledValue<float>> sail_alpha_, margin_weight_;
+        std::optional<anet::RandomGenerator> sail_random_;
+        std::optional<anet::nn::NetworkForwardRowMapping> sail_row_mapping_;
         std::shared_ptr<anet::rl::ReplayBuffer> replay_buffer_;
+    protected:
         std::unique_ptr<torch::optim::Optimizer> optimizer_;
         std::unique_ptr<torch::optim::Optimizer> intrinsic_optimizer_;
         std::array<std::vector<torch::Tensor>, 2> value_head_parameters_;
         std::unique_ptr<torch::optim::Optimizer> skip_primary_optimizer_; ///< primaryへ流れるskip勾配だけの独立したモーメント。
         anet::GradScaler grad_scaler_;
+    protected:
         anet::RandomGenerator plasticity_probe_random_;
         anet::RandomGenerator policy_churn_probe_random_;
         anet::RandomGenerator replay_fit_probe_random_;
         anet::RandomGenerator noisy_probe_random_;
         anet::RandomGenerator attention_entropy_probe_random_;
         std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config_;
+    protected:
         std::optional<at::cuda::CUDAStream> per_priority_copy_stream_;
         anet::transfer::EventRecycler<torch::Tensor> per_priority_event_recycler_;
         struct GradientNoiseState {
@@ -569,6 +666,7 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::nn::NetworkForwardExecutor> sample_forward;
             uint64_t forward_clock = 0;
             NoisyMetrics values;
+
             NoisyDiagnosticState() { values.fill(std::numeric_limits<float>::quiet_NaN()); }
         } noisy_;
         struct AttentionEntropyState {
@@ -583,7 +681,6 @@ namespace anet::rl::dqn {
             struct DemandEntry {
                 anet::nn::PlasticityMetric metric;
                 anet::IntervalGate gate;
-
                 DemandEntry(anet::nn::PlasticityMetric metric, int interval)
                     : metric(metric), gate(static_cast<uint64_t>(interval)) {}
             };
@@ -614,8 +711,8 @@ namespace anet::rl::dqn {
             ChannelDemand probe;
             bool weight_norm_enabled = false;
             int weight_norm_interval = 1;
-            anet::nn::NetworkForwardCapture online_capture;
-            anet::nn::NetworkForwardCapture target_capture;
+            anet::ForwardCapture online_capture;
+            anet::ForwardCapture target_capture;
             std::optional<int64_t> target_capture_batch_size; ///< joint targetの後半だけを結果へ載せる。
             int64_t target_capture_offset = 0;
             anet::nn::PlasticityMetricRequest online_request;
@@ -660,21 +757,26 @@ namespace anet::rl::dqn {
     protected:
         float update_credit_ = 0.0f;
     private:
+        step_t learn_step_ = 0;
+        float current_per_beta_ = 0.0f;
         bool warmup_active_ = false; ///< 開始を通知したウォームアップの終了を一度だけ通知する。
         bool has_enough_replay_samples_ = false;
     };
 
+
+    // ======================================================
+    // 分位点学習
+    // ======================================================
+
     class QuantileLearnerBase : public anet::rl::dqn::Learner {
     public:
         explicit QuantileLearnerBase(
-        	const LearnerConfig& config, NetworkModel& model, RuntimeVars& vars, std::shared_ptr<ObservationNormalizer> obs_norm,
+            const LearnerConfig& config, NetworkModel& model,
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<StuckerConfig> stucker_config = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
-
         virtual ~QuantileLearnerBase() = default;
     protected:
         CurrentForwardResult ForwardCurrent(const ExperienceSamples& samples,
@@ -682,20 +784,27 @@ namespace anet::rl::dqn {
         CurrentForwardResult ForwardCurrentQuantiles(const ExperienceSamples& samples,
             const anet::TensorDict& input, const anet::nn::NetworkForwardCallInfo& info,
             const torch::Tensor& current_taus);
+    protected:
         torch::Tensor GatherActionQuantiles(const torch::Tensor& quantiles, const torch::Tensor& actions) const;
-        torch::Tensor SelectTargetActions(const anet::TensorDict& next_obs,
-            const TargetEvaluation& evaluation);
-        std::pair<torch::Tensor, torch::Tensor> MakeTarget(
+    protected:
+        std::pair<const std::string&, const std::string&> GetDecomposedTargetKeys() const override;
+        torch::Tensor ComputeTargetActionMean(const torch::Tensor& values) const override;
+        torch::Tensor ComputeMunchausenTargetScores(const torch::Tensor& values,
+            const std::optional<RiskScoreSpec>& risk) const override;
+        std::pair<torch::Tensor, torch::Tensor> ReadExtrinsicBootstrapValues(
+            const DQNActionInfo& selection, const std::string& key) const override;
+        LearningTargets MakeTarget(
             const ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_all,
             const TargetEvaluation& evaluation) override;
         ElementError ComputeElementError(const torch::Tensor& current,
             const torch::Tensor& target, const torch::Tensor& taus, const ElementErrorRequest& request,
             const torch::Tensor& current_mean = {}) const override;
-        std::pair<torch::Tensor, torch::Tensor> MakeMunchausenTarget(
+        LearningTargets MakeMunchausenTarget(
             const anet::rl::ExperienceSamples& samples, const anet::TensorDict& obs,
             const anet::TensorDict& next_obs, const torch::Tensor& current_dist_all,
             const TargetEvaluation& evaluation);
+    protected:
         QuantileMetrics MakeQuantileMetrics(const torch::Tensor& current_dist, const torch::Tensor& q_values_mean) const;
         torch::Tensor ComputeQuantileHuberLoss(
         	const torch::Tensor& current_dist, const torch::Tensor& target_dist, const torch::Tensor& taus) const;
@@ -706,45 +815,56 @@ namespace anet::rl::dqn {
             bool auxiliary = true);
     };
 
+
+    // ======================================================
+    // TDLearner
+    // ======================================================
+
     class TDLearner final : public anet::rl::dqn::Learner {
     public:
-        explicit TDLearner(const LearnerConfig& config, NetworkModel& model, RuntimeVars& vars, std::shared_ptr<ObservationNormalizer> obs_norm,
+        explicit TDLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<StuckerConfig> stucker_config = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
 
     };
 
+
+    // ======================================================
+    // QRLearner
+    // ======================================================
+
     class QRLearner final : public anet::rl::dqn::QuantileLearnerBase {
     public:
-        explicit QRLearner(const LearnerConfig& config, NetworkModel& model, RuntimeVars& vars, std::shared_ptr<ObservationNormalizer> obs_norm,
+        explicit QRLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<StuckerConfig> stucker_config = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
-
     private:
         ElementError ComputeElementError(const torch::Tensor& current,
             const torch::Tensor& target, const torch::Tensor& taus, const ElementErrorRequest& request,
             const torch::Tensor& current_mean = {}) const override;
+    private:
         torch::Tensor tau_i_; // QuantileHuberLoss 算出用
     };
 
+
+    // ======================================================
+    // IQNLearner
+    // ======================================================
+
     class IQNLearner final : public anet::rl::dqn::QuantileLearnerBase {
     public:
-        explicit IQNLearner(const LearnerConfig& config, NetworkModel& model, RuntimeVars& vars, std::shared_ptr<ObservationNormalizer> obs_norm,
+        explicit IQNLearner(const LearnerConfig& config, NetworkModel& model, const LearnerPerceptionSetup* perception_setup,
             const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec, torch::Device device, anet::seed_t replay_seed, anet::seed_t agent_seed,
             std::shared_ptr<ActionPolicy> target_policy,
             const LearnerForwardResources& forward_resources,
-            std::optional<StuckerConfig> stucker_config = std::nullopt,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
-
     private:
         CurrentForwardResult ForwardCurrent(const ExperienceSamples& samples,
             const anet::TensorDict& obs, const anet::nn::NetworkForwardCallInfo& info) override;

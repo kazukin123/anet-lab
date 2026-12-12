@@ -11,7 +11,7 @@ area:
 type: 不具合
 domain: UI
 ai_judge: 残件無し
-ai_judged: 2026-11-23
+ai_judged: 2026-12-01
 docs:
   - docs/memo/0170_nn_trace_capture_unification_20impl.md
   - docs/design/160_applications_and_tools.jp.md
@@ -42,6 +42,8 @@ PRD170 の実装で、変更前後の既定テスト一式を比較した際に�
 - 実画面の同じ操作が失敗するか、合成イベントの準備に原因があるかは未確認。製品の選択処理とテスト側のどちらを直すべきかは、まだ特定していない。
 - ローカルの証拠は `.scratch/prd170/gui-before.log`、`gui-after-results.log`、`gui-final-results.log`。これらはGit管理外であり、結果の要約は[PRD170実装記録](../../memo/0170_nn_trace_capture_unification_20impl.md)にも残っている。
 - 2026-11-23 監査（backlog）: db906214（2026-11-19、件名に eedd0c）で、テストの合成イベントの送り先を `GetFrozenColGridWindow()` に、座標を `CellToRect` と `CalcScrolledPosition` から取る形に直した（`src/apps/runner/src/EvalTracePanel_test.cpp:568-586`。製品のコードは変えていない）。RFD0195 の実装記録（177 行）では、2026-11-23 に Runner の GUI テスト 42 件がすべて通った。
+
+- 2026-12-01 監査（backlog）: 合成イベントを送るセルは引き続き固定列のウィンドウから取り、単一行選択を確かめるテストが残る。RFD0210 でも Runner GUI を含む一式が成功したと記録されている。[回帰テスト](../../../src/apps/runner/src/EvalTracePanel_test.cpp#L586)・[実装記録](../../memo/0210_runner_metrics_core_refactors_20impl.md#L89)
 
 ## 影響
 

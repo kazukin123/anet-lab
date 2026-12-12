@@ -1,4 +1,4 @@
-<!-- translated-from: 130_neural_networks.jp.md blob:952271b6c82731b25b0faacebe740e8c82039ed8 date:2026-11-23 progress:done -->
+<!-- translated-from: 130_neural_networks.jp.md blob:9eb0b2b1ddc5460a475802a23ad441036449df73 date:2026-12-09 progress:done -->
 # Neural Networks
 
 > Primary perspective: function (Networks and modules, with internal processing stages in chronological order)
@@ -39,9 +39,11 @@ At the Network Body entrance, `NetworkBoundaryPreprocessor`:
 
 ### 2.2 Frame-Stack Input Axis Contract
 
-With `DefaultDQNAgent`, `stucker.use_stacker=true`, and `stucker.stack_count=S>1`, each stacked key's Network input spec becomes `[S, *original_shape]`, adding a leading stack axis to EnvSpec's `original_shape`. Both construction-time dummy inputs and real Actor/Learner inputs add a batch axis, yielding `[B, S, *original_shape]`. Keys outside `stucker.stack_keys` receive no stack axis. GraphViz input-spec displays follow this contract too.
+The producer of each observation declares the scale and stack-axis attributes of its spec. See [Forwarder and Perception](135_forwarder_and_perception.en.md#2-observation-specs).
 
-Network configurations explicitly select modules for their intended use rather than implicitly restoring a stack axis.
+`DefaultDQNAgent` uses the output specs of the visualization Forwarder as the Network input and checks the action-selection and Sample specs against them at construction. Stacked keys have a leading stack axis even when the count is one, and `stack_axis` is true. Construction-time dummy inputs, Actor, and Learner use `[B, S, *original_shape]` with a batch axis added.
+
+Network configurations explicitly select the following modules for their intended use rather than implicitly restoring a stack axis.
 
 | Input and use | Module structure | Network shape |
 |---|---|---|
@@ -51,12 +53,15 @@ Network configurations explicitly select modules for their intended use rather t
 
 `Reshape` is available for general shape transformations but is not required to restore the stack-axis contract.
 
-Discrete Grids retain `[S,1,H,W]` in the raw Network spec, but `NetworkBoundaryPreprocessor` merges stack and class into channels during one-hot conversion. Branch inputs therefore remain `[B,S*C,H,W]` and connect to Conv2d without `StackMerge`. Continuous Grids do not pass through this one-hot boundary and retain `[B,S,C,H,W]` at branch inputs.
+`StackMerge` accepts `[B, S, C, H, W]`. `NetworkBoundaryPreprocessor`, which formats discrete Grids, reads `stack_axis` from the spec and merges one-hot classes and the stack into channels. Branches on this path receive `[B, S*C, H, W]`. Continuous Grids and Grids with formatting disabled retain the stack axis.
+
+If an input with a stack axis reaches a branch whose first module does not declare that it handles the axis, construction emits a WARN with the branch, module, key, and shape. `Flatten`, `StackMerge`, `Permute`, `Reshape`, and the two DropMerge Embedders handle the stack axis.
 
 ### 2.3 Body and Head
 
 - Network Body executes the configured branch DAG and produces a feature TensorDict.
-- Network Head converts features into Agent-specific outputs, such as DQN Q values, quantiles, or ImageCls class logits.
+- Network Head converts features into Agent-specific outputs, such as DQN Q values, quantiles, ImageCls class logits, or PPO policy logits and values.
+- To obtain several outputs from one Network, use `CompositeHeadFactory` to combine Heads. Each child Head selects its Body output keys. See [Head composition](115_on_policy_learning.en.md#4-head-composition).
 - `Network` combines Body and Head and exposes one `Forward(TensorDict)`.
 
 `Network::Forward` and prepared executors return the Head output together with the public features from `net.body.output`. Head output keys take precedence; Body Tensors are shallowly added only for keys not already present. Added features retain the Body dtype and gradient connection, independently of the FP32 conversion used when passing features to the Head. Precision of existing `q`, `q_dist`, and logits is unchanged. Callers detach features when passing them to a separate learning path.
@@ -116,6 +121,7 @@ net.branch.[merged].bind_concat_dim = -1
 | `NetworkModule` | Polymorphic NN module taking and returning a Tensor |
 | `NetworkModuleRepository` | Process registry resolving type names to NetworkModuleFactories |
 | `NetworkHeadFactory` | Constructs an Agent-specific Head from dummy features |
+| `CompositeHeadFactory` | Combines several Heads into one from their names, input keys, and factories |
 | `NetworkHead` | Converts Body features into Agent-specific outputs |
 | `Network` | Owns Body and Head and exposes forward, clone, hard/soft copy, and GraphViz |
 | `NetworkForwardExecutor` | Public executor retaining the Network lifetime and purpose-specific prepared calls |
@@ -142,11 +148,13 @@ net.branch.[merged].bind_concat_dim = -1
 | Category | Example types |
 |---|---|
 | Shape/routing | `Flatten`, `Permute`, `Reshape`, `StackMerge`, `Dropout` |
-| Activation | `ReLU`, `GELU`, `SiLU`, `Mish`, `LeakyReLU` |
+| Activation | `ReLU`, `GELU`, `SiLU`, `Mish`, `LeakyReLU`, `Tanh` |
 | Normalization/pooling | `GroupNorm`, `LayerNorm`, `LayerNorm2d`, `BatchNorm2d`, `GAP1D`, `GAP2D`, `MaxPool2d` |
 | Embedding | `CosineEmbedding`, `HybridSpatialEmbedder`, `SpatialEmbedder`, `SpatialPositionalEmbedding2D` |
 | Layer | `Linear`, `Conv1d`, `Conv2d`, `ResBlock`, `CNBlock`, `TransformerEncoder` |
 | Token | `ClsAppend`, `ClsExtract` |
+
+Max pooling specified by output size (PyTorch's `AdaptiveMaxPool2d`) is unregistered. Atari's `AtariPool6` uses `MaxPool2d` (kernel size 2, stride 2, padding 1) in its place.
 
 This table follows actual `InitNN()` registrations, not Config comments.
 
@@ -297,12 +305,12 @@ Requesting `nn_trace/` through capture collects branch inputs and visualizable b
 - Bind products validate batch sizes across factors. Concatenating multiple terms normalizes `bind_concat_dim` using the maximum term rank and explicitly validates its range, exclusion of the batch axis, and matching term batch sizes. Other broadcast/concatenation shape mismatches are libtorch errors.
 - Input-spec versus actual TensorDict shape/dtype mismatches are detected at the Network boundary.
 - IQN Head validates rank 3 `(B,K,D)`; IQN Dueling Head validates matching value/advantage B/K as local input contracts during dummy forward. This does not prove that `taus` contributes semantically to the final output.
-- Weight initialization accepts `default`, `xavier`, `he`, `orthogonal`, `constant`, `trunc_normal`, and `variance_scaling`. `variance_scaling` draws weights from a uniform distribution with target variance `variance_scale / fan_in` and sets bias to zero. The scale defaults to `1.0`. For convolutions, `fan_in` is the number of input channels per group times the number of kernel elements.
+- Select the weight initialization `mode` as follows. `default` uses the layer's own initial values, and `constant` sets all elements to `constant_val`. `xavier` draws from a uniform distribution based on the input and output counts, `he` from a normal distribution based on the output count (fan-out) and `nonlinearity`, and `trunc_normal` from a normal distribution truncated to the specified range. `orthogonal` multiplies orthogonally initialized weights by the gain. `variance_scaling` draws weights from a uniform distribution with target variance `variance_scale / fan_in` and sets bias to zero. The scale defaults to `1.0`. For convolutions, `fan_in` is the number of input channels per group times the number of kernel elements.
 - `variance_scaling` supports float16, bfloat16, float32, and float64 weight tensors with output and input axes. For nonempty weights, the uniform distribution's half-width must be between the smallest positive value of the element type and half its maximum value. Sampling uses the largest half-width representable by the element type that stays within the configured half-width. The element type's precision can cause the resulting variance to differ from the target. If any condition fails, initialization stops before changing parameters and reports the configured scale and the condition it could not satisfy.
 - On the first forward pass, a block checks the constraints for the type and shape of each layer configured for `variance_scaling` before registration. If a check fails, the diagnostic reports the full key that supplied the value, such as `net.block.[res1].init1.variance_scale`, and later calls to the same block report the same initialization failure.
 - `ConfigReader<WeightInitConfig>` records the full key of each initialization field. `ValidateWeightInitConfig` checks the mode and `nonlinearity` (`relu`, `linear`, `tanh`, or `leaky_relu`). It requires finite numbers, `trunc_std > 0`, `trunc_a < trunc_b`, and `variance_scale > 0` for every mode. `WeightInitializer` validates directly supplied settings before applying them. For a field with no read record, the diagnostic appends ` (not read from config)` to the relative key. For `orthogonal`, `manual_gain <= 0` still selects the gain automatically.
 - `ValidateLinearProjectionConfig` in `nn.hpp` validates structural `noisy.enabled` and `noisy.sigma0` before Network construction. It shares bool parsing and finite nonnegative sigma validation with ordinary Linear projection construction in `nn_modules.cpp`. Callers may supply a logical key prefix for diagnostics. Explicit invalid values are rejected even when disabled; validation creates no Network, parameters, or RNG. Execution mode/hold/share/count remain validated by consuming preparation.
-- `weight_norm.mode` for `Linear`, `Conv1d`, `Conv2d`, `ResBlock`, `CNBlock`, and `TransformerEncoder` accepts only `none`, `spectral`, and `spectral_cap`. Unknown values fail fast with the key, supplied value, and allowed values.
+- `weight_norm.mode` for `Linear`, `Conv1d`, `Conv2d`, `ResBlock`, `CNBlock`, and `TransformerEncoder` uses the weights unchanged with `none`. `spectral` normalizes by the estimated largest singular value, and `spectral_cap` shrinks the weights only when the absolute value of the estimated largest singular value exceeds 1. Unknown values fail fast with the key, supplied value, and allowed values.
 - `spectral` rejects zero-initialized weights at construction. For residual blocks retaining zero initialization, specify something such as `init2.mode=he`, or use `spectral_cap`.
 - SN in TransformerEncoder requires `tf.use_sdpa=true`.
 - Config profiles expand values in block occurrence order. Invalid profile names or interpolation settings are not silently ignored.
@@ -339,13 +347,15 @@ u/v are named buffers initialized using the dedicated RNG, followed by 15 power 
 
 ### 7.6 Forward Capture and Partial Forward
 
-`Network::Forward`, `NetworkForwardExecutor::Forward`, and `Network::ForwardUpTo` accept an optional `NetworkForwardCapture`. Callers request exact keys or prefixes ending in `/` and use `Wants`, `WantsAny`, `Add`, `Get`, `GetAll`, `Unfulfilled`, and `Reset`. Each key holds one Tensor; writing an unrequested key or calling `Add` a second time for the same key fails fast. `Get` returns the exact-key value, or an undefined Tensor if unwritten. `GetAll` returns matching prefix keys and Tensors in write order. Prefix `X/` does not match `X` itself.
+`Network` implements `Forwarder` from `anet/forwarder.hpp`. Calling its common `Forward` method with a `TensorDict` and an optional `ForwardCapture` produces the same output and capture as calling `Network::Forward` directly. The caller supplies the input spec at Network construction.
+
+`Network::Forward`, `NetworkForwardExecutor::Forward`, and `Network::ForwardUpTo` accept an optional `ForwardCapture`. Callers request exact keys or prefixes ending in `/` and use `Wants`, `WantsAny`, `Add`, `Get`, `GetAll`, `Unfulfilled`, and `Reset`. Each key holds one Tensor. Writing an unrequested key or calling `Add` a second time for the same key fails fast. `Get` returns the exact-key value or an undefined Tensor if unwritten. `GetAll` returns matching prefix keys and Tensors in write order. Prefix `X/` does not match `X` itself.
 
 There are three writers. After each branch executes, Body detaches and writes the output if its branch name was requested. Modules check requests for base keys through `NetworkForwardContext` and write diagnostics. `NetworkStruct` supplies `<branch>/<block instance name>`, appended after a module's base key, so even repetitions such as `(*2)` do not collide. Instance names use the same `<definition name>_<sequence number>` form as checkpoints, rather than nn_trace drawing indices. Direct module calls have no location suffix. Branch names containing `/` are rejected at construction.
 
 The public forward entry places capture in Context. Body resets results at entry while retaining requests. At exit, any unwritten exact request or prefix request without a match fails fast with the request, reached branch, written keys, and available branch names. Head receives a Context without capture. A forward without capture creates no location strings and preserves the Actor numerical path.
 
-`Network::ForwardUpTo(input, branch_key, capture)` uses the default Context and formatted input to execute only the target branch's ancestor closure in the existing topological order, then returns that state. `ComputeDependencyClosure` centralizes closure computation. If a bind factor matches both an input-spec key and a branch name, dependency traversal stops at the input key, matching builder precedence. Unknown branches fail fast with the supplied name and the list from `GetBranchNames()`.
+`Network::ForwardUpTo(input, branch_key, capture)` uses the default Context and formatted input to execute only the target branch's ancestor closure in the existing topological order, then returns that state. `ComputeDependencyClosure` centralizes closure computation. If a bind factor matches both an input-spec key and a branch name, the builder records the input as the source. Full forward, partial forward (including dependency traversal), and the structure diagram use that source. Unknown branches fail fast with the supplied name and the list from `GetBranchNames()`.
 
 TransformerEncoder uses the public constant `kTransformerEncoderAttentionEntropyCaptureKey` (`TransformerEncoder/attention_entropy`). Only when requested, it passes each layer's attention inputs and effective Q/K weights to the pure `nn_util` function `ComputeAttentionEntropy`. The function performs projection, softmax, entropy, head/query/sample averaging, and normalization by `ln n` with autocast disabled, NoGrad, and FP32. Sequence lengths below 2 yield NaN. The Encoder writes one FP32 Tensor with one entry per layer and does not transport probability matrices. The SDPA training forward remains unchanged.
 
@@ -373,6 +383,8 @@ Cloning, hard/soft copying, and serialization include μ/σ parameters and exist
 
 ## 8. Tests and Extension Checks
 
+Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check Network traversal, normalization, and weight copying.
+
 See the [extension point table in the framework overview](010_framework_overview.en.md#43-extension-points) for the public extension points.
 
 - [RFD0117 validation resources](../../src/core/base/testdata/rfd0117/README.md): closed validation of referenced blocks/profiles, handling of unreferenced definitions, and checks of the shipped configuration.
@@ -398,9 +410,11 @@ Main unit tests are in [nn_test.cpp](../../src/core/base/src/nn_test.cpp); DQN/I
 
 - [Framework Overview](010_framework_overview.en.md)
 - [Agents and Learning](110_agents_and_learning.en.md)
+- [Common components for policy-based learning](115_on_policy_learning.en.md)
 - [Observability](140_observability.en.md)
 - [ReplayBuffer](150_replay_buffer.en.md)
 - [DQN Agents](200_dqn_agents.en.md)
+- [PPO Agents](230_ppo_agents.en.md)
 - [Configuration Example: nn.txt](../../apps/runner/config/nn.txt)
 - [TensorDict Unification ADR](../adr/0002-tensordict-function-unify.md)
 - [SDPA ADR](../adr/0004-sdpa-attention-via-aten.md)

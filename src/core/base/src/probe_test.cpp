@@ -123,15 +123,58 @@ rl::StateSpec MakeMultiKeyStateSpec()
 rl::ValueExtractFunction MakeSweepExtractor()
 {
     return [](const torch::Tensor& t, const std::unordered_set<std::string>& req) {
-        return rl::extractor::MeanIdxExtractor(t, req, -1);
+        return rl::extractor::SelectIdxExtractor("mean")(t, req, -1);
     };
 }
 
 } // namespace
 
-TEST_CASE("BatchExperience observation keys expose unified and subkey tensors", "[probe][experience]")
+TEST_CASE("Sweep extractors preserve the grid, label and scalar", "[probe][rfd0210]")
+{
+    const auto input = torch::tensor({{1.f, 3.f}, {5.f, 9.f}});
+    const auto means = torch::tensor({2.f, 7.f});
+    const auto deviations = input.std(1);
+    const auto first_column = torch::tensor({1.f, 5.f});
+    const auto zero_column = torch::zeros({2});
+    struct Example {
+        std::string name;
+        std::string label;
+        torch::Tensor grid;
+        torch::Tensor scalar;
+        torch::Tensor selected;
+    };
+    const std::string mean = "mean";
+    const Example examples[] = {
+        {.name = "max", .label = {}, .grid = torch::tensor({3.f, 9.f}), .scalar = torch::tensor(9.f), .selected = first_column},
+        {.name = "min", .label = {}, .grid = first_column, .scalar = torch::tensor(1.f), .selected = first_column},
+        {.name = mean, .label = {}, .grid = means, .scalar = means.mean(), .selected = first_column},
+        {.name = "std", .label = {}, .grid = deviations, .scalar = deviations.std(), .selected = zero_column},
+        {.name = "argmax", .label = {}, .grid = torch::tensor({1.f, 1.f}), .scalar = torch::tensor(1.f), .selected = zero_column},
+        {.name = "unknown", .label = mean, .grid = means, .scalar = means.mean(), .selected = first_column},
+    };
+    for (const auto& example : examples) {
+        CAPTURE(example.name);
+        const auto extract = rl::extractor::SelectIdxExtractor(example.name);
+        const auto actual = extract(input, {}, -1);
+        REQUIRE(torch::equal(actual.grid, example.grid));
+        REQUIRE(actual.labels == std::vector<std::string>{example.label.empty() ? example.name : example.label});
+        REQUIRE(actual.scalars.size() == 1);
+        CHECK(torch::equal(actual.scalars[0], example.scalar));
+        CHECK(torch::equal(extract(input, {}, 0).grid, example.selected));
+    }
+}
+
+TEST_CASE("BatchExperience observation keys expose unified and subkey tensors", "[probe][experience][rfd0210]")
 {
     auto experience = MakeExperience();
+
+    constexpr auto empty_observation_key = "experience.state.obs.";
+    CHECK_THROWS_WITH(experience.GetTensor(empty_observation_key),
+        Catch::Matchers::ContainsSubstring("BatchExperience::GetTensor: empty observation subkey. key=experience.state.obs."));
+    auto spec = MakeLunarLikeStateSpec();
+    rl::TensorVectorProbe empty_key(rl::TensorVectorProbe::Source::EXPERIENCE, empty_observation_key, 0, &spec);
+    CHECK_FALSE(empty_key.GetMin().has_value());
+    CHECK_FALSE(empty_key.GetMax().has_value());
 
     auto unified = experience.GetTensor(rl::BatchExperience::NEXT_STATE_OBS);
     REQUIRE(unified.has_value());
@@ -151,7 +194,7 @@ TEST_CASE("BatchExperience observation keys expose unified and subkey tensors", 
     CHECK_THROWS(experience.GetTensor(std::string(rl::BatchExperience::NEXT_STATE_OBS) + ".unknown"));
 }
 
-TEST_CASE("BatchExperienceVectorProbe extracts observation columns and action aux tensors", "[probe][experience]")
+TEST_CASE("TensorVectorProbe extracts observation columns and action aux tensors", "[probe][experience]")
 {
     auto experience = MakeExperience();
     rl::UpdateEvent event{
@@ -162,42 +205,42 @@ TEST_CASE("BatchExperienceVectorProbe extracts observation columns and action au
         rl::BatchUpdateResultList{}
     };
 
-    rl::BatchExperienceVectorProbe x_probe(rl::BatchExperience::NEXT_STATE_OBS, 0);
+    rl::TensorVectorProbe x_probe(rl::TensorVectorProbe::Source::EXPERIENCE, rl::BatchExperience::NEXT_STATE_OBS, 0);
     auto x_values = x_probe.GetVector(event);
     REQUIRE(x_values.has_value());
     RequireVectorApprox(*x_values, { 1.0f, 3.0f });
 
-    rl::BatchExperienceVectorProbe y_probe(rl::BatchExperience::NEXT_STATE_OBS, 1);
+    rl::TensorVectorProbe y_probe(rl::TensorVectorProbe::Source::EXPERIENCE, rl::BatchExperience::NEXT_STATE_OBS, 1);
     auto y_values = y_probe.GetVector(event);
     REQUIRE(y_values.has_value());
     RequireVectorApprox(*y_values, { 2.0f, 4.0f });
 
-    rl::BatchExperienceVectorProbe vector_y_probe(std::string(rl::BatchExperience::NEXT_STATE_OBS) + ".vector", 1);
+    rl::TensorVectorProbe vector_y_probe(rl::TensorVectorProbe::Source::EXPERIENCE, std::string(rl::BatchExperience::NEXT_STATE_OBS) + ".vector", 1);
     auto vector_y_values = vector_y_probe.GetVector(event);
     REQUIRE(vector_y_values.has_value());
     RequireVectorApprox(*vector_y_values, { 2.0f, 4.0f });
 
-    rl::BatchExperienceVectorProbe max_q_probe("action.max_q", -1);
+    rl::TensorVectorProbe max_q_probe(rl::TensorVectorProbe::Source::EXPERIENCE, "action.max_q", -1);
     auto max_q_values = max_q_probe.GetVector(event);
     REQUIRE(max_q_values.has_value());
     RequireVectorApprox(*max_q_values, { 10.0f, 20.0f });
 
     constexpr char kMissingActionKey[] = "action.missing";
-    rl::BatchExperienceVectorProbe missing(kMissingActionKey, -1);
+    rl::TensorVectorProbe missing(rl::TensorVectorProbe::Source::EXPERIENCE, kMissingActionKey, -1);
     anet::test::LogCaptureGuard logs;
     CHECK_FALSE(missing.GetVector(event));
     CHECK_FALSE(missing.GetVector(event));
     logs.Flush();
     CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 1);
     CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning,
-        {"BatchExperienceVectorProbe::GetVector() failed", kMissingActionKey}));
+        {"TensorVectorProbe::GetVector() failed", kMissingActionKey}));
 }
 
-TEST_CASE("AgentTensorVectorProbe resolves ReplayBuffer observation subkey specs", "[probe][agent]")
+TEST_CASE("TensorVectorProbe resolves ReplayBuffer observation subkey specs", "[probe][agent]")
 {
     auto state_spec = MakeLunarLikeStateSpec();
 
-    rl::AgentTensorVectorProbe next_x_probe(
+    rl::TensorVectorProbe next_x_probe(rl::TensorVectorProbe::Source::AGENT,
         std::string(rl::ReplayBuffer::NEXT_STATE_OBS) + ".vector",
         0,
         &state_spec);
@@ -207,7 +250,7 @@ TEST_CASE("AgentTensorVectorProbe resolves ReplayBuffer observation subkey specs
     REQUIRE(*next_x_probe.GetMax() == Catch::Approx(1.5f));
     REQUIRE(next_x_probe.GetName().find("(x)") != std::string::npos);
 
-    rl::AgentTensorVectorProbe next_y_probe(
+    rl::TensorVectorProbe next_y_probe(rl::TensorVectorProbe::Source::AGENT,
         std::string(rl::ReplayBuffer::NEXT_STATE_OBS) + ".vector",
         1,
         &state_spec);
@@ -217,7 +260,7 @@ TEST_CASE("AgentTensorVectorProbe resolves ReplayBuffer observation subkey specs
     REQUIRE(*next_y_probe.GetMax() == Catch::Approx(2.0f));
     REQUIRE(next_y_probe.GetName().find("(y)") != std::string::npos);
 
-    rl::AgentTensorVectorProbe unified_x_probe(
+    rl::TensorVectorProbe unified_x_probe(rl::TensorVectorProbe::Source::AGENT,
         rl::ReplayBuffer::NEXT_STATE_OBS,
         0,
         &state_spec);

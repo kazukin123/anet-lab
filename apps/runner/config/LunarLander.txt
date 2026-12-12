@@ -25,12 +25,13 @@ DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2
 #agent.device = cpu    # NNが小さいのでCPUのほうが早い場合がある
 
 #run.$ = run.@repro     # 同 seed 再現検証 Run はこの 1 行だけ有効化する
-run.$ = run.@munch > run.@skip
 #run.$ = run.@munch     # TempoRL 無効（比較用）
-# run.@skip・run.@rfit・run.@noisy は metrics.scalar.$ を上書きし合うので、重ねると後ろの profile の連鎖だけが残る
+#run.@skip・run.@rfit・run.@noisy は metrics.scalar.$ を上書きし合うので、重ねると後ろの profile の連鎖だけが残る
 #run.$ = run.@rfit
 #run.$ = run.@munch > run.@rfit     # 両方使うときは @rfit を後ろに置く
 #run.$ = @rnd
+#run.$ = run.@munch > run.@skip
+run.$ = run.@skip > run.@sil > run.@sail   # 2026-12-05 の 19 群で最も速い帯の WF（記憶の行の TD と下限＋全行の SAIL 項）
 #run.$ = run.@cpu
 #run.$ = run.@cpu > run.@noisy      # @noisy は metrics を上書きするので後ろに置く
 
@@ -74,7 +75,7 @@ run.@repro : DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2
 run.@repro : LunarLanderEnv.$ = LunarLanderEnv.@trunk > E1
 
 # TempoRL: 既定で有効（分離×合算）。2026-10-26 の評価（RFD0098 §7 の段 2）で無効を 3 seed のブレ幅を超えて上回ったため。
-# 無効にするときは CLI で "run.$=run.@munch" を渡す。ほかの変種は CLI の設定キーで指定する。
+# 無効にするときは CLI で "run.$=run.@munch" を渡す（Munchausen あり・上位エピソード記憶なしの構成になる）。ほかの変種は CLI の設定キーで指定する。
 DefaultDQNAgent.skip.max_length ?= 4
 DefaultDQNAgent.net.body.output.[skip_context] = fusion
 DefaultDQNAgent.learner.skip.feature_gradient = merge   # 合算（agent.txt の既定は stop）。段 2 で最も速く 200 に届いた
@@ -121,6 +122,18 @@ run.@noisy : net.block.[HeadFC128].noisy.sigma0 = 0.5
 run.@noisy : A2.head.projection.noisy.enabled = true
 run.@noisy : A2.head.projection.noisy.sigma0 = 0.5
 run.@noisy : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > metrics.scalar.@munchausen > metrics.scalar.@noisy > M1
+
+# SIL（上位エピソード記憶の行に通常の TD と下限の損失、216）。報酬のスケールを固定し、run.@skip の後ろに置く
+run.@sil : DefaultDQNAgent.learner.top_episode.enabled = true
+run.@sil : DefaultDQNAgent.learner.top_episode.td.mode = plain
+run.@sil : DefaultDQNAgent.learner.top_episode.lower_bound.enabled = true
+run.@sil : DefaultDQNAgent.reward_scaler.use_dynamic_scaling = false
+run.@sil : DefaultDQNAgent.reward_scaler.use_auto_post_scale = false
+run.@sil : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1 > metrics.scalar.@skip > metrics.scalar.@top_episode
+
+# 全行の SAIL 項（200 §6.6）。Replay 本体の行と、td.mode = plain の記憶の行の目標に足す。metrics を上書きするので run.@sil の後ろに置く
+run.@sail : DefaultDQNAgent.learner.sail.enabled = true
+run.@sail : metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1 > metrics.scalar.@skip > metrics.scalar.@top_episode > metrics.scalar.@sail
 
 
 # ==============================================================================
@@ -186,9 +199,8 @@ run.eval.[eval_panel].actor = eval_panel
 run.eval.[eval_panel].env.limit_step = 200
 app.online.eval_panel.eval_config_tag = eval_panel
 
-#E1.terrain_noise_height = 0.25
+E1.terrain_noise_height = 0.25
 
-E1.obs_include_action = true   # 風POMDP対策: 直前actionをobsに含める(032)
 
 #A2.learner.per_initial_priority = 10
 A2.learner.per_initial_priority_mode = max
@@ -198,9 +210,11 @@ A2.learner.use_rb_prefetch = true
 #A2.actor.[train].policy.uqe.tau.start = 0.95 #0.9
 #A2.actor.[train].policy.uqe.tau.end = 0.5  # 0.5
 
-#E1.contact_mode = pad           # ground pad
+E1.contact_mode = pad           # PADにつかないとダメ
+#E1.contact_mode = ground        # 地面につけばOK
 
-E1.landing_detection_mode = not_awake
+#E1.landing_detection_mode = not_awake # 接触で安定状態になったらOK
+E1.landing_detection_mode = contact # 接触でOK
 
 A2.head.init.mode = orthogonal
 A2.head.init.manual_gain = 0.01
@@ -262,7 +276,8 @@ net.block.[Linear128].linear.out_features = 128
 net.block.[Linear128].init.mode = xavier
 
 
-DefaultDQNAgent.net.branch.[main_feature].bind = vector
+DefaultDQNAgent.net.branch.[main_feature].bind = vector, prev_action
+DefaultDQNAgent.net.branch.[main_feature].bind_concat_dim = -1
 
 #DefaultDQNAgent.net.branch.[main_feature].structure = Flatten > Linear256 > ReLU > Linear128 > ReLU
 #DefaultDQNAgent.net.branch.[main_feature].structure = Flatten > Linear256 > SiLU > Linear128 > SiLU
@@ -356,11 +371,16 @@ A1.actor.[eval].policy.spatial.uqe.tau.first = 0.25
 A1.actor.[eval].policy.spatial.uqe.tau.last = 0.25
 A1.actor.[eval].policy.uqe.use_tail_mean = false
 
-A1.stucker.use_stacker = true
-A1.stucker.stack_count = 4
-#A1.stucker.stack_count = 8
+# 風のある構成では、重ねた観測に対応する直前行動も Q Network に渡す。
+A1.perception.structure = stack > prev > norm
+A1.perception.block.[stack].count = 4
+A1.perception.block.[prev].type = PrevAction
+A1.perception.block.[prev].count = 4
+#A1.perception.block.[stack].count = 8
 
 A1.learner.use_tbo = true
+
+A1.reward_scaler.constant_scale = 0.015   # 動的なスケールを切るとき（run.@sil）の値。既定の動的なスケール（40_agent_rs/01_scale）の 1〜2M の平均
 
 A1.learner.update_warmup_steps = 76,800           # exp_step単位。256(B) * 300step = 76800
 
@@ -476,48 +496,48 @@ run.eval_schedule.[eval].interval = 200
 LunarLanderEnv.$ = LunarLanderEnv.@trunk > E1
 
 
-LunarLanderEnv.@test1.limit_step = 400
-LunarLanderEnv.@test1.enable_wind = true
-LunarLanderEnv.@test1.wind_power = 3.0
-LunarLanderEnv.@test1.turbulence_power = 0.5
-LunarLanderEnv.@test1.init.x_range = 1.5  # 1.0
-LunarLanderEnv.@test1.init.y_range = 0.5
-LunarLanderEnv.@test1.init.x_velocity_range = 4.0
-LunarLanderEnv.@test1.init.y_velocity_range = 2.0
-LunarLanderEnv.@test1.init.angle_range = 0.4              # 0.2=11.5度 0.4=23度 0.8=46度
-LunarLanderEnv.@test1.init.angular_velocity_range = 0.5   # 0.5=28.6度/sec
+LunarLanderEnv.@test1 : limit_step = 400
+LunarLanderEnv.@test1 : enable_wind = true
+LunarLanderEnv.@test1 : wind_power = 3.0
+LunarLanderEnv.@test1 : turbulence_power = 0.5
+LunarLanderEnv.@test1 : init.x_range = 1.5  # 1.0
+LunarLanderEnv.@test1 : init.y_range = 0.5
+LunarLanderEnv.@test1 : init.x_velocity_range = 4.0
+LunarLanderEnv.@test1 : init.y_velocity_range = 2.0
+LunarLanderEnv.@test1 : init.angle_range = 0.4              # 0.2=11.5度 0.4=23度 0.8=46度
+LunarLanderEnv.@test1 : init.angular_velocity_range = 0.5   # 0.5=28.6度/sec
 
-LunarLanderEnv.@test2.limit_step = 400
-LunarLanderEnv.@test2.enable_wind = true
-LunarLanderEnv.@test2.wind_power = 15.0
-LunarLanderEnv.@test2.turbulence_power = 1.5
-LunarLanderEnv.@test2.init.x_range = 1.5  # 1.0
-LunarLanderEnv.@test2.init.y_range = 0.5
-LunarLanderEnv.@test2.init.x_velocity_range = 4.0
-LunarLanderEnv.@test2.init.y_velocity_range = 2.0
-LunarLanderEnv.@test2.init.angle_range = 0.4              # 0.2=11.5度 0.4=23度 0.8=46度
-LunarLanderEnv.@test2.init.angular_velocity_range = 0.5   # 0.5=28.6度/sec
-
-
-LunarLanderEnv.@trunk.enable_wind = true
-LunarLanderEnv.@trunk.wind_power = 3.0
-LunarLanderEnv.@trunk.turbulence_power = 0.5
-LunarLanderEnv.@trunk.terrain_point_count = 10
-LunarLanderEnv.@trunk.terrain_noise_height = 0.7
-LunarLanderEnv.@trunk.ground_y = 0.0
+LunarLanderEnv.@test2 : limit_step = 400
+LunarLanderEnv.@test2 : enable_wind = true
+LunarLanderEnv.@test2 : wind_power = 15.0
+LunarLanderEnv.@test2 : turbulence_power = 1.5
+LunarLanderEnv.@test2 : init.x_range = 1.5  # 1.0
+LunarLanderEnv.@test2 : init.y_range = 0.5
+LunarLanderEnv.@test2 : init.x_velocity_range = 4.0
+LunarLanderEnv.@test2 : init.y_velocity_range = 2.0
+LunarLanderEnv.@test2 : init.angle_range = 0.4              # 0.2=11.5度 0.4=23度 0.8=46度
+LunarLanderEnv.@test2 : init.angular_velocity_range = 0.5   # 0.5=28.6度/sec
 
 
-LunarLanderEnv.@easy.enable_wind = false
-LunarLanderEnv.@easy.terrain_point_count = 2
-LunarLanderEnv.@easy.terrain_noise_height = 0.0
-LunarLanderEnv.@easy.ground_y = 0.0
+LunarLanderEnv.@trunk : enable_wind = true
+LunarLanderEnv.@trunk : wind_power = 3.0
+LunarLanderEnv.@trunk : turbulence_power = 0.5
+LunarLanderEnv.@trunk : terrain_point_count = 10
+LunarLanderEnv.@trunk : terrain_noise_height = 0.7
+LunarLanderEnv.@trunk : ground_y = 0.0
 
-LunarLanderEnv.@normal.enable_wind = true
-LunarLanderEnv.@normal.wind_power = 15.0
-LunarLanderEnv.@normal.turbulence_power = 1.5
-LunarLanderEnv.@normal.ground_y = 0.2
-LunarLanderEnv.@normal.terrain_point_count = 11 #21
-LunarLanderEnv.@normal.terrain_noise_height = 1.0
+
+LunarLanderEnv.@easy : enable_wind = false
+LunarLanderEnv.@easy : terrain_point_count = 2
+LunarLanderEnv.@easy : terrain_noise_height = 0.0
+LunarLanderEnv.@easy : ground_y = 0.0
+
+LunarLanderEnv.@normal : enable_wind = true
+LunarLanderEnv.@normal : wind_power = 15.0
+LunarLanderEnv.@normal : turbulence_power = 1.5
+LunarLanderEnv.@normal : ground_y = 0.2
+LunarLanderEnv.@normal : terrain_point_count = 11 #21
+LunarLanderEnv.@normal : terrain_noise_height = 1.0
 
 LunarLanderEnv.limit_step ?= 1000
 LunarLanderEnv.contact_mode ?= ground           # ground pad
@@ -528,7 +548,6 @@ LunarLanderEnv.world_half_width ?= 2.5 # 2.5 10
 LunarLanderEnv.world_height ?= 4.0 #2.0
 LunarLanderEnv.ground_y ?= 0.5
 LunarLanderEnv.gravity ?= -10.0
-#LunarLanderEnv.obs_include_action ?= true   # 風POMDP対策: 直前actionをobsに含める(032)
 LunarLanderEnv.wind_power ?= 15.0
 LunarLanderEnv.turbulence_power ?= 1.5
 LunarLanderEnv.init.x_range ?= 1.0

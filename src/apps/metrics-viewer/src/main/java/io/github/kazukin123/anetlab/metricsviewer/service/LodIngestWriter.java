@@ -130,14 +130,10 @@ public class LodIngestWriter {
 		for (LodBucket child : children) {
 			count += child.count();
 			weightedSum += child.mean() * child.count();
-			if (child.minValue() < minChild.minValue()
-					|| (child.minValue() == minChild.minValue()
-							&& child.minOrdinal() < minChild.minOrdinal())) {
+			if (LodExtremeOrder.precedesMinimum(child, minChild.minValue(), minChild.minOrdinal())) {
 				minChild = child;
 			}
-			if (child.maxValue() > maxChild.maxValue()
-					|| (child.maxValue() == maxChild.maxValue()
-							&& child.maxOrdinal() < maxChild.maxOrdinal())) {
+			if (LodExtremeOrder.precedesMaximum(child, maxChild.maxValue(), maxChild.maxOrdinal())) {
 				maxChild = child;
 			}
 		}

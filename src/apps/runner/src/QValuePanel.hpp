@@ -19,6 +19,7 @@
 class QValueHeatMapPanel : public anet::rl::gui::Panel {
 public:
     explicit QValueHeatMapPanel(wxWindow* parent);
+
     ~QValueHeatMapPanel() override = default;
 
     // y_offset: 左側のGridのヘッダー高さに合わせるためのオフセット
@@ -35,6 +36,11 @@ private:
     int scroll_y_ = 0;
     float guide_line_pos_ = -1.0f; // 追加: 線のX座標割合
 };
+
+
+// ======================================================
+// Q 値の表示データ
+// ======================================================
 
 struct QValueData {
 public:
@@ -57,6 +63,11 @@ public:
     std::vector<float> vv;
     //wxImage heatmap_image;
 };
+
+
+// ======================================================
+// Q 値のヒートマップ
+// ======================================================
 
 // 同期呼び出しの指定。重みは従来どおりPanel側で一度作る。
 struct QValueHeatMapRequest {
@@ -85,37 +96,52 @@ struct QValueHeatMapResult {
 QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     const QValueHeatMapRequest& request, QValueHeatMapRangeState& range);
 
+
+// ======================================================
+// QValuePanel
+// ======================================================
+
 class QValuePanel : public anet::rl::gui::Panel, public anet::rl::gui::TraceFollower {
 public:
     explicit QValuePanel(wxWindow* parent, const anet::ConfigData& config_data);
-    void Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<anet::rl::EvalRunner> runner);
     ~QValuePanel() noexcept override  = default;
-
+public:
+    // 評価Runnerとの接続と行動選択の通知
+    void Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<anet::rl::EvalRunner> runner);
     void SetActionHandler(std::function<void(int64_t)> action_handler);
-
+public:
+    // 表示の更新と表示モード
     void ApplyData(QValueData data);
     void Update();
-
-    int GetPreferredDockWidth() const;
-    int GetPreferredDockHeight() const;
-    wxSize GetFloatingMinSize() const;
-    void SetDockSizeHandler(std::function<void()> handler);
 
     bool IsHistogram() const;
     bool IsAdvantage() const;
     bool IsLogScale() const;
-public:	//TraceFollower
+public:
+    // ドッキング・フローティング時のサイズ
+    int GetPreferredDockWidth() const;
+    int GetPreferredDockHeight() const;
+    wxSize GetFloatingMinSize() const;
+    void SetDockSizeHandler(std::function<void()> handler);
+public:
+    // TraceFollower
     std::shared_ptr<const anet::rl::gui::TraceSnapshot> CreateTraceSnapshot(const anet::rl::TrainEvent& event) override;
     void ShowTraceSnapshot(std::shared_ptr<const anet::rl::gui::TraceSnapshot> snapshot) override;
     void ReturnToLive() override;
 private:
+    class Config;
+private:
+    // 表の列。0 列目は行動名で、数値列は Mean・Max・Min・Std の順
+    static constexpr int kActionCol = 0;
+    static constexpr int kMeanCol = 1;
+    static constexpr int kMaxCol = 2;
+    static constexpr int kMinCol = 3;
+    static constexpr int kStdCol = 4;
+    static constexpr int kColumnCount = 5;
+private:
+    // レイアウトと表のサイズ
     void InitLayout();
     void SetupGrid();
-    void UpdateGrid(const QValueData& data);
-    void RenderHeatMap(const QValueHeatMapResult& data);
-    std::optional<QValueData> CreateData(const anet::rl::TrainEvent& event);
-    void ResetRange();
-    void SyncHeatMapScroll(bool refresh_grid);
     void RefreshLayoutChildren();
     void BuildRows();
     int MeasureTextWidth(const wxString& text, const wxFont& font) const;
@@ -125,6 +151,14 @@ private:
     bool UpdateGridWidth();
     void ApplyGridWidth();
 private:
+    // 表とヒートマップの表示
+    std::optional<QValueData> CreateData(const anet::rl::TrainEvent& event);
+    void UpdateGrid(const QValueData& data);
+    void RenderHeatMap(const QValueHeatMapResult& data);
+    void ResetRange();
+    void SyncHeatMapScroll(bool refresh_grid);
+private:
+    // イベントハンドラ
     void OnSize(wxSizeEvent& event);
     void OnCloseWindow(wxCloseEvent& event);
     void OnCheck(wxCommandEvent& event); // 共通のチェックイベントハンドラ
@@ -134,15 +168,7 @@ private:
     void OnGridMouseWheel(wxMouseEvent& event);
     void OnGridKeyUp(wxKeyEvent& event);
 private:
-    class Config;
-    // 表の列。0 列目は行動名で、数値列は Mean・Max・Min・Std の順
-    static constexpr int kActionCol = 0;
-    static constexpr int kMeanCol = 1;
-    static constexpr int kMaxCol = 2;
-    static constexpr int kMinCol = 3;
-    static constexpr int kStdCol = 4;
-    static constexpr int kColumnCount = 5;
-private:
+    // UIコンポーネント
     wxGrid* grid_;
     wxCheckBox* hist_check_;
     wxCheckBox* adv_check_;
@@ -151,13 +177,16 @@ private:
     wxButton* reset_range_button_;
     wxPanel* header_panel_;
     QValueHeatMapPanel* heatmap_panel_;
-
+private:
+    // 設定と実行時の接続
     std::unique_ptr<Config> config_;
     std::vector<std::string> action_names_;
     std::shared_ptr<anet::rl::EvalRunner> runner_ = nullptr;
     std::function<void(int64_t)> action_handler_;
     std::shared_ptr<anet::rl::Notifier> notifier_ = nullptr;
     std::shared_ptr<anet::rl::TrainObserver> observer_ = nullptr;
+private:
+    // 表示データと描画状態
     anet::rl::gui::UIDataStore<std::shared_ptr<const QValueData>> data_store_;
     std::shared_ptr<const QValueData> latest_data_;
     std::shared_ptr<const QValueData> trace_data_;
@@ -167,14 +196,14 @@ private:
     std::vector<float> hist_weights_;
     std::atomic<bool> update_pending_{ false };  ///< Update()のCallAfter予約中フラグ(多重予約防止)
     int last_selected_row_ = -1;                 ///< 前回ハイライト表示した行(差分更新用)
+private:
+    // ペインと表のサイズ管理
     std::function<void()> dock_size_handler_;    ///< 推奨の幅が変わったときの通知先
     std::array<size_t, kColumnCount> fitted_value_chars_{};  ///< 数値列の幅を合わせた文字数
     int grid_width_ = 0;                         ///< 固定した表の幅
-
-    //  範囲記憶用
+private:
+    // ヒートマップの範囲記憶と表示モードの変更検知
     QValueHeatMapRangeState heatmap_range_;
-
-    // モード変更検知用
     bool last_is_adv_ = false;
     bool last_is_hist_ = false;
     bool last_is_log_ = false;

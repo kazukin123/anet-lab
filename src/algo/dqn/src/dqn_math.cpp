@@ -11,6 +11,7 @@
 #include <set>
 #include <utility>
 #include <unordered_set>
+#include <c10/util/SmallVector.h>
 #include "anet/log.hpp"
 #include "anet/profile.hpp"
 #include "anet/tensor_check.hpp"
@@ -25,6 +26,81 @@
 
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
+
+torch::Tensor anet::rl::dqn::GatherSelectedActionValues(
+    const torch::Tensor& values, const torch::Tensor& choices)
+{
+    const int64_t batch = values.size(0);
+    ANET_ASSERT_SHAPE(choices, {batch});
+    ANET_ASSERT_SHAPE(values, {batch, -1}, {batch, -1, -1}, {batch, -1, -1, -1});
+    if (values.dim() == 2) {
+        return values.gather(1, choices.unsqueeze(1)).squeeze(1);
+    }
+
+    // 各行の番号を行動軸の後ろへ広げ、選んだ行動の軸だけを除く。
+    c10::SmallVector<int64_t, 4> view_shape(values.dim(), 1);
+    view_shape[0] = batch;
+    c10::SmallVector<int64_t, 4> index_shape(values.sizes().begin(), values.sizes().end());
+    index_shape[1] = 1;
+    const auto indices = choices.view(view_shape).expand(index_shape);
+    return values.gather(1, indices).squeeze(1);
+}
+
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeMargin(const torch::Tensor& q,
+    const torch::Tensor& actions, float width)
+{
+    ANET_PROFILE_FUNC();
+    const auto selected = GatherSelectedActionValues(q, actions);
+    const auto other = q.scatter(1, actions.unsqueeze(1), -std::numeric_limits<float>::infinity());
+    const auto gap = selected - std::get<0>(other.max(1));
+    // relu は幅にちょうど届いた行の勾配も 0。1 行動なら競合が無く、差は +inf。
+    return {torch::relu(width - gap), gap.detach().gt(0)};
+}
+
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeSailBonus(const torch::Tensor& q,
+    const torch::Tensor& actions, const torch::Tensor& returns, float alpha, float clip_min, float clip_max)
+{
+    ANET_PROFILE_FUNC();
+    // 収益の余分な軸が他の記憶行へブロードキャストされる前に行対応を検査する。
+    ANET_CHECK_MSG(q.dim() == 2 && q.size(1) > 0 && actions.dim() == 1 && returns.dim() == 1
+        && q.size(0) == actions.size(0) && q.size(0) == returns.size(0),
+        "Top episode SAIL requires Q [B,A], actions [B] and returns [B]; got "
+        << q.sizes() << ", " << actions.sizes() << " and " << returns.sizes());
+    const auto best = std::get<0>(q.max(1));
+    const auto selected = GatherSelectedActionValues(q, actions);
+    return {alpha * (torch::maximum(returns, selected) - best).clamp(clip_min, clip_max), returns.gt(best)};
+}
+
+std::tuple<torch::Tensor, torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeReplaySailBonus(const torch::Tensor& q,
+    const torch::Tensor& reference, const torch::Tensor& actions, const torch::Tensor& returns,
+    const torch::Tensor& known, float alpha, float clip_min, float clip_max, bool zero_unknown)
+{
+    ANET_PROFILE_FUNC();
+    ANET_CHECK_MSG(q.dim() == 2 && q.size(1) > 0 && actions.dim() == 1 && actions.size(0) == q.size(0)
+        && reference.sizes() == actions.sizes() && returns.sizes() == actions.sizes() && known.sizes() == actions.sizes()
+        && known.scalar_type() == torch::kBool, "Replay SAIL requires Q [B,A] and one scalar per transition.");
+    const auto selected = torch::minimum(GatherSelectedActionValues(q, actions), reference);
+    const auto penalty = alpha * (selected - reference).clamp_min(clip_min);
+    const auto shift = alpha * (torch::maximum(returns, selected) - reference).clamp(clip_min, clip_max);
+    const auto zero = torch::zeros_like(shift);
+    // 収益が既知の行だけ、項の全量から行動の減点を除いた分を自己模倣量とする。
+    return {torch::where(known, shift, zero_unknown ? zero : penalty), known & returns.gt(reference),
+        torch::where(known, shift - penalty, zero)};
+}
+
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeLowerBound(
+    const torch::Tensor& action_values, const torch::Tensor& returns, double kappa)
+{
+    ANET_PROFILE_FUNC();
+    ANET_CHECK_MSG((action_values.dim() == 1 || (action_values.dim() == 2 && action_values.size(1) > 0))
+        && returns.dim() == 1 && action_values.size(0) == returns.size(0),
+        "Top episode lower bound requires action values [B] or [B,N] and returns [B]; got "
+        << action_values.sizes() << " and " << returns.sizes());
+    const auto q = action_values.dim() == 2 ? action_values.mean(1) : action_values;
+    const auto gap = (returns - q).clamp_min(0);
+    const auto quadratic = gap.clamp_max(kappa);
+    return {0.5 * quadratic.square() + kappa * (gap - quadratic), gap.detach().gt(0)};
+}
 
 std::array<float, 3> anet::rl::dqn::MeasureNoisyQProbe(
     const torch::Tensor& mean_q, int num_draws, const std::function<torch::Tensor(int)>& draw)
@@ -77,7 +153,7 @@ torch::Tensor anet::rl::dqn::MakeScaledLogPolicy(const torch::Tensor& score, flo
 MunchausenTargetTerms anet::rl::dqn::MakeMunchausenTargetTerms(
     const torch::Tensor& current_score, const torch::Tensor& next_score,
     const torch::Tensor& next_mean_q, const torch::Tensor& actions,
-    const MunchausenValues& config, bool collect_diagnostics)
+    const MunchausenValues& config, bool collect_diagnostics, int64_t diagnostic_rows)
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard guard;
@@ -98,22 +174,29 @@ MunchausenTargetTerms anet::rl::dqn::MakeMunchausenTargetTerms(
     const auto next_policy = (next_log / config.entropy_tau).exp();
     torch::Tensor diagnostics;
     if (collect_diagnostics) {
+        const auto rows = diagnostic_rows < 0 ? next_score.size(0) : diagnostic_rows;
+        const auto mean = [rows](const torch::Tensor& values) { return values.narrow(0, 0, rows).mean(); };
         const auto mean_q = next_mean_q.detach().to(torch::kFloat32);
         const auto soft_value = (next_policy * (mean_q - next_log)).sum(1);
         diagnostics = StackDiagnosticValues<MunchausenMetric::Count,
         MunchausenMetric::ScaledLogPolicyMean, MunchausenMetric::ClipRatio, MunchausenMetric::BonusMean,
         MunchausenMetric::NextEntropy, MunchausenMetric::SoftGap>(
-            selected_log.mean(),
-            selected_log.lt(config.clip_value_min).to(torch::kFloat32).mean(),
-            bonus.mean(),
-            -(next_policy * next_log).sum(1).mean() / config.entropy_tau,
-            (soft_value - std::get<0>(mean_q.max(1))).mean()
+            mean(selected_log),
+            mean(selected_log.lt(config.clip_value_min).to(torch::kFloat32)),
+            mean(bonus),
+            -mean((next_policy * next_log).sum(1)) / config.entropy_tau,
+            mean(soft_value - std::get<0>(mean_q.max(1)))
         );
     }
     return MunchausenTargetTerms{
         .bonus = bonus, .next_policy = next_policy, .next_scaled_log_policy = next_log, .diagnostics = diagnostics,
     };
 }
+
+
+// ======================================================
+// 分位点の抽選
+// ======================================================
 
 static void ValidateGenerateTausArguments(int64_t batch_size, int64_t num_taus, const std::string& sample_mode)
 {
@@ -375,6 +458,10 @@ ActorQHintRow anet::rl::dqn::DecodeActorQHint(std::span<const float> payload)
 
 namespace {
 
+// ======================================================
+// 初期優先度
+// ======================================================
+
 class DqnInitialPriorityEstimator final : public anet::rl::InitialPriorityEstimator {
 public:
     explicit DqnInitialPriorityEstimator(const LearnerConfig& config)
@@ -383,7 +470,6 @@ public:
         , decomposed_(config.intrinsic.decomposed), priority_lambda_(config.intrinsic.priority_lambda)
     {
     }
-
     bool ValidateHint(std::span<const float> hint) const override
     {
         const auto decoded = DecodeActorQHint(hint);
@@ -391,7 +477,6 @@ public:
             && std::isfinite(decoded.munchausen_term) && std::isfinite(decoded.intrinsic_q_sa)
             && std::isfinite(decoded.intrinsic_state_value);
     }
-
     std::optional<float> Estimate(const anet::rl::InitialPriorityEstimateInput& input) const override
     {
         if (!ValidateHint(input.start_hint)
@@ -489,6 +574,31 @@ QuantileTailStatistics anet::rl::dqn::CalculateQuantileTailStatistics(const torc
     };
 }
 
+
+// ======================================================
+// 価値分解
+// ======================================================
+
+torch::Tensor DecomposedValueCombiner::ComputeMarginScores(const torch::Tensor& external, const torch::Tensor& internal,
+    float beta, bool use_tbo, float epsilon)
+{
+    ANET_PROFILE_FUNC();
+    auto values = external;
+    if (beta != 0.0f) {
+        if (use_tbo) {
+            const auto real_external = InverseDecomposedValue(external.detach(), epsilon);
+            const auto real_combined = real_external + beta * InverseDecomposedValue(internal.detach(), epsilon);
+            // h'(x) = ε + 1/(2√(1+|x|))。sign・abs の自動微分では消える原点の勾配も保つ。
+            const auto derivative = [epsilon](const torch::Tensor& x) { return epsilon + 0.5f * (1 + x.abs()).rsqrt(); };
+            values = TransformH(real_combined, epsilon)
+                + (external - external.detach()) * (derivative(real_combined) / derivative(real_external));
+        } else {
+            values = external + beta * internal.detach();
+        }
+    }
+    return values.dim() == 3 ? values.mean(2) : values;
+}
+
 void DecomposedValueCombiner::Combine(anet::TensorDict& output, float beta, bool use_tbo, float epsilon)
 {
     ANET_PROFILE_FUNC();
@@ -509,8 +619,13 @@ void DecomposedValueCombiner::Combine(anet::TensorDict& output, float beta, bool
     }
 }
 
+
+// ======================================================
+// DqnForwardExecutor
+// ======================================================
+
 anet::TensorDict DqnForwardExecutor::Forward(const anet::TensorDict& input,
-    const anet::nn::NetworkForwardCallInfo& info, anet::nn::NetworkForwardCapture* capture) const
+    const anet::nn::NetworkForwardCallInfo& info, anet::ForwardCapture* capture) const
 {
     auto output = forward_.Forward(input, info, capture);
     if (beta_) DecomposedValueCombiner::Combine(output, *beta_, use_tbo_, epsilon_);

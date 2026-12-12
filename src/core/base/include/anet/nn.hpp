@@ -15,15 +15,16 @@
 #include <torch/torch.h>
 #include "anet/config.hpp"
 #include "anet/common.hpp"
+#include "anet/forwarder.hpp"
 #include "anet/graphviz.hpp"
 #include "anet/random.hpp"
 
 
 namespace anet::nn {
 
-    // ===========================================================================
+    // ======================================================
     // 構造設定
-    // ===========================================================================
+    // ======================================================
 
     /// 再利用するblockの種別と設定。構築側が解決し、Module factoryが読む。
     struct NetworkBlockConfig {
@@ -57,8 +58,14 @@ namespace anet::nn {
 
         NetworkConfig() = default;
         NetworkConfig(const anet::ConfigData& config_data, const std::string& config_prefix = "net");
+
         anet::json ToJson() const;
     };
+
+
+    // ======================================================
+    // 重みの初期化
+    // ======================================================
 
     /// 構築時にweightとbiasへ適用する初期化方式とその引数。
     struct WeightInitConfig {
@@ -89,6 +96,11 @@ namespace anet::nn {
     /// 射影の設定をNetwork構築前にも検証する。設定の解釈は具象の射影実装と共有する。
     void ValidateLinearProjectionConfig(const ConfigData& config, const std::string& owner = "LinearProjection");
 
+
+    // ======================================================
+    // GraphViz
+    // ======================================================
+
     /// 利用側が指定する構造図の表示項目とレイアウト。
     struct NetworkGraphVizConfig {
         bool show_param_shapes = false; ///< parameterのshapeを表示するか。
@@ -103,20 +115,24 @@ namespace anet::nn {
 
     void ValidateNetworkGraphVizConfig(const NetworkGraphVizConfig& config, const std::string& owner);
 
-    // ===========================================================================
+
+    // ======================================================
     // 実行設定と呼び出し情報
-    // ===========================================================================
+    // ======================================================
 
     /// 選択済みの設定データを不変に渡す。固有の解釈と検証は利用する具象クラスが所有する。
     class NetworkForwardConfig {
     public:
         NetworkForwardConfig(std::string key, const anet::ConfigData& data);
+
         static const NetworkForwardConfig& GetDefault();
         const anet::ConfigData& GetConfigData() const { return config_data_; }
         bool IsDefault() const { return is_default_; }
+    public:
         const std::string key; ///< 参照元を識別する設定キー。
     private:
         NetworkForwardConfig();
+    private:
         const anet::ConfigData config_data_; ///< 選択済み設定の不変なコピー。
         const bool is_default_; ///< 具象設定を持たない既定要求か。
     };
@@ -132,6 +148,7 @@ namespace anet::nn {
     public:
         /// CPU int64 [rows]のindexと元行数を検証し、指定deviceへ転送する。
         NetworkForwardRowMapping(const torch::Tensor& cpu_indices, int64_t source_rows, torch::Device device);
+
         int64_t GetSourceRows() const { return source_rows_; }
         int64_t GetRows() const { return indices_.size(0); }
         torch::Device GetDevice() const { return indices_.device(); }
@@ -152,7 +169,9 @@ namespace anet::nn {
             torch::Tensor episode_start; ///< bool [元行数B]の開始行マスク。利用しない場合は未定義でよい。
             std::optional<NetworkForwardRowMapping> row_mapping; ///< 結合入力の行対応。行の並びを変えない場合は省略する。
         };
+    public:
         explicit NetworkForwardCallInfo(Params params) : params_(std::move(params)) {}
+
         uint64_t GetClock() const { return params_.clock; }
         const torch::Tensor& GetEpisodeStart() const { return params_.episode_start; }
         const std::optional<NetworkForwardRowMapping>& GetRowMapping() const { return params_.row_mapping; }
@@ -160,25 +179,6 @@ namespace anet::nn {
         NetworkForwardCallInfo WithRowMapping(std::optional<NetworkForwardRowMapping> row_mapping) const;
     private:
         const Params params_; ///< 生成時に確定した呼び出し情報。Tensorのストレージは共有する。
-    };
-
-    /// 鍵で要求したbranch出力とmodule診断を、同期Forwardから持ち帰る器。
-    class NetworkForwardCapture {
-    public:
-        using Entry = std::pair<std::string, torch::Tensor>;
-        NetworkForwardCapture() = default;
-        explicit NetworkForwardCapture(std::vector<std::string> requests);
-        bool Wants(std::string_view key) const;
-        /// prefix 以下に一致しうる要求があるか。鍵を組み立てる前の判定に使う。
-        bool WantsAny(std::string_view prefix) const;
-        void Add(std::string_view key, torch::Tensor value);
-        torch::Tensor Get(std::string_view key) const;
-        std::vector<Entry> GetAll(std::string_view prefix) const;
-        std::vector<std::string> Unfulfilled() const;
-        void Reset();
-    private:
-        std::vector<std::string> requests_;
-        std::vector<Entry> entries_;
     };
 
     inline constexpr std::string_view kNnTracePrefix = "nn_trace/";
@@ -195,12 +195,13 @@ namespace anet::nn {
     struct NetworkParameterNormSplit;
     struct NetworkParameterSplit;
 
-    // ===========================================================================
+
+    // ======================================================
     // Networkと用途別実行器
-    // ===========================================================================
+    // ======================================================
 
     /// BodyとHeadを所有し、Forward・重み同期・診断の入口となるNetwork。
-    class Network : public torch::nn::Module, public anet::TensorDictFunctionProvider {
+    class Network : public torch::nn::Module, public anet::TensorDictFunctionProvider, public anet::Forwarder {
     public: // コンストラクタ
         Network(
             const NetworkConfig& config,
@@ -213,10 +214,10 @@ namespace anet::nn {
         /// 入力を既定動作で計算する。capture指定時は要求されたbranch出力・module診断も取得する。
         anet::TensorDict Forward(
             const anet::TensorDict& input,
-            NetworkForwardCapture* capture = nullptr);
+            ForwardCapture* capture = nullptr) override;
         /// branch_keyまでを既定動作で計算し、Headを実行しない。
         anet::TensorDict ForwardUpTo(const anet::TensorDict& input, const std::string& branch_key,
-            NetworkForwardCapture* capture = nullptr);
+            ForwardCapture* capture = nullptr);
         /// sourceとrequestedの再利用条件を、それらを使う具象部品に検証させる。
         void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const;
     public:
@@ -226,6 +227,7 @@ namespace anet::nn {
             const NetworkForwardConfig& config, NetworkForwardClock clock_kind, anet::seed_t seed);
     public: // 情報取得
         std::vector<std::string> GetBranchNames() const;
+    public:
         std::shared_ptr<Network> Clone(std::optional<torch::Device> device = std::nullopt) const;                 ///< 自身の完全な複製(別インスタンス)を生成
         void CopyTo(Network& target) const;                     ///< ターゲットへ重みを完全上書き (Hard Update)
         void SoftCopyTo(Network& target, double tau) const;     ///< ターゲットへ重みをブレンド (Soft Update)
@@ -247,6 +249,7 @@ namespace anet::nn {
         /// Bodyを既定動作で通し、指定キーにHeadが提供する関数へつなぐ。
         /// Headがない場合はforwardキーでBodyのみの関数を返し、未対応キーはnulloptを返す。
         std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override;
+    public:
         /// 表示設定に従って構造図を生成する。
         std::unique_ptr<anet::graphviz::GraphViz> MakeGraphViz(const NetworkGraphVizConfig& config) const;
     private:
@@ -272,17 +275,20 @@ namespace anet::nn {
 
         /// 同期呼び出し中だけinfoを参照し、固定した処理を実行する。
         anet::TensorDict Forward(
-            const anet::TensorDict& input, const NetworkForwardCallInfo& info, NetworkForwardCapture* capture = nullptr);
+            const anet::TensorDict& input, const NetworkForwardCallInfo& info, ForwardCapture* capture = nullptr);
     private:
         friend class Network;
         struct Impl;
+    private:
         explicit NetworkForwardExecutor(std::unique_ptr<Impl> impl);
+    private:
         const std::unique_ptr<Impl> impl_;
     };
 
-    // ===========================================================================
-    // 診断と可塑性
-    // ===========================================================================
+
+    // ======================================================
+    // Spectral Normalization
+    // ======================================================
 
     /// weightのspectral sigmaに対する正規化方式。実効値の計算と診断が参照する。
     enum class WeightNormMode {
@@ -299,6 +305,17 @@ namespace anet::nn {
         torch::Tensor u; ///< power iterationの左特異ベクトル [out]。named buffer。
         torch::Tensor v; ///< power iterationの右特異ベクトル [平坦化した入力次元]。named buffer。
     };
+
+    // Configのfloat値0.1fをdoubleへ拡幅した境界まで同値として受け入れる。
+    inline constexpr double kSpectralNormMaxSoftUpdateTau = static_cast<double>(0.1f);
+
+    torch::Tensor ComputeSpectralSigma(
+        const torch::Tensor& weight_mat, const torch::Tensor& u, const torch::Tensor& v);
+
+
+    // ======================================================
+    // Network パラメータの分類と診断
+    // ======================================================
 
     /// optimizer分類と診断だけに使う、登録済みmeanとsigmaのparameter対。
     struct NetworkNoisyParameterEntry {
@@ -324,6 +341,11 @@ namespace anet::nn {
         torch::Tensor sigma_readout_max; ///< readout群のSN spectral sigmaの最大。capでは絶対値。対象なしはNaNのFP32 scalar。
         torch::Tensor invalid_count; ///< 有限でないSN spectral sigmaの数。spectralでは0以下も数える。
     };
+
+
+    // ======================================================
+    // 可塑性指標
+    // ======================================================
 
     /// 特徴量の可塑性を診断する指標と要求配列の添字。
     enum class PlasticityMetric {
@@ -364,34 +386,31 @@ namespace anet::nn {
 
     /// 要求した可塑性指標の測定値。未要求の値はnullopt。
     struct PlasticityMetrics {
+        std::optional<float> Get(PlasticityMetric metric) const;
+
         std::array<std::optional<float>, 3> srank; ///< delta=0.01/0.05/0.20のsrank（累積特異値が1-delta以上となる最小個数）。未要求はnullopt。
         std::array<std::optional<float>, 3> srank_ratio; ///< 同じdelta順のsrank/min(N, D)。未要求はnullopt。
         std::optional<float> dormant_ratio; ///< 平均絶対活性をunit間平均で正規化し、tau=0.025以下の特徴量比率。未要求はnullopt。
         std::optional<float> dead_ratio; ///< 全サンプルで0となる特徴量の比率。未要求はnullopt。
         std::optional<float> feature_norm; ///< 特徴量ベクトルの平均L2 norm。未要求はnullopt。
-
-        std::optional<float> Get(PlasticityMetric metric) const;
     };
-
-    // Configのfloat値0.1fをdoubleへ拡幅した境界まで同値として受け入れる。
-    inline constexpr double kSpectralNormMaxSoftUpdateTau = static_cast<double>(0.1f);
-
-    torch::Tensor ComputeSpectralSigma(
-        const torch::Tensor& weight_mat, const torch::Tensor& u, const torch::Tensor& v);
 
     // 無印のsrankとsrank_ratioはindex 0のdelta=0.01を使う。
     inline constexpr std::array<float, 3> kPlasticitySrankDeltas{ 0.01f, 0.05f, 0.20f };
+
     inline constexpr float kPlasticityDormantTau = 0.025f;
 
     std::optional<PlasticityMetric> ParsePlasticityMetricSuffix(std::string_view suffix);
+
     /// FP32へ変換した特徴量 [N, D]から要求分だけ計算する。Nはサンプル数、Dは特徴量数。
     PlasticityMetrics ComputePlasticityMetrics(
         const torch::Tensor& features,
         const PlasticityMetricRequest& request);
 
-    // ===========================================================================
+
+    // ======================================================
     // Networkの構築
-    // ===========================================================================
+    // ======================================================
 
     /// 構造設定・入力仕様・Head factoryから完成したNetworkを構築する入口。
     class NetworkBuilder {

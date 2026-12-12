@@ -1,4 +1,4 @@
-<!-- translated-from: 011_source_layout.jp.md blob:1407913cee3d27e3e307a2627ea53495dd1d7701 date:2026-11-23 progress:done -->
+<!-- translated-from: 011_source_layout.jp.md blob:8d2d2b8f50fd6f8933ee39c6e0b909a5b02f5ad8 date:2026-12-02 progress:done -->
 # Source Layout and Library Boundaries
 
 ## Libraries and Applications
@@ -6,7 +6,7 @@
 | Location | Responsibilities and dependencies |
 |---|---|
 | `src/core/base/` | Contracts and shared implementations for Agent, Env, NN, ReplayBuffer, and Observer. Its direct dependencies are external libraries |
-| `src/algo/{dqn,muzero,imagecls}/` | Agent implementations by Agent family. They use the public headers of the base library and expose an initialization function for each family |
+| `src/env/` | Implementations and initialization functions for each environment. They use the public headers of the base library |
 | `src/env/` | Implementations and initialization functions for each environment. They use the public headers of the base library |
 | `src/apps/runner/` | Build inputs for Runner. Runner calls the base library, each Agent family, and the public initialization functions of the Envs |
 | `src/apps/metrics-viewer/` | Metrics Viewer sources and Maven build inputs |

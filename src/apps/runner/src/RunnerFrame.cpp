@@ -17,7 +17,6 @@
 #include <wx/utils.h>
 #include "anet/exception.hpp"
 #include "anet/log.hpp"
-#include "anet/observers.hpp"
 #include "anet/str_util.hpp"
 #include "RunnerApp.hpp"
 #include "LogPanel.hpp"
@@ -32,18 +31,26 @@ namespace LOG = anet::log;
 // dock サイズ制御の機構そのものは基底 anet::rl::gui::AuiLayoutFrame (docs/adr/0016) が担う。
 namespace runner_layout {
 
+// ======================================================
+// ペインの配置
+// ======================================================
+
 constexpr int kTrainEvalLayer = 0;
 constexpr int kQValueLayer = 10;
 constexpr int kAuxLayer = 20;
+
 // 上端のtoolbarは左右の列より外側に置き、全幅に並べる (wx の既定 10 では補助列が帯の幅を削る)
 constexpr int kToolBarLayer = 30;
+
 constexpr int kDefaultAuxDockWidth = 400;
 constexpr int kDefaultLogDockHeight = 200;
 constexpr int kMinTrainWidth = 200;
 constexpr int kMinMainPaneHeight = 200;
 constexpr int kMinEvalWidth = 200;
+
 // 同じ列で Q-Values が余りを取らない伸び率 (wx の既定は 100000。0 は wx が既定へ戻す)
 constexpr int kQValueDockProportion = 1;
+
 constexpr int kMinAuxWidth = 100;
 const wxString kCentreCaptionSuffix = wxS(" [Centre]");
 const wxSize kToolBitmapSize(16, 16);
@@ -108,13 +115,16 @@ enum {
 
 namespace {
 
+// ======================================================
+// ツールバーの表示
+// ======================================================
+
 class PanelToolBarArtProvider final : public wxAuiDefaultToolBarArt {
 public:
     wxAuiToolBarArt* Clone() override
     {
         return new PanelToolBarArtProvider(*this);
     }
-
     void DrawButton(wxDC& dc, wxWindow* window, const wxAuiToolBarItem& item, const wxRect& rect) override
     {
         // 標準の無効文字色を保ち、表示中のpaneを示す選択枠だけは操作可否と独立に描く。
@@ -132,18 +142,20 @@ public:
 
 namespace runner_frame_detail {
 
+// ======================================================
+// ドックの描画
+// ======================================================
+
 class RunnerDockArt final : public wxAuiDefaultDockArt {
 public:
     RunnerDockArt()
     {
         UpdateColoursFromSystem();
     }
-
     wxAuiDockArt* Clone() override
     {
         return new RunnerDockArt(*this);
     }
-
     void UpdateColoursFromSystem() override
     {
         // 標準テーマを反映した後、非アクティブ pane 名だけを読みやすいシステム文字色へ揃える。
@@ -153,22 +165,37 @@ public:
     }
 };
 
+
+// ======================================================
+// 速度と経過時間
+// ======================================================
+
 wxString FormatFpsConfigLabel(float fps)
 {
     return wxString::Format("Config (%g)", static_cast<double>(fps));
 }
 
-wxString FormatRate(const std::optional<float>& rate)
+wxString FormatRate(const std::optional<double>& rate, bool show_hundredths = false)
 {
-    if (!rate.has_value() || !std::isfinite(*rate) || *rate < 0.0f) {
-        return "-";
+    if (!rate) return "-";
+    const double speed = *rate;
+    wxString text;
+    if (show_hundredths) {
+        // 速度全体を100倍すると整数化であふれうる。小数部だけを丸め、100なら整数部へ繰り上げる。
+        const auto whole = static_cast<uint64_t>(speed);
+        constexpr unsigned kHundred = 100;
+        const auto fraction = static_cast<unsigned>(std::lround((speed - whole) * kHundred));
+        text = wxString::FromUTF8(anet::FormatWithCommas(whole + fraction / kHundred));
+        text += wxString::Format(".%02u", fraction % kHundred);
+    } else {
+        text = wxString::FromUTF8(anet::FormatWithCommas(std::llround(speed)));
     }
-    return wxString::FromUTF8(anet::FormatWithCommas(std::llround(*rate)));
+    return text;
 }
 
-wxString FormatStepRates(const wxString& exp_rate, const wxString& train_rate)
+wxString FormatStepRates(const wxString& eval_rate, const wxString& exp_rate, const wxString& train_rate)
 {
-    return "exp " + exp_rate + " steps/s    train " + train_rate + " steps/s";
+    return "eval " + eval_rate + " steps/s    exp " + exp_rate + " steps/s    train " + train_rate + " steps/s";
 }
 
 wxString FormatElapsed(
@@ -209,6 +236,10 @@ using namespace runner_frame_detail;
 // Logs ツールの説明。未確認の WARN/ERROR があるときは件数を後ろに足す。
 constexpr const char* kLogViewHelp = "Show/hide Logs";
 
+
+// ======================================================
+// RunnerFrame
+// ======================================================
 
 RunnerFrame::RunnerFrame(const wxString& title, const TrainPanelConfig& train_panel_config,
     const EvalPanelConfig& eval_panel_config, MainView main_view)
@@ -366,21 +397,22 @@ void RunnerFrame::SetupMenuBar()
 
 void RunnerFrame::CreateStatusBar()
 {
-    // ステータスバーを作成し、頻繁に変わる表示欄の幅を固定する。
-    wxStatusBar* statusBar = wxFrame::CreateStatusBar(3);
-    const int rate_width =
-        statusBar->GetTextExtent(FormatStepRates("1,234,567", "1,234,567")).GetWidth() + 16;
+    // 下記の代表桁数で Pause 表示の幅を確保し、さらに桁が増えても区切り位置を保つ。
+    wxStatusBar* statusBar = wxFrame::CreateStatusBar(4);
+    const int padding = statusBar->FromDIP(8);
+    const int rate_width = statusBar->GetTextExtent(
+        FormatStepRates("9,999 (9,999)", "99,999 (99,999)", "(999.99)")).x + padding;
     const int elapsed_width = statusBar->GetTextExtent("999:59:59").GetWidth() + 16;
-    const int widths[] = {-1, rate_width, elapsed_width};
-    statusBar->SetStatusWidths(3, widths);
+    const int widths[] = {-1, 0, rate_width, elapsed_width};
+    statusBar->SetStatusWidths(4, widths);
 
     // wxAuiToolBar の hover は wxFrame::DoGiveHelp 経由で help pane を書き換え、tool から
     // 離れるときに hover 直前の文字列へ戻す (auibar.cpp:1519-1528)。この復元が toolbar 操作で
     // 出した pause/resume メッセージを消すため、help pane を無効化して field 0 を操作結果専用にする。
     SetStatusBarPane(-1);
     statusBar->SetStatusText("Ready", 0);
-    statusBar->SetStatusText(FormatStepRates("-", "-"), 1);
-    statusBar->SetStatusText("--:--:--", 2);
+    statusBar->SetStatusText(FormatStepRates("-", "-", "-"), kStepRateField);
+    statusBar->SetStatusText("--:--:--", 3);
 }
 
 void RunnerFrame::SetupToolBars()
@@ -513,7 +545,7 @@ void RunnerFrame::SetupPanes(const TrainPanelConfig& train_panel_config, const E
         return {};
     });
     wxAuiPaneInfo eval_info = wxAuiPaneInfo()
-        .Name("EvalExperiencePanel").Caption("Evaluation View")
+        .Name(kEvalPaneName).Caption("Evaluation View")
         .Right().Layer(kTrainEvalLayer).Row(0).Position(0)
         .BestSize(main_pane_width, 400)
         .MinSize(200, 200)
@@ -538,11 +570,11 @@ void RunnerFrame::SetupPanes(const TrainPanelConfig& train_panel_config, const E
 
     // 履歴は右の補助列に一枚だけ置き、起動時は生成・記録とも休止する。
     eval_trace_panel_ = new EvalTracePanel(*this, aui_mgr_, *eval_panel_, config_data);
-    AddAuxPane(eval_trace_panel_, wxAuiPaneInfo().Name("EvalTracePanel").Caption("Evaluation Trace")
+    AddAuxPane(eval_trace_panel_, wxAuiPaneInfo().Name(kEvalTracePaneName).Caption("Evaluation Trace")
         .CloseButton(true).MaximizeButton(true).PinButton(true).Hide());
 }
 
-void RunnerFrame::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager)
+void RunnerFrame::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<StepStatusObserver> step_status)
 {
     // TrainPanel初期化
     train_panel_->Initialize(run_manager);
@@ -550,7 +582,7 @@ void RunnerFrame::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager)
     // EvalPanel初期化
     const auto& eval_config_tag = eval_panel_->GetConfig().eval_config_tag;
     eval_runner_ = run_manager->CreateEvalRunner(
-        "EvalPanel", eval_config_tag);
+        kEvalPanelRunnerName, eval_config_tag);
     eval_panel_->Initialize(run_manager, eval_runner_);
 
     // QValuePanel初期化
@@ -578,63 +610,71 @@ void RunnerFrame::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager)
     eval_trace_panel_->RegisterFollower(eval_panel_);
     eval_trace_panel_->RegisterFollower(q_value_panel_);
 
-    // Trainer thread 上で status snapshot を作り、UI から可変 Runner 状態を直読しない。
-    AttachTrainStatusObserver(run_manager);
+    // 定期評価と EvalPanel も同じ Notifier に環境の遷移を通知する。
+    AttachStepStatusObserver(run_manager, std::move(step_status));
     initialized_ = true;
 }
 
-void RunnerFrame::AttachTrainStatusObserver(const std::shared_ptr<anet::rl::RunManager>& run_manager)
+void RunnerFrame::AttachStepStatusObserver(const std::shared_ptr<anet::rl::RunManager>& run_manager,
+    std::shared_ptr<StepStatusObserver> step_status)
 {
-    auto train_runner = run_manager->GetTrainRunner();
-    auto observer = std::make_shared<anet::rl::FunctionTrainObserver>(
-        [this, train_runner](const anet::rl::TrainEvent& event) {
-            if (!train_status_store_.ShouldUpdate()) return;
-
-            const TrainStatusSnapshot snapshot{
-                .counts = event.counts,
-                .exp_sps = train_runner->GetScalar(anet::rl::Runner::EXP_STEP_PER_SEC),
-                .train_sps = train_runner->GetScalar(anet::rl::Runner::TRAIN_STEP_PER_SEC),
-                .elapsed_hour = train_runner->GetScalar(anet::rl::Runner::ELAPSE_HOUR),
-                .captured_at = std::chrono::steady_clock::now(),
-            };
-            train_status_store_.Update(snapshot);
-        },
-        "RunnerToolBar");
-
-    // AttachScoped() の返り値ではなく、Notifier が実際に保持する wrapper を保持して detach する。
-    train_status_notifier_ = run_manager->GetNotifier();
-    train_status_observer_ = std::make_shared<anet::rl::RunnerScopedTrainObserver>(observer, train_runner);
-    // 学習スレッドから Frame の状態を更新する。学習停止と背景評価の排水を終えてから解除し、Frame を閉じる。
-    train_status_notifier_->Attach(train_status_observer_);
+    step_status_observer_ = std::move(step_status);
+    step_status_notifier_ = run_manager->GetNotifier();
+    step_status_notifier_->Attach(step_status_observer_);
 }
 
-void RunnerFrame::DetachTrainStatusObserver()
+void RunnerFrame::DetachStepStatusObserver()
 {
-    if (train_status_notifier_ && train_status_observer_) {
-        train_status_notifier_->Detach(train_status_observer_);
+    if (step_status_notifier_ && step_status_observer_) {
+        step_status_notifier_->Detach(step_status_observer_);
     }
-    train_status_observer_.reset();
-    train_status_notifier_.reset();
+    step_status_observer_.reset();
+    step_status_notifier_.reset();
 }
 
-void RunnerFrame::UpdateTrainStatus()
+void RunnerFrame::UpdateEvalEpisodeStatus()
 {
-    // 最新 snapshot を取り込み、同じ断面から toolbar と status bar を更新する。
-    if (auto snapshot = train_status_store_.Get()) {
-        latest_train_status_ = std::move(snapshot);
+    if (!eval_panel_) return;
+    const auto episode = eval_panel_->IsShowingTrace() ? std::nullopt : eval_panel_->GetLastEpisode();
+    if (episode == displayed_eval_episode_) return;
+    displayed_eval_episode_ = episode;
+
+    auto* bar = GetStatusBar();
+    wxString text;
+    int width = 0;
+    if (episode) {
+        const auto values = wxString::Format("Last Eval: %lld steps  R %+.4g  ",
+            static_cast<long long>(episode->steps), static_cast<double>(episode->episode_return));
+        const wxString reason = episode->truncated ? (episode->done ? "DONE+TRUNC" : "TRUNCATED") : "DONE";
+        text = values + reason;
+        // 終了理由を末尾に置き、長さの差で見出し・数値の位置が動かない幅を取る。
+        const int needed = bar->GetTextExtent(values + "DONE+TRUNC").x + bar->FromDIP(12);
+        width = std::max(bar->GetStatusWidth(1), needed);
+    }
+    if (width != bar->GetStatusWidth(1)) {
+        const int widths[] = {-1, width, bar->GetStatusWidth(kStepRateField), bar->GetStatusWidth(3)};
+        bar->SetStatusWidths(4, widths);
+    }
+    bar->SetStatusText(text, 1);
+}
+
+void RunnerFrame::UpdateStepStatus()
+{
+    // 学習の snapshot が未着でも、評価速度は UI の経過時間で更新する。
+    StepStatusObserver::Rates rates;
+    if (step_status_observer_) {
+        latest_train_status_ = step_status_observer_->GetTrainStatus();
+        rates = step_status_observer_->SampleRates();
     }
 
     wxString exp_step_text = "-";
     wxString train_step_text = "-";
-    wxString rate_text = FormatStepRates("-", "-");
     wxString elapsed_text = "--:--:--";
     if (latest_train_status_) {
         exp_step_text = wxString::FromUTF8(
             anet::FormatWithCommas(latest_train_status_->counts.exp_step));
         train_step_text = wxString::FromUTF8(
             anet::FormatWithCommas(latest_train_status_->counts.train_step));
-        rate_text = FormatStepRates(
-            FormatRate(latest_train_status_->exp_sps), FormatRate(latest_train_status_->train_sps));
         elapsed_text = FormatElapsed(
             latest_train_status_->elapsed_hour, latest_train_status_->captured_at);
     }
@@ -646,11 +686,22 @@ void RunnerFrame::UpdateTrainStatus()
     if (train_step_text_ && train_step_text_->GetValue() != train_step_text) {
         train_step_text_->ChangeValue(train_step_text);
     }
-    if (GetStatusBar()->GetStatusText(1) != rate_text) {
-        SetStatusText(rate_text, 1);
+    auto eval_text = FormatRate(rates.current.eval);
+    auto exp_text = FormatRate(rates.current.exp);
+    auto train_text = FormatRate(rates.at_pause ? rates.at_pause->train : rates.current.train, true);
+    if (rates.at_pause) {
+        // 評価と総速度は現在値に併記する。学習欄には Pause 時の値だけを表示する。
+        const auto& saved = *rates.at_pause;
+        if (saved.eval) eval_text += " (" + FormatRate(saved.eval) + ")";
+        if (saved.exp) exp_text += " (" + FormatRate(saved.exp) + ")";
+        if (saved.train) train_text = "(" + train_text + ")";
     }
-    if (GetStatusBar()->GetStatusText(2) != elapsed_text) {
-        SetStatusText(elapsed_text, 2);
+    const wxString rate_text = FormatStepRates(eval_text, exp_text, train_text);
+    if (GetStatusBar()->GetStatusText(kStepRateField) != rate_text) {
+        SetStatusText(rate_text, kStepRateField);
+    }
+    if (GetStatusBar()->GetStatusText(3) != elapsed_text) {
+        SetStatusText(elapsed_text, 3);
     }
 }
 
@@ -763,7 +814,7 @@ void RunnerFrame::SetupEvents()
     // UI基本イベント
     Bind(wxEVT_CLOSE_WINDOW, &RunnerFrame::OnClose, this);
     Bind(wxEVT_SYS_COLOUR_CHANGED, &RunnerFrame::OnSystemColourChanged, this);
-    Bind(wxEVT_UPDATE_UI, &RunnerFrame::OnUpdateTrainStatus, this, GetId());
+    Bind(wxEVT_UPDATE_UI, &RunnerFrame::OnUpdateStepStatus, this, GetId());
 
     // メニューイベント
     Bind(wxEVT_MENU, &RunnerFrame::OnExit, this, wxID_EXIT);
@@ -901,7 +952,7 @@ void RunnerFrame::SetupEvents()
 
 bool RunnerFrame::IsAuxPane(const wxAuiPaneInfo& pane) const
 {
-    return pane.name == "EvalTracePanel" || pane.name.StartsWith("HeatMapPanel_") || pane.name.StartsWith(kConv2dPanePrefix);
+    return pane.name == kEvalTracePaneName || pane.name.StartsWith("HeatMapPanel_") || pane.name.StartsWith(kConv2dPanePrefix);
 }
 
 std::vector<wxAuiPaneInfo*> RunnerFrame::GetAuxPanes()
@@ -1646,7 +1697,7 @@ void RunnerFrame::OnSaveAgent(wxCommandEvent& WXUNUSED(event))
     wxGetApp().PauseTraining();
 
     // 最新 snapshot の exp_step を既定名へ反映する。未取得時は 0 を使う。
-    UpdateTrainStatus();
+    UpdateStepStatus();
     const auto exp_step = latest_train_status_ ? latest_train_status_->counts.exp_step : 0;
     const wxString default_name = "agent_" + wxString::FromUTF8(std::to_string(exp_step)) + ".anet";
     const auto run_dir = wxGetApp().GetRunDir();
@@ -1671,9 +1722,10 @@ void RunnerFrame::OnOpenRunFolder(wxCommandEvent& WXUNUSED(event))
     }
 }
 
-void RunnerFrame::OnUpdateTrainStatus(wxUpdateUIEvent& WXUNUSED(event))
+void RunnerFrame::OnUpdateStepStatus(wxUpdateUIEvent& WXUNUSED(event))
 {
-    UpdateTrainStatus();
+    UpdateStepStatus();
+    UpdateEvalEpisodeStatus();
     ApplyAlwaysOnTopMode();
     const bool maximized = HasMaximizedPane();
     // floatのpaneをdockへ落とすと、wxはrestoreのイベントを出さずに最大化を解く。
@@ -1762,7 +1814,7 @@ void RunnerFrame::OnClose(wxCloseEvent& event)
     }
     wxGetApp().DrainBackgroundObservers(mode);
     // 背景評価の worker も学習と同じ Notifier の train observer 列を走査するので、排水の後に外す。
-    DetachTrainStatusObserver();
+    DetachStepStatusObserver();
     wxGetApp().ShutdownRunLogging();
 
     if (eval_panel_) {

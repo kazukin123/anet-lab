@@ -1,4 +1,4 @@
-# DefaultDQNAgent / DropMerge 探索記録
+# DefaultDQNAgent / DropMerge 実験記録
 
 DropMerge の DefaultDQNAgent 系 Run に関する探索索引です。
 
@@ -11,10 +11,11 @@ DropMerge の DefaultDQNAgent 系 Run に関する探索索引です。
 | 2026-10-01〜2026-10-15 | [Atari からのフィードバック](2026-10-01_atari-feedback.md) | Munchausen、IQN と UQE の相互作用、target 更新、NoDropTimeout 罰、NoisyNet と NEET、RR・NN 構造・γ、100M からの分岐 | completed |
 | 2026-10-15〜 | [勾配ノイズと batch / replay ratio の機序](2026-10-15_gradient-noise-batch.md) | PRD092 の勾配ノイズ、B・RR・学習率の分岐、B の上限、評価専用 Run による判定、NoisyNet の揺らぎへの感度、Run ごとのぶれと学習中の評価 ×8、学習の中身の多角比較 | active |
 | 2026-11-01〜 | [TempoRL（scratch 第 1 弾）と対照の新旧の差](2026-11-01_temporl-and-control-gap.md) | TempoRL の分離×合算と補助学習のみ、新ビルドの対照が旧ビルドより低い差の切り分け、決定的モードでの新旧の比較 | active |
+| 2026-12-08〜 | [上位エピソード記憶と全行の SAIL 項](2026-12-08_top-episode-memory-and-all-row-sail.md) | 上位エピソード記憶（記憶の行の TD・下限）と全行の SAIL 項を 47e のレシピに足した 3 群、NoDropTimeout と Q の暴れ | active |
 
 ## 知見のまとめ
 
-- [wikiの知見](../../../wiki/subjects/dropmerge.md)から題材・機構と正本をたどる。
+- [wikiの知見](../../../wiki/concepts/subjects/dropmerge.md)から題材・機構と正本をたどる。
 
 ## 独自の分析
 

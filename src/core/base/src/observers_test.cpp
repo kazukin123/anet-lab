@@ -26,6 +26,11 @@ namespace {
 
 namespace rl = anet::rl;
 
+
+// ======================================================
+// Observer のテスト環境
+// ======================================================
+
 constexpr const char* kVectorKey = rl::ObsKeys::kVector;
 
 bool ContainsText(const std::string& text, const std::string& pattern)
@@ -109,13 +114,11 @@ public:
         , num_envs_(static_cast<int>(rewards.size()))
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     static uint32_t CountEpisodeEnds(const std::vector<bool>& done, const std::vector<bool>& truncated)
     {
@@ -125,7 +128,7 @@ private:
         }
         return count;
     }
-
+private:
     int num_envs_ = 0;
 };
 
@@ -139,13 +142,11 @@ public:
         , num_envs_(static_cast<int>(num_envs))
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int num_envs_ = 0;
 };
@@ -176,17 +177,18 @@ public:
             std::vector<bool>(static_cast<size_t>(batch_spec_.num_envs), false),
             std::vector<bool>(static_cast<size_t>(batch_spec_.num_envs), false));
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         scalar_query_count_++;
         if (key == "mean.env_score") return env_score_;
         return std::nullopt;
     }
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
+public:
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     float env_score_ = 0.0f;
@@ -201,19 +203,12 @@ public:
         , score_(score)
     {
     }
-
-    std::shared_ptr<rl::BatchActionInfo> WithAction(torch::Tensor action) const override
-    {
-        return std::make_shared<TestActionInfo>(std::move(action), info_, aux_, score_);
-    }
-
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "action_info_score") return score_;
         return BatchActionInfo::GetScalar(key, index);
     }
-
 private:
     float score_ = 0.0f;
 };
@@ -246,7 +241,6 @@ public:
     }
 
     void Sync() override {}
-
 private:
     int64_t num_envs_ = 1;
     bool use_action_info_scalar_ = false;
@@ -278,9 +272,8 @@ public:
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
         const std::string&, int64_t = -1) const override { return std::nullopt; }
-
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
-
 private:
     std::unordered_map<std::string, float> scalars_;
     mutable int scalar_query_count_ = 0;
@@ -318,17 +311,18 @@ public:
     torch::Device GetDevice() const override { return torch::Device(torch::kCPU); }
 
     void SetAgentScore(float value) { agent_score_ = value; }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         scalar_query_count_++;
         if (key == "agent_score") return agent_score_;
         return std::nullopt;
     }
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
+public:
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     float agent_score_ = 0.0f;
     bool use_action_info_scalar_ = false;
@@ -350,34 +344,36 @@ public:
 
     rl::StepCounts DoStep(const anet::rl::MakeActionOptions& options = {}) override { return step_counts_; }
     void Shutdown() override {}
-
     void SetScalar(std::string key, float value)
     {
         scalar_key_ = std::move(key);
         scalar_value_ = value;
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         scalar_query_count_++;
         if (key == scalar_key_) return scalar_value_;
         return RunnerBase::GetScalar(key, index);
     }
-
+public:
     int GetScalarQueryCount() const { return scalar_query_count_; }
-
     bool FireEpisodeEnd(
         std::shared_ptr<const rl::BatchStepResult> result,
         const rl::StepCounts& event_counts)
     {
         return AccumulateAndNotifyEpisodeEnd(shared_from_this(), result, event_counts);
     }
-
 private:
     std::string scalar_key_;
     float scalar_value_ = 0.0f;
     mutable int scalar_query_count_ = 0;
 };
+
+
+// ======================================================
+// エピソード通知の検査
+// ======================================================
 
 class CountingEpisodeEndObserver final : public rl::EpisodeEndObserver {
 public:
@@ -385,12 +381,11 @@ public:
     {
         events.push_back(event);
     }
-
     std::string ToString() const override
     {
         return "CountingEpisodeEndObserver";
     }
-
+public:
     std::vector<rl::EpisodeEndEvent> events;
 };
 
@@ -399,7 +394,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -430,11 +425,6 @@ public:
         return input;
     }
 
-    int64_t GetFlattenSize() const override
-    {
-        return 2;
-    }
-
 private:
     int grid_w_ = 2;
     int grid_h_ = 2;
@@ -447,12 +437,10 @@ public:
         grid_w_ = width;
         grid_h_ = height;
     }
-
     std::pair<int, int> GetGridSize() const override
     {
         return { grid_w_, grid_h_ };
     }
-
     rl::ExtractResult Extract(
         const torch::Tensor& output,
         const std::unordered_set<std::string>&) override
@@ -463,9 +451,8 @@ public:
         result.grid = output.reshape({ -1 }).to(torch::kFloat32);
         return result;
     }
-
+public:
     torch::Tensor last_output;
-
 private:
     int grid_w_ = 2;
     int grid_h_ = 2;
@@ -678,7 +665,11 @@ TEST_CASE("ObserverFactory records the resolved step coordinate space per scalar
     config.Set("metrics.scalar.[learn_td_update]", "td_mean @learn $update_result");
 
     rl::ObserverFactory factory(config);
-    auto defs = factory.GetScalarMetricDefs();
+    const auto& defs = factory.GetScalarMetricDefs();
+    const auto json_defs = rl::ScalarMetricDefsToJson(defs);
+    constexpr char kRunnerField[] = "runner";
+    constexpr char kTrainName[] = "train";
+    constexpr char kEvalName[] = "eval1";
     REQUIRE(defs.size() == 5);
 
     std::unordered_map<std::string, rl::ObserverFactory::ScalarMetricDef> by_tag;
@@ -687,46 +678,46 @@ TEST_CASE("ObserverFactory records the resolved step coordinate space per scalar
     // 同じ $eval.[eval1] かつ $exp_step でも、counts を載せる Runner は @event で変わる。
     // @session_end は呼び出し元 (train runner) の counts、@train は eval runner 自身の counts。
     const auto& eval_episode = by_tag.at("eval_episode");
-    CHECK(eval_episode.step_axis == "exp_step");
-    CHECK(eval_episode.runner == "train");
-    CHECK(eval_episode.event == "session_end");
-    CHECK(eval_episode.target == "env");
+    CHECK(eval_episode.step_axis == anet::rl::StepAxis::EXP);
+    CHECK(json_defs.at(eval_episode.tag).at(kRunnerField) == kTrainName);
+    CHECK(eval_episode.event == anet::rl::EventType::SESSION_END);
+    CHECK(eval_episode.target == anet::rl::EventField::ENV);
     CHECK(eval_episode.source_key == "mean.ep_double_suika_created");
 
     const auto& eval_action = by_tag.at("eval_action");
-    CHECK(eval_action.step_axis == "exp_step");
-    CHECK(eval_action.runner == "eval1");
-    CHECK(eval_action.event == "train");
-    CHECK(eval_action.target == "action_info");
+    CHECK(eval_action.step_axis == anet::rl::StepAxis::EXP);
+    CHECK(json_defs.at(eval_action.tag).at(kRunnerField) == kEvalName);
+    CHECK(eval_action.event == anet::rl::EventType::TRAIN);
+    CHECK(eval_action.target == anet::rl::EventField::ACTION_INFO);
     CHECK(eval_action.source_key == "action_uqe_win_rate.[0]");
     CHECK(eval_action.has_ema);
     CHECK(eval_action.ema_alpha == Catch::Approx(0.01));
     CHECK(eval_action.interval == 100);
-    CHECK(eval_action.subscription.source_key == "action_uqe_win_rate.[0]");
-    CHECK(eval_action.subscription.event == rl::EventType::TRAIN);
-    REQUIRE(eval_action.subscription.target.has_value());
-    CHECK(*eval_action.subscription.target == rl::EventField::ACTION_INFO);
-    CHECK(eval_action.subscription.interval == 100);
-    CHECK(eval_action.subscription.scope == rl::RunnerScope::EVAL);
-    CHECK(eval_action.subscription.eval_name == "eval1");
+    CHECK(eval_action.ToSubscription().source_key == "action_uqe_win_rate.[0]");
+    CHECK(eval_action.ToSubscription().event == rl::EventType::TRAIN);
+    REQUIRE(eval_action.ToSubscription().target.has_value());
+    CHECK(*eval_action.ToSubscription().target == rl::EventField::ACTION_INFO);
+    CHECK(eval_action.ToSubscription().interval == 100);
+    CHECK(eval_action.ToSubscription().scope == rl::RunnerScope::EVAL);
+    CHECK(eval_action.ToSubscription().eval_name == kEvalName);
 
     // step 軸を省略した場合の既定は event で決まる。
     const auto& train_plain = by_tag.at("train_plain");
-    CHECK(train_plain.step_axis == "train_step");
-    CHECK(train_plain.runner == "train");
+    CHECK(train_plain.step_axis == anet::rl::StepAxis::TRAIN);
+    CHECK(json_defs.at(train_plain.tag).at(kRunnerField) == kTrainName);
     CHECK(train_plain.interval == 1);
     CHECK_FALSE(train_plain.has_ema);
 
     const auto& learn_td = by_tag.at("learn_td");
-    CHECK(learn_td.step_axis == "exp_step");
-    CHECK(learn_td.runner == "train");
-    CHECK(learn_td.event == "learn");
-    CHECK(learn_td.target.empty());
+    CHECK(learn_td.step_axis == anet::rl::StepAxis::EXP);
+    CHECK(json_defs.at(learn_td.tag).at(kRunnerField) == kTrainName);
+    CHECK(learn_td.event == anet::rl::EventType::LEARN);
+    CHECK_FALSE(learn_td.target.has_value());
 
     const auto& learn_td_update = by_tag.at("learn_td_update");
-    CHECK(learn_td_update.target == "update_result");
-    REQUIRE(learn_td_update.subscription.target.has_value());
-    CHECK(*learn_td_update.subscription.target == rl::EventField::UPDATE_RESULT);
+    CHECK(learn_td_update.target == anet::rl::EventField::UPDATE_RESULT);
+    REQUIRE(learn_td_update.ToSubscription().target.has_value());
+    CHECK(*learn_td_update.ToSubscription().target == rl::EventField::UPDATE_RESULT);
 }
 
 TEST_CASE("ObserverFactory preserves weight norm UpdateResult subscriptions", "[observer_factory][metrics_defs][plasticity][weight_norm]")
@@ -742,14 +733,14 @@ TEST_CASE("ObserverFactory preserves weight norm UpdateResult subscriptions", "[
 
     REQUIRE(defs.size() == 2);
     for (const auto& def : defs) {
-        CHECK(def.step_axis == "learn_step");
-        CHECK(def.target == "update_result");
+        CHECK(def.step_axis == anet::rl::StepAxis::LEARN);
+        CHECK(def.target == anet::rl::EventField::UPDATE_RESULT);
         CHECK(def.interval == 100);
-        CHECK(def.subscription.event == rl::EventType::LEARN);
-        REQUIRE(def.subscription.target.has_value());
-        CHECK(*def.subscription.target == rl::EventField::UPDATE_RESULT);
-        CHECK(def.subscription.interval == 100);
-        CHECK(def.subscription.source_key == def.source_key);
+        CHECK(def.ToSubscription().event == rl::EventType::LEARN);
+        REQUIRE(def.ToSubscription().target.has_value());
+        CHECK(*def.ToSubscription().target == rl::EventField::UPDATE_RESULT);
+        CHECK(def.ToSubscription().interval == 100);
+        CHECK(def.ToSubscription().source_key == def.source_key);
     }
 }
 
@@ -767,10 +758,10 @@ TEST_CASE("ObserverFactory attaches replay fit only through its independent prof
         if (!def.tag.starts_with("46_agent_replay_fit/")) continue;
         ++count;
         CHECK(def.source_key.starts_with("replay_fit_"));
-        CHECK(def.step_axis == "learn_step");
-        CHECK(def.runner == "train");
-        CHECK(def.event == "learn");
-        CHECK(def.target == "update_result");
+        CHECK(def.step_axis == anet::rl::StepAxis::LEARN);
+        CHECK(rl::ScalarMetricDefsToJson({def}).at(def.tag).at("runner") == "train");
+        CHECK(def.event == anet::rl::EventType::LEARN);
+        CHECK(def.target == anet::rl::EventField::UPDATE_RESULT);
         CHECK(def.interval == 503);
         CHECK_FALSE(def.has_ema);
     }
@@ -809,14 +800,14 @@ TEST_CASE("ObserverFactory preserves policy churn baseline subscriptions", "[obs
         const auto found = std::ranges::find_if(defs, [&](const auto& def) { return def.tag == tag; });
         REQUIRE(found != defs.end());
         CHECK(found->source_key == source_key);
-        CHECK(found->step_axis == "learn_step");
-        CHECK(found->event == "learn");
-        CHECK(found->target == "update_result");
+        CHECK(found->step_axis == anet::rl::StepAxis::LEARN);
+        CHECK(found->event == anet::rl::EventType::LEARN);
+        CHECK(found->target == anet::rl::EventField::UPDATE_RESULT);
         CHECK(found->interval == 503);
-        CHECK(found->subscription.scope == rl::RunnerScope::TRAIN);
-        CHECK(found->subscription.event == rl::EventType::LEARN);
-        REQUIRE(found->subscription.target.has_value());
-        CHECK(*found->subscription.target == rl::EventField::UPDATE_RESULT);
+        CHECK(found->ToSubscription().scope == rl::RunnerScope::TRAIN);
+        CHECK(found->ToSubscription().event == rl::EventType::LEARN);
+        REQUIRE(found->ToSubscription().target.has_value());
+        CHECK(*found->ToSubscription().target == rl::EventField::UPDATE_RESULT);
     }
 }
 
@@ -836,21 +827,21 @@ TEST_CASE("ObserverFactory preserves delta-specific plasticity subscriptions", "
         return def.source_key == "plasticity_srank_delta_005";
     });
     REQUIRE(actual != defs.end());
-    CHECK(actual->step_axis == "learn_step");
-    CHECK(actual->target == "update_result");
-    CHECK(actual->subscription.interval == 1000);
-    REQUIRE(actual->subscription.target.has_value());
-    CHECK(*actual->subscription.target == rl::EventField::UPDATE_RESULT);
+    CHECK(actual->step_axis == anet::rl::StepAxis::LEARN);
+    CHECK(actual->target == anet::rl::EventField::UPDATE_RESULT);
+    CHECK(actual->ToSubscription().interval == 1000);
+    REQUIRE(actual->ToSubscription().target.has_value());
+    CHECK(*actual->ToSubscription().target == rl::EventField::UPDATE_RESULT);
 
     const auto probe = std::ranges::find_if(defs, [](const auto& def) {
         return def.source_key == "plasticity_probe_srank_ratio_delta_020";
     });
     REQUIRE(probe != defs.end());
-    CHECK(probe->step_axis == "learn_step");
-    CHECK(probe->target == "agent");
-    CHECK(probe->subscription.interval == 100);
-    REQUIRE(probe->subscription.target.has_value());
-    CHECK(*probe->subscription.target == rl::EventField::AGENT);
+    CHECK(probe->step_axis == anet::rl::StepAxis::LEARN);
+    CHECK(probe->target == anet::rl::EventField::AGENT);
+    CHECK(probe->ToSubscription().interval == 100);
+    REQUIRE(probe->ToSubscription().target.has_value());
+    CHECK(*probe->ToSubscription().target == rl::EventField::AGENT);
 }
 
 TEST_CASE("Scalar EMA ignores nonfinite gaps and resumes from the last finite value", "[metrics][nan][observers]")
@@ -1502,6 +1493,68 @@ TEST_CASE("ScalarMetricDefsToJson emits the metrics.scalar.defs payload", "[obse
     CHECK(learn_payload.at("learn_td_update").at("target").get<std::string>() == "update_result");
 }
 
+TEST_CASE("Graph declarations preserve keys, sources and intervals", "[rfd0210][graph]")
+{
+    class RecordingAction final : public rl::BatchActionInfo {
+    public:
+        std::unique_ptr<anet::graphviz::GraphViz> CreateGraph(const std::string& key, int64_t) const override
+        {
+            keys.push_back(key);
+            return nullptr;
+        }
+    public:
+        mutable std::vector<std::string> keys;
+    };
+    struct Example {
+        std::string declaration;
+        std::string key;
+        int step;
+        int episode;
+        bool action;
+    };
+    constexpr char kChosenKey[] = "chosen";
+    const Example examples[] = {
+        {.declaration = "key:first key:chosen $action interval:4", .key = kChosenKey, .step = 4, .episode = -1, .action = true},
+        {.declaration = "chosen $action_info step_interval:4", .key = kChosenKey, .step = 4, .episode = -1, .action = true},
+        {.declaration = "chosen target:action episode_interval:2", .key = kChosenKey, .step = -1, .episode = 2, .action = true},
+        {.declaration = "old chosen target:action_info eps_interval:2", .key = kChosenKey, .step = -1, .episode = 2, .action = true},
+        {.declaration = "key:chosen @train $actor $train_step", .key = kChosenKey, .step = 1000, .episode = -1, .action = false},
+        {.declaration = "$action key:chosen @train $actor $train_step", .key = kChosenKey, .step = 1000, .episode = -1, .action = true},
+        {.declaration = "key: $action interval:0 episode_interval:0", .key = "key:", .step = 1000, .episode = 0, .action = true}};
+    for (const auto& input : examples) {
+        CAPTURE(input.declaration);
+        anet::test::LogCaptureGuard logs(wxLOG_Info);
+        anet::ConfigData config;
+        config.Set("metrics.graph.[characterization]", input.declaration);
+        rl::ObserverFactory factory(config);
+        const auto observers = factory.GetUpdateObservers();
+        REQUIRE(observers.size() == 1);
+        logs.Flush();
+        CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Message,
+            {"GraphVizObserver() tag=characterization", "step_interval:" + std::to_string(input.step),
+                "episode_interval:" + std::to_string(input.episode)}));
+        const auto state = MakeState({false}, {false}, std::vector<bool>{true});
+        auto action = std::make_shared<RecordingAction>();
+        const rl::BatchExperience experience(state, action, torch::zeros({1}), state);
+        const rl::TrainEvent event{{.experience = experience, .counts = {.train_step = 0}}};
+        observers[0].obs->OnTrain(event);
+        if (input.action) CHECK(action->keys == std::vector<std::string>{input.key});
+        else CHECK(action->keys.empty());
+    }
+}
+
+TEST_CASE("Graph declarations preserve invalid target, attribute and missing key errors", "[rfd0210][graph]")
+{
+    const auto input = GENERATE(values<std::pair<std::string, std::string>>({
+        {"k target:bad", "Unknown target value for graph."},
+        {"k step:exp", "Unknown attribute key for graph."},
+        {"k event:train", "Unknown attribute key for graph."},
+        {"@train $actor", "ObserverFactory: graph key not found."}}));
+    anet::ConfigData config;
+    config.Set("metrics.graph.[invalid]", input.first);
+    CHECK_THROWS_WITH(rl::ObserverFactory(config), Catch::Matchers::ContainsSubstring(input.second));
+}
+
 TEST_CASE("Image observers suppress repeated mismatch and unexpected episode starts", "[observers][rfd0117][notification_repetition]")
 {
     // 同じ不一致を2回、未終了のepisode開始を続けて3回渡し、各対象の通知を数える。
@@ -1511,8 +1564,8 @@ TEST_CASE("Image observers suppress repeated mismatch and unexpected episode sta
     const rl::TrainEvent event{{.experience=experience, .counts={.train_step=1}}};
     rl::HeatMapObserverConfig config;
     config.log_interval = 1;
-    auto x = std::make_shared<rl::BatchExperienceVectorProbe>(rl::BatchExperience::STATE_OBS, -1);
-    auto y = std::make_shared<rl::BatchExperienceVectorProbe>(rl::BatchExperience::REWARD, -1);
+    auto x = std::make_shared<rl::TensorVectorProbe>(rl::TensorVectorProbe::Source::EXPERIENCE, rl::BatchExperience::STATE_OBS, -1);
+    auto y = std::make_shared<rl::TensorVectorProbe>(rl::TensorVectorProbe::Source::EXPERIENCE, rl::BatchExperience::REWARD, -1);
     // 観測を2列にしてrewardの1列とのサイズ差を作る。
     auto heat_experience = experience;
     heat_experience.state.obs.Set(kVectorKey, torch::zeros({1, 2}));
@@ -1749,9 +1802,9 @@ TEST_CASE("Shared metric token classification preserves scalar last assignment a
     rl::ObserverFactory factory(config);
     const auto& def = factory.GetScalarMetricDefs().at(0);
     CHECK(def.source_key == "third");
-    CHECK(def.target == "env");
-    CHECK(def.event == "train");
-    CHECK(def.step_axis == "exp_step");
+    CHECK(def.target == anet::rl::EventField::ENV);
+    CHECK(def.event == anet::rl::EventType::TRAIN);
+    CHECK(def.step_axis == anet::rl::StepAxis::EXP);
     CHECK(def.interval == 1);
 }
 
@@ -1815,7 +1868,9 @@ TEST_CASE("Train trace reads keys in declaration order and preserves nonfinite f
     class ProbeEnv final : public TestBatchEnv {
     public:
         ProbeEnv() : TestBatchEnv("probe", 2) {}
+    public:
         mutable std::vector<std::pair<std::string, int64_t>> queries;
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t lane = -1) const override
         {
             queries.emplace_back(key, lane);
@@ -1862,9 +1917,9 @@ TEST_CASE("Train trace reads keys in declaration order and preserves nonfinite f
     CHECK(row.at("lane") == 1);
 }
 
-TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_factory][episode_steps_config][shipped_config]")
+// 出荷している共通の一覧を 1 つ選び、購読先・座標・加工の有無まで解決した定義を返す。
+static anet::json ResolveCommonScalarDefs(const std::string& profile)
 {
-    const std::string profile = GENERATE(std::string("baseline"), std::string("full"));
     const wxCmdLineEntryDesc description[] = {
         { wxCMD_LINE_PARAM, nullptr, nullptr, "key=value", wxCMD_LINE_VAL_STRING,
             wxCMD_LINE_PARAM_OPTIONAL | wxCMD_LINE_PARAM_MULTIPLE },
@@ -1877,7 +1932,29 @@ TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_
     const anet::ConfigManager manager(
         std::filesystem::current_path() / "apps/runner/config/metrics_scalar.txt", &cli);
     const rl::ObserverFactory factory(manager.GetConfigData());
-    const auto definitions = rl::ScalarMetricDefsToJson(factory.GetScalarMetricDefs());
+    return rl::ScalarMetricDefsToJson(factory.GetScalarMetricDefs());
+}
+
+// EMA の tag が、元の tag と同じ値を同じ座標・同じ購読先で読み、EMA だけを足していることを確かめる。
+// 係数の値は出荷設定の慣例なので見ない。係数の解決は合成の設定のテストが見る。
+static void CheckEmaPair(const anet::json& definitions, const std::string& tag)
+{
+    INFO(tag);
+    REQUIRE(definitions.contains(tag));
+    REQUIRE(definitions.contains(tag + "_ema"));
+    auto plain = definitions.at(tag);
+    auto smoothed = definitions.at(tag + "_ema");
+    CHECK(plain.at("ema_alpha").is_null());
+    CHECK_FALSE(smoothed.at("ema_alpha").is_null());
+    plain.erase("ema_alpha");
+    smoothed.erase("ema_alpha");
+    CHECK(plain == smoothed);
+}
+
+TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_factory][episode_steps_config][shipped_config]")
+{
+    const std::string profile = GENERATE(std::string("baseline"), std::string("full"));
+    const auto definitions = ResolveCommonScalarDefs(profile);
     for (const auto& [tag, key, eval] : std::vector<std::tuple<std::string, std::string, std::string>>{
         { "05_target_ep_steps", "mean.episode_steps", "eval_target" },
         { "06_policy_ep_steps", "mean.episode_steps", "eval" },
@@ -1894,15 +1971,29 @@ TEST_CASE("Episode steps presets resolve to Runner session metrics", "[observer_
         CHECK(definition.at("ema_alpha").is_null());
         CHECK(definition.at("clip").is_null());
     }
-    if (profile == "full") {
-        REQUIRE(definitions.contains("20_eps/12_train_ep_steps"));
-        const auto& definition = definitions.at("20_eps/12_train_ep_steps");
-        CHECK(definition.at("source_key") == "max.episode_steps");
+    INFO(profile);
+    CheckEmaPair(definitions, "21_eval/05_target_ep_steps");
+    CheckEmaPair(definitions, "21_eval/06_policy_ep_steps");
+}
+
+TEST_CASE("Train episode steps resolve to the same Runner metrics in every common preset",
+    "[observer_factory][episode_steps_config][shipped_config]")
+{
+    const std::string profile = GENERATE(std::string("baseline"), std::string("full"), std::string("ppo"));
+    const auto definitions = ResolveCommonScalarDefs(profile);
+    for (const auto& [tag, key] : std::vector<std::tuple<std::string, std::string>>{
+        { "16_train_ep_steps", "mean.episode_steps" },
+        { "17_train_ep_steps_max", "max.episode_steps" } }) {
+        INFO(profile << " " << tag);
+        REQUIRE(definitions.contains("20_eps/" + tag));
+        const auto& definition = definitions.at("20_eps/" + tag);
+        CHECK(definition.at("source_key") == key);
         CHECK(definition.at("target") == "runner");
         CHECK(definition.at("event") == "train");
-        CHECK(definition.at("step_axis") == "episode_step");
-    } else {
-        CHECK_FALSE(definitions.contains("20_eps/12_train_ep_steps"));
+        CHECK(definition.at("step_axis") == "exp_step");
+        CHECK(definition.at("scope") == "train");
+        CHECK(definition.at("ema_alpha").is_null());
+        CheckEmaPair(definitions, "20_eps/" + tag);
     }
 }
 
@@ -1968,7 +2059,7 @@ TEST_CASE("env_step trace reads each completed lane from its Step result", "[obs
     CHECK(traces[1].at("lane") == 1);
     CHECK(traces[1].at("data").at("truncated") == 1.0f);
     CHECK(traces[1].at("step") == 45);
-    CHECK(factory.GetTraceMetricDefs().front().target == "env_step");
+    CHECK(factory.GetTraceMetricDefs().front().target == anet::rl::EventField::ENV_STEP);
 }
 
 TEST_CASE("env_step rejects events that have no Step result at construction", "[observers][rfd0097_step_invalid]")
@@ -2075,4 +2166,84 @@ TEST_CASE("Base ActionInfo exposes lane actions without scalar aggregation", "[r
     const std::string key = GENERATE("action.[0x]", "action.[x]", "action.[-1]", "action.[0",
         "action.[2147483648]", "action.[]", "action.[0]junk", "action.[2]");
     CHECK_THROWS_WITH(continuous.GetScalar(key, 0), Catch::Matchers::ContainsSubstring("expected=action.[integer dimension]"));
+}
+
+TEST_CASE("ObserverFactory reads entire numeric scalar and graph attributes", "[rfd0206][metric_numbers]")
+{
+    static constexpr char kIntervalAttribute[] = "interval";
+    static constexpr char kEpisodeIntervalAttribute[] = "episode_interval";
+    static constexpr char kStepIntervalAttribute[] = "step_interval";
+    static constexpr char kEpsIntervalAttribute[] = "eps_interval";
+    static constexpr char kEmaAlphaAttribute[] = "ema_alpha";
+    static constexpr char kClipAttribute[] = "clip";
+
+    SECTION("scalar")
+    {
+        constexpr char kConfigKey[] = "metrics.scalar.[test]";
+        const auto input = GENERATE(Catch::Generators::table<std::string, std::string, std::string>({
+            {kIntervalAttribute, "1O0", "integer"}, {kIntervalAttribute, "2.5", "integer"},
+            {kIntervalAttribute, "99999999999", "integer"}, {kEmaAlphaAttribute, "0.1x", "number"},
+            {kClipAttribute, "abc", "number"}, {kIntervalAttribute, "", "integer"},
+            {kIntervalAttribute, "1:2", "integer"}, {kIntervalAttribute, ":1", "integer"}}));
+        const auto& [attribute, value, expected] = input;
+        CAPTURE(attribute, value);
+        const auto definition = "reward $env " + attribute + ":" + value;
+        anet::ConfigData config;
+        config.Set(kConfigKey, definition);
+        CHECK_THROWS_WITH(rl::ObserverFactory(config), Catch::Matchers::ContainsSubstring(kConfigKey)
+            && Catch::Matchers::ContainsSubstring("config_value=" + definition)
+            && Catch::Matchers::ContainsSubstring("attr_key=" + attribute + " attr_val=" + value + " expected=" + expected));
+    }
+
+    SECTION("graph")
+    {
+        constexpr char kConfigKey[] = "metrics.graph.[test]";
+        const auto input = GENERATE(Catch::Generators::table<std::string, std::string>({
+            {kIntervalAttribute, "1O0"}, {kEpisodeIntervalAttribute, "x"}, {kIntervalAttribute, ""},
+            {kEpisodeIntervalAttribute, "1:2"}, {kIntervalAttribute, ":1"}}));
+        const auto& [attribute, value] = input;
+        CAPTURE(attribute, value);
+        const auto definition = "key:network " + attribute + ":" + value;
+        anet::ConfigData config;
+        config.Set(kConfigKey, definition);
+        CHECK_THROWS_WITH(rl::ObserverFactory(config), Catch::Matchers::ContainsSubstring(kConfigKey)
+            && Catch::Matchers::ContainsSubstring("config_value=" + definition)
+            && Catch::Matchers::ContainsSubstring("attr_key=" + attribute + " attr_val=" + value + " expected=integer"));
+    }
+
+    SECTION("complete numeric values")
+    {
+        anet::ConfigData config;
+        const std::string scalar_prefix = std::string("reward $env ") + kIntervalAttribute;
+        const std::string alpha_attribute = std::string(" ") + kEmaAlphaAttribute;
+        const std::string clip_attribute = std::string(" ") + kClipAttribute + ":1";
+        config.Set("metrics.scalar.[test]", scalar_prefix + ":100" + alpha_attribute + ":0.01" + clip_attribute);
+        config.Set("metrics.scalar.[signed]", scalar_prefix + "\t:+100" + alpha_attribute + ":1e-2" + clip_attribute);
+        config.Set("metrics.graph.[test]", std::string("key:network ") + kStepIntervalAttribute
+            + "\t:+100 " + kEpsIntervalAttribute + ":10");
+        rl::ObserverFactory factory(config);
+        const auto definitions = factory.GetScalarMetricDefs();
+        REQUIRE(definitions.size() == 2);
+        for (const auto& definition : definitions) {
+            CHECK(definition.interval == 100);
+            CHECK(definition.ema_alpha == Catch::Approx(0.01));
+            REQUIRE(definition.clip.has_value());
+            CHECK(*definition.clip == Catch::Approx(1.0));
+        }
+    }
+}
+
+TEST_CASE("BatchActionInfo reuses the implicit CUDA device", "[rfd0206][action_device]")
+{
+    if (!torch::cuda::is_available()) SKIP("CUDA is unavailable");
+
+    const auto actions = torch::tensor({1, 2}, torch::kInt64);
+    const rl::BatchActionInfo info(actions);
+    const torch::Device cuda(torch::kCUDA);
+    const torch::Device cuda0(torch::kCUDA, 0);
+    const auto first = info.GetAction(cuda);
+    CHECK(first.device() == cuda0);
+    CHECK(torch::equal(first.cpu(), actions));
+    CHECK(torch::equal(info.GetAction(cuda), first));
+    CHECK(torch::equal(info.GetAction(cuda0), first));
 }

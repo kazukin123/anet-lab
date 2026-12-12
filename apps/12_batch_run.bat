@@ -4,9 +4,10 @@ title %~nx0
 cd /d "%~dp0runner"
 for %%I in ("%~dp0..\data\workspaces") do SET "DATA_WORKSPACES=%%~fI"
 
-SET "QUEUE=mz_rfd0191"
+SET "QUEUE=mz_r1kl"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="ll_rnd" goto :skipwait
+if /I "%QUEUE%"=="ll_silx" goto :skipwait
 
 REM 2026-11-01: DropMerge x TempoRL phase 1 (q47). From scratch to 100M with the main-line recipe (B256/RR1),
 REM TempoRL sep-merge first, then the TempoRL-off control, each followed by its eval-only run.
@@ -75,7 +76,7 @@ SET "MTAU3=A3.learner.munchausen.entropy_tau=0.03 A3.learner.munchausen.clip_val
 SET "GEV=run.eval.[eval_target_greedy].actor=eval_panel run.eval.[eval_target_greedy].eval_batch_size=1 run.eval.[eval_target_greedy].eval_episodes=1 run.eval_schedule.[eval_target_greedy].interval=200 run.eval_schedule.[eval_target_greedy].use_background=true"
 SET "GMET="M2.[21_eval/11_greedy_reward]=mean.episode_return $runner @session_end $eval.[eval_target_greedy]" "M2.[21_eval/13_greedy_reward_ema]=mean.episode_return $runner @session_end $eval.[eval_target_greedy] $ema ema_alpha:0.02" "M2.[21_eval/15_greedy_ep_steps]=$runner mean.episode_steps @session_end $eval.[eval_target_greedy]" "M2.[53_eval3/00_ep_step_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.ep_step $ema ema_alpha:0.02" "M2.[53_eval3/01_ep_maxrank_max]=$eval.[eval_target_greedy] @session_end $env max.ep_max_rank" "M2.[53_eval3/13_double_suika_created_mean]=$eval.[eval_target_greedy] @session_end $env $exp_step mean.ep_double_suika_created" "M2.[53_eval3/61_ep_maxrank_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.ep_max_rank $ema ema_alpha:0.02" "M2.[53_eval3/73_tr_blk_mean]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_spawn_blocked" "M2.[53_eval3/74_tr_timeout_mean]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_no_drop_timeout" "M2.[53_eval3/84_tr_timeout_mean_ema]=$eval.[eval_target_greedy] @session_end $env mean.term_reason_no_drop_timeout $ema ema_alpha:0.02""
 SET "SGMET="M2.[36_agent_munchausen/07_soft_gap]=munchausen_soft_gap @learn $update_result""
-SET "NDT20=E1.no_drop_timeout_gameover_penalty=-20"
+SET "NDT20=E1.reward.no_drop_timeout=-20"
 SET "NZNET=net.block.[HeadFC1024].noisy.enabled=true net.block.[HeadFC1024].noisy.sigma0=0.5 A3.head.projection.noisy.enabled=true A3.head.projection.noisy.sigma0=0.5"
 SET "NZACT=A3.nn_forward.[act_lane].noisy.mode=sample A3.nn_forward.[act_lane].noisy.hold=call A3.nn_forward.[act_lane].noisy.share=sample A3.actor.[train].nn_forward_key=act_lane"
 SET "NZREP=A3.actor.[train].policy.uqe.epsilon=0 A3.actor.[train].policy.uqe.epsilon.start=0 A3.actor.[train].policy.spatial.uqe.epsilon.first=0"
@@ -311,6 +312,150 @@ if not defined DONE_DIR call :run_exe "%LLRND%" "%LLAPP%" run.seed=3 %LL2M% %TWS
 goto :summary
 
 
+:ll_silx
+copy /Y "bin\%BUILD%\AnetRLRunner.exe" "bin\%BUILD%\AnetRLRunner_ab12ll.exe" >nul
+if errorlevel 1 goto :no_exe
+SET RUNNER="bin\%BUILD%\AnetRLRunner_ab12ll.exe"
+call :use_ws LunarLander-01 LunarLander.txt
+SET "LLAPP=app.$=app.batchrun>P1"
+SET "LL2M=app.batchrun.exp_exit_step=2000000"
+SET "SXMD=run.$=run.@munch>run.@skip"
+SET "SXMS=run.$=run.@munch>run.@skip>run.@sil"
+SET "SXS=run.$=run.@skip>run.@sil"
+SET "SXMMET=metrics.scalar.$=metrics.scalar.@baseline>metrics.scalar.@iqn_search_p0>metrics.scalar.@munchausen>M1>metrics.scalar.@skip>metrics.scalar.@top_episode"
+SET "SXNONE=DefaultDQNAgent.learner.top_episode.enabled=false"
+SET "SXTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=false"
+SET "SXLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true"
+SET "SXLBTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx A s1. LunarLander Munchausen + TempoRL, dynamic reward scale, no top episodes (default), seed 1, 2M ===
+call :find_done silx_mh_dyn_s1
+if not defined DONE_DIR call :run_exe "%SXMD%" "%LLAPP%" run.seed=1 %LL2M% "app.run_name=run_{t}_silx_mh_dyn_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx B s1. LunarLander Munchausen + TempoRL, fixed reward scale, no top episodes, seed 1, 2M ===
+call :find_done silx_mh_fix_s1
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=1 %LL2M% %SXNONE% "%SXMMET%" "app.run_name=run_{t}_silx_mh_fix_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx C s1. LunarLander Munchausen + TempoRL, fixed reward scale, top episodes with TD, seed 1, 2M ===
+call :find_done silx_mh_td_s1
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=1 %LL2M% %SXTD% "%SXMMET%" "app.run_name=run_{t}_silx_mh_td_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx D s1. LunarLander TempoRL, fixed reward scale, no top episodes, seed 1, 2M ===
+call :find_done silx_fix_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXNONE% "app.run_name=run_{t}_silx_fix_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx E s1. LunarLander TempoRL, fixed reward scale, top episodes with lower bound, seed 1, 2M ===
+call :find_done silx_lb_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXLB% "app.run_name=run_{t}_silx_lb_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx F s1. LunarLander TempoRL, fixed reward scale, top episodes with lower bound and TD, seed 1, 2M ===
+call :find_done silx_lbtd_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXLBTD% "app.run_name=run_{t}_silx_lbtd_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx G s1. LunarLander TempoRL, fixed reward scale, top episodes with TD, seed 1, 2M ===
+call :find_done silx_td_s1
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=1 %LL2M% %SXTD% "app.run_name=run_{t}_silx_td_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx A s2. LunarLander Munchausen + TempoRL, dynamic reward scale, no top episodes (default), seed 2, 2M ===
+call :find_done silx_mh_dyn_s2
+if not defined DONE_DIR call :run_exe "%SXMD%" "%LLAPP%" run.seed=2 %LL2M% "app.run_name=run_{t}_silx_mh_dyn_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx B s2. LunarLander Munchausen + TempoRL, fixed reward scale, no top episodes, seed 2, 2M ===
+call :find_done silx_mh_fix_s2
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=2 %LL2M% %SXNONE% "%SXMMET%" "app.run_name=run_{t}_silx_mh_fix_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx C s2. LunarLander Munchausen + TempoRL, fixed reward scale, top episodes with TD, seed 2, 2M ===
+call :find_done silx_mh_td_s2
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=2 %LL2M% %SXTD% "%SXMMET%" "app.run_name=run_{t}_silx_mh_td_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx D s2. LunarLander TempoRL, fixed reward scale, no top episodes, seed 2, 2M ===
+call :find_done silx_fix_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXNONE% "app.run_name=run_{t}_silx_fix_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx E s2. LunarLander TempoRL, fixed reward scale, top episodes with lower bound, seed 2, 2M ===
+call :find_done silx_lb_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXLB% "app.run_name=run_{t}_silx_lb_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx F s2. LunarLander TempoRL, fixed reward scale, top episodes with lower bound and TD, seed 2, 2M ===
+call :find_done silx_lbtd_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXLBTD% "app.run_name=run_{t}_silx_lbtd_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx G s2. LunarLander TempoRL, fixed reward scale, top episodes with TD, seed 2, 2M ===
+call :find_done silx_td_s2
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=2 %LL2M% %SXTD% "app.run_name=run_{t}_silx_td_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx A s3. LunarLander Munchausen + TempoRL, dynamic reward scale, no top episodes (default), seed 3, 2M ===
+call :find_done silx_mh_dyn_s3
+if not defined DONE_DIR call :run_exe "%SXMD%" "%LLAPP%" run.seed=3 %LL2M% "app.run_name=run_{t}_silx_mh_dyn_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx B s3. LunarLander Munchausen + TempoRL, fixed reward scale, no top episodes, seed 3, 2M ===
+call :find_done silx_mh_fix_s3
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=3 %LL2M% %SXNONE% "%SXMMET%" "app.run_name=run_{t}_silx_mh_fix_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx C s3. LunarLander Munchausen + TempoRL, fixed reward scale, top episodes with TD, seed 3, 2M ===
+call :find_done silx_mh_td_s3
+if not defined DONE_DIR call :run_exe "%SXMS%" "%LLAPP%" run.seed=3 %LL2M% %SXTD% "%SXMMET%" "app.run_name=run_{t}_silx_mh_td_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx D s3. LunarLander TempoRL, fixed reward scale, no top episodes, seed 3, 2M ===
+call :find_done silx_fix_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXNONE% "app.run_name=run_{t}_silx_fix_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx E s3. LunarLander TempoRL, fixed reward scale, top episodes with lower bound, seed 3, 2M ===
+call :find_done silx_lb_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXLB% "app.run_name=run_{t}_silx_lb_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx F s3. LunarLander TempoRL, fixed reward scale, top episodes with lower bound and TD, seed 3, 2M ===
+call :find_done silx_lbtd_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXLBTD% "app.run_name=run_{t}_silx_lbtd_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === ll_silx G s3. LunarLander TempoRL, fixed reward scale, top episodes with TD, seed 3, 2M ===
+call :find_done silx_td_s3
+if not defined DONE_DIR call :run_exe "%SXS%" "%LLAPP%" run.seed=3 %LL2M% %SXTD% "app.run_name=run_{t}_silx_td_s3"
+goto :summary
+
+
 :mz_tg
 SET "SRC_EXE=bin\%BUILD%\AnetRLRunner.exe"
 if not exist "%SRC_EXE%" goto :no_exe
@@ -363,9 +508,20 @@ goto :summary
 :mz_seed2
 :mz_n10
 :mz_rfd0191
-copy /Y "bin\%BUILD%\AnetRLRunner.exe" "bin\%BUILD%\AnetRLRunner_ab12.exe" >nul
+:mz_r1ksil
+SET "MZSRC=bin\%BUILD%\AnetRLRunner.exe"
+goto :mz_copy
+:mz_r1kl
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_s220.exe"
+goto :mz_copy
+:mz_seed3
+:mz_n10c
+:mz_r1k
+SET "MZSRC=bin\%BUILD%\AnetRLRunner_ab11.exe"
+:mz_copy
+copy /Y "%MZSRC%" "bin\%BUILD%\AnetRLRunner_ab12.exe" >nul
 if errorlevel 1 goto :no_exe
-for %%F in ("bin\%BUILD%\AnetRLRunner.exe") do echo %DATE% %TIME% EXE %%~fF built %%~tF
+for %%F in ("%MZSRC%") do echo %DATE% %TIME% EXE %%~fF built %%~tF
 call :use_ws AtariRnd-01 Atari.txt
 SET "A5=run.@v5_iqn_impala_x2>run.@a5>run.@a5_apex>run.@va_base"
 SET "RR4=run.@hard500>run.@rr4>run.@munch"
@@ -409,12 +565,21 @@ SET "N10=DefaultDQNAgent.learner.n_step=10"
 SET "REUSE4=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsic.learn.rollout.length=128 DefaultDQNAgent.intrinsic.learn.rollout.epochs=4 DefaultDQNAgent.intrinsic.learn.rollout.ratio=4 DefaultDQNAgent.intrinsic.learn.rollout.batch_size=128"
 SET "LR3E4=DefaultDQNAgent.intrinsic.rnd.learning_rate=3e-4"
 SET "BURDA=DefaultDQNAgent.intrinsic.rnd.error_norm.mode=none DefaultDQNAgent.intrinsic.rnd.error_norm.none.warmup_steps=200000 DefaultDQNAgent.intrinsic.use_done_mask=false DefaultDQNAgent.intrinsic.reward_scaler.use_dynamic_scaling=true DefaultDQNAgent.intrinsic.reward_scaler.dynamic_mode=return_std DefaultDQNAgent.intrinsic.beta=0.5"
+SET "SEMA=DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.average_mode=ema"
+SET "STK=DefaultDQNAgent.perception.block.[stack].count=4 DefaultDQNAgent.perception.block.[stack].keys.mode=all"
 SET "ROLL1K=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsic.learn.rollout.length=128 DefaultDQNAgent.intrinsic.learn.rollout.epochs=4 DefaultDQNAgent.intrinsic.learn.rollout.ratio=1.0 DefaultDQNAgent.intrinsic.learn.rollout.batch_size=1024"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "MZT4=E1.game=montezuma_revenge run.seed=4 run.eval.[greedy].eval_episodes=16"
 if /I "%QUEUE%"=="mz_rr4" goto :mz_rr4_stages
 if /I "%QUEUE%"=="mz_g99dec" goto :mz_g99dec_stages
 if /I "%QUEUE%"=="mz_seed2" goto :mz_seed2_stages
 if /I "%QUEUE%"=="mz_n10" goto :mz_n10_stages
 if /I "%QUEUE%"=="mz_rfd0191" goto :mz_rfd0191_stages
+if /I "%QUEUE%"=="mz_n10c" goto :mz_n10c_stages
+if /I "%QUEUE%"=="mz_seed3" goto :mz_seed3_stages
+if /I "%QUEUE%"=="mz_r1k" goto :mz_r1k_stages
+if /I "%QUEUE%"=="mz_r1ksil" goto :mz_r1ksil_stages
+if /I "%QUEUE%"=="mz_r1kl" goto :mz_r1kl_stages
 
 SET "RUN_EXIT_CODE=0"
 call :wait_disk
@@ -584,6 +749,171 @@ call :wait_disk
 echo === 55. montezuma_revenge 30m seed 2: same as 50 (both 48 and 49) ===
 call :find_done mz_n10_burdarl_s2
 if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %ROLL1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_burdarl_s2"
+goto :summary
+
+:mz_n10c_stages
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 59. montezuma_revenge 30m seed 2: same as 56 (RND error statistics are an EMA) ===
+call :find_done mz_n10_sema_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %SEMA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_sema_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 55. montezuma_revenge 30m seed 2: same as 50 (both 48 and 49) ===
+call :find_done mz_n10_burdarl_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %ROLL1K% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_burdarl_s2"
+goto :summary
+
+:mz_seed3_stages
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 80. montezuma_revenge 30m seed 1: same as 44 (n-step 10) but the game score not clipped (2,000 for the skull and 3,000 for the enemy past room 7 are no longer both 1) ===
+call :find_done mz_n10_noclip_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward.mode=raw "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_noclip_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 76. montezuma_revenge 30m seed 3: same as 56 and 59 (RND error statistics are an EMA) ===
+call :find_done mz_n10_sema_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %SEMA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_sema_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 77. montezuma_revenge 30m seed 3: same as 48 and 51 (the intrinsic reward of Burda et al.) ===
+call :find_done mz_n10_burda_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_burda_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 78. montezuma_revenge 30m seed 3: same as 44 and 45 (n-step 10, the base of 46 to 59) ===
+call :find_done mz_g99ne_n10_rr4_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_g99ne_n10_rr4_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 79. montezuma_revenge 30m seed 4: same as 76 (RND error statistics are an EMA) ===
+call :find_done mz_n10_sema_s4
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT4% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %SEMA% %STK% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_n10_sema_s4"
+goto :summary
+
+:mz_r1k_stages
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 84. montezuma_revenge 30m seed 1: same as 83 (the game score not clipped, scaled by 1/1000) plus the intrinsic reward of Burda et al. as in 48, 51 and 77 ===
+call :find_done mz_r1k_burda_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_burda_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 85. montezuma_revenge 30m seed 2: same as 83 (the game score not clipped, scaled by 1/1000) ===
+call :find_done mz_noclip_r1k_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_r1k_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 86. montezuma_revenge 30m seed 2: same as 84 (83 plus the intrinsic reward of Burda et al.) ===
+call :find_done mz_r1k_burda_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_burda_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 87. montezuma_revenge 30m seed 3: same as 83 (the game score not clipped, scaled by 1/1000) ===
+call :find_done mz_noclip_r1k_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %STK% AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001 "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_noclip_r1k_s3"
+
+goto :summary
+
+:mz_r1ksil_stages
+SET "STK=DefaultDQNAgent.perception.block.[stack].count=4 DefaultDQNAgent.perception.block.[stack].keys.mode=all"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "R1K=AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "SILLB=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=none DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 93. montezuma_revenge 30m seed 1: same as 84 (the game score not clipped, scaled by 1/1000, the intrinsic reward of Burda et al.) plus the top episode memory with the lower bound loss as in 90 ===
+call :find_done mz_r1k_sillb_s1
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 94. montezuma_revenge 30m seed 2: same as 93 ===
+call :find_done mz_r1k_sillb_s2
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 95. montezuma_revenge 30m seed 3: same as 93 ===
+call :find_done mz_r1k_sillb_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SILLB% "%VDMETTE%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_sillb_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 96. montezuma_revenge 30m seed 3: same as 84 and 86 (the game score not clipped, scaled by 1/1000, the intrinsic reward of Burda et al.), without the top episode memory ===
+call :find_done mz_r1k_burda_s3
+if not defined DONE_DIR call :run_exe "%TGCH%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% "%VDMET%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_mz_r1k_burda_s3"
+goto :summary
+
+:mz_r1kl_stages
+call :use_ws AtariRnd-02 Atari.txt
+SET "STK=DefaultDQNAgent.perception.block.[stack].count=4 DefaultDQNAgent.perception.block.[stack].keys.mode=all"
+SET "VDMETSA=%VDMET%>metrics.scalar.@sail"
+SET "R1K=AtariEnv.reward.mode=raw DefaultDQNAgent.reward_scaler.constant_scale=0.001"
+SET "ELIFE=E1.episodic_life=true"
+SET "SAILALL=DefaultDQNAgent.learner.sail.enabled=true DefaultDQNAgent.learner.sail.truncation_mode=terminal"
+SET "MZT3=E1.game=montezuma_revenge run.seed=3 run.eval.[greedy].eval_episodes=16"
+SET "TGCHMZ=%TGCH%>run.@montezuma_columns"
+SET "MEMLBTD=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.td.mode=plain DefaultDQNAgent.learner.top_episode.lower_bound.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TOPM=DefaultDQNAgent.learner.top_episode.enabled=true DefaultDQNAgent.learner.top_episode.max_episode_length=16384 DefaultDQNAgent.learner.top_episode.truncation_mode=terminal"
+SET "TDS=DefaultDQNAgent.learner.top_episode.td.mode=sail"
+SET "MGON=DefaultDQNAgent.learner.top_episode.margin.enabled=true"
+SET "FRESH=DefaultDQNAgent.learner.top_episode.tie.mode=fresh_shorter"
+SET "EXTB=DefaultDQNAgent.learner.intrinsic.extrinsic_bootstrap_mode=extrinsic"
+SET "UQETR=DefaultDQNAgent.actor.[train].policy.policy_type=UQE"
+SET "VDMETSAT=%VDMETSA%>metrics.scalar.@top_episode"
+SET "VDMETTE=%VDMET%>metrics.scalar.@top_episode"
+SET "EPS05=DefaultDQNAgent.actor.[train].policy.spatial.epsilon.first=0.05 DefaultDQNAgent.actor.[train].policy.spatial.epsilon.last=0.05"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 125. montezuma_revenge 50m seed 2: same as 122 (the train actor chooses actions by UQE) ===
+call :find_done 125_mz_uqe_s2
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT2% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_125_mz_uqe_s2"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 126. montezuma_revenge 50m seed 3: same as 122 (the train actor chooses actions by UQE) ===
+call :find_done 126_mz_uqe_s3
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT3% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_126_mz_uqe_s3"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 127. montezuma_revenge 50m seed 1: same as 113 but the train actor uses epsilon 0.05 on every lane ===
+call :find_done 127_mz_eps05_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %EPS05% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=50000000 "app.run_name=run_{t}_127_mz_eps05_s1"
+
+SET "MZT4=E1.game=montezuma_revenge run.seed=4 run.eval.[greedy].eval_episodes=16"
+SET "UQELAD=DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first=0.4 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last=0.01"
+SET "UQEANN=DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.type=phased DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].type=linear DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].start=1.0 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].end=0.4 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[spread].steps=1000000 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].type=linear DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].start=0.4 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].end=0.1 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phase.[lower].steps=9000000 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.type=linear DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.start=1.0 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.end=0 DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.last.steps=1000000"
+SET "UQEANNP=DefaultDQNAgent.actor.[train].policy.spatial.uqe.epsilon.first.phases=spread lower"
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 128. montezuma_revenge 30m seed 1: same as 122 but the UQE epsilon is a 0.01-0.4 ladder over the lanes ===
+call :find_done 128_mz_uqe_lad_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% %UQELAD% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_128_mz_uqe_lad_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 129. montezuma_revenge 30m seed 1: same as 122 but the UQE epsilon ladder goes from 1.0 to 0-0.4 in 1M and to 0-0.1 by 10M ===
+call :find_done 129_mz_uqe_anneal_s1
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% %UQEANN% "%UQEANNP%" "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_129_mz_uqe_anneal_s1"
+
+SET "RUN_EXIT_CODE=0"
+call :wait_disk
+echo === 130. montezuma_revenge 30m seed 4: same as 122 ===
+call :find_done 130_mz_uqe_s4
+if not defined DONE_DIR call :run_exe "%TGCHMZ%" %MZT4% %K32% %ALNINIT% %TGQ4% %TGRND% %TGEV4% %NMDD% %R123% %VD% %G99NE% %N10% %BURDA% %STK% %R1K% %SAILALL% %UQETR% "%VDMETSA%" "%VDG1%" "%VDG2%" "%VDG3%" "%VDG4%" "%PL1R4%" "%PL2R4%" "%PL3R4%" "%PL4R4%" "%PL5R4%" app.batchrun.exp_exit_step=30000000 "app.run_name=run_{t}_130_mz_uqe_s4"
+
 goto :summary
 
 :ram_short

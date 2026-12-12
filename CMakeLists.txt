@@ -5,7 +5,7 @@
 # プロジェクト定義
 # ---------------------------------------------------------------------
 
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.22)
 project(anet-lab LANGUAGES CXX)
 enable_testing()
 
@@ -251,6 +251,7 @@ add_subdirectory(src/core/base)
 add_subdirectory(src/algo/dqn)
 add_subdirectory(src/algo/muzero)
 add_subdirectory(src/algo/imagecls)
+add_subdirectory(src/algo/ppo)
 add_subdirectory(src/env/lunarlander)
 add_subdirectory(src/env/cartpole)
 add_subdirectory(src/env/dropmerge)

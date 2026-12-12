@@ -20,9 +20,9 @@
 namespace anet::img {
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageDataset Configuration
-    // -------------------------------------------------------------
+    // ======================================================
 
     using DatasetKey = std::string;
 
@@ -35,6 +35,11 @@ namespace anet::img {
     };
 
     struct ImageDatasetConfig {
+        static ImageDatasetConfig Resolve(const anet::ConfigData& config_data, const DatasetKey& key);
+        bool Equals(const ImageDatasetConfig& other, std::string* first_different_field = nullptr) const;
+        anet::ConfigData ToConfigData(const DatasetKey& key) const;
+        std::string ToString() const;
+
         std::filesystem::path root_dir;
         std::filesystem::path list_txt_path;
         std::filesystem::path classes_txt_path;
@@ -45,11 +50,6 @@ namespace anet::img {
         uint64_t cache_max_bytes = 4294967296ULL;
 
         anet::ConfigFullKeyTable full_keys;
-
-        static ImageDatasetConfig Resolve(const anet::ConfigData& config_data, const DatasetKey& key);
-        bool Equals(const ImageDatasetConfig& other, std::string* first_different_field = nullptr) const;
-        anet::ConfigData ToConfigData(const DatasetKey& key) const;
-        std::string ToString() const;
     };
 
     using ResolvedImageDatasetCatalog = std::unordered_map<DatasetKey, ImageDatasetConfig>;
@@ -57,9 +57,9 @@ namespace anet::img {
     ResolvedImageDatasetCatalog ResolveImageDatasetCatalog(const anet::ConfigData& config_data);
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageDataset
-    // -------------------------------------------------------------
+    // ======================================================
 
     struct ImageManifest {
         std::vector<std::filesystem::path> paths;
@@ -75,17 +75,16 @@ namespace anet::img {
         const ImageDatasetConfig& GetConfig() const { return config_; }
         const ImageManifest& GetManifest() const { return manifest_; }
         size_t Size() const { return manifest_.paths.size(); }
-
+    public:
         void PrepareCache();
         torch::data::Example<> Get(size_t index);
-
     private:
         enum class CachePrepareState { Unprepared, Preparing, Ready, Failed };
         enum class EntryState { Empty, Loading, Ready, Failed };
-
+    private:
         torch::Tensor Decode(size_t index) const;
         uint64_t RequiredPayloadBytes() const;
-
+    private:
         DatasetKey key_;
         ImageDatasetConfig config_;
         ImageManifest manifest_;
@@ -101,17 +100,15 @@ namespace anet::img {
     };
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageDatasetManager
-    // -------------------------------------------------------------
+    // ======================================================
 
     class ImageDatasetManager {
     public:
         static ImageDatasetManager& Instance();
-
         void RegisterCatalog(const ResolvedImageDatasetCatalog& catalog);
         std::shared_ptr<ImageDataset> Acquire(const DatasetKey& key);
-
     private:
         enum class State { Registered, Loading, Ready, Failed };
         struct Entry {
@@ -121,17 +118,17 @@ namespace anet::img {
             std::exception_ptr failure;
             std::condition_variable condition;
         };
-
+    private:
         ImageDatasetManager() = default;
-
+    private:
         std::mutex mutex_;
         std::unordered_map<DatasetKey, std::shared_ptr<Entry>> entries_;
     };
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageDataSource Configuration
-    // -------------------------------------------------------------
+    // ======================================================
 
     struct TrainImageDataSourceConfig : public anet::Config {
         std::string dataset_key;
@@ -143,7 +140,6 @@ namespace anet::img {
             double rrc_ratio_min = 0.75;
             double rrc_ratio_max = 1.3333333;
         } augment;
-
         TrainImageDataSourceConfig(
             const anet::ConfigData& config_data = anet::EmptyConfigData,
             const std::string& config_prefix = "")
@@ -187,7 +183,6 @@ namespace anet::img {
             std::string mode = "full";
             int64_t rotating_size = 1;
         } eval_window;
-
         EvalImageDataSourceConfig(
             const anet::ConfigData& config_data = anet::EmptyConfigData,
             const std::string& config_prefix = "")
@@ -217,9 +212,9 @@ namespace anet::img {
     };
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageBatch
-    // -------------------------------------------------------------
+    // ======================================================
 
 	/// バッチ化された画像サンプリング結果。ImageDataSource::NextBatch()で生成。
     struct ImageBatch {
@@ -232,9 +227,9 @@ namespace anet::img {
     };
 
 
-    // -------------------------------------------------------------
+    // ======================================================
     // ImageDataSource
-    // -------------------------------------------------------------
+    // ======================================================
 
     class ImageDataSource : public anet::RandomHolder {
     public:
@@ -249,9 +244,11 @@ namespace anet::img {
         ~ImageDataSource();
 
         ImageBatch NextBatch();
+    public:
         const DatasetKey& GetDatasetKey() const { return dataset_key_; }
         const std::shared_ptr<ImageDataset>& GetDataset() const { return dataset_; }
         int GetWorkerCount() const { return worker_count_; }
+    public:
         void Shutdown();
     private:
         struct BatchPlan {
@@ -280,12 +277,13 @@ namespace anet::img {
             int worker_type,
             int worker_threads,
             const std::string& worker_type_key);
-
+    private:
         BatchPlan PlanTrainBatch();
         BatchPlan PlanEvalBatch();
         void ShufflePermutation();
 
         void FillSample(ImageBatch& batch, const BatchPlan& plan, size_t slot) const;
+    private:
         torch::Tensor ApplyAugment(const torch::Tensor& image, uint64_t epoch_tag, size_t dataset_index) const;
         torch::Tensor ApplyRandomResizedCrop(
             const torch::Tensor& image, anet::RandomGenerator& random) const;

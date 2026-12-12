@@ -1,4 +1,4 @@
-<!-- translated-from: 214_value_decomposition.jp.md blob:ebf8872bdfddb41f9896d6085f38f4d13f2f7d22 date:2026-11-23 progress:done -->
+<!-- translated-from: 214_value_decomposition.jp.md blob:082e45a4687d8a35b55760a853305e03c3b24f99 date:2026-12-09 progress:done -->
 # Extrinsic and Intrinsic Value Decomposition
 
 > Main perspective: DefaultDQNAgent reward components, heads, action selection, learning, diagnostics, and persistence.
@@ -76,6 +76,8 @@ With shared discounts, episodic masking, and combined bootstrap, `y_ext + β y_i
 
 ### 3.3 Loss, priorities, and optimization
 
+Top episode memory applies its lower-bound term to the extrinsic head. Rows from this memory contribute zero intrinsic and skip loss, including with `feature_gradient=split`. [Top episode memory](216_top_episode_memory.en.md)
+
 The loss is `L_ext + loss_weight * L_int`; the PER error is `abs(delta_ext) + priority_lambda * abs(delta_int)`. Compute the existing TD, QR, or IQN loss and error separately for each head, then apply PER bounds once after summation. Huber thresholds, quantile κ, and TD error clipping are shared. The loss weight must be positive; the priority weight must be nonnegative.
 
 `feature_gradient=merge` sums the losses, runs backward once, clips the combined gradient, and updates one Adam state. `split` obtains extrinsic and weighted intrinsic gradients separately from the same forward graph, clips each loss's gradients, and adds updates from independent Adam states. Shared parameters receive weight decay once on the extrinsic side; each head receives it once in its own update. Since Adam normalizes step sizes, the loss weight has less effect in split mode.
@@ -84,20 +86,20 @@ The loss is `L_ext + loss_weight * L_int`; the PER error is `abs(delta_ext) + pr
 
 ### 4.1 Decomposition and actions
 
-| Key under DefaultDQNAgent | Values and default | Conditions |
+| Key under DefaultDQNAgent | Values and default | Behavior and conditions |
 |---|---|---|
-| `intrinsic.value_mode` | `combined`, `decomposed`; default `combined` | Decomposition requires intrinsic enabled and skip disabled |
-| `learner.intrinsic.discount_mode` | `shared`, `separate`; default `shared` | Separate requires explicit gamma |
+| `intrinsic.value_mode` | `combined`, `decomposed`; default `combined` | `combined` stores the sum of the extrinsic reward and the β-scaled intrinsic reward and learns one value. `decomposed` stores both rewards separately and learns two values. Decomposition requires intrinsic enabled and skip disabled |
+| `learner.intrinsic.discount_mode` | `shared`, `separate`; default `shared` | `shared` uses the same discount factor as the extrinsic reward. `separate` uses the explicitly specified `learner.intrinsic.gamma` |
 | `learner.intrinsic.gamma` | Greater than 0 and less than 1; no default | Constant or schedule |
-| `learner.intrinsic.terminal_mode` | `episodic`, `non_episodic`; default `episodic` | Intrinsic bootstrap |
+| `learner.intrinsic.terminal_mode` | `episodic`, `non_episodic`; default `episodic` | `episodic` stops adding the intrinsic value at a terminal. `non_episodic` adds the intrinsic value from the first observation after reset. Neither adds it when termination coincides with truncation |
 | `learner.intrinsic.loss_weight` | Default 1, finite and positive | Loss weight |
 | `learner.intrinsic.priority_lambda` | Default 1, finite and nonnegative | Priority weight |
-| `learner.intrinsic.extrinsic_bootstrap_mode` | `combined`, `extrinsic`; default `combined` | Extrinsic bootstrap policy |
-| `learner.intrinsic.feature_gradient` | `merge`, `split`; default `merge` | Optimization separation |
-| `intrinsic.value.head.input_mode` | `shared`, `dedicated`; default `shared` | Body output selection |
-| `intrinsic.value.head.use_dueling` | Default true | Intrinsic head Dueling |
+| `learner.intrinsic.extrinsic_bootstrap_mode` | `combined`, `extrinsic`; default `combined` | Selects the next action for the extrinsic Bellman target with extrinsic Q + β × intrinsic Q under `combined`, and with extrinsic Q under `extrinsic` |
+| `learner.intrinsic.feature_gradient` | `merge`, `split`; default `merge` | `merge` adds the extrinsic and intrinsic losses and performs one update. `split` clips gradients per loss and adds the updates computed with separate Adam states |
+| `intrinsic.value.head.input_mode` | `shared`, `dedicated`; default `shared` | `shared` reads the same Body output as the extrinsic Head. `dedicated` reads a Body output reserved for the intrinsic Head (§2) |
+| `intrinsic.value.head.use_dueling` | Default true | `true` builds the intrinsic Q from a state value and per-action advantages. `false` predicts the intrinsic Q directly |
 | `intrinsic.value.head.init.*`, `projection.*` | Same rules as ordinary heads | Intrinsic head initialization and projection |
-| `actor.[name].intrinsic.action_beta_mode` | `learner`, `fixed`; default `learner` | Action β |
+| `actor.[name].intrinsic.action_beta_mode` | `learner`, `fixed`; default `learner` | `learner` evaluates the training β at the Actor's step. `fixed` uses the `intrinsic.action_beta` specified explicitly for the Actor for action selection |
 | `actor.[name].intrinsic.action_beta` | Finite and nonnegative; no default | Fixed requires an explicit value |
 
 Intrinsic gamma in shared mode, action_beta in learner mode, and decomposition-only values in combined mode are unused. Recognized values receive type and range validation; shared configuration policies govern inactivity and unused-value diagnostics. Invalid values or configurations that request decomposition but cannot construct the heads are not replaced with combined mode.

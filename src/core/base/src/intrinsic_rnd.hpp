@@ -22,6 +22,7 @@ namespace anet::rl::intrinsic {
         static constexpr float kDefaultMultiplierMax = 5.0f;
         static constexpr int64_t kDefaultWarmupSteps = 12800;
         static constexpr int64_t kDefaultEmaSteps = 1000000;
+
         struct {
             std::string mode = kStatisticsWhiten;
             struct {
@@ -67,6 +68,7 @@ namespace anet::rl::intrinsic {
         } predictor;
 
         RndNoveltyEstimatorConfig(const anet::ConfigData& data, const std::string& prefix);
+
         bool UsesRawError() const
         {
             return statistics.mode == kStatisticsWhiten && error_norm.mode == kErrorNone;
@@ -78,20 +80,25 @@ namespace anet::rl::intrinsic {
         RndNoveltyEstimator(const RndNoveltyEstimatorConfig& config,
             const anet::TensorSpecMap& observation_spec, const torch::Device& device,
             const anet::SeedMaker& seed_maker);
+
         ~RndNoveltyEstimator() override;
+
         torch::Tensor Estimate(const anet::TensorDict& observations) override;
         LifelongNoveltyEstimateResult EstimateWithoutUpdate(const anet::TensorDict& observations) const override;
         std::unique_ptr<LifelongNoveltyEstimator> Clone() const override;
+    public:
         bool Learn(const anet::TensorDict& observations) override;
+    public:
         std::map<std::string, float> Diagnostics() const override;
         bool SuppressesBonus() const override;
         std::map<std::string, std::unique_ptr<anet::graphviz::GraphViz>> MakeNetworkGraphs(
             const anet::nn::NetworkGraphVizConfig& config) const override;
+    public:
         int64_t Save(anet::OutputArchive& archive) const override;
         int64_t Load(anet::InputArchive& archive) override;
     private:
         explicit RndNoveltyEstimator(const RndNoveltyEstimator& source);
-
+    private:
         // 誤差の統計の口。方式は構築時に選び、更新と保存は選んだ型へ委ねる。
         class RndErrorStatistics {
         public:
@@ -101,8 +108,10 @@ namespace anet::rl::intrinsic {
             virtual bool HasData() const = 0;
             virtual float Mean() const = 0;
             virtual float Std() const = 0;
+        public:
             virtual int64_t Save(anet::OutputArchive& archive) const = 0;
             virtual int64_t Load(anet::InputArchive& archive) = 0;
+        public:
             virtual std::unique_ptr<RndErrorStatistics> Clone() const = 0;
         };
         class CumulativeErrorStatistics;
@@ -119,12 +128,12 @@ namespace anet::rl::intrinsic {
         class RndStatistics;
         class WhitenStatistics;
         class VarianceFeedbackStatistics;
-
+    private:
         template<ForwardUse use>
         ScoreResult ComputePredictionErrors(const anet::TensorDict& normalized) const;
         float TargetFeatureVariance() const;
-        std::pair<bool, float> GetMultiplierClipping() const;
         void LogWarmup(const char* key, int64_t limit, int64_t previous_count) const;
+    private:
         const RndNoveltyEstimatorConfig config_;
         const torch::Device device_;
         std::shared_ptr<anet::nn::Network> target_;

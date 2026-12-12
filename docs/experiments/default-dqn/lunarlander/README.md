@@ -1,4 +1,4 @@
-# DefaultDQNAgent / LunarLander 探索記録
+# DefaultDQNAgent / LunarLander 実験記録
 
 LunarLander の DefaultDQNAgent 系 Run に関する探索索引です。
 
@@ -13,10 +13,13 @@ LunarLander の DefaultDQNAgent 系 Run に関する探索索引です。
 | 2026-11-05 | [TempoRLのTrainの繰り返しの時期と長さの比較](2026-11-05_temporl-train-repeat-timing.md) | 4群×3 seed×2M。warmupだけ・50万exp stepまで・スキップ長の一様乱択を合算の基準と比較 | completed |
 | 2026-11-05 | [TempoRLのSTOP×Singleと無効のbit比較](2026-11-05_temporl-stop-single-bit-compare.md) | 決定的モードのseed 1で、skipの学習がQ側へ届くかと、無効との差が乱数の順番とtargetのforwardだけかを100万exp stepまで比較 | completed |
 | 2026-11-08 | [RNDの害の確認とpredictorの周期リセット](2026-11-08_rnd-harm-check-and-predictor-reset.md) | PRD116 §7の害の確認。`run.@rnd`（β 0.1）の3 seed×2Mを11/05の基準9本と比較。predictorを採点50,000件ごとに初期化する周期リセットの3 seed×2M | completed |
+| 2026-11-30 | [上位エピソード記憶のモードとMunchausenの組み合わせ](2026-11-30_sil-top-episode-and-munchausen.md) | RFD0201の上位エピソード記憶。7群×3 seed×2M（モード4種、Munchausenの有無、報酬のスケールの固定）。padへの接触で着陸とする編集したEnv | completed |
+| 2026-12-05〜2026-12-07 | [上位エピソード記憶の行の損失の形と全行のSAIL項](2026-12-05_top-episode-forms-and-all-row-sail.md) | RFD0216・RFD0217。19群×3 seed×2M（記憶の行のTD・SAIL項・下限・margin損失の組、全行のSAIL項、Munchausenの有無）。11/30と同じEnv・構成。4段目に、全行のSAIL項の下側を0に切る形、WF・W・Gのseed 4〜6、記憶の設定5通り | completed |
+| 2026-12-07 | [RNDとTempoRLの2×2](2026-12-07_rnd-temporl-2x2.md) | TempoRLの有無×RNDの有無。12/05の記録のDに3群×3 seed×2Mを足した。Munchausenなし、報酬のスケールは固定、編集したEnv | completed |
 
 ## 知見のまとめ
 
-- [wikiの知見](../../../wiki/subjects/lunarlander.md)から題材・機構と正本をたどる。
+- [wikiの知見](../../../wiki/concepts/subjects/lunarlander.md)から題材・機構と正本をたどる。
 
 ## 独自の分析
 

@@ -1,4 +1,4 @@
-<!-- translated-from: 030_user_guide_analysis.jp.md blob:83909d78a5e5a8450059cc33a4912a6ad843c48d date:2026-11-23 progress:done -->
+<!-- translated-from: 030_user_guide_analysis.jp.md blob:2787052f408c01d711b05f1f94c698335f821e1a date:2026-12-09 progress:done -->
 # Run Analysis User Guide
 
 > Primary perspective: workflow (artifact inspection, visualization, comparison, and interpretation)
@@ -88,7 +88,7 @@ When launched without a workspace argument, the launcher pauses after displaying
 | `Reload` | Rereads the Run list, tags, graph data, and the configuration table's settings |
 | `Auto Reload` | Refreshes metadata every 30 seconds and updates only graphs currently displaying the latest data |
 | `Height` | Use the upper-right slider to set the height of all graphs from 150 to 800 px in 50 px increments. The graphs redraw when you release the slider. Screens up to 900 px wide and screenshot mode use the saved height and hide the slider |
-| `LOD: MinMax / Mean / Band` | Global LOD display mode immediately before Scroll Lock at the upper right. Changing it does not refetch data |
+| `LOD: MinMax / Mean / Band` | Selects the aggregated display for all graphs. `MinMax` connects each interval's minimum, maximum, and last values in order of occurrence. `Mean` connects interval means. `Band` overlays the mean line on a band from minimum to maximum. Changing it requires no refetch |
 | Graph `Log` | Toggles signed-log display supporting positive, negative, and zero values |
 | Graph `p0–` / `–p100` | Narrows the Y-axis lower and upper limits to percentiles of the finite values currently displayed for each Run. Each press cycles the lower limit through `p0–` → `p1–` → `p5–` → `p0–` and the upper limit through `–p100` → `–p99` → `–p95` → `–p100`, and the two are chosen separately (for example, `p5–` with `–p100` trims only the bottom). `p0–` and `–p100` mean no limit |
 | `Scroll Lock` | Suppresses graph interaction and uses drag/swipe for vertical scrolling |
@@ -173,7 +173,7 @@ Do not conclude that one configuration is faster or better from a single long Ru
 
 For IQN exploration, use the `resolution` command in §6.7 to check that `metrics.scalar.@iqn_search_p0` was selected. In the resolved `config/config_data.txt`, check the tau placement modes and counts (`K/N/M`) for the Policy and Learner. Before choosing a configuration, assess DropMerge Double Suika counts and achievement rates, rewards, PER health, and throughput separately over the same `exp_step` window alongside the diagnostics.
 
-- `iqn_policy_margin_mc_ratio` normalizes the gap between the top two UQE actions by the finite risk-quantile sample scale. With `random`, interpret it as Monte Carlo mean stability; with `fixed` or `stratified`, as a proxy for integration resolution rather than random variation between forwards.
+- `iqn_policy_margin_mc_ratio` normalizes the gap between the top two UQE actions by the finite risk-quantile sample scale. With `random`, interpret it as Monte Carlo mean stability; with `fixed` or `stratified`, as a proxy for integration resolution rather than random variation between forwards. Point UQE produces no points for this metric.
 - Read `iqn_current_mc_scale` and `iqn_target_mc_scale` separately for `N` and `M`. `iqn_priority_mc_ratio` measures the size of the current mean-TD priority signal relative to the finite-tau scales on both sides.
 - `iqn_first_pair_abs_td` and `iqn_first_cancellation_ratio` cover only rows receiving their first Learner priority update. When `per_sample_initial_count=0`, `iqn_first_*` is `NaN`; do not interpret this as improvement or deterioration to zero.
 - With TBO enabled, Learner diagnostics are in h-space, matching current priorities, rather than real space. Do not directly compare absolute values between TBO-enabled and disabled Runs.

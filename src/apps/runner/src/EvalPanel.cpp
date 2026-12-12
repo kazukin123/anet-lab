@@ -18,6 +18,10 @@ namespace LOG = anet::log;
 
 namespace eval_panel_detail {
 
+// ======================================================
+// 再生速度の設定
+// ======================================================
+
 void ValidateEvalFps(float fps, const char* key)
 {
 	if (!std::isfinite(fps) || fps < 0.0f || fps > 1000.0f) {
@@ -37,6 +41,18 @@ void ValidateStepsPerFrame(int steps, const char* key)
 }  // namespace eval_panel_detail
 
 using namespace eval_panel_detail;
+
+class EvalPanel::EndObserver final : public anet::rl::EpisodeEndObserver {
+public:
+    explicit EndObserver(EvalPanel* panel) : panel_(panel) {}
+    void OnEpisodeEnd(const anet::rl::EpisodeEndEvent& event) override
+    {
+        if (panel_) panel_->OnEpisodeEnd(event);
+    }
+    std::string ToString() const override { return "EvalPanelEpisodeEnd"; }
+private:
+    wxWeakRef<EvalPanel> panel_;
+};
 
 
 EvalPanelModelSyncMode EvalPanelModelSyncConfig::GetMode() const
@@ -74,9 +90,14 @@ void EvalPanelConfig::Validate() const
 	model_sync.Validate();
 }
 
+
+// ======================================================
+// EvalPanel
+// ======================================================
+
 EvalPanel::EvalPanel(wxWindow* parent, const EvalPanelConfig& config, std::function<void()> before_live_action,
     std::function<anet::rl::MakeActionOptions()> make_action_options)
-	: wxPanel(parent), config_(config), update_timer_(this, wxID_ANY), current_step_per_frame_(config.step_per_frame), before_live_action_(std::move(before_live_action)), make_action_options_(std::move(make_action_options))
+	: wxPanel(parent), config_(config), border_timer_(this, wxID_ANY), update_timer_(this, wxID_ANY), current_step_per_frame_(config.step_per_frame), before_live_action_(std::move(before_live_action)), make_action_options_(std::move(make_action_options))
 {
 	config_.Validate();
 	is_pause_ = config_.auto_start ? false : true;
@@ -87,15 +108,20 @@ void EvalPanel::DoClose()
 	if (update_timer_.IsRunning()) {
 		update_timer_.Stop();
 	}
+    border_timer_.Stop();
+    if (episode_observer_) {
+        runner_->GetNotifier()->Detach(episode_observer_);
+        episode_observer_.reset();
+    }
 	if (observer_) {
-		auto notifier = wxGetApp().GetRunManager().GetNotifier();
+		auto notifier = runner_->GetNotifier();
 		if (notifier) {
 			notifier->Detach(this->observer_);
 		}
 		observer_ = nullptr;
 	}
 	if (source_counts_observer_) {
-		auto notifier = wxGetApp().GetRunManager().GetNotifier();
+		auto notifier = runner_->GetNotifier();
 		if (notifier) notifier->Detach(source_counts_observer_);
 		source_counts_observer_ = nullptr;
 	}
@@ -115,9 +141,16 @@ void EvalPanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, st
 	// レイアウト
 	wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(view_window_, 1, wxEXPAND | wxALL, 5);
-    no_data_label_ = new wxStaticText(this, wxID_ANY, "no data for this step");
-    sizer->Add(no_data_label_, 0, wxALL, 8);
-    no_data_label_->Hide();
+    no_data_panel_ = new wxPanel(this);
+    auto* placeholder = new wxBoxSizer(wxVERTICAL);
+    placeholder->AddStretchSpacer();
+    placeholder->Add(new wxStaticText(no_data_panel_, wxID_ANY, "no data for this step"), 0, wxALIGN_CENTER_HORIZONTAL);
+    placeholder->AddStretchSpacer();
+    no_data_panel_->SetSizer(placeholder);
+    sizer->Add(no_data_panel_, 1, wxEXPAND | wxALL, 5);
+    no_data_panel_->Hide();
+    Bind(wxEVT_PAINT, &EvalPanel::PaintEpisodeBorder, this);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Refresh(); }, border_timer_.GetId());
 	this->SetSizer(sizer);
 	this->Layout();
 
@@ -139,16 +172,59 @@ void EvalPanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, st
 	// 学習スレッドで step 数を更新する。RunnerFrame は学習停止と背景評価の排水後にこの Panel を閉じる。
 	notifier->Attach(source_counts_observer_);
 	// この Eval Runner は GUI スレッドで進む。Panel の弱い参照の確認と破棄も同じスレッドで行う。
-	this->observer_ = notifier->AttachScoped<anet::rl::FunctionTrainObserver>(
-		runner,
+    auto view_observer = std::make_shared<anet::rl::FunctionTrainObserver>(
         [weak = wxWeakRef<EvalPanel>(this)](const anet::rl::TrainEvent& event) {
             if (weak && weak->view_) weak->view_->UpdateViewData(event, true);
         },
-		"EvalPanel");
+        "EvalPanel");
+    observer_ = notifier->Attach(std::make_shared<anet::rl::RunnerScopedTrainObserver>(view_observer, runner));
+    // Detach には Notifier に実際に登録した wrapper を渡す。
+    episode_observer_ = notifier->Attach(std::make_shared<anet::rl::RunnerScopedEpisodeEndObserver>(
+        std::make_shared<EndObserver>(this), runner));
 
 	// Timer開始。Eval FPS は表示だけでなく Eval step の実行周期を表す。
 	Bind(wxEVT_TIMER, &EvalPanel::OnTimer, this, update_timer_.GetId());
 	SetFps(config_.fps);
+}
+
+void EvalPanel::OnEpisodeEnd(const anet::rl::EpisodeEndEvent& event)
+{
+    ANET_PROFILE_FUNC();
+    // 独立の lane は 0 だけ、共有エピソードは共通の完了通知を一度だけ使う。
+    constexpr int kViewLane = 0;
+    const auto spec = event.env->GetBatchSpec();
+    if (event.env_index != spec.EnvIndexOfGroup(spec.GroupOfLane(kViewLane))) return;
+    const auto episode = runner_->GetCompletedEpisode(kViewLane);
+    ANET_CHECK(episode.has_value());
+    const auto& state = event.step_result->next_state;
+    last_episode_ = EvalEpisodeSummary{state.done[kViewLane].item<bool>(), state.truncated[kViewLane].item<bool>(),
+        episode->episode_steps, episode->episode_return};
+    if (config_.episode_end_border && !showing_trace_) {
+        border_timer_.StartOnce(500);
+        Refresh(false);
+    }
+}
+
+void EvalPanel::PaintEpisodeBorder(wxPaintEvent& event)
+{
+    if (!border_timer_.IsRunning() || showing_trace_ || !last_episode_) {
+        event.Skip();
+        return;
+    }
+    wxPaintDC dc(this);
+    const bool dark = GetBackgroundColour().GetLuminance() < 0.5;
+    const wxColour colour = last_episode_->truncated
+        ? (dark ? wxColour(255, 191, 80) : wxColour(196, 125, 12))
+        : (dark ? wxColour(120, 207, 255) : wxColour(36, 108, 190));
+    // 隣接する4辺を余白だけに描く。高DPIでもView内へはみ出さない。
+    const wxRect view = view_window_->GetRect();
+    const int width = std::min(FromDIP(3), view.x);
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    dc.SetBrush(wxBrush(colour));
+    dc.DrawRectangle(view.x - width, view.y - width, view.width + 2 * width, width);
+    dc.DrawRectangle(view.x - width, view.GetBottom() + 1, view.width + 2 * width, width);
+    dc.DrawRectangle(view.x - width, view.y, width, view.height);
+    dc.DrawRectangle(view.GetRight() + 1, view.y, width, view.height);
 }
 
 void EvalPanel::SetFps(float fps)
@@ -208,7 +284,7 @@ void EvalPanel::DoStep()
 void EvalPanel::DoStep(int64_t action)
 {
     // 範囲外入力では、Live復帰やモデル同期も行わず表示履歴を維持する。
-    if (action >= 0 && action_spec_.is_discrete && action >= action_spec_.GetNumActions()) {
+    if (action_spec_.is_discrete && (action < 0 || action >= action_spec_.GetNumActions())) {
         wxGetApp().GetMainFrame()->SetStatusText(wxString::Format(
             "Action %lld is unavailable; valid range: 0-%d.",
             static_cast<long long>(action), action_spec_.GetNumActions() - 1), 0);
@@ -216,15 +292,16 @@ void EvalPanel::DoStep(int64_t action)
     }
     if (before_live_action_) before_live_action_();
 	SyncBeforeManualStep();
-	runner_->DoStep(action, runner_->GetCounts(), GetMakeActionOptions());
+    auto options = GetMakeActionOptions();
+    options.forced_actions = anet::rl::ForcedActions::ByLane(0, action);
+	runner_->DoStep(runner_->GetCounts(), options);
 	SyncAfterStep(runner_->GetCounts());
 	view_->CaptureViewData();
 	Refresh();
     // 実行できた強制行動だけを、Traceの行動列と同じ表示名で知らせる。
-    if (action >= 0 && action_spec_.is_discrete) {
-        constexpr const char* kActionInfoTarget = "$action_info";
+    if (action_spec_.is_discrete) {
         constexpr const char* kActionKey = "action";
-        const anet::rl::StepTraceColumnSpec column{.target=kActionInfoTarget, .key=kActionKey, .display="value_name"};
+        const anet::rl::StepTraceColumnSpec column{.target=anet::rl::EventField::ACTION_INFO, .key=kActionKey, .display=anet::rl::StepTraceDisplay::VALUE_NAME};
         const auto name = anet::rl::gui::FormatTraceValue(column, static_cast<float>(action), action_spec_);
         wxGetApp().GetMainFrame()->SetStatusText(wxString::FromUTF8("Forced action: " + name), 0);
     }
@@ -332,9 +409,7 @@ void EvalPanel::OnTimer(wxTimerEvent& event)
 
 void EvalPanel::OnClose(wxCloseEvent& event)
 {
-	update_timer_.Stop();
-	auto notifier = wxGetApp().GetRunManager().GetNotifier();
-	notifier->Detach(this->observer_);
+	DoClose();
 }
 
 std::shared_ptr<const anet::rl::gui::TraceSnapshot> EvalPanel::CreateTraceSnapshot(const anet::rl::TrainEvent& event)
@@ -344,14 +419,18 @@ std::shared_ptr<const anet::rl::gui::TraceSnapshot> EvalPanel::CreateTraceSnapsh
 
 void EvalPanel::ShowTraceSnapshot(std::shared_ptr<const anet::rl::gui::TraceSnapshot> snapshot)
 {
+    showing_trace_ = true;
+    border_timer_.Stop();
+    Refresh();
     if (view_) view_->ShowTraceSnapshot(snapshot);
-    if (no_data_label_) no_data_label_->Show(!snapshot);
+    if (no_data_panel_) no_data_panel_->Show(!snapshot || !snapshot->show);
     Layout();
 }
 
 void EvalPanel::ReturnToLive()
 {
+    showing_trace_ = false;
     if (view_) view_->ReturnToLive();
-    if (no_data_label_) no_data_label_->Hide();
+    if (no_data_panel_) no_data_panel_->Hide();
     Layout();
 }

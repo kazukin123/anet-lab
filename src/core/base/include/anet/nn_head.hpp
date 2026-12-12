@@ -13,7 +13,9 @@
 
 namespace anet::nn {
 
-    class NetworkForwardState;
+    // ======================================================
+    // WeightInitializer
+    // ======================================================
 
     torch::nn::init::NonlinearityType GetNonlinearityType(const std::string& name, const std::string& key);
 
@@ -78,15 +80,12 @@ namespace anet::nn {
                 }
             }
         }
-
     private:
         static void InitializeVarianceScaling(torch::Tensor& weight, const WeightInitConfig& config);
-
         static double NormalCdf(double x)
         {
             return (1.0 + std::erf(x / std::sqrt(2.0))) / 2.0;
         }
-
         static void TruncNormal_(torch::Tensor& tensor, const WeightInitConfig& config)
         {
             const double low = NormalCdf(config.trunc_a / config.trunc_std);
@@ -98,6 +97,13 @@ namespace anet::nn {
         }
     };
 
+
+    // ======================================================
+    // NetworkForwardContext
+    // ======================================================
+
+    class NetworkForwardState;
+
     /// 同期Forwardの期間だけ、箱と不変の呼び出し情報を参照する。
     /// 名前付きContextには一時オブジェクトのCallInfoを渡さない。
     class NetworkForwardContext {
@@ -105,67 +111,36 @@ namespace anet::nn {
         static NetworkForwardContext GetDefault();
     public:
         NetworkForwardContext(NetworkForwardState* state, const NetworkForwardCallInfo& info,
-            NetworkForwardCapture* capture = nullptr)
+            ForwardCapture* capture = nullptr)
             : state_(state), info_(info), capture_(capture) {}
-
+    public:
         bool HasCapture() const { return capture_ != nullptr; }
-        NetworkForwardCapture* GetCapture() const { return capture_; }
+        ForwardCapture* GetCapture() const { return capture_; }
         std::string_view GetCaptureBranch() const { return capture_branch_; }
-        NetworkForwardContext WithCapture(NetworkForwardCapture* capture) const;
+        NetworkForwardContext WithCapture(ForwardCapture* capture) const;
         NetworkForwardContext WithCaptureBranch(std::string_view branch) const;
         NetworkForwardContext WithCaptureBlock(std::string_view block) const;
         bool WantsCapture(std::string_view key) const;
         void AddCapture(std::string_view key, torch::Tensor value) const;
-
+    public:
         NetworkForwardState* GetState() const { return state_; }
         uint64_t GetClock() const { return info_.GetClock(); }
         const torch::Tensor& GetEpisodeStart() const { return info_.GetEpisodeStart(); }
         const std::optional<NetworkForwardRowMapping>& GetRowMapping() const { return info_.GetRowMapping(); }
     private:
+        std::string MakeCaptureKey(std::string_view key) const;
+    private:
         NetworkForwardState* const state_;
         const NetworkForwardCallInfo& info_;
-        NetworkForwardCapture* capture_ = nullptr; ///< 呼び出し側所有。同期Forward中だけ借用する。
+        ForwardCapture* capture_ = nullptr; ///< 呼び出し側所有。同期Forward中だけ借用する。
         std::string_view capture_branch_;
         std::string_view capture_block_;
-        std::string MakeCaptureKey(std::string_view key) const;
     };
 
-    struct HeadGraphVizInfo {
-        struct OutputInfo {
-            std::string name;
-            std::vector<int64_t> shape;
-        };
 
-        std::string type;
-        std::vector<OutputInfo> outputs;
-        std::vector<std::pair<std::string, std::string>> details;
-    };
-
-    class NetworkHeadExecutor {
-    public:
-        virtual anet::TensorDict Forward(const anet::TensorDict& features, const NetworkForwardContext& context) = 0;
-        virtual ~NetworkHeadExecutor() = default;
-    };
-
-    class NetworkHead : public torch::nn::Module, public anet::TensorDictFunctionProvider, public NetworkHeadExecutor {
-    public:
-        virtual anet::TensorDict Forward(const anet::TensorDict& feature_dict, const NetworkForwardContext& context) = 0;
-        /// 専用の実行器が不要ならnullptrを返し、通常の本体を直接呼ぶ。
-        virtual std::unique_ptr<NetworkHeadExecutor> CreateExecutor(const NetworkForwardConfig& config, NetworkForwardClock clock_kind)
-        {
-            return nullptr;
-        }
-        virtual HeadGraphVizInfo GetGraphVizInfo() const { return {}; }
-        virtual std::vector<NetworkNoisyParameterEntry> GetNoisyParameterEntries() const { return {}; }
-        virtual void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const {}
-        virtual ~NetworkHead() = default;
-    };
-
-    class NetworkHeadFactory {
-    public:
-        virtual std::shared_ptr<NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const = 0;
-        virtual ~NetworkHeadFactory() = default;
-    };
+    // ======================================================
+    // NetworkModule・Head 共通の実行準備
+    // ======================================================
 
     class NetworkModuleExecutor {
     public:
@@ -185,9 +160,13 @@ namespace anet::nn {
         {
             return nullptr;
         }
+    public:
         virtual bool IsConv2dVisualizable() const { return false; }
+        virtual bool HandlesStackAxis() const { return false; }
         virtual anet::ConfigData GetCurrentConfigData() const { return {}; }
+    public:
         virtual void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const {}
+    public:
         virtual std::vector<SpectralNormEntry> GetSpectralNormEntries() const { return {}; }
         virtual std::vector<NetworkNoisyParameterEntry> GetNoisyParameterEntries() const { return {}; }
         virtual ~NetworkModule() = default;
@@ -214,31 +193,89 @@ namespace anet::nn {
         std::array<NetworkModuleExecutor*, N> calls_{};
     };
 
+
+    // ======================================================
+    // LinearProjectionModule
+    // ======================================================
+
     /// Body と Head が合成して使う具象の射影。設定型・状態型は実装に閉じる。
     class LinearProjectionModule final : public NetworkModule {
     public:
         explicit LinearProjectionModule(const anet::ConfigData& data);
         ~LinearProjectionModule() override;
+    public:
         void Bind(torch::nn::Linear layer);
+    public:
         class Executor : public NetworkModuleExecutor {
         public:
             virtual torch::Tensor ForwardWithMean(
                 const torch::Tensor& input, const torch::Tensor& mean, const NetworkForwardContext& context) = 0;
         };
+    public:
         std::unique_ptr<Executor> CreateProjectionExecutor(const NetworkForwardConfig& config, NetworkForwardClock clock);
         std::unique_ptr<NetworkModuleExecutor> CreateExecutor(
             const NetworkForwardConfig& config, NetworkForwardClock clock) override;
+    public:
         torch::Tensor Forward(torch::Tensor input, const NetworkForwardContext& context) override;
         torch::Tensor ForwardWithMean(const torch::Tensor& input, const torch::Tensor& mean,
             const NetworkForwardContext& context);
+    public:
         void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const override;
+    public:
         std::vector<NetworkNoisyParameterEntry> GetNoisyParameterEntries() const override;
         anet::ConfigData GetCurrentConfigData() const override;
     private:
         struct Impl;
+    private:
         std::unique_ptr<Impl> impl_;
     };
 
+
+    // ======================================================
+    // NetworkHead
+    // ======================================================
+
+    static constexpr const char* kKey_DefaultOutput = "features";
+
+    struct HeadGraphVizInfo {
+        struct OutputInfo {
+            std::string name;
+            std::vector<int64_t> shape;
+        };
+
+        std::string type;
+        std::vector<OutputInfo> outputs;
+        std::vector<std::pair<std::string, std::string>> details;
+    };
+
+    class NetworkHeadExecutor {
+    public:
+        virtual anet::TensorDict Forward(const anet::TensorDict& features, const NetworkForwardContext& context) = 0;
+        virtual ~NetworkHeadExecutor() = default;
+    };
+
+    class NetworkHead : public torch::nn::Module, public anet::TensorDictFunctionProvider, public NetworkHeadExecutor {
+    public:
+        virtual anet::TensorDict Forward(const anet::TensorDict& feature_dict, const NetworkForwardContext& context) = 0;
+    public:
+        /// 専用の実行器が不要ならnullptrを返し、通常の本体を直接呼ぶ。
+        virtual std::unique_ptr<NetworkHeadExecutor> CreateExecutor(const NetworkForwardConfig& config, NetworkForwardClock clock_kind)
+        {
+            return nullptr;
+        }
+    public:
+        virtual HeadGraphVizInfo GetGraphVizInfo() const { return {}; }
+        virtual std::vector<NetworkNoisyParameterEntry> GetNoisyParameterEntries() const { return {}; }
+        virtual void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const {}
+
+        virtual ~NetworkHead() = default;
+    };
+
+    class NetworkHeadFactory {
+    public:
+        virtual std::shared_ptr<NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const = 0;
+        virtual ~NetworkHeadFactory() = default;
+    };
 
     // 子の実行interfaceをHead固有の計算へ渡し、準備結果の寿命だけを共通管理する。
     template <typename Head, auto ForwardMethod, size_t N>
@@ -258,6 +295,7 @@ namespace anet::nn {
         {
             return (owner_.*ForwardMethod)(input, context, *children_.Get(Indices)...);
         }
+    private:
         Head& owner_;
         const PreparedModuleChildren<N> children_;
     };
@@ -274,26 +312,27 @@ namespace anet::nn {
             owner, std::move(children));
     }
 
-    static constexpr const char* kKey_DefaultOutput = "features";
 
-    // ===========================================================================
+    // ======================================================
     // PassThroughHead
-    // ===========================================================================
+    // ======================================================
 
     class PassThroughHead : public NetworkHead {
     public:
         explicit PassThroughHead(const std::string& output_key);
         anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override;
+    public:
         std::optional<TensorDictFunction> GetTensorDictFunction(const std::string& key) override;
+    public:
         HeadGraphVizInfo GetGraphVizInfo() const override;
     private:
         std::string output_key_;
     };
 
 
-    // ===========================================================================
+    // ======================================================
     // LinearHead
-    // ===========================================================================
+    // ======================================================
 
     class LinearHead : public NetworkHead {
     public:
@@ -302,9 +341,10 @@ namespace anet::nn {
             int64_t out_features,
             std::string output_key,
             const WeightInitConfig& init_config);
-
         anet::TensorDict Forward(const anet::TensorDict& feature_dict, const anet::nn::NetworkForwardContext& context) override;
+    public:
         std::optional<TensorDictFunction> GetTensorDictFunction(const std::string& key) override;
+    public:
         HeadGraphVizInfo GetGraphVizInfo() const override;
     private:
         torch::nn::Linear linear_{ nullptr };
@@ -318,12 +358,34 @@ namespace anet::nn {
             int64_t out_features,
             std::string output_key,
             const WeightInitConfig& init_config);
-
         std::shared_ptr<NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const override;
     private:
         int64_t out_features_;
         std::string output_key_;
         WeightInitConfig init_config_;
+    };
+
+
+    // ======================================================
+    // CompositeHead
+    // ======================================================
+
+    /// 1 つの Head にまとめる、中の Head の指定。
+    struct CompositeHeadEntry {
+        std::string name;        ///< 中の Head の名前。parameter の名前は head.<name>.… になる。
+        std::string feature_key; ///< Body の出力のうち、この Head が受け取るキー。
+        std::shared_ptr<NetworkHeadFactory> factory; ///< 受け取った値を features として読む Head の factory。
+    };
+
+    /// 複数の Head を 1 つの Network に並べる。
+    /// 中の Head は、指定したキーの値を features として受け取り、出力は 1 つの TensorDict にまとまる。
+    /// 2 つの指定を同じ branch のキーに向ければ Body を共有し、別の branch のキーに向ければ Body が別になる。
+    class CompositeHeadFactory final : public NetworkHeadFactory {
+    public:
+        explicit CompositeHeadFactory(std::vector<CompositeHeadEntry> entries);
+        std::shared_ptr<NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const override;
+    private:
+        std::vector<CompositeHeadEntry> entries_;
     };
 
 

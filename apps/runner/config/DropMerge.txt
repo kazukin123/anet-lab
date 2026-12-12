@@ -200,7 +200,7 @@ A2.use_optimistic_target = false
 
 E1.use_no_legal_adjudication = true
 E1.no_legal_min_blocked_frames = 60
-E1.no_drop_timeout_gameover_penalty = -10
+E1.reward.no_drop_timeout = -10
 
 M1.[33_agent_action/11_train_actor_snapshot_interval] = train_actor_snapshot_interval @train $action_info
 M1.[33_agent_action/12_train_actor_snapshot_age] = train_actor_snapshot_age @train $action_info
@@ -232,11 +232,11 @@ A2.learner.grad_clip_tau = 5
 
 #E1.use_no_drop_timeout_gameover = true
 #E1.use_no_drop_timeout_gameover = false
-#E1.no_drop_timeout_gameover_penalty = -10.0
+#E1.reward.no_drop_timeout = -10.0
 
 #E1.no_drop_timeout_steps = 100
 
-#E1.game_over_penalty = -1.0   #-10.0
+#E1.reward.game_over = -1.0   #-10.0
 
 #A2.actor.[train].policy.spatial.scale = linear
 #A2.learner.weight_decay        = 0.0002
@@ -280,9 +280,9 @@ A2.learner.grad_clip_tau = 5
 
 #E1.game_over_grace_step = 60 # 5
 
-#A2.stucker.stack_count = 4
+#A2.perception.block.[stack].count = 4
 
-#A2.stucker.stack_count = 1    #4
+#A2.perception.block.[stack].count = 1    #4
 
 #A2.learner.use_grad_clip = false
 
@@ -324,7 +324,7 @@ A2.learner.grad_clip_tau = 5
 
 #A2.learner.replay_ratio = 4.0
 
-#A2.stucker.use_stacker = false
+#A2.perception.block.[stack].count = 1
 
 #E1.action_mode = direct      # move move_fast direct direct_noop
 #E1.action_mode = direct_noop # move move_fast direct direct_noop
@@ -382,8 +382,8 @@ A2.learner.grad_clip_tau = 5
 
 #E1.use_dropper_x_grid = false  # true
 
-#A2.stucker.stack_count = 1    #4
-#A2.stucker.stack_count = 12    #4
+#A2.perception.block.[stack].count = 1    #4
+#A2.perception.block.[stack].count = 12    #4
 
 #A2.learner.replay_capacity = 500,000
 
@@ -397,20 +397,20 @@ A2.learner.grad_clip_tau = 5
 #A2.reward_scaler.constant_scale = 0.0005         # ★
 #A2.reward_scaler.constant_scale = 0.0001         # ★
 
-#E1.game_over_penalty = -10.0
-#E1.game_over_penalty = -5.0
-#E1.game_over_penalty = -10.0
-#E1.game_over_penalty = 0.0
-#E1.game_over_penalty = -200.0
-#E1.game_over_penalty = -500.0
+#E1.reward.game_over = -10.0
+#E1.reward.game_over = -5.0
+#E1.reward.game_over = -10.0
+#E1.reward.game_over = 0.0
+#E1.reward.game_over = -200.0
+#E1.reward.game_over = -500.0
 
-##E1.time_penalty = -0.0001    # NEET対策
-#E1.time_penalty = -0.005    # NEET対策
-#E1.time_penalty = -0.001    # NEET対策
-#E1.time_penalty = -0.01    # NEET対策
-#E1.time_penalty = -0.02    # NEET対策
-#E1.time_penalty = -0.1    # NEET対策
-#E1.time_penalty = 0
+##E1.reward.no_drop = -0.0001    # NEET対策
+#E1.reward.no_drop = -0.005    # NEET対策
+#E1.reward.no_drop = -0.001    # NEET対策
+#E1.reward.no_drop = -0.01    # NEET対策
+#E1.reward.no_drop = -0.02    # NEET対策
+#E1.reward.no_drop = -0.1    # NEET対策
+#E1.reward.no_drop = 0
 
 ##A2.learner.grad_clip_tau = 0.5 # ★
 #A2.learner.grad_clip_tau = 1.0 # ★
@@ -620,6 +620,7 @@ run.@qr51_control : DropMergeEnv.$ = DropMergeEnv.@baseline > DropMergeEnv.@G584
 run.@qr51_control : DefaultDQNAgent.$ = @baseline > @qr > @fast > A1 > @bf16 > A2 > A3
 run.@qr51_control : DefaultDQNAgent.net.branch.[vector_feature].structure = Embed5846_v2
 run.@qr51_control : DefaultDQNAgent.net.branch.[main_feature].$ = net.branch.@SuikaImpala2_ViT128
+run.@qr51_control : DefaultDQNAgent.net.body.output.[skip_context] = main_feature
 run.@qr51_control : DefaultDQNAgent.qr.num_quantiles = 51
 run.@qr51_control : A2.learner.per_alpha = 0.2
 run.@qr51_control : A2.learner.per_initial_priority_mode = fixed
@@ -722,8 +723,7 @@ A1.learner.iqn.current_taus.num_taus = 32
 A1.learner.iqn.target_taus.sample_mode = random
 A1.learner.iqn.target_taus.num_taus = 32
 
-A1.stucker.use_stacker = true
-A1.stucker.stack_count = 4
+A1.perception.block.[stack].count = 4
 
 A1.use_optimistic_target = true         # Q値にactor.[train].policy（UQE）を反映させるならtrue
 
@@ -1434,12 +1434,7 @@ M1.[42_env/72_timeout_cand_mean_ema] = $env_step mean.no_drop_timeout_on_candida
 M1.[42_env/73_same_drop_col_ratio_mean_ema] = $env_step mean.ep_same_drop_col_ratio @episode_end $train_step $ema ema_alpha:0.001
 M1.[42_env/81_double_suika_achieved_ema] = $env_step mean.ep_double_suika_achieved @episode_end $exp_step $ema ema_alpha:0.001
 
-M1.[42_env/00_ep_step_mean]  = $env_step mean.ep_step @episode_end $train_step
-M1.[42_env/00_ep_step_mean_ema]  = $env_step mean.ep_step @episode_end $train_step $ema ema_alpha:0.001
 
-
-M1.[51_eval1/00_ep_step_mean]         = $eval.[eval_target] @session_end $env mean.ep_step
-M1.[51_eval1/00_ep_step_mean_ema]     = $eval.[eval_target] @session_end $env mean.ep_step                   $ema ema_alpha:0.01
 M1.[51_eval1/01_ep_maxrank_max]       = $eval.[eval_target] @session_end $env max.ep_max_rank
 M1.[51_eval1/12_ep_frct_mean]         = $eval.[eval_target] @session_end $env mean.ep_end_fruit_count
 M1.[51_eval1/13_double_suika_created_mean] = $eval.[eval_target] @session_end $env $exp_step mean.ep_double_suika_created
@@ -1470,8 +1465,6 @@ M1.[51_eval1/86_blkdrop_cand_mean_ema] = $eval.[eval_target] @session_end $env m
 M1.[51_eval1/87_timeout_cand_mean_ema] = $eval.[eval_target] @session_end $env mean.no_drop_timeout_on_candidate $ema ema_alpha:0.01
 M1.[51_eval1/88_same_drop_col_ratio_mean_ema] = $eval.[eval_target] @session_end $env mean.ep_same_drop_col_ratio $ema ema_alpha:0.01
 
-M1.[52_eval2/00_ep_step_mean]         = $eval.[eval] @session_end $env mean.ep_step
-M1.[52_eval2/00_ep_step_mean_ema]     = $eval.[eval] @session_end $env mean.ep_step                   $ema ema_alpha:0.01
 M1.[52_eval2/01_ep_maxrank_max]       = $eval.[eval] @session_end $env max.ep_max_rank
 M1.[52_eval2/12_ep_frct_mean]         = $eval.[eval] @session_end $env mean.ep_end_fruit_count
 M1.[52_eval2/13_double_suika_created_mean] = $eval.[eval] @session_end $env $exp_step mean.ep_double_suika_created
@@ -1521,11 +1514,11 @@ metrics.image.interval = 0   # 出力全無効
 #metrics.image.[43_agent_img/02_hm_visit_03_maxq].$     = image.phm.@visit-maxq
 
 #metrics.image.[44_agent_img/52_per_thg_prio].$         = image.thg.@per-prio
-#image.thg.@per-prio.histgram.probe.value.key = replaybuffer.per.distribution
-#image.thg.@per-prio.histgram.frame_interval = 200 # 10
-#image.thg.@per-prio.interval = 100
-#image.thg.@per-prio.interval = 500
-#image.thg.@per-prio.interval = 1000
+#image.thg.@per-prio : histgram.probe.value.key = replaybuffer.per.distribution
+#image.thg.@per-prio : histgram.frame_interval = 200 # 10
+#image.thg.@per-prio : interval = 100
+#image.thg.@per-prio : interval = 500
+#image.thg.@per-prio : interval = 1000
 
 #metrics.image.[45_agent_img/05_shm_01_qma01].$   = image.shm.@qmax > image.shm.@s01
 #metrics.image.[45_agent_img/05_shm_01_qma02].$   = image.shm.@qmax > image.shm.@s02
@@ -1682,14 +1675,14 @@ DropMergeEnv.@baseline : restitution = 0.05        # 反発係数 衝撃吸収
 #DropMergeEnv.@baseline : friction = 0.3          # 摩擦
 DropMergeEnv.@baseline : friction = 0.1          # 摩擦 ツルツル
 
-#DropMergeEnv.@baseline : time_penalty = -0.0001   # NEET対策
-#DropMergeEnv.@baseline : time_penalty = -0.005    # NEET対策
-DropMergeEnv.@baseline : time_penalty = 0.0        # 時間ペナルティ無し
+#DropMergeEnv.@baseline : reward.no_drop = -0.0001   # NEET対策
+#DropMergeEnv.@baseline : reward.no_drop = -0.005    # NEET対策
+DropMergeEnv.@baseline : reward.no_drop = 0.0        # 時間ペナルティ無し
 
-DropMergeEnv.@baseline : game_over_penalty = -10.0   # GameOverペナルティ
-#DropMergeEnv.@baseline : game_over_penalty = -5.0    # GameOverペナルティ
-#DropMergeEnv.@baseline : game_over_penalty = -100.0  # GameOverペナルティ
-#DropMergeEnv.@baseline : game_over_penalty = 0.0     # GameOverペナルティ 与えるとDROPしないNEETになってしまう場合が多い
+DropMergeEnv.@baseline : reward.game_over = -10.0   # GameOverペナルティ
+#DropMergeEnv.@baseline : reward.game_over = -5.0    # GameOverペナルティ
+#DropMergeEnv.@baseline : reward.game_over = -100.0  # GameOverペナルティ
+#DropMergeEnv.@baseline : reward.game_over = 0.0     # GameOverペナルティ 与えるとDROPしないNEETになってしまう場合が多い
 
 DropMergeEnv.@baseline : action_mode = direct_noop  # move move_fast direct direct_noop
 DropMergeEnv.@baseline : use_settle_after_drop = false
@@ -1733,10 +1726,10 @@ DropMergeEnv.pop_force ?= 0.0            # 0.5 1.5 爆発力
 DropMergeEnv.restitution ?= 0.05         # 反発係数 衝撃吸収
 DropMergeEnv.friction ?= 0.1             # 摩擦 ツルツル
 DropMergeEnv.damping ?= 0.5              # 移動と回転の空気抵抗 0だとピクピクする場合がある
-DropMergeEnv.game_over_penalty ?= 0      # ★ -10.0  GameOverペナルティ
-DropMergeEnv.time_penalty ?= -0.0001     # ★ 0.0 時間ペナルティ
-DropMergeEnv.noop_penalty ?= 0.0         # NOOPペナルティ
-DropMergeEnv.no_drop_timeout_gameover_penalty ?= -10.0 # use_no_drop_timeout_gameover = true時のGameOver罰報酬
+DropMergeEnv.reward.game_over ?= 0      # ★ -10.0  GameOverペナルティ
+DropMergeEnv.reward.no_drop ?= -0.0001     # ★ 0.0 時間ペナルティ
+DropMergeEnv.reward.noop ?= 0.0         # NOOPペナルティ
+DropMergeEnv.reward.no_drop_timeout ?= -10.0 # use_no_drop_timeout_gameover = true時のGameOver罰報酬
 DropMergeEnv.noop_override ?= false      # NOOPを中央方向移動に変換するか
 DropMergeEnv.game_over_grace_step ?= 5   # ゲームオーバー猶予ステップ数
 DropMergeEnv.drop_noise ?= 0.01        # Drop時のX座標ノイズ ゼロにするとAgentが局所解のタワー作りにハマってしまいがち
@@ -1774,7 +1767,7 @@ run.eval_schedule.[eval].interval = 100
 ##==================================================================
 ## ゲームバランス試算
 # DropMergeEnv.fruit_scores = 0.1  0.3  0.7  1.5  3.1  6.3  12.7  25.5  51.1  102.3  205
-# DropMergeEnv.time_penalty = -0.001
+# DropMergeEnv.reward.no_drop = -0.001
 ###-----------------------------------------------------------------
 # Rank	果物	単体報酬	必要DROP数	累積コスト 累積獲得報酬 純利益 備考
 #1   サクランボ	-			1			-0.06	0.0		-0.06	落下のみは赤字

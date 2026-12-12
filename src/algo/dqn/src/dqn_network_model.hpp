@@ -10,7 +10,6 @@
 #include <unordered_set>
 #include <utility>
 #include "anet/random.hpp"
-#include "anet/stacker.hpp"
 #include "anet/schedule.hpp"
 #include "anet/nn_util.hpp"
 #include "anet/nn.hpp"
@@ -23,6 +22,10 @@
 
 namespace anet::rl::dqn {
 
+    // ======================================================
+    // Skip Network の構成
+    // ======================================================
+
     struct SkipNetworkDefinition {
         SkipConfig config;
         anet::nn::NetworkConfig network_config;
@@ -30,10 +33,15 @@ namespace anet::rl::dqn {
         anet::seed_t seed;
     };
 
+
+    // ======================================================
+    // NetworkModel
+    // ======================================================
+
     class NetworkModel : public anet::Serializable {
     public:
         static constexpr const char* kKeyActionInput = "action";
-
+    public:
         NetworkModel(
             const NetworkModelConfig& config,
             const torch::Device device,
@@ -52,34 +60,32 @@ namespace anet::rl::dqn {
             int64_t n_actions,
             bool distributional);
     public:
-
         /// 訓練モードを一時的に有効にし、復元して返す。
         anet::TensorDict ForwardOnlineWithTrain(const anet::TensorDict& obs, anet::nn::NetworkForwardExecutor& forward, const anet::nn::NetworkForwardCallInfo& info,
-            anet::nn::NetworkForwardCapture* capture = nullptr) const;
+            anet::ForwardCapture* capture = nullptr) const;
         anet::TensorDict ForwardOnlineUpTo(const anet::TensorDict& obs, const std::string& branch_key,
-            anet::nn::NetworkForwardCapture* capture = nullptr) const;
-
+            anet::ForwardCapture* capture = nullptr) const;
+    public:
         // Network取得
         std::shared_ptr<anet::nn::Network> GetOnlineNetwork() { return online_net_; }
         std::shared_ptr<anet::nn::Network> GetTargetNetwork() { return target_net_; }
         std::shared_ptr<anet::nn::Network> GetSkipOnlineNetwork() { return skip_online_net_; }
         std::shared_ptr<anet::nn::Network> GetSkipTargetNetwork() { return skip_target_net_; }
         const SkipConfig& GetSkipConfig() const { return skip_config_; }
-
+    public:
         /// 分布型Head判定
         bool IsDistributional() const;
-
+    public:
         /// online_netのパラメータ取得
         std::vector<torch::Tensor> GetOnlineParameters() const;
-
         torch::OrderedDict<std::string, torch::Tensor> GetOnlineNamedParameters() const;
-
+    public:
         /// target network 同期
         void UpdateTarget(anet::rl::step_t learn_step, float tau);
         const anet::ProfiledValueConfig<float>& GetSoftUpdateTauConfig() const { return config_.soft_update_tau; }
         int GetHardUpdateInterval() const { return config_.hard_update_interval; }
         std::string GetHardUpdateIntervalKey() const { return config_.full_keys.GetFullKey("hard_update_interval"); }
-
+    public:
         /// メトリクス用：TensorDict
         std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key, const torch::Device& device);
     public:
@@ -101,6 +107,11 @@ namespace anet::rl::dqn {
         int64_t n_actions_;
         bool distributional_;
     };
+
+
+    // ======================================================
+    // Skip Network の入出力
+    // ======================================================
 
     anet::TensorDict MakeSkipInput(const anet::TensorDict& obs, const anet::TensorDict& primary,
         const torch::Tensor& actions, bool stop_gradient);

@@ -23,7 +23,14 @@
 #include <wx/stattext.h>
 #include <wx/utils.h>
 
+constexpr char kDarkThemeEnvironment[] = "RFD0094_UI_DARK";
+
 namespace {
+
+// ======================================================
+// Runner の起動
+// ======================================================
+
 bool WaitForRunnerInitialization()
 {
     // Yieldだけでは配れないtimerも、明示的なイベントループで処理する。
@@ -48,11 +55,18 @@ std::filesystem::path TraceUiOutputDirectory()
 class TraceUiScalars final : public anet::ModuleBase {
 public:
     explicit TraceUiScalars(float value) : value_(value) {}
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     { return key == "later" ? std::optional(value_) : std::nullopt; }
 private:
     float value_;
 };
+
+
+// ======================================================
+// Trace のライフサイクル
+// ======================================================
+
 struct TraceUiLifecycleState {
     int suspend_calls = 0;
     int resume_calls = 0;
@@ -63,6 +77,7 @@ struct TraceUiLifecycleState {
 class TraceUiDiagnosticsProvider final : public anet::rl::AgentStepDiagnosticsProvider {
 public:
     explicit TraceUiDiagnosticsProvider(std::shared_ptr<TraceUiLifecycleState> lifecycle) : lifecycle_(std::move(lifecycle)) {}
+
     void Suspend() override { ++lifecycle_->suspend_calls; }
     bool Resume() override { ++lifecycle_->resume_calls; return lifecycle_->needs_sync; }
     anet::rl::AgentStepDiagnosticsResult Observe(const anet::rl::BatchExperience&) override
@@ -79,6 +94,7 @@ private:
     int step_ = 0;
     std::shared_ptr<TraceUiLifecycleState> lifecycle_;
 };
+
 // 実際のEval step数を測るときも、NNや学習を起動せず一定の行動を返す。
 class TraceUiActor final : public anet::rl::Actor {
 public:
@@ -95,14 +111,17 @@ public:
 private:
     std::shared_ptr<TraceUiLifecycleState> lifecycle_;
 };
+
 class TraceUiAgent final : public anet::rl::Agent {
 public:
     std::shared_ptr<TraceUiLifecycleState> lifecycle = std::make_shared<TraceUiLifecycleState>();
+public:
     std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const anet::rl::AgentStepDiagnosticsRequest& request) const override
     { lifecycle->requested_actor = request.actor; return std::make_unique<TraceUiDiagnosticsProvider>(lifecycle); }
     std::shared_ptr<anet::rl::Actor> CreateActor(const anet::rl::ActorRequest&) const override { return std::make_shared<TraceUiActor>(lifecycle); }
     std::shared_ptr<anet::rl::Learner> CreateLearner() override { return nullptr; }
     torch::Device GetDevice() const override { return torch::kCPU; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
@@ -114,29 +133,45 @@ public:
     { return std::make_shared<TraceUiAgent>(); }
     std::string GetTargetAgentClassId() const override { return "TraceUiAgent"; }
 };
+
+
+// ======================================================
+// Trace のメトリクス
+// ======================================================
+
 class TraceUiMetricsBackend final : public anet::IBackend {
 public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json&) override {}
     void Flush() override {}
 };
+
+
+// ======================================================
+// 終了時の Trace 操作
+// ======================================================
+
 // Traceの解除を公開のfollower通知から観測し、破棄後のメモリには触れない。
 class TraceCloseFollowerProbe final : public wxPanel {
 public:
     explicit TraceCloseFollowerProbe(wxWindow* parent) : wxPanel(parent) {}
+
     std::shared_ptr<const anet::rl::gui::TraceSnapshot> CreateTraceSnapshot(const anet::rl::TrainEvent&)
     { return std::make_shared<anet::rl::gui::TraceSnapshot>(); }
     void ShowTraceSnapshot(std::shared_ptr<const anet::rl::gui::TraceSnapshot>) { ++show_calls; }
     void ReturnToLive() { ++live_calls; }
+public:
     int show_calls = 0;
     int live_calls = 0;
 };
+
 // 実Runnerと同じ基底を使い、managerメンバが子より先に破棄される順序を通す。
 class TraceCloseFrameFixture final : public anet::rl::gui::AuiLayoutFrame {
 public:
     TraceCloseFrameFixture() : AuiLayoutFrame("Trace close acceptance", wxSize(900, 400)) { CreateStatusBar(); }
     wxAuiManager& Manager() { return aui_mgr_; }
 };
+
 struct TraceUiFixture {
     wxFrame frame{nullptr, wxID_ANY, "Evaluation Trace acceptance", wxDefaultPosition, wxSize(900, 400)};
     wxAuiManager manager{&frame};
@@ -202,6 +237,7 @@ struct TraceUiFixture {
         run.reset();
         if (owns_metrics) anet::MetricsLogger::Reset();
     }
+
     void Add(float reward, bool done = false, bool truncated = false)
     {
         // 公開のNotifierとStep結果から表へ届ける。内部の行やhandlerには触れない。
@@ -220,6 +256,7 @@ struct TraceUiFixture {
         wxCommandEvent event(wxEVT_TOOL, toolbar->FindToolByIndex(index)->GetId());
         toolbar->GetEventHandler()->ProcessEvent(event);
     }
+
     anet::rl::step_t step = 0;
     double last_notify_ms = 0;
 };
@@ -403,6 +440,7 @@ TEST_CASE("Trace row retains its notification until eviction and dumps it on dou
         wxLog* previous;
         wxLogLevel level;
         bool verbose;
+
         ~RestoreLog() {
             wxLog::SetActiveTarget(previous);
             wxLog::SetLogLevel(level);
@@ -736,6 +774,9 @@ TEST_CASE("Trace toolbar toggles playback and enters Live-relative frames", "[rf
 {
     TraceUiFixture ui;
     ui.Add(1); ui.Add(2); ui.Add(3);
+    // 履歴を作った後に登録し、Trace 操作自体が発行した通知だけを検査する。
+    auto status = std::make_shared<StepStatusObserver>(ui.run->GetTrainRunner());
+    ui.run->GetNotifier()->Attach(status);
     // 速度も実際のtoolイベントから変更し、表示との同期を確認する。
     wxStaticText* speed = nullptr;
     for (auto* child : ui.toolbar->GetParent()->GetChildren())
@@ -769,6 +810,10 @@ TEST_CASE("Trace toolbar toggles playback and enters Live-relative frames", "[rf
     ui.Tool(0);
     CHECK(ui.toolbar->FindToolByIndex(0)->GetShortHelp() == "Play");
     CHECK_FALSE(ui.toolbar->GetToolEnabled(ui.toolbar->FindToolByIndex(0)->GetId()));
+    const auto rates = status->SampleRates().current;
+    CHECK_FALSE(rates.eval);
+    CHECK_FALSE(rates.exp);
+    ui.run->GetNotifier()->Detach(status);
 }
 
 TEST_CASE("Trace minimum width keeps playback controls and the action column visible", "[rfd0094][trace_ui_minimum]")
@@ -1018,7 +1063,7 @@ TEST_CASE("Trace control bar renders a stable border across playback Live and th
     const auto directory = capture_directory ? std::filesystem::path(capture_directory) : TraceUiOutputDirectory() / "captures";
     std::filesystem::create_directories(directory);
     std::cout << "TRACE_UI_CAPTURE_DIR " << directory.string() << '\n';
-    const std::string theme = std::getenv("RFD0094_UI_DARK") ? "dark" : "light";
+    const std::string theme = std::getenv(kDarkThemeEnvironment) ? "dark" : "light";
     const auto capture = [&](const std::string& name) {
         ui.panel->Refresh();
         ui.panel->Update();
@@ -1210,6 +1255,7 @@ TEST_CASE("Runner menu changes Eval steps and preserves Custom cancellation", "[
         std::vector<std::optional<wxString>> answers;
         std::vector<wxString> initial_values;
         int errors = 0;
+
         int Enter(wxDialog* dialog) override {
             if (auto* input = dynamic_cast<wxTextEntryDialog*>(dialog)) {
                 initial_values.push_back(input->GetValue());
@@ -1609,19 +1655,22 @@ int main(int argc, char** argv)
     wxSetAssertHandler([](const wxString&, int, const wxString&, const wxString& condition, const wxString& message) {
         throw std::runtime_error((condition + ": " + message).ToStdString());
     });
-    wxTheApp->SetAppearance(std::getenv("RFD0094_UI_DARK") ? wxApp::Appearance::Dark : wxApp::Appearance::Light);
+    wxTheApp->SetAppearance(std::getenv(kDarkThemeEnvironment) ? wxApp::Appearance::Dark : wxApp::Appearance::Light);
     // RunnerAppを起動する明示tagは別process専用。Env登録はOnInit側へ任せる。
     bool starts_runner_app = false;
     for (int i = 1; i < arguments.Argc(); ++i) {
         const std::string_view argument(arguments.Argv()[i]);
         starts_runner_app |= argument.find("[runner_close_drain]") != std::string_view::npos
+            || argument.find("[runner_step_status]") != std::string_view::npos
+            || argument.find("[paused_step_status]") != std::string_view::npos
             || argument.find("[rfd0127]") != std::string_view::npos
             || argument.find("[rfd0127_ui_lifecycle]") != std::string_view::npos;
         starts_runner_app |= argument.find("[rfd0170_gui]") != std::string_view::npos
             || argument.find("[rfd0170_startup]") != std::string_view::npos
             || argument.find("[rfd0194]") != std::string_view::npos
             || argument.find("[rfd0194_codec]") != std::string_view::npos;
-        starts_runner_app |= argument.find("eval_steps_menu") != std::string_view::npos
+        starts_runner_app |= argument.find("[eval_panel_end]") != std::string_view::npos
+            || argument.find("eval_steps_menu") != std::string_view::npos
             || argument.find("rfd0105_ui_keys") != std::string_view::npos
             || argument.find("[rfd0109_") != std::string_view::npos
             || argument.find("[rfd0110_") != std::string_view::npos

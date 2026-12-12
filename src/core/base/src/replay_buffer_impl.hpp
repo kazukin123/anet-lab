@@ -15,9 +15,14 @@
 #include <type_traits>
 #include <c10/util/SmallVector.h>
 #include <torch/torch.h>
+#include "anet/tensor_store.hpp"
 #include "anet/tensor_util.hpp"
 
 namespace anet::rl {
+
+    // ======================================================
+    // Replay item key
+    // ======================================================
 
     struct DecodedReplayItemKey {
         int64_t generation = 0;      ///< slotへ最後に書き込まれた世代
@@ -31,14 +36,15 @@ namespace anet::rl {
     /// generation付きopaque keyを算術境界検証付きで分解する内部helper。
     DecodedReplayItemKey DecodeReplayItemKeyChecked(int64_t key, int64_t actual_capacity);
 
+
+    // ======================================================
+    // サンプリング履歴の診断
+    // ======================================================
+
     /// Actor初期値とLearner更新値の比較ペアから呼び出し単位の診断統計を埋める。
     void FillActorLearnerComparison(
         const std::vector<std::pair<float, float>>& pairs, ReplayPriorityUpdateResult* result);
 
-
-    // ======================================================
-    // Queue
-    // ======================================================
 
     // ======================================================
     // Valid Index Manager
@@ -55,55 +61,37 @@ namespace anet::rl {
 
         /// N-Step等を経て「未来」が担保され、readyになったことを通知 (封印解除)
         void MarkValid(int64_t env_idx);
+        void SetEpisodeRange(int64_t lane, int64_t length, int64_t history_margin, int64_t future_margin);
 
         /// ダミーデータが書き込まれた事を通知
         void MarkDummy(int64_t env_idx, int64_t time_idx);
 
 		/// 書き込みカーソルを進める
         void AdvanceWriteCursor(int64_t env_idx);
-
+        int64_t GetWriteCursor(int64_t env_idx) const { return write_cursors_[env_idx]; }
+    public:
+        // サンプリング可能な位置の照会・列挙
         /// Stack/Unroll 制約を考慮し、安全に引ける 1D インデックス列のビューを返す。
         /// owner (DefaultReplayBuffer) の metadata_mutex_ 排他下で呼ぶ。自身では同期しない。
         /// 返り値の内容は同じinstanceへの次回呼び出しまで有効。それ以降の内容は未規定。
-        torch::Tensor GetValidIndices1D(int stack_count, int unroll_steps, int n_step) const;
+        torch::Tensor GetValidIndices1D(int history_lookback, int unroll_steps, int n_step) const;
 
-        int64_t GetSampleableCount(int stack_count, int unroll_steps, int n_step) const;
+        int64_t GetSampleableCount(int history_lookback, int unroll_steps, int n_step) const;
 
         bool IsOverwritingReady(int64_t env_idx, int64_t time_idx, int unroll_steps, int n_step) const;
-        int64_t GetWriteCursor(int64_t env_idx) const { return write_cursors_[env_idx]; }
         /// 指定logical indexが上書き境界、未来観測、unroll終端の全条件を満たすか判定する。
         bool IsLogicalReady(int64_t env_idx, int64_t logical_idx, int unroll_steps, int n_step) const;
-    private:
-        struct LogicalReadyRange {
-            int64_t start = 0; ///< 未上書きで保持されている最古のlogical index
-            int64_t end = -1;  ///< 未来観測とunroll終端が確定済みの最新logical index
 
-            bool Contains(int64_t logical_idx) const
-            {
-                return logical_idx >= start && logical_idx <= end;
-            }
-        };
-
-        /**
-         * @brief write、valid、unrollの制約を満たすlogical indexの閉区間を返す。
-         *
-         * dummyは論理的な時系列幅へ含まれるため、このrangeでは除外しない。
-         * 列挙と上書き判定の各処理が物理slotのdummy状態を別途判断する。
-         */
-        std::optional<LogicalReadyRange> GetLogicalReadyRange(
-            int64_t env_idx, int unroll_steps, int n_step) const;
-
-    public:
         // snapshotを所有する利用側へsampleable slotを列挙し、集計だけならTensorを作らない。
         template <class Fn>
-        void ForEachSampleableIndex(int64_t env, int stack_count, int unroll_steps, int n_step, Fn&& fn) const
+        void ForEachSampleableIndex(int64_t env, int history_lookback, int unroll_steps, int n_step, Fn&& fn) const
         {
             const auto range = GetLogicalReadyRange(env, unroll_steps, n_step);
             if (!range.has_value()) return;
 
             // ring折り返し後は、上書き済みの過去frameを必要とする先頭側を候補から除外する。
             const int64_t retained_start = range->start;
-            const int64_t history_margin = retained_start > 0 ? stack_count - 1 : 0;
+            const int64_t history_margin = retained_start > 0 ? history_lookback : 0;
             const int64_t sample_start = retained_start + history_margin;
             if (sample_start > range->end) return;
 
@@ -126,7 +114,24 @@ namespace anet::rl {
                 visit_range(start_phys, capacity_per_env_ - 1);
             }
         }
-
+    private:
+        struct LogicalReadyRange {
+            int64_t start = 0; ///< 未上書きで保持されている最古のlogical index
+            int64_t end = -1;  ///< 未来観測とunroll終端が確定済みの最新logical index
+            bool Contains(int64_t logical_idx) const
+            {
+                return logical_idx >= start && logical_idx <= end;
+            }
+        };
+    private:
+        /**
+         * @brief write、valid、unrollの制約を満たすlogical indexの閉区間を返す。
+         *
+         * dummyは論理的な時系列幅へ含まれるため、このrangeでは除外しない。
+         * 列挙と上書き判定の各処理が物理slotのdummy状態を別途判断する。
+         */
+        std::optional<LogicalReadyRange> GetLogicalReadyRange(
+            int64_t env_idx, int unroll_steps, int n_step) const;
     private:
         int64_t num_envs_;
         int64_t capacity_per_env_;
@@ -142,6 +147,11 @@ namespace anet::rl {
     // ======================================================
 
     class ReplayExperienceStorage : public anet::Module {
+    public:
+        static constexpr uint8_t kDone = 1;
+        static constexpr uint8_t kTruncated = 2;
+        static constexpr uint8_t kDecision = 4;
+        static constexpr uint8_t kDummy = 8;
     public:
         ReplayExperienceStorage(int64_t num_envs, int64_t capacity_per_env, const EnvSpec& spec, const ReplayBufferConfig& config, torch::Device device, bool pin_memory);
 
@@ -159,50 +169,62 @@ namespace anet::rl {
         /// 終端到達時の「ダミーステップ」を書き込む（パラドックス回避用）
         void PushTerminalDummy(int64_t env_idx, const anet::TensorDict& terminal_obs);
 
-		/// デバッグ用: Storageの内容をログに出力する
-        void DumpToLog() const;
-    public:
-        // 読み取りインターフェース (Extractor用) 
-        const anet::TensorDict& GetObs() const { return obs_storage_; }
-        const anet::TensorDict& GetInfo() const { return info_storage_; }
         torch::Device GetDevice() const { return device_; }
-        const torch::Tensor& GetActions() const { return actions_; }
+    public:
+        // Extractor向けの読み出し
+        int64_t GetTimeForSlot(int64_t lane, int64_t slot) const;
+        TensorDict TakeObservations(std::span<const LaneTimeIndex> bases, std::span<const SeriesRange> ranges) const;
+        TensorDict GatherObservations(std::span<const LaneTimeIndex> rows, const std::string& key = {}) const;
+        TensorDict GatherInfo(std::span<const LaneTimeIndex> rows) const;
+        torch::Tensor GatherActions(std::span<const LaneTimeIndex> rows) const;
         const torch::Tensor& GetTargetReturns() const { return target_returns_; }
         const torch::Tensor& GetTerminals() const { return terminals_; }
         const torch::Tensor& GetActualNSteps() const { return actual_n_steps_; }
         /// extractorへring layoutを露出せず、実slotの履歴開始だけを返す。
         bool IsHistoryStart(int64_t env_idx, int64_t physical_idx) const;
+        void WriteEpisodeDiscountedReturns(int64_t lane, int64_t last, int component, float gamma);
+        void SampleEpisodeDiscountedReturns(TensorDict& info, const torch::Tensor& indices, int unroll_steps) const;
+    public:
+        // ステップ記録
         /// 1 step の事実を、n-step確定とは独立して保存する。
-        void RecordStep(int64_t env_idx, int64_t time_idx, float reward, bool done, bool truncated, bool decision,
-            std::span<const float> components = {});
+        void RecordStep(int64_t env_idx, int64_t time_idx, float reward, bool done, bool truncated,
+                        bool decision, std::span<const float> components = {});
         float GetStepReward(int64_t env_idx, int64_t time_idx, int component = 0) const;
         uint8_t GetStepFlags(int64_t env_idx, int64_t time_idx) const;
-        static constexpr uint8_t kDone = 1;
-        static constexpr uint8_t kTruncated = 2;
-        static constexpr uint8_t kDecision = 4;
-        static constexpr uint8_t kDummy = 8;
     public:
-        // 可視化用
+        EpisodeExperience ExportEpisode(int64_t lane, int64_t max_length) const;
+        void ReplaceEpisode(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info);
+    public:
+        /// デバッグ用: Storageの内容をログに出力する
+        void DumpToLog() const;
+
         std::optional<float> GetScalar(const std::string& key, int64_t index) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override;
     private:
+        void RequireInfoColumns(const TensorDict& info, bool batched) const;
+        void AddInfoColumns(const TensorDict& info, bool batched);
+    private:
         int64_t num_envs_;
         int64_t capacity_per_env_;
-        std::vector<int64_t> write_cursors_;
         int reward_component_count_;
         torch::Device device_;
-
-        // --- 物理テンソル群 ---
-        anet::TensorDict obs_storage_;
-        anet::TensorDict info_storage_;
-        torch::Tensor actions_;
+    private:
+        // 保存した観測・行動とメタデータ
+        LaneTimeTensorStore series_;
+        TensorSpecMap frame_specs_;
+        TensorSpecMap info_specs_;
+        std::vector<std::string> frame_keys_;
+        std::vector<std::string> info_keys_;
+        torch::Tensor dummy_action_;
         torch::Tensor target_returns_;
         torch::Tensor terminals_;
         torch::Tensor actual_n_steps_;
-        std::vector<uint8_t> history_starts_;
         std::vector<float> step_rewards_;
         std::vector<uint8_t> step_flags_;
+        // 書き戻しは lane 内を CPU で連続してたどり、抽選した値だけをサンプルの device へ送る。
+        torch::Tensor episode_discounted_returns_;
+        torch::Tensor episode_discounted_return_known_;
     };
 
     /// slot の記録から、利用側が要求する窓の上限を求める規則。
@@ -212,7 +234,7 @@ namespace anet::rl {
         virtual int GetMaxLength(const ReplayExperienceStorage& storage, int64_t env_idx, int64_t time_idx) const = 0;
         virtual ~SampleWindowRule() = default;
     };
-    
+
 
     // ======================================================
     // Sampler & Extractor (Controller)
@@ -239,9 +261,14 @@ namespace anet::rl {
             ExperienceSamples& out_samples,
             const ReplayExperienceStorage& storage,
             const IndexSampleResult& idx_result,
-            int stack_count, int unroll_steps, ReplayExperienceSampler& sampler, std::span<const float> gammas) const = 0;
+            int unroll_steps, ReplayExperienceSampler& sampler, std::span<const float> gammas) const = 0;
         virtual ~ExperienceSampleExtractor() = default;
     };
+
+
+    // ======================================================
+    // 優先度の管理
+    // ======================================================
 
     class ReplayPriorityStore {
     public:
@@ -250,11 +277,18 @@ namespace anet::rl {
         virtual void SetMaxInitialPriority(int64_t flat_slot_index) = 0;
         virtual ReplayPriorityUpdateResult ApplyLearnerPriorities(
             const std::vector<int64_t>& flat_slot_indices, const std::vector<float>& raw_priorities) = 0;
+    public:
         virtual std::optional<float> GetScalar(const std::string& key) const = 0;
+    public:
         virtual std::optional<torch::Tensor> GetPriorityTensor(int64_t flat_slot_index) const = 0;
         virtual torch::Tensor GatherPriorityRows(const torch::Tensor& flat_slot_indices) const = 0;
         virtual ~ReplayPriorityStore() = default;
     };
+
+
+    // ======================================================
+    // 初期優先度の確定
+    // ======================================================
 
     /**
      * @brief サンプリング可能化境界でPER初期優先度を完成させる内部Module。
@@ -276,7 +310,6 @@ namespace anet::rl {
             int n_step = 1;                  ///< sampleable判定に使う未来観測幅
             int unroll_steps = 0;            ///< sampleable判定に使う未来系列幅
         };
-
         struct PendingEntry {
             int64_t logical_time_idx = 0; ///< 開始stepのenv内単調増加index
             int64_t flat_slot_index = 0;  ///< 初期優先度を適用する物理slot
@@ -289,21 +322,18 @@ namespace anet::rl {
             int actual_n_steps = 1;       ///< 終端短縮を反映した実n-step数
             std::optional<ReplayInitialPriorityHintRow> start_hint; ///< 開始stepのopaqueなhint行
         };
-
         struct Stats {
             int64_t attempt_count = 0;             ///< Actor近似completionを試みた累積件数
             int64_t success_count = 0;             ///< Actor近似priorityを適用できた累積件数
             int64_t truncation_fallback_count = 0; ///< truncatedを理由にmaxへfallbackした累積件数
             int64_t nonfinite_fallback_count = 0;  ///< nonfiniteを理由にmaxへfallbackした累積件数
         };
-
+    public:
         InitialPriorityCompleter(
             Config config, int64_t num_envs,
             std::unique_ptr<InitialPriorityEstimator> estimator);
-
         /// target return確定済みのreal transitionを、env別の完成待ちFIFOへ追加する。
         void Enqueue(int64_t env_idx, PendingEntry entry);
-
         /// sampleableになったFIFO先頭から、初期優先度とsourceを同じ同期区間で適用する。
         void CompleteReady(
             int64_t env_idx,
@@ -311,10 +341,9 @@ namespace anet::rl {
             int64_t current_logical_idx,
             const ValidIndexManager& index_manager,
             ReplayPriorityStore& priority_store);
-
+    public:
         /// public metricsへ変換するための累積counter snapshotを返す。
         Stats GetStats() const { return stats_; }
-
     private:
         Config config_;
         std::unique_ptr<InitialPriorityEstimator> estimator_;
@@ -390,7 +419,7 @@ namespace anet::rl {
     // Facade (DefaultReplayBuffer)
     // ======================================================
 
-    class DefaultReplayBuffer final : public ReplayBuffer {
+    class DefaultReplayBuffer final : public EpisodeReplayBuffer {
     public:
         DefaultReplayBuffer(
             const ReplayBufferConfig& config,
@@ -404,20 +433,28 @@ namespace anet::rl {
             std::unique_ptr<InitialPriorityCompleter> initial_priority_completer,
             torch::Device device,
             bool pin_memory);
-
+    public:
+        bool TryValidatePriorityKeys(std::span<const int64_t> keys) const override;
+    public:
+        EpisodeExperience ExportLastEpisode(int64_t lane, int64_t max_length) const override;
+        void ReplaceLane(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info) override;
+    public:
         void Push(const BatchExperience& batch_exp, std::span<const float> gammas) override;
         void Sample(ExperienceSamples& out_samples, int64_t minibatch_size, float beta, std::span<const float> gammas) const override;
+        const TensorSpecMap& GetSampleObsSpecs() const override { return sample_obs_specs_; }
+    public:
         bool SampleUniqueUniform(ExperienceSamples& out_samples, int64_t batch_size, anet::RandomGenerator& random, std::span<const float> gammas) const override;
         SamplingHistoryProbeResult ProbeSamplingHistory(
             const SamplingHistoryProbeRequest& request, anet::RandomGenerator* random, std::span<const float> gammas) const override;
         int64_t Size() const override;
+    public:
         ReplayPriorityUpdateResult UpdatePriorities(
             const std::vector<int64_t>& item_keys, const std::vector<float>& priorities) override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override;
-
+    public:
 		/// デバッグ用: Storageの内容とValid Indexをログに出力する
         void DumpToLog() const;
     private:
@@ -426,11 +463,18 @@ namespace anet::rl {
             const std::optional<ReplayInitialPriorityHintRow>& current_hint,
             int64_t current_logical_idx, std::span<const float> gammas); // 内部パイプラインの駆動
         int64_t OnSlotWritten(int64_t flat_slot_index);
+    private:
         int64_t EncodeReplayItemKey(int64_t flat_slot_index) const;
+        DecodedReplayItemKey DecodePriorityKey(int64_t key) const;
+    private:
         void InvalidateAccessorCacheForStorage();
         void InvalidateAccessorCacheForPriority();
         std::optional<std::vector<torch::Tensor>> TryGetCachedTensorVector(const std::string& key, int64_t index) const;
         void StoreTensorVectorCache(const std::string& key, int64_t index, std::vector<torch::Tensor> value) const;
+    private:
+        std::optional<float> ReadSamplerScalar(const std::string& key, std::optional<float> no_store) const;
+        float ReadCompletionScalar(int64_t InitialPriorityCompleter::Stats::* member, bool ratio) const;
+    private:
         void MarkSampledOnce(const torch::Tensor& indices) const;
         void RecordEvictionIfSampleable(
             int64_t env_idx,
@@ -448,33 +492,37 @@ namespace anet::rl {
         };
     private:
         ReplayBufferConfig config_;
+        TensorSpecMap sample_obs_specs_;
         int64_t num_envs_;
         int64_t capacity_per_env_;
-
+    private:
         std::unique_ptr<ReplayExperienceStorage> storage_;
+        int history_lookback_ = 0; ///< Sample の各基準点より前に必要な行数。
         int sample_n_step_ = 1; ///< sampleableだけに適用する未来側の幅。readyの幅はconfig_.n_step。
         std::unique_ptr<ValidIndexManager> index_manager_;
-
+    private:
         std::unique_ptr<ExperienceQueueController> queue_controller_;
         std::unique_ptr<ReplayExperienceBuilder> builder_;
         std::shared_ptr<ReplayExperienceSampler> sampler_;
         std::shared_ptr<ReplayPriorityStore> priority_store_;
         std::shared_ptr<ExperienceSampleExtractor> extractor_;
         std::unique_ptr<InitialPriorityCompleter> initial_priority_completer_;
-
+    private:
         std::vector<ExperienceQueue> queues_;
         std::vector<bool> lane_expects_episode_start_;
         std::vector<int64_t> generations_;
         int64_t actual_capacity_ = 0;
         int64_t priority_update_stale_drop_count_ = 0;
-
+    private:
         mutable std::shared_mutex storage_mutex_;
         mutable std::mutex metadata_mutex_;
         mutable std::mutex accessor_cache_mutex_;
+    private:
         mutable std::vector<uint8_t> sampled_once_;
         int64_t last_evicted_sampleable_count_ = 0;
         int64_t last_evicted_never_sampled_count_ = 0;
         float last_evicted_never_sampled_ratio_ = std::numeric_limits<float>::quiet_NaN();
+    private:
         uint64_t accessor_storage_version_ = 0;
         uint64_t accessor_priority_version_ = 0;
         mutable std::vector<TensorVectorCacheEntry> tensor_vector_cache_;

@@ -6,9 +6,9 @@
 
 namespace anet::rl {
 
-    // =============================================================
+    // ======================================================
     // RunningMeanStd
-    // =============================================================
+    // ======================================================
 
     /**
      * @brief 並列Welfordアルゴリズムを用いて、ストリームデータの平均と分散を逐次計算するクラス。
@@ -25,11 +25,11 @@ namespace anet::rl {
         explicit RunningMeanStd(const std::vector<int64_t>& shape = {}, double epsilon = 1e-4);
 
         virtual ~RunningMeanStd() = default;
-
         void Reset();
+    public:
         int64_t Save(anet::OutputArchive& archive) const override;
         int64_t Load(anet::InputArchive& archive) override;
-
+    public:
         /**
          * @brief バッチデータを入力して統計情報を更新する
          * @param batch_input
@@ -43,7 +43,7 @@ namespace anet::rl {
         torch::Tensor GetVar() const { return var_; }
         torch::Tensor GetStd() const { return torch::sqrt(var_) + epsilon_; }
         int64_t GetCount() const { return count_; }
-
+    public:
         // ---- メトリクス監視用
         double GetMeanMean() const { return mean_.mean().item<double>(); }      ///< 平均ベクトルの平均値（ドリフト検知用）
         double GetStdMean() const { return GetStd().mean().item<double>(); }    ///< 標準偏差ベクトルの平均値（探索範囲拡大/縮小の検知用）
@@ -61,9 +61,9 @@ namespace anet::rl {
     };
 
 
-    // =============================================================
+    // ======================================================
     // SingleTensorNormalizer (内部用インターフェース)
-    // =============================================================
+    // ======================================================
 
     class SingleTensorNormalizer : virtual public ModuleBase, public anet::Serializable {
     public:
@@ -71,13 +71,14 @@ namespace anet::rl {
         virtual torch::Tensor NormalizeAndUpdateStats(const torch::Tensor& obs) = 0;
         virtual void UpdateStats(const torch::Tensor& obs) = 0;
         virtual void Reset() = 0;
+
         virtual ~SingleTensorNormalizer() = default;
     };
 
 
-    // =============================================================
+    // ======================================================
     // ConstantSingleTensorNormalizer（内部用）
-    // =============================================================
+    // ======================================================
 
     class ConstantSingleTensorNormalizer : public SingleTensorNormalizer {
     public:
@@ -112,14 +113,12 @@ namespace anet::rl {
     };
 
 
-    // =============================================================
+    // ======================================================
     // RunningStdSingleTensorNormalizer（内部用）
-    // =============================================================
+    // ======================================================
 
     class RunningStdSingleTensorNormalizer : public SingleTensorNormalizer {
     public:
-        int64_t Save(anet::OutputArchive& archive) const override;
-        int64_t Load(anet::InputArchive& archive) override;
         RunningStdSingleTensorNormalizer(
             const std::optional<float>& clip_range,
             const std::vector<int64_t>& shape, float epsilon,
@@ -127,6 +126,10 @@ namespace anet::rl {
             int post_process_type, float post_process_threshold,
             bool use_centering,
             std::string post_process_type_key);
+    public:
+        int64_t Save(anet::OutputArchive& archive) const override;
+        int64_t Load(anet::InputArchive& archive) override;
+    public:
         virtual ~RunningStdSingleTensorNormalizer() = default;
 
         torch::Tensor Normalize(const torch::Tensor& obs) const override;
@@ -137,7 +140,7 @@ namespace anet::rl {
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
     private:
-        void ValidateInput(const torch::Tensor& obs) const;
+        void ValidateInput(const torch::Tensor& obs, bool allow_stack_axis = false) const;
         std::pair<torch::Tensor, float> normalizeInternal(const torch::Tensor& obs, bool measure_clip_ratio) const;
     private:
         // 設定情報
@@ -160,16 +163,17 @@ namespace anet::rl {
     };
 
 
-    // =============================================================
+    // ======================================================
     // DictObservationNormalizer (公開クラス)
-    // =============================================================
+    // ======================================================
 
     class DictObservationNormalizer : public ObservationNormalizer, virtual public ModuleBase {
     public:
+        DictObservationNormalizer() = default;
+    public:
         int64_t Save(anet::OutputArchive& archive) const override;
         int64_t Load(anet::InputArchive& archive) override;
-        DictObservationNormalizer() = default;
-
+    public:
         // 初期化時にKeyごとのNormalizerを登録する
         void AddNormalizer(const std::string& key, std::shared_ptr<SingleTensorNormalizer> normalizer);
 
@@ -177,28 +181,32 @@ namespace anet::rl {
         anet::TensorDict NormalizeAndUpdateStats(const anet::TensorDict& obs) override;
         void UpdateStats(const anet::TensorDict& obs) override;
         void Reset() override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     private:
         std::unordered_map<std::string, std::shared_ptr<SingleTensorNormalizer>> normalizers_;
     };
 
 
-    // =============================================================
+    // ======================================================
     // RewardScaler
-    // =============================================================
+    // ======================================================
 
     class ConstantRewardScaler : public RewardScaler, virtual public ModuleBase {
     public:
         ConstantRewardScaler(float scale_factor, const std::optional<float>& clip_range = std::nullopt);
+
         torch::Tensor Scale(const torch::Tensor& reward) override;
         torch::Tensor ScaleWithoutUpdate(const torch::Tensor& reward) const override;
         void Reset() override {}
         std::string StateKind() const override { return kConstantState; }
+    public:
         int64_t Save(anet::OutputArchive&) const override { return 0; }
         int64_t Load(anet::InputArchive&) override { return 0; }
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
+    private:
+        torch::Tensor Transform(const torch::Tensor& reward) const;
     private:
         float scale_factor_;
         const std::optional<float> clip_range_;
@@ -213,12 +221,16 @@ namespace anet::rl {
         torch::Tensor ScaleWithoutUpdate(const torch::Tensor& reward) const override;
         void Reset() override;
         std::string StateKind() const override { return kRewardStdState; }
+    public:
         int64_t Save(anet::OutputArchive& archive) const override;
         int64_t Load(anet::InputArchive& archive) override;
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     protected:
         virtual void UpdateStatistics(const torch::Tensor& reward);
+    private:
+        torch::Tensor Transform(const torch::Tensor& reward, float stdev) const;
+    protected:
         RunningMeanStd stats_;
     private:
         // 設定
@@ -237,6 +249,7 @@ namespace anet::rl {
             float epsilon, float post_scale, std::string prefix, const std::string& gamma_key);
         void Reset() override;
         std::string StateKind() const override { return kReturnStdState; }
+    public:
         int64_t Save(anet::OutputArchive& archive) const override;
         int64_t Load(anet::InputArchive& archive) override;
     protected:

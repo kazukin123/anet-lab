@@ -1,8 +1,10 @@
 ﻿#include "anet/tensor_check.hpp"
 
-//----------------------------------------------
+
+// ======================================================
 // Device チェック実体
-//----------------------------------------------
+// ======================================================
+
 void _anet_check_device_impl(const torch::Tensor& t, const torch::Device& expect, const char* msg, const char* file, int line)
 {
     // タイプ（CPUかCUDAか）のチェック
@@ -56,9 +58,10 @@ void _anet_check_device_impl(const anet::TensorDict& t, const torch::Device& exp
 }
 
 
-//----------------------------------------------
+// ======================================================
 // Shape（単一）チェック実体
-//----------------------------------------------
+// ======================================================
+
 void _anet_check_shape_impl(const torch::Tensor& t,
     const std::vector<int64_t>& expect,
     const char* msg,
@@ -78,9 +81,11 @@ void _anet_check_shape_impl(const torch::Tensor& t,
     }
 }
 
-//----------------------------------------------
+
+// ======================================================
 // Shape-OR（複数 shape 許可）チェック実体
-//----------------------------------------------
+// ======================================================
+
 void _anet_check_shape_or_impl(const torch::Tensor& t,
     const std::vector<std::vector<int64_t>>& expects,
     const char* msg,
