@@ -379,11 +379,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261125-8eff2e](../../../management/issues/issue-20261125-8eff2e.md) | 対応中 | 5.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | DQN の Learner が、forward のあとに「価値の分解なら合わせた Q を作る」処理を 6 か所に条件つきで書き、同じ目的の DqnForwardExecutor と 2 つの道になっている |
-| [issue-20261209-d9f403](../../../management/issues/issue-20261209-d9f403.md) | 調査中 | 5.0 | — | 文書 | 監査 | 321_agent_core, 318_rl_core | 学習基盤 | 不整合 | [RFD0224](../../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計110 が本文で書く仕組みの ADR 2 本（系統ごとのライブラリでの Agent の登録 0079・MakeAction の入力としての強制行動 0083）を、どの設計文書もリンクしない |
-| [issue-20261202-32cca5](../../../management/issues/issue-20261202-32cca5.md) | 調査中 | 3.5 | — | 文書 | 監査 | 321_agent_core, 324_dqn | 学習基盤 | 不整合 | [RFD0224](../../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計 212 の §7・§9 が、RFD0191 の割らない式、内的報酬スケーラと価値の分解を通る報酬の合成、RND の一部の設定キーを反映していない |
-| [issue-20261202-b3f6cc](../../../management/issues/issue-20261202-b3f6cc.md) | 調査中 | 3.5 | — | 文書 | 監査 | 324_dqn, 321_agent_core | 学習基盤 | 不整合 | [RFD0224](../../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計 214 に、消えた「差し替え後に選び直す」ヒントの経路と、margin・上位エピソード記憶との組み合わせ・損失と値の空間の説明の欠けが残る |
 | [issue-20261125-0e98cb](../../../management/issues/issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
-| [issue-20261209-3c358c](../../../management/issues/issue-20261209-3c358c.md) | 調査中 | 3.0 | — | 文書 | 監査 | 321_agent_core, 318_rl_core | 学習基盤 | 不整合 | [RFD0224](../../../memo/0224_design_doc_drift_fixes_10rfd.md) | 未確認 | 設計110 のコードマップの「初期登録」が Agent を登録しない core の init.cpp を指し、Agent の共通の口のうち step 診断・同期に従う相手・設定の prefix の宣言を載せない |
 | [issue-20261122-c1744a](../../../management/issues/issue-20261122-c1744a.md) | 対応中 | 2.6 | — | コード | RFD | 321_agent_core, 324_dqn | 学習基盤 | 機能改善 | [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) | 残件有り | RND と補助学習の設定キーが段階とモードの関係を表しておらず、warm-up の 1 つの件数が 2 つの待ちを束ねていて、設計文書 212 から設定と動きを引きにくい |
 | [issue-20261125-5cef87](../../../management/issues/issue-20261125-5cef87.md) | 対応中 | 2.2 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | 価値の分解の目標値（MakeDecomposedTargets）が、RFD0125 で 1 か所にした Munchausen の評価と hard target の行動選択を写し、分布ごとの違いを quantile_mode の分岐で書いている |
 | [issue-20261123-6b991d](../../../management/issues/issue-20261123-6b991d.md) | 未着手 | 4.0 | — | 文書 | 監査 | 311_dev_tools, 321_agent_core | 開発 | 調査 | — | 残件有り | 状態が中身と合わない課題が 3 件ある（対応中なのに実装計画も最近の作業も無い 23d185・52ffba、RFD が着手しないと書くのに未着手の 6f6c73） |
@@ -442,7 +438,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261212-e86edb](../../../management/issues/issue-20261212-e86edb.md) | 未着手 | 0.8 | [issue-20261201-14fade](../../../management/issues/issue-20261201-14fade.md) | コード | RFD | 326_ppo, 321_agent_core | アルゴリズム | 機能追加 | — | 未確認 | PPO 系の行動の分布が観測の action_mask を使わず、合法でない行動を選びうる |
 | [issue-20261103-5a783c](../../../management/issues/issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](../../../management/issues/issue-20261103-124da5.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 58 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
+着手できる 54 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) — DropMerge の評価スコア（本家互換スコアほか複数の軸）
 <!-- issues:end -->

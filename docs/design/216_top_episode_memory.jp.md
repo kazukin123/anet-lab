@@ -34,9 +34,11 @@ flowchart LR
 
 上位エピソードは別の Replay に1枠1本で保存する。通常の Replay と同じ n-step、フレームスタック、報酬成分を使い、上位からは一様に抽選する。たとえば256行の束のうち32行を上位から引く設定では、上位の抽選可能な遷移が32件に届くまでは256行すべてを通常の Replay から引く。本数が満杯でも、この条件は別に確かめる。[ReplayBuffer](150_replay_buffer.jp.md) ／ [構成を選んだ理由](../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md)
 
+[通常の Replay の割引収益欄](../adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end.md)は、[上位エピソード用の Replay](../../src/algo/dqn/src/dqn_learner.cpp) では無効にする。必要な割引収益は[記憶へ写すとき](../../src/core/base/src/replay_buffer_impl.cpp)に計算する。
+
 ## 2. どの損失で学ぶか
 
-記憶の行に掛ける TD を `td.mode` で選ぶ。`none` は TD を外し、`plain` は通常の目標を使う。`sail` は通常の目標の報酬側に次の SAIL項を加える。
+記憶の行に掛ける TD を `td.mode` で選ぶ（[ADR 0102](../adr/0102-top-episode-row-losses-are-configured-per-concern.md)）。`none` は TD を外し、`plain` は通常の目標を使う。`sail` は通常の目標の報酬側に次の SAIL項を加える。
 
 `b = α × clip(max(G, Q⁻(s,a)) − max_j Q⁻(s,j), clip_min, clip_max)`
 
@@ -52,7 +54,7 @@ Q⁻ は現在の状態を target の網で評価した外的の Q。分位点�
 
 TBO が有効なら G を変換し、モデルが出した変換後の Q と比べる。元の尺度に戻した予測分位点に負値が混じると、変換後の平均が下限に届いても、元の尺度での平均は G を下回り得る。
 
-全行の SAIL項を有効にすると、本体の行と `td.mode = plain` の記憶の行に同じ項が掛かる。記憶専用の `td.mode = sail` との併用は構築時に止まる。[DQN 系 Agent 6.6](200_dqn_agents.jp.md#66-全行の-sail項)
+全行の SAIL項を有効にすると、本体の行と `td.mode = plain` の記憶の行に同じ項が掛かる。記憶専用の `td.mode = sail` との併用は構築時に止まる。全行の SAIL 項（`learner.sail.enabled = true`）と記憶の両方を有効にして `td.mode = plain` を使う場合は、記憶の `truncation_mode = terminal` と全行の `learner.sail.truncation_mode = exclude` が重なると[構築時に止まる](../../src/algo/dqn/src/dqn_config.cpp)。[DQN 系 Agent 6.6](200_dqn_agents.jp.md#66-全行の-sail項)
 
 ## 3. 設定と打ち切り
 
@@ -62,11 +64,11 @@ TBO が有効なら G を変換し、モデルが出した変換後の Q と比�
 |---|---|---|
 | `enabled` | `false` | `false`：通常の Replay だけを使う。<br>`true`：上位エピソードを別に保存し、通常の Replay と混ぜて学習する。 |
 | `episodes` | `16` | 保持するエピソード数の上限 |
-| `max_episode_length` | `4096` | 1本からコピーする末尾の長さの上限 |
+| `max_episode_length` | `4096` | 1本からコピーする末尾の長さの上限。記憶を有効にしたときの[下限](../../src/algo/dqn/src/dqn_config.cpp)は、n-step の長さ（無効なら 1）と skip の最大長の大きい方に、1 と [Sample 用 Forwarder が答える系列の範囲](../../src/algo/dqn/src/dqn_learner.cpp)が過去へさかのぼる行数を足した値 |
 | `truncation_mode` | `exclude` | `exclude`：打ち切りで終わったエピソードを上位の採用候補から外す。<br>`terminal`：打ち切りで終わったエピソードも候補に含める。採用時の割引収益 G は打ち切りまでの報酬で計算する。 |
 | `tie.mode` | `newer` | 同じ点の扱い。第 1 章の `newer`、`shorter`、`fresh_shorter` から選ぶ。 |
 | `tie.fresh_shorter.lifetime_steps` | `8000000` | `fresh_shorter` で使う枠の寿命。1 以上の 64 bit 整数。選んだモードや記憶の有効・無効によらず検査する。 |
-| `batch_size` | `32` | 1回の更新で上位から引く遷移数 |
+| `batch_size` | `32` | 1回の更新で上位から引く遷移数。0 以上で[予定に従って変更できる](../../src/algo/dqn/src/dqn_learner.cpp)。記憶が有効なときは[予定の最大値が `learner.replay_batch_size` 未満](../../src/algo/dqn/src/dqn_config.cpp)でなければならない |
 | `td.mode` | `plain` | `none`：上位から引いた遷移には TD 損失を掛けない。記憶を有効にするには `lower_bound.enabled` と `margin.enabled` の少なくとも一方を `true` にする。<br>`plain`：上位の遷移にも通常の外的 TD 目標を使う。<br>`sail`：上位の遷移の n-step 収益に、第2章の SAIL 項を1回加えて外的 TD 目標を作る。 |
 | `td.sail.alpha` | `0.9` | クリップ後に掛ける係数（予定可） |
 | `td.sail.clip_min` | `0` | 非正の下端 |
@@ -126,6 +128,8 @@ metrics.scalar.$ = metrics.scalar.@min > metrics.scalar.@top_episode
 採用・入れ替え・混合・不採用時の補充は [Replay の実装](../../src/core/base/src/replay_buffer_impl.cpp)、抽選後の外的・内的・skip 損失の処理と採用通知は [DQN Learner](../../src/algo/dqn/src/dqn_learner.cpp)、片側 Huber は [DQN の数値計算](../../src/algo/dqn/src/dqn_math.cpp)にある。数値の境界、勾配、先読みの有無は [DQN のテスト](../../src/algo/dqn/src/dqn_learner_test.cpp)、打ち切り直後の観測や入れ替え後の抽選は [Replay のテスト](../../src/core/base/src/replay_buffer_test.cpp)からたどれる。
 
 `tmp_rfd0201_verify1_atari_1`（AtariSmoke-01、実 ROM の Breakout）と `tmp_rfd0201_verify1_dropmerge_1`（DropMerge-01）は各16 lane、8,192 exp step。両方の Run で、学習側の全 lane の番号が1から連続した。Atari は終端189件・採用33件（うち入れ替え31件）、DropMerge は終端256件・採用10件（うち入れ替え8件）。全43件の採用について同じ Run・lane・番号の終端行がちょうど1件あった。以下は各 Run の VERBOSE 記録で、時刻を省いている。
+
+> 以下は RFD0201 の時点の書式。現在の[採用ログ](../../src/algo/dqn/src/dqn_learner.cpp)の書式は [§4](#4-ログと検証)を参照。
 
 ```text
 [V] env.[train].[1]: Life lost. episode_count=1 lives=4

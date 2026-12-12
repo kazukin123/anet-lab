@@ -91,7 +91,7 @@ DefaultDQN / ImageCls / Rainbow / PPOの各Agent Factoryは、`GetTargetAgentCla
 - `RunManager`はBatchEnvの人間向けnameを決定する。main Trainは`train`、configured Evalはtag、動的Evalは`CreateEvalRunner(name, ...)`のnameを使用し、意味を加工しない。
 - BatchEnv nameはcase-sensitiveな完全一致で同一Run内一意とし、`RunManager`のprivateなrun-local registryが所有する。factory、Env、Runnerは一意性状態を持たない。
 - `Runner`は`DoStep`または`DoUpdateFrame`で処理を進め、`StepCounts`を更新する。両方が空の既定値つきの`MakeActionOptions`を受け、そのstepの`Actor::MakeAction`へそのまま渡す。`DoUpdateFrame`はフレーム内の全stepへ同じ値を渡す。
-- `EvalRunner`の手動行動は`DoStep(action, counts, options)`でも要求を渡せる。`RunSession`は要求を受けず、空のoptionsで進む。`RunnerThread`は構築時にoptionsを保持して各stepへ渡す。nn_traceの要求を決める呼ぶ側の規則は[可観測性](140_observability.jp.md#54-nn_trace-の要求と通知)を参照する。
+- [EvalPanel](../../src/apps/runner/src/EvalPanel.cpp) は手動行動を `ForcedActions::ByLane(0, action)` で指定し、`forced_actions` に設定した `MakeActionOptions` を [EvalRunner の `DoStep(counts, options)`](../../src/core/base/include/anet/trainer.hpp) に渡す。[強制行動の検査順](110_agents_and_learning.jp.md#22-actorカタログと生成)も参照。`RunSession`は要求を受けず、空のoptionsで進む。`RunnerThread`は構築時にoptionsを保持して各stepへ渡す。nn_traceの要求を決める呼ぶ側の規則は[可観測性](140_observability.jp.md#54-nn_trace-の要求と通知)を参照する。
 - `RunnerStatus`は未初期化、実行中、完了を表す。GUIのpauseはRunnerを破棄せず、RunnerThreadからstepを呼ばないことで実現する。
 - `ControlSignal`はframe内継続、frame打切り、Runner停止をpre/post callbackから返す。
 
@@ -386,8 +386,8 @@ sequenceDiagram
 
 - [RFD0094検証資材](../../src/core/base/testdata/rfd0094/README.md): 列、時点、診断、再生、snapshot、5構成の数値等価性。
 
-- [config_test.cpp](../../src/core/base/src/config_test.cpp): 型変換fail-fast、キー欠落時の既定値、structured config、include、selection、CLI 2相、値参照、旧AutoMergeとのgolden同値性
-- [config_baseline_test.cpp](../../src/core/base/src/config_baseline_test.cpp): 出荷設定の検査`[shipped_config]`（共通層の既定、全Actor参照の解決、Atariのプロトコルプリセットと群ごとのRAM指標の揃い）。本番設定を読むテストが固定してよいものの線引きは[実装 レビュー観点](../quality/impl.md#テスト)「テスト」の規約
+- [config_test.cpp](../../src/core/base/src/config_test.cpp): 型変換fail-fast、キー欠落時の既定値、structured config、include、selection、CLI 2相、値参照
+- [config_baseline_test.cpp](../../src/core/base/src/config_baseline_test.cpp): 出荷設定の検査`[shipped_config]`（共通層の既定、全Actor参照の解決、Atariのプロトコルプリセットと群ごとのRAM指標の揃い）。通常の実行から外した `[.][rfd0072-baseline]` は、固定した出荷設定の入力で解決結果を比較する。本番設定を読むテストが固定してよいものの線引きは[実装 レビュー観点](../quality/impl.md#テスト)「テスト」の規約
 - [metrics_logger_test.cpp](../../src/core/base/src/metrics_logger_test.cpp): config textとJSON resolution metadataのfile / Metrics master出力境界
 - [trainer_test.cpp](../../src/core/base/src/trainer_test.cpp): Train clone方針のAgent委譲、Pipelineの暗黙同期禁止、Eval ActorとAgentのdevice整合性
 - [episode_end_test.cpp](../../src/core/base/src/episode_end_test.cpp): Runnerのepisode終端通知とEval強制行動

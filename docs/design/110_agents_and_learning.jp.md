@@ -26,7 +26,9 @@ DQN固有の構成と学習方式は[DQN系Agent](200_dqn_agents.jp.md)、PPO系
 ### 2.1 Agent、Actor、Learner
 
 - `Agent`はRunから利用する入口であり、ActorとLearnerを生成する。device取得、保存・読込、可視化用functionの公開境界でもある。
+- [Agent::CreateStepDiagnosticsProvider](../../src/core/base/include/anet/rl.hpp) は step ごとの診断を担当する部品を作る。対応しない場合は空を返す。[可観測性](140_observability.jp.md)を参照。
 - `Actor::MakeAction(step, state, options)`は`StepCounts`、`BatchState`、空の既定値つきの`MakeActionOptions`から`BatchActionInfo`を生成する。`Sync()`はActor固有のsourceから推論Resourceを強制同期する。
+- [Actor::AttachSyncFollower](../../src/core/base/include/anet/rl.hpp) は Actor と一緒に同期する `ActorSyncFollower` を弱参照で受け取る。非対応なら `false` を返す。[同期の手順](100_runtime_and_configuration.jp.md#63-pipeline-train-step)と [DQN 系 Agent](200_dqn_agents.jp.md)を参照。
 - `MakeActionOptions.nn_trace`は既定で偽。その回に真を渡したときだけ、対応するActorが行動forwardのnn_traceを作り、AuxDataへ入れる。偽ではcapture、env 0の切り出し、FP32化、cloneを行わない。非対応のActorは最初の要求だけWARNし、nn_traceを入れずに続ける。要求は呼び出しごとに渡し、ActorやNotifierへ登録しない。
 - 同一Actor instanceの`MakeAction()`と`Sync()`は並行呼出ししない。必要な直列化はActorを利用するRunner側が守る。
 - `Agent::CreateActor(const ActorRequest&)`は対象spec、device、seed、`actor_key`を受け取る。Agentは構築時に読んだtyped Actorカタログから名前を解決し、方策、network、cloneを選ぶ。未定義名や非対応clone、sharedのdevice不一致は生成前にfail-fastする。 評価と学習の Runner は `MakeAction` と `UpdateFromBatch` の例外に Runner 名、Env 名、`actor_key` を添え、元の文を残す。非同期の学習では次の step または `Shutdown` で結果を受け取るときに添える。
@@ -40,11 +42,11 @@ DQN固有の構成と学習方式は[DQN系Agent](200_dqn_agents.jp.md)、PPO系
 
 `run.train.actor`は既定`train`、`run.eval.[tag].actor`は既定タグ名で、`<Agent>.actor.[key]`を参照する。EvalPanelは参照する評価タグの指定を使う。Actor用seedは`actor/<Runner名>`から派生し、各Actorが独立した乱数・方策状態を持つ。RunModeはEnvの用途選択だけに残る。
 
-強制行動はその回の `MakeActionOptions::forced_actions` で渡す。`ForcedActions::ByLane(lane, action)` は 1 lane を指定し、`ByMask(mask, actions)` は lane 数と同じ長さの bool と int64 のテンソルで指定する。印が真の lane にだけ行動が適用される。Eval Runner は Reset 前に指定の範囲を、Reset 後に Env の `action_mask` で合法かを検査し、遷移の `forced` を lane ごとに記録する。Actor が返した行動を Env が実行する。
+強制行動はその回の `MakeActionOptions::forced_actions` で渡す。`ForcedActions::ByLane(lane, action)` は 1 lane を指定し、`ByMask(mask, actions)` は lane 数と同じ長さの bool と int64 のテンソルで指定する。印が真の lane にだけ行動が適用される。Eval Runner は Reset 前に指定の範囲を、Reset 後に Env の `action_mask` で合法かを検査し、遷移の `forced` を lane ごとに記録する。Actor が返した行動を Env が実行する。（[ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)）
 
 ActorはModuleでもあり、`Runner::GetActor()`とmetricsの`$actor`からepsilon・温度などを参照できる。方策スケジュールは`MakeAction`の学習側countsで進む。EvalRunnerは`Sync(source_counts)`で学習側countsを保持し、評価イベント自体のcountsは別に数える。
 
-DefaultDQN は Env の単フレーム spec から、同じ Builder で受入れ、可視化、行動選択、Sample の Forwarder を作る。Actor と Learner は Forwarder が要求する範囲で系列ストアと ReplayBuffer をそれぞれ構築し、得られる束の spec を Forwarder の入力と照合する。[Forwarder と Perception](135_forwarder_and_perception.jp.md#6-処理フロー)を参照。
+DefaultDQN は Env の1ステップ分の観測 spec から、同じ Builder で受入れ、可視化、行動選択、Sample の Forwarder を作る。Actor と Learner は Forwarder が要求する範囲で系列ストアと ReplayBuffer をそれぞれ構築し、得られる束の spec を Forwarder の入力と照合する。[Forwarder と Perception](135_forwarder_and_perception.jp.md#6-処理フロー)を参照。
 
 ### 2.3 StateとResource
 
@@ -68,15 +70,15 @@ Agent系の所有権は次の原則に従う。
 | `MuZeroAgent` | MuZeroの試作実装 | 現行コードを参照 |
 | `ImageClsAgent` | 共通Run/Agent contract上で画像分類を学習する実装 | 現行コードを参照 |
 
-Runner が系統の公開初期化関数を呼んで登録し、`AgentRepository`がclass IDから`AgentFactory`を解決する。
+Runner が系統の公開初期化関数を呼んで登録し、`AgentRepository`がclass IDから`AgentFactory`を解決する。（[ADR 0079](../adr/0079-agents-live-in-per-family-libraries-outside-core-and-head-authoring-parts-are-public.md)）
 公開初期化関数は、同じ関数が複数回呼ばれても登録を1回だけ行う。初回の登録が途中で失敗した場合は、以後の呼び出しも失敗する。Repositoryに同じclass IDのfactoryを直接登録すると例外になり、先に登録したfactoryが残る。
 
 ## 3. コンポーネント定義
 
 | コンポーネント | 定義 |
 |---|---|
-| `AgentRepository` | process内のAgentFactory registry。class IDをfactoryへ対応付ける |
-| `AgentFactory` | EnvSpec、BatchEnvSpec、device、ConfigData、seedから具象Agentを構築するinterface |
+| `AgentRepository` | process内のAgentFactory registry。class IDをfactoryへ対応付ける。[MarkUnusedConfigInventory](../../src/core/base/src/agent.cpp) は、選択中の Agent が使う範囲を除き、各 factory が宣言した設定を在庫として扱う |
+| `AgentFactory` | EnvSpec、BatchEnvSpec、device、ConfigData、seedから具象Agentを構築するinterface。[GetConfigPrefixes](../../src/core/base/include/anet/rl.hpp) で読み取る設定の prefix を宣言する。既定は class ID |
 | `DefaultAgentFactory` | `agent.class_id`と`agent.device`を解決し、登録済みfactoryへ構築を委譲する |
 | `Agent` | Actor/Learner生成、device、保存・読込を公開する共通interface |
 | `AgentBase` | device、Env情報、共有mutexを提供する基底実装 |
@@ -95,7 +97,7 @@ Runner が系統の公開初期化関数を呼んで登録し、`AgentRepository
 | 方策ベースの共通部品（行動の分布、advantageの推定） | [distribution.hpp](../../src/core/base/include/anet/distribution.hpp)、[advantage.hpp](../../src/core/base/include/anet/advantage.hpp)。[方策ベースの学習の共通部品](115_on_policy_learning.jp.md) |
 | ImageCls | [image_cls_agent.hpp](../../src/algo/imagecls/src/image_cls_agent.hpp)、[image_cls_agent.cpp](../../src/algo/imagecls/src/image_cls_agent.cpp) |
 | MuZero試作 | [muzero_proto_agent.hpp](../../src/algo/muzero/src/muzero_proto_agent.hpp)、[muzero_proto_agent.cpp](../../src/algo/muzero/src/muzero_proto_agent.cpp) |
-| 初期登録 | [init.cpp](../../src/core/base/src/init.cpp) |
+| 初期登録 | [RunnerApp](../../src/apps/runner/src/RunnerApp.cpp) が系統ごとの公開初期化関数を呼ぶ。[InitDqn](../../src/algo/dqn/src/dqn.cpp)、[InitMuZero](../../src/algo/muzero/src/muzero.cpp)、[InitImageCls](../../src/algo/imagecls/src/imagecls.cpp)、[InitPpo](../../src/algo/ppo/src/ppo.cpp) |
 
 ## 5. 静的構造
 
@@ -106,10 +108,12 @@ direction LR
 class AgentRepository {
   +Register(factory)
   +GetAgentFactory(class_id)
+  +MarkUnusedConfigInventory(data, active_class_id)
 }
 class AgentFactory {
   +CreateAgent()
   +GetTargetAgentClassId()
+  +GetConfigPrefixes()
 }
 class Agent {
   +CreateActor()
@@ -164,7 +168,7 @@ Actor内部のObservation加工、Network forward、Policy、snapshot同期は�
 
 DefaultDQNのskip網は `skip.network_mode=action_out|action_in` で構成を選ぶ。action_inはaction入力のbindを必須とし、action_outはそのbindを禁止する。有効時だけskip網を構築し、無効時は設定値だけを検証する。IQNの既定入力はprimaryの融合済み特徴で、skip側のtaus bindは必須にしない。Jはenvが既定を持ち、実装既定は未指定（0）。明示1は許し、明示0以下は無効時も拒否する。
 
-DefaultDQNのskip有効時は、Actorがlane別に継続行動・選択した長さ・残り回数を所有する。`episode_start`で継続を解除し、infoの`decision`で新しい判断を示す。RunnerのstepやEnvのframe skipは変えず、primaryのforwardも毎step行う。primary／skipのcloneと同期は同じAgentのロック内で行う。強制行動は `MakeActionOptions::forced_actions` で lane ごとに渡す。Actor は方策の選択を終えてから強制を反映し、その行動を Runner が実行する。TempoRL では強制した step を長さ 1 の判断として記録し、その lane は次の step で判断し直す。 継続中の行動が最新の `action_mask` で合法でなくなると、直前で判断の窓を閉じ、その lane の行動と長さを選び直す。長さには mask を適用しない。
+DefaultDQNのskip有効時は、Actorがlane別に継続行動・選択した長さ・残り回数を所有する。`episode_start`で継続を解除し、infoの`decision`で新しい判断を示す。RunnerのstepやEnvのframe skipは変えず、primaryのforwardも毎step行う。primary／skipのcloneと同期は同じAgentのロック内で行う。強制行動は `MakeActionOptions::forced_actions` で lane ごとに渡す。Actor は方策の選択を終えてから強制を反映し、その行動を Runner が実行する（[ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)）。TempoRL では強制した step を長さ 1 の判断として記録し、その lane は次の step で判断し直す。 継続中の行動が最新の `action_mask` で合法でなくなると、直前で判断の窓を閉じ、その lane の行動と長さを選び直す。長さには mask を適用しない。
 
 DefaultDQNのActorごとの `skip.max_length_mode` はfull・single・variableを選ぶ。full/variableは継続状態をActorが所有し、singleは毎step判断して方策の提案をそのまま使う。variableの整数ProfiledValueはMakeActionの学習側exp_stepで進める（評価側は直近Syncのcounts）。skip NetworkのforwardとJ本のauxはどのモードも維持する。幅と補助学習用の窓の組み合わせはAgentがカタログ全体に対して検証し、Runnerの用途を推測しない。具体的な契約は[DQN系列](200_dqn_agents.jp.md)のskip方策、確認手順は[RFD0104検証資材](../../src/core/base/testdata/rfd0104/README.md)を参照する。
 
@@ -232,7 +236,7 @@ checkpoint対応を追加・変更するときは、保存しないStateを明�
 
 Agentを追加・変更する場合は、少なくとも次を確認する。
 
-1. 系統の公開初期化関数から `RegisterAgentFactory` を呼び、一意な class ID で factory を登録する。
+1. 系統の公開初期化関数から `RegisterAgentFactory` を呼び、一意な class ID で factory を登録する。 class ID と異なる prefix の設定を読む Agent は、factory で [GetConfigPrefixes](../../src/core/base/include/anet/rl.hpp) を上書きする。
 2. EnvSpec/BatchEnvSpecとのshape・action数の整合を構築時に検証する。
 3. Trainと各Eval用途について、Actorの共有・複製・`Sync()`契約を定義する。
 4. `UpdateFromBatch()`が更新なしを空listで表し、1件以上の結果を正しい順序で返す。
@@ -254,5 +258,7 @@ Agentを追加・変更する場合は、少なくとも次を確認する。
 - [DQN系Agent](200_dqn_agents.jp.md)
 - [PPO系Agent](230_ppo_agents.jp.md)
 - [Agent実装の所有権ガイドライン](../ownership_guideline.md)
+- [ADR 0079](../adr/0079-agents-live-in-per-family-libraries-outside-core-and-head-authoring-parts-are-public.md) 系統ごとのライブラリでの Agent 登録
+- [ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md) 強制行動を MakeAction に渡す理由
 - [用語集](../../CONTEXT.md)
 - [ADR一覧](../adr/)

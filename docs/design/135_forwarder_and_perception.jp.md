@@ -19,7 +19,7 @@ Agent、Actor、Learner の共通契約は [110 Agentと学習](110_agents_and_l
 
 製品コードで `BuildForwarder` を呼ぶのは、[DefaultDQNAgent](../../src/algo/dqn/src/default_dqn_agent.cpp) の経験受入れ・可視化・Actor 向けの構築と、[dqn::Learner](../../src/algo/dqn/src/dqn_learner.cpp) の Sample 向けの構築である。DefaultDQN の Learner は、学習、Replay 当てはまり診断、`SampleProbeObservation` を使う可塑性・方策変化・Noisy・Attention エントロピーの probe で、同じ Sample 用 Forwarder を再利用する。
 
-[RainbowAgent](../../src/algo/dqn/src/rainbow_agent.cpp) は Actor に Perception 用 Forwarder を渡さず、Learner にも構築用の情報を渡さない。Actor は観測を device に移し、Learner は Sample の観測を使う。MuZero と ImageCls もこの Builder を使用しない。これらの Agent が使う `Network` は共通の `Forwarder` を実装する。DefaultDQN の RND は経験の観測を直接選び、byte 観測の変換や正規化を [RND 側の実装](../../src/core/base/src/intrinsic_rnd.cpp) で行う。
+[RainbowAgent](../../src/algo/dqn/src/rainbow_agent.cpp) は Actor に Perception 用 Forwarder を渡さず、Learner にも構築用の情報を渡さない。Actor は観測を device に移し、Learner は Sample の観測を使う。MuZero、ImageCls、[PPO](../../src/algo/ppo/src/ppo_network_model.cpp) もこの Builder を使用しない。PPO は観測の各キーに長さ 1 の stack 軸を自分で足す。これらの Agent が使う `Network` は共通の `Forwarder` を実装する。DefaultDQN の RND は経験の観測を直接選び、byte 観測の変換や正規化を [RND 側の実装](../../src/core/base/src/intrinsic_rnd.cpp) で行う。
 
 ## 2. 基本概念と外部契約
 
@@ -72,7 +72,7 @@ Frame は保存する観測 1 行分である。開始の印 `BatchState::episod
 | Agent の組み立て、経験受入れ、可視化 | [default_dqn_agent.hpp](../../src/algo/dqn/src/default_dqn_agent.hpp)、[default_dqn_agent.cpp](../../src/algo/dqn/src/default_dqn_agent.cpp) |
 | 行動選択と Learner での利用 | [dqn_actor.hpp](../../src/algo/dqn/src/dqn_actor.hpp)、[dqn_actor.cpp](../../src/algo/dqn/src/dqn_actor.cpp)、[dqn_learner.hpp](../../src/algo/dqn/src/dqn_learner.hpp)、[dqn_learner.cpp](../../src/algo/dqn/src/dqn_learner.cpp) |
 | ReplayBuffer の公開 contract、prefetch、保存と抽出 | [rl.hpp](../../src/core/base/include/anet/rl.hpp)、[replay_buffer.hpp](../../src/core/base/include/anet/replay_buffer.hpp)、[replay_buffer_impl.hpp](../../src/core/base/src/replay_buffer_impl.hpp)、[replay_buffer_impl.cpp](../../src/core/base/src/replay_buffer_impl.cpp) |
-| Network と状態スイープの呼び出し元 | [nn.hpp](../../src/core/base/include/anet/nn.hpp)、[HeatMapPanel.cpp](../../src/apps/runner/src/HeatMapPanel.cpp) |
+| Network と状態スイープの呼び出し元 | [nn.hpp](../../src/core/base/include/anet/nn.hpp)、[SweepedHeatMapObserver::Render](../../src/core/base/src/observers.cpp) |
 | 基盤・Replay・DQN のテスト | [forwarder_test.cpp](../../src/core/base/src/forwarder_test.cpp)、[replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp)、[dqn_concrete_test.cpp](../../src/algo/dqn/src/dqn_concrete_test.cpp)、[dqn_learner_test.cpp](../../src/algo/dqn/src/dqn_learner_test.cpp) |
 | 基準プロファイルと設定例 | [agent.txt](../../apps/runner/config/agent.txt)、[GridMaze.txt](../../apps/runner/config/GridMaze.txt)、[LunarLander.txt](../../apps/runner/config/LunarLander.txt) |
 
@@ -109,7 +109,9 @@ flowchart LR
 
 Agent は Env の観測 spec から経験受入れと可視化の Forwarder を作る。受入れの出力は Frame とキー・形・dtype を照合する。行動選択用も試しに作り、範囲指定で作る束の spec をその入力と、出力を可視化用の出力と照合する。可視化用の出力が Q Network の入力の基準になる。
 
-Learner は 1 行分の spec で Sample 用の Forwarder を作り、要求された範囲で ReplayBuffer を構築する。Replay の `GetSampleObsSpecs` と Forwarder の入力 spec、Forwarder の出力 spec と可視化の出力 spec をそれぞれ照合する。
+[DefaultDQN の Learner](../../src/algo/dqn/src/dqn_learner.cpp) は 1 行分の spec で Sample 用の Forwarder を作り、出力 spec を[可視化用の出力 spec](../../src/algo/dqn/src/default_dqn_agent.cpp) と照合する。`learner.enabled=false` でもここまでは行い、ReplayBuffer の構築とその入力の照合を省く。
+
+学習時は要求された範囲で ReplayBuffer を作る。上位エピソード記憶が有効なら、通常の Replay を `EpisodeCapturingReplayBuffer` で包み、これと記憶用の Replay を `MixedReplayBuffer` で組み合わせる。[`GetSampleObsSpecs`](../../src/core/base/src/replay_buffer_impl.cpp) が返す通常側（primary）の spec を Sample 用 Forwarder の入力 spec と照合する。
 
 ### 6.2 行動選択
 
@@ -151,21 +153,33 @@ Agent は受け取った観測を計算 device へ移し、`MakeStartSeries` で
 | `Series` | `input_key`、`first`、`last`、`output_key`、`fill.mode` が必須。観測の `last` は 0 以下、行動は −1 以下。観測は `repeat_first` または `constant` で開始より前を埋める。行動は `constant` を指定する。定数は `fill.constant.value` に書く |
 | `Normalize` | `mode = none` は正規化を省く。`constant` は指定した平均と標準偏差、`running` は観測から更新した統計で正規化する。コードの既定は `running`、出荷の基準プロファイルは `none`。 |
 | `Normalize` の定数 | `constant.mean`、`constant.std`、`constant.use_clipping`、`constant.clip_range`。平均と標準偏差を指定する場合、各キーの 1 枚分の要素数と一致させる。 |
-| `Normalize` の観測統計 | `running.use_clipping`、`running.clip_range`、`running.use_centering`、`running.epsilon`、`running.use_robust_update`、`running.robust_warmup_count`、`running.robust_std_threshold`、`running.post_process_threshold`。`running.post_process_type` は正規化後の変換を選ぶ。`0` はそのまま、`1` は符号を保って対数で圧縮（SymLog）、`2` は tanh、`3` は Softsign で大きな値を抑える。 |
+| `Normalize` の観測統計 | [既定値](../../src/core/base/src/forwarder.cpp)は `running.use_clipping = true`、`running.clip_range = 10`、`running.use_centering = false`、`running.epsilon = 1`、`running.use_robust_update = true`、`running.robust_warmup_count = 200`、`running.robust_std_threshold = 5`、`running.post_process_threshold = 10`。`running.post_process_type`（既定 `1`）は正規化後の変換を選ぶ。`0` はそのまま、`1` は符号を保って対数で圧縮（SymLog）、`2` は tanh、`3` は Softsign で大きな値を抑える。 |
 | `DropKeys`・`SetSpec` | `keys` は加工するキーの一覧。 |
 | `SetSpec` のスケール | `scale` は入力のスケール属性を `keep` で引き継ぎ、`Scaled` で調整済み、`Unscaled` で正規化対象の連続値として宣言する。 |
 | `SetSpec` の範囲とラベル | `min_values.mode`、`max_values.mode`、`labels.mode` はそれぞれ `keep` で入力の属性を引き継ぎ、`set` で指定値に置き換える。置き換える値は `min_values.set.values`、`max_values.set.values`、`labels.set.names` で指定する。 |
 | `SetSpec` の対象の種類 | `forward_kinds.mode` は `all` で全 ForwardKind に適用する。`listed` では `forward_kinds.listed.names` に適用する ForwardKind を指定する。 |
 
+[観測正規化の診断値](../../src/core/base/include/anet/scaler.hpp)は、[Builder](../../src/core/base/src/forwarder.cpp) が並び順に部品を調べ、最初に値を返した部品のものだけを使う。1 部品が複数の観測キーを扱う場合、[辞書の正規化器](../../src/core/base/src/scaler_impl.cpp) は各キーの scalar から NaN を除いて平均する。すべて NaN なら 0、対象が空か、値を返さないキーがあれば取得できない。
+
+| 鍵 | `running` での意味 |
+|---|---|
+| `obs_norm.count` | 統計に取り込んだサンプル数 |
+| `obs_norm.mean_mean`、`obs_norm.std_mean` | 前者は要素ごとの平均を全要素で平均した値。後者は [各要素の標準偏差に `epsilon` を足した値](../../src/core/base/src/scaler_impl.hpp)の平均。既定の `epsilon = 1` では分散 0 の要素も 1 として数える |
+| `obs_norm.clip_ratio` | 直近の計測でクリップした要素の割合 |
+| `obs_norm.robust_outlier_ratio` | [外れ値の判定](../../src/core/base/src/scaler_impl.cpp)でしきい値を超えた要素の割合。統計からは該当する要素を含む行全体を除く。準備中は 0。準備後に全要素が正常なバッチを処理しても、割合は前回の記録値を保つ |
+| `obs_norm.mean`、`obs_norm.std` | [単一テンソルの正規化器](../../src/core/base/src/scaler_impl.cpp) が返す要素ごとの平均と `sqrt(分散) + epsilon`のテンソル。辞書の正規化器はこの 2 つを転送しない |
+
+[出荷設定](../../apps/runner/config/metrics_scalar.txt)で記録するのは上の 5 つの scalar である。
+
 ### 7.2 所有と寿命
 
-学習用と評価用の Actor は、それぞれの系列ストアを持つ。保持する長さは、要求が最も古くまで届く行数に最新の 1 行を足した長さである。ReplayBuffer はその範囲を抽選の余白にも使う。
+学習用と評価用の Actor は、それぞれの系列ストアを持つ。保持する長さは、要求が最も古くまで届く行数に最新の 1 行を足した長さである。ReplayBuffer はその範囲を抽選の余白にも使う。 [上位エピソード記憶](216_top_episode_memory.jp.md)を使うとき、[Learner](../../src/algo/dqn/src/dqn_learner.cpp) は通常の Replay と記憶用の Replay に同じ系列の範囲を使う。両者の Sample の spec は[混合時に一致を確かめる](../../src/core/base/src/replay_buffer_impl.cpp)。
 
 `running` の `Normalize` 部品は、最初の経験受入れ用の構築で、届いた対象キーごとに 1 枚分の形に対応する統計を用意する。その部品と、対象キーを加工する各 Forwarder が同じ `ObservationNormalizer` を共有参照で保持する。経験受入れが書き、学習・probe・可視化・学習用および評価用 Actor が読む。`DropKeys` で後から落とすキーにも統計を持つ。統計が不要なキーは前に置く `SetSpec` で `Scaled` にできる。`constant` の正規化器は依頼ごとに作り、Builder 経由の統計・診断の取得には経験受入れ用の正規化器を使う。Agent の checkpoint に Perception の履歴や正規化器の状態は含まれない。Agent の排他ロックは経験受入れと学習更新を囲み、可視化関数は共有ロック下で Perception を作る。Actor は行動選択用の Perception を Network 共有時のロックより前に作る。
 
 ### 7.3 構築時の検証とエラー
 
-Builder は部品の種類、選んだブロックの未読キー、依頼の種類、入力 spec を検査する。範囲の名前が重複するとき、列・相対位置・埋め方の全てが一致すれば一つにまとめ、いずれかが異なればエラーとする。`RequireSameSpecs` は、指定した範囲の属性を直接比較する。Actor の入力データの形と dtype は、履歴に最初に書くときにも確認する。
+Builder は部品の種類、選んだブロックの未読キー、依頼の種類、入力 spec を検査する。`structure` で選ばなかったブロックの定義は[在庫として扱い](../../src/core/base/src/forwarder.cpp)、エラーにも WARN にもしない。範囲の名前が重複するとき、列・相対位置・埋め方の全てが一致すれば一つにまとめ、いずれかが異なればエラーとする。`RequireSameSpecs` は、指定した範囲の属性を直接比較する。Actor の入力データの形と dtype は、履歴に最初に書くときにも確認する。
 
 ### 7.4 device・dtype・性能
 
@@ -174,6 +188,8 @@ Actor は最新の観測を device に移す。開始の印は CPU 上で参照�
 ## 8. テストと拡張時の確認事項
 
 [forwarder_test.cpp](../../src/core/base/src/forwarder_test.cpp) で、登録、2 種類の依頼、範囲と束の形、統計、設定エラー、図を確かめる。[replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp) は標本と窓の終点、[dqn_concrete_test.cpp](../../src/algo/dqn/src/dqn_concrete_test.cpp) は実際の Actor・Learner・可視化を通す。
+
+[scaler_test.cpp](../../src/core/base/src/scaler_test.cpp) は正規化、[tensor_store_test.cpp](../../src/core/base/src/tensor_store_test.cpp) は lane ごとの履歴と系列の切り出しを検証する。`[forwarder]` のテストには [Env 共通の spec](../../src/core/base/src/env_test.cpp)、[CartPole](../../src/env/cartpole/src/CartPoleEnv_test.cpp)・[LunarLander](../../src/env/lunarlander/src/LunarLanderEnv_test.cpp)・[GridMaze](../../src/env/gridmaze/src/GridMazeEnv_test.cpp)・[DropMerge](../../src/env/dropmerge/src/DropMergeEnv_test.cpp)・[Atari](../../src/env/atari/src/AtariEnv_test.cpp) の観測や遷移、[Network の入出力](../../src/core/base/src/nn_test.cpp)もある。
 
 固定入力の比較は [RFD0072 検証資材](../../src/core/base/testdata/rfd0072/README.md)、Run の比較は [RFD0097 検証資材](../../src/core/base/testdata/rfd0097/README.md) を参照する。
 

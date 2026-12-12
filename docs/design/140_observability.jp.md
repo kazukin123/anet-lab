@@ -292,9 +292,11 @@ metrics.scalar.[tag] = key [$step_axis] [@event] [$target] [$runner_scope] [$ema
 | `$target` | `$runner`、`$agent`、`$actor`、`$env`、`$env_step`、`$exp`、`$update_result`、`$action_info` | 値を取得するsource |
 | `$runner_scope` | `$train`、`$eval.[name]` | eventを発生させたRunnerを限定する。stepがどのRunnerのcounterに載るかも変わる |
 | `$ema` | - | Observer内でEMAを計算する |
-| `ema_alpha:A` | 0より大きく1以下のfinite値を指定する | EMAが新しい値へ寄る係数を指定する |
-| `interval:N` | 1以上の整数を指定する | eventを間引く |
+| `ema_alpha:A` | 0 より大きく 1 以下の有限値。[既定は 0.01](../../src/core/base/src/observers.cpp) | EMA で新しい値に掛ける係数。これを指定するだけで `$ema` を省いても EMA が有効になる |
+| `interval:N` | 1 以上の整数。[既定は 1](../../src/core/base/src/observers.cpp) | event を間引く |
 | `clip:C` | 0以上のfinite値を指定する | 記録前に値を`[-C, C]`へclipする |
+
+`$target` を省くと、[Observer](../../src/core/base/src/observers.cpp) は UpdateResult → Agent → Experience（通知に含まれる場合）→ Runner → Env の順で鍵を探す。UpdateResult が知っている鍵なら、記録できる値がなくてもそこで探索を終える。Actor と `$action_info` は探索しない。
 
 step軸を省略した場合、`@train`は`train_step`、`@learn`、`@episode_end`、`@session_end`は`exp_step`を使う。scalar JSON recordは`type`、`tag`、`step`、`value`だけを持ち、軸名を保存しない。このため設定変更時は同じtagへ別step軸を流用しない。
 
@@ -328,6 +330,8 @@ eval schedule は共通の `IntervalGate` を変えず、`EpisodeEvalObserver` �
 EMA状態は`interval`と無関係に毎event更新する。`interval`を変えても`$ema`系の値は変わらず、生値の記録解像度だけが変わる。
 
 不明なevent、step軸、target、属性は構築時の`ANET_SYSTEM_ERROR`で停止し、対応しないEval scope/fieldの組み合わせはfail-fastする。scalarのEval scopeは`@session_end`、またはEvalの`@train $action_info`に限定される。eval scalarの`@episode_end`は置換先を示してfail-fastする。train scalarの`@session_end`も拒否する。
+
+[`$action_info` は `@train` だけで使える](../../src/core/base/src/observers.cpp)。`$exp` と `$update_result` は `@episode_end` と `@session_end` では使えない。
 
 `$agent`、`$actor`、`$action_info`、`$update_result`で取得できるkeyは、共通interfaceと具象Agentが公開するmetricの組合せで決まる。対応しないkeyを全Agentで同じ値に見せることはせず、Observer側は`std::optional`や`NaN`の意味をmetric定義ごとに扱う。DefaultDQNのTrain Actor snapshot診断など、Agent固有keyの意味は[DQN系Agent](200_dqn_agents.jp.md)を参照する。
 
@@ -427,7 +431,7 @@ Evaluation Trace は `$action_info skip_decision` と `$action_info skip_length`
 | `config/*.txt` | `MetricsLogger` | ConfigをLogした時点でtag別に書出し。Envは`env.<Env name>.txt`。書き込みに失敗した場合は種類とtagごとにRunで1回WARNを出し、Runを続ける |
 | `json/*.json` | `MetricsLogger` | JSON metadataをLogした時点で上書きまたはstep別生成。個別ファイルへの書き込みに失敗した場合は種類とtagごとにRunで1回WARNを出し、`metrics.jsonl`への出力とRunを続ける |
 | `json/eval.[<tag>].session_cancelled.json` | `MetricsLogger` | 評価セッションの協調キャンセル時に座標、経過時間、完了episode数を記録。Metrics masterにも`type=json`で追記 |
-| `videos/<tag>.mkv` | `VideoLogger` | 最初のframeの幅と高さでloggerを作り、Run終了時にclose。以降、幅か高さが違う画像と無効な画像（0x0）は動画から除き、tagごとにRunで1回WARNする。ffmpegの終了通知を受けた側がwxProcessをdeleteする（所有者が先に手放せば通知時に自己削除） |
+| `videos/<tag>.mkv` | `VideoLogger` | [Runner の設定](../../src/apps/runner/src/RunnerApp.cpp)は `app.metrics_logger.video_codec`（既定 `auto`）と `app.metrics_logger.video_fps`（既定 `30`）。[既定値](../../src/core/base/include/anet/metrics_logger.hpp)と[コーデックの選択](../../src/core/base/src/metrics_logger.cpp)を参照。最初のframeの幅と高さでloggerを作り、Run終了時にclose。以降、幅か高さが違う画像と無効な画像（0x0）は動画から除き、tagごとにRunで1回WARNする。ffmpegの終了通知を受けた側がwxProcessをdeleteする（所有者が先に手放せば通知時に自己削除） |
 | `images/<tag>/*.png` | `MetricsLogger` | `use_png_dump=true`時にframeごとに生成 |
 | `dot/**/*.dot` | `MetricsLogger` | GraphViz eventごとに生成。書き込みに失敗した場合は種類とtagごとにRunで1回WARNを出し、Runを続ける |
 | `dot/perception.structure.dot`、`dot/perception.detail.dot` | `DefaultDQNAgent`、`MetricsLogger` | 構築時に可視化用 Forwarder の図を記録。詳細図には各部品の出力 spec、seed、使用した設定値を含む |

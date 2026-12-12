@@ -1,7 +1,7 @@
 ---
 id: issue-20261202-fbdd6c
 title: 設計 135 に、選んでいない部品の定義を黙って無視すること、running の既定値、obs_norm の診断値、PPO と上位エピソード記憶の場合が書かれておらず、ADR 0026 の注記も ADR 0095 に追いついていない
-status: 調査中
+status: 解決
 raised: 2026-12-02
 phase: 監査
 scope: docs/design/135_forwarder_and_perception.jp.md（日英）と ADR 0026 の注記
@@ -11,8 +11,8 @@ area:
   - 324_dqn
 type: 不整合
 domain: 学習基盤
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件無し
+ai_judged: 2026-12-13
 docs:
   - docs/design/135_forwarder_and_perception.jp.md
   - docs/adr/0026-atari-env-single-seam-own-preprocessing.md
@@ -26,8 +26,8 @@ urgency: 3
 risk: 2
 size: 2
 wsjf: 4
-resolved:
-resolution:
+resolved: 2026-12-13
+resolution: 対応済み
 memo:
 tags: []
 ---
@@ -65,7 +65,10 @@ tags: []
 ## 対応内容
 
 - 2026-12-13 RFD0224: この課題を題材に、開発者の指示で問いを出さずに推奨の既定で RFD を起こした（決定 D8・D9、受入 8・9）。対応方針の「英訳も直す」は改め、英訳は直さない（D12。手で一部だけ直すと翻訳元の記録と食い違うため、翻訳の工程で作り直す）。ADR 0026 の注記は、ADR 0095 を改めた ADR 0107 を指す形にした（D9）。確かめ: RFD のレビュー（Claude と Codex）を 3 往復で受け、両方 OK。[RFD](../../memo/0224_design_doc_drift_fixes_10rfd.md)
+- 2026-12-13 RFD0224 実装: 設計135 の在庫、正規化の既定と診断、PPO、状態スイープ、Replay とテストを補足。ADR 0026 に決定の経緯を追記。確かめ: 受入8・9の検索が通り、ADR は注記と空行の追加だけ。[RFD](../../memo/0224_design_doc_drift_fixes_10rfd.md)・[実装記録](../../memo/0224_design_doc_drift_fixes_20impl.md)
 
 ## 備考
 
 - 2026-12-13 状態を `未着手` から `調査中` へ変更。工程の出来事による（RFD0224 の起草を始めた。開発者の指示で、問いを出さずに推奨の既定で決めるグリル）。
+- 2026-12-13 状態を `調査中` から `対応中` へ変更。工程の出来事による（RFD0224 の実装計画を保存した）。
+- 2026-12-13 状態を `対応中` から `解決` へ変更。コミットの準備で解決の候補を選んだ。Forwarder の設定と診断を補い、ADR 0026 から現行の決定を参照できるようにしたため、残件無しと判定した。

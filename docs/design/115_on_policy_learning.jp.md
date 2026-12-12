@@ -80,7 +80,8 @@ advantage[t]    = delta[t] + γ · λ · (1 − episode_end[t]) · advantage[t+1
 value_target[t] = advantage[t] + values[t]
 ```
 
-- `delta`は1 stepのTD誤差である。λが0なら、advantageは`delta`そのもの（偏りが大きく、ばらつきが小さい）になる。λが1なら、割引した報酬の和からvalueを引いた値（偏りが小さく、ばらつきが大きい）になる。λはその間を選ぶ。
+- `delta`は1 stepのTD誤差である。λが0なら、advantageは`delta`そのもの（偏りが大きく、ばらつきが小さい）になる。λが1なら、途中で `next_values[t] = values[t+1]` が成り立つとき、advantage は episode の終わりか rollout の末尾までの割引報酬和に、最後の時刻の `next_values` を割り引いて足し（`terminated` ならこの項は 0）、`values[t]` を引いた値になる。[ComputeGae](../../src/core/base/src/advantage.cpp)
+- たとえば末尾の報酬が 4、γ が 0.9、次の value が 3 のとき、末尾の value の目標は [4 + 0.9 × 3 = 6.7](../../src/core/base/src/advantage_test.cpp)。打ち切りでもこの値を使い、終端なら 4 になる。
 - 戻り値`GaeResult`は`advantages`と`value_targets`を持ち、どちらも入力と同じ形である。勾配は作らない。
 
 ### 3.2 終端とepisodeの終わりを分ける理由

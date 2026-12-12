@@ -1,5 +1,7 @@
 # AtariEnv は SingleDiscreteEnv として登録し、前処理は env 内自前・frame stack は既存 stucker/RB に委ねる
 
+> 2026-12-13 注記。重ねる設定は `FrameStack` の部品が持ち、必要な系列の範囲は構築した Forwarder が答える（[ADR 0107](0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md) が [ADR 0095](0095-frame-stack-setting-is-agent-wide-and-replay-buffer-answers-sample-spec.md) を改訂）。
+
 > 2026-11-23 注記（[ADR 0086](0086-perception-stack-target-keys-always-carry-stack-axis.md)）。DefaultDQN の Actor と Replay sample の frame stack は、Perception の FrameStack の定義を使う。AtariEnv の出力と ReplayBuffer の保存は単フレームである。[Perception の現行契約](../design/135_forwarder_and_perception.jp.md#3-defaultdqn-の観測加工)
 
 ALE を anet-lab へ接続する seam には、SingleDiscreteEnvFactory（1 instance = 1 `ale::ALEInterface`、core が N lane へ vectorize）と、ALE v0.11 で導入された内蔵ベクトル化環境 AtariVectorEnv の batch-native 接続（BatchEnvFactory）の二択がある。AtariVectorEnv は標準前処理（skip/max-pool/resize/stack）と autoreset を内蔵し EnvPool 系の高スループットを謳うが、フレームワーク側には既に ThreadPoolDiscreteEnv（lane 並列 + auto-reset）と stucker/ReplayBuffer の frame stack 両輪（Actor=DictFrameStacker、RB=stack_count。DropMerge 実運用実績、境界契約は PRD 050 で確定済み）が存在する。
