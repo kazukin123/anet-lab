@@ -26,6 +26,25 @@ constexpr rl::BatchEnvSpec kTwoLaneSpec{.num_envs = 2, .num_threads = 1};
 constexpr char kTotalLoss[] = "loss.total";
 constexpr char kValueLoss[] = "loss.value";
 
+TEST_CASE_METHOD(anet::test::MuZeroTestContext, "MuZero rejects inactive rows", "[rfd0225][active_rows][muzero]")
+{
+    data.Set("MuZeroAgent.actor.[train].add_exploration_noise", false);
+    data.Set(kSimulationsKey, 1);
+    auto agent = MuZeroAgentFactory{}.CreateAgent(env_spec, kTwoLaneSpec, torch::kCPU, data, nullptr, 215);
+    auto actor = agent->CreateActor({ .batch_env_spec = kTwoLaneSpec, .env_spec = env_spec,
+        .device = torch::kCPU, .seed = 216, .actor_key = "train" });
+    auto learner = agent->CreateLearner();
+    auto state = MakeState(2, false);
+    rl::BatchExperience exp{ state, actor->MakeAction({}, state), torch::ones({ 2 }), MakeState(2, true) };
+    using Catch::Matchers::ContainsSubstring;
+    exp.state.active = torch::tensor({ true, false });
+    CHECK_THROWS_WITH(actor->MakeAction({}, exp.state), ContainsSubstring("MuZeroActor::MakeAction") && ContainsSubstring("lane=1"));
+    CHECK_THROWS_WITH(learner->UpdateFromBatch({}, exp), ContainsSubstring("MuZeroLearner::UpdateFromBatch") && ContainsSubstring("lane=1"));
+    exp.state.active = GENERATE(true, false) ? torch::ones({ 2 }, torch::kBool) : torch::Tensor();
+    CHECK_NOTHROW(actor->MakeAction({}, exp.state));
+    CHECK_NOTHROW(learner->UpdateFromBatch({}, exp));
+}
+
 static std::shared_ptr<rl::BatchActionInfo> MakeReplayAction(int lanes)
 {
     anet::TensorDict info;

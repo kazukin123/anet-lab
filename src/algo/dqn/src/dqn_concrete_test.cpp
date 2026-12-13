@@ -421,6 +421,168 @@ TEST_CASE("DQN rejects nonfinite learner values read from settings or passed in 
         && Catch::Matchers::ContainsSubstring("expected finite value"));
 }
 
+TEST_CASE("DefaultDQN acts only on active mask rows", "[rfd0225][active_rows][actor]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const float epsilon = GENERATE(0.0f, 1.0f);
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    auto spec = MakeLearnerEnvSpec();
+    spec.action_spec.value_labels = kMaskedActionLabels;
+    spec.state_spec.obs_spec[key] = { .shape = { 3 }, .dtype = torch::kBool };
+    anet::test::MaskedBatchEnv env(spec, 3);
+    auto config = MakeDeviceForwardDefaultDqnConfig();
+    auto& policy = config.actor.at(kMaskedTrainActor).policy;
+    policy.epsilon.value = epsilon;
+    policy.epsilon.start = epsilon;
+    policy.epsilon.end = epsilon;
+    auto agent = std::make_shared<dqn::DefaultDQNAgent>(config, MakeAgentForwardNetworkConfig(),
+        env.GetBatchSpec(), spec, torch::kCPU, 123);
+    const rl::ActorRequest request{ .batch_env_spec = env.GetBatchSpec(), .env_spec = spec,
+        .device = torch::kCPU, .seed = 456, .actor_key = kMaskedTrainActor };
+    auto actor = agent->CreateActor(request);
+    auto state = MakeDeterminismExperience(0, 3).state;
+    auto mask = torch::tensor({ { true, true, false }, { false, false, false }, { false, true, true } });
+    state.obs.Set(key, mask);
+    state.obs.At(kVectorKey)[1].zero_();
+    using Catch::Matchers::ContainsSubstring;
+    const auto invalid = ContainsSubstring("No legal action in action_mask. lane=1");
+    CHECK_THROWS_WITH(actor->MakeAction({}, state), invalid);
+    state.active = torch::ones({ 3 }, torch::kBool);
+    CHECK_THROWS_WITH(actor->MakeAction({}, state), invalid);
+    state.active[1].fill_(false);
+    CHECK_THROWS_WITH(actor->MakeAction({}, state, { .forced_actions = rl::ForcedActions::ByLane(1, 0) }),
+        ContainsSubstring("lane=1"));
+    auto reference = state.Clone();
+    reference.active = torch::Tensor();
+    reference.obs.At(key)[1].fill_(true);
+    reference.obs.At(kVectorKey)[1].fill_(1);
+    auto expected = agent->CreateActor(request)->MakeAction({}, reference);
+    auto actual = actor->MakeAction({}, state);
+    REQUIRE(actual->GetAction().size(0) == 3);
+    for (int lane : { 0, 2 }) CHECK(torch::equal(actual->GetAction()[lane], expected->GetAction()[lane]));
+    CHECK(actual->GetAuxData().at(key)[1].all().item<bool>());
+    CHECK_FALSE(mask[1].any().item<bool>());
+    CHECK(actor->MakeAction({}, state, { .forced_actions = rl::ForcedActions::ByLane(0, 1) })->GetAction()[0].item<int64_t>() == 1);
+    CHECK_THROWS_WITH(actor->MakeAction({}, state, { .forced_actions = rl::ForcedActions::ByLane(0, 2) }),
+        ContainsSubstring("is not legal in action_mask"));
+}
+
+
+TEST_CASE("DefaultDQN rejects inactive rows before advancing Actor state", "[rfd0225][active_rows][restriction]")
+{
+    ScopedNoopMetricsLogger logger;
+    PrepareNativeStackNetworkTest();
+    enum class Mode { SingleFrame, History, Skip, EpisodeNoise };
+    const auto mode = GENERATE(Mode::SingleFrame, Mode::History, Mode::Skip, Mode::EpisodeNoise);
+    CAPTURE(mode);
+    const bool stack = mode == Mode::SingleFrame || mode == Mode::History;
+    auto data = stack ? MakeNativeStackConfigData() : MakeRfd0104ConfigData();
+    std::string reason;
+    if (stack) {
+        data.Set("DefaultDQNAgent.perception.block.[stack].count", mode == Mode::History ? 2 : 1);
+        data.Set("net.branch.[main_feature].bind", kVectorKey);
+        data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+        reason = "lookback=1 actor_key=train";
+    } else if (mode == Mode::Skip) {
+        reason = "DefaultDQNAgent.skip.enabled=true";
+    } else {
+        data.Set("DefaultDQNAgent.skip.enabled", false);
+        constexpr auto sample = "sample";
+        data.Set("DefaultDQNAgent.nn_forward.[sample].noisy.mode", sample);
+        data.Set("DefaultDQNAgent.nn_forward.[sample].noisy.hold", "episode");
+        data.Set("DefaultDQNAgent.nn_forward.[sample].noisy.share", sample);
+        data.Set("DefaultDQNAgent.actor.[train].nn_forward_key", sample);
+        reason = "DefaultDQNAgent.nn_forward.[sample].noisy.hold=episode";
+    }
+    const auto spec = MakeLearnerEnvSpec();
+    const rl::BatchEnvSpec batch{ .num_envs = 3, .num_threads = 1 };
+    auto agent = std::make_shared<dqn::DefaultDQNAgent>(dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(data)),
+        stack ? anet::nn::NetworkConfig(data) : MakeAgentForwardNetworkConfig(), batch, spec, torch::kCPU, 225);
+    const rl::ActorRequest request{ .batch_env_spec = batch, .env_spec = spec, .device = torch::kCPU,
+        .seed = 456, .actor_key = kMaskedTrainActor };
+    auto actor = agent->CreateActor(request);
+    auto state = MakeDeterminismExperience(0, 3).state;
+    state.active = torch::tensor({ true, false, true });
+    using Catch::Matchers::ContainsSubstring;
+    if (mode == Mode::SingleFrame) CHECK_NOTHROW(actor->MakeAction({}, state));
+    else CHECK_THROWS_WITH(actor->MakeAction({}, state), ContainsSubstring(reason) && ContainsSubstring("lane=1"));
+    state.active = torch::Tensor();
+    const auto actual = actor->MakeAction({}, state);
+    if (mode == Mode::History) CHECK(torch::equal(actual->GetAction(), agent->CreateActor(request)->MakeAction({}, state)->GetAction()));
+    state.active = torch::ones({ 3 }, torch::kBool);
+    CHECK_NOTHROW(actor->MakeAction({}, state));
+}
+
+
+TEST_CASE("DefaultDQN earns updates in proportion to active rows", "[rfd0225][active_rows][update_count]")
+{
+    ScopedNoopMetricsLogger logger;
+    PrepareNativeStackNetworkTest();
+    const int active = GENERATE(0, 1, 2);
+    auto config = MakeDeviceForwardDefaultDqnConfig();
+    config.learner.replay_ratio = 1.f;
+    config.learner.replay_batch_size = 2;
+    config.learner.update_warmup_steps = 0;
+    config.learner.use_n_step = false;
+    config.learner.use_per = false;
+    config.learner.use_rb_prefetch = false;
+    auto agent = std::make_shared<dqn::DefaultDQNAgent>(config, MakeAgentForwardNetworkConfig(),
+        rl::BatchEnvSpec{ .num_envs = 2, .num_threads = 1 }, MakeLearnerEnvSpec(), torch::kCPU, 225);
+    auto learner = agent->CreateLearner();
+    size_t count = 0;
+    for (rl::step_t step = 0; step < 8; ++step) {
+        auto exp = MakeDeterminismExperience(step, 2);
+        exp.state.episode_start.fill_(step == 0);
+        exp.next_state.done.zero_();
+        exp.next_state.truncated.zero_();
+        if (step >= 4 && active) exp.state.active = torch::tensor({ true, active == 2 });
+        const auto updates = learner->UpdateFromBatch({ .exp_step = step * 2 }, exp);
+        if (step >= 4) count += updates.size();
+    }
+    CHECK(count == (active == 1 ? 2 : 4));
+}
+
+
+TEST_CASE("Rainbow and step diagnostics reject inactive rows", "[rfd0225][active_rows][dqn]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const bool rainbow = GENERATE(true, false);
+    const auto spec = MakeLearnerEnvSpec();
+    const rl::BatchEnvSpec batch{ .num_envs = 3, .num_threads = 1 };
+    std::shared_ptr<rl::Agent> agent;
+    if (rainbow) agent = std::make_shared<dqn::RainbowAgent>(MakeDeviceForwardRainbowConfig(),
+        MakeAgentForwardNetworkConfig(), batch, spec, torch::kCPU, 123);
+    else agent = std::make_shared<dqn::DefaultDQNAgent>(MakeDeviceForwardDefaultDqnConfig(),
+        MakeAgentForwardNetworkConfig(), batch, spec, torch::kCPU, 123);
+    auto exp = MakeDeterminismExperience(0, 3);
+    const rl::ActorRequest request{ .batch_env_spec = batch, .env_spec = spec, .device = torch::kCPU,
+        .seed = 456, .actor_key = kMaskedTrainActor };
+    auto actor = agent->CreateActor(request);
+    auto diagnostics = agent->CreateStepDiagnosticsProvider({ .num_lanes = 3, .keys = {}, .actor = nullptr });
+    using Catch::Matchers::ContainsSubstring;
+    exp.state.active = torch::tensor({ true, false, true });
+    const auto caller = rainbow ? "DqnAgentStepDiagnosticsProvider::Observe" : "IntrinsicStepDiagnosticsProvider::Observe";
+    CHECK_THROWS_WITH(diagnostics->Observe(exp), ContainsSubstring(caller) && ContainsSubstring("lane=1"));
+    if (rainbow) {
+        CHECK_THROWS_WITH(actor->MakeAction({}, exp.state), ContainsSubstring("dqn::Actor::MakeAction") && ContainsSubstring("lane=1"));
+        CHECK_THROWS_WITH(agent->CreateLearner()->UpdateFromBatch({}, exp), ContainsSubstring("RainbowAgent::UpdateFromBatch") && ContainsSubstring("lane=1"));
+    }
+    exp.state.active = torch::Tensor();
+    exp.action = actor->MakeAction({}, exp.state);
+    CHECK(torch::equal(exp.action->GetAction(), agent->CreateActor(request)->MakeAction({}, exp.state)->GetAction()));
+    CHECK_NOTHROW(diagnostics->Observe(exp));
+    if (rainbow) {
+        CHECK_NOTHROW(agent->CreateLearner()->UpdateFromBatch({}, exp));
+        exp.state.episode_start = exp.next_state.done | exp.next_state.truncated;
+    }
+    exp.state.active = torch::ones({ 3 }, torch::kBool);
+    CHECK_NOTHROW(diagnostics->Observe(exp));
+    CHECK_NOTHROW(actor->MakeAction({}, exp.state));
+    if (rainbow) CHECK_NOTHROW(agent->CreateLearner()->UpdateFromBatch({}, exp));
+}
+
 TEST_CASE("DQN agents validate observation masks before acting and before Replay", "[dqn][rfd0222]")
 {
     ScopedNoopMetricsLogger metrics_logger;

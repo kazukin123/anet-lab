@@ -967,6 +967,57 @@ TEST_CASE("Decision window margin does not delay PER initial-priority completion
     CHECK(buffer.rb->Size() == 8);
 }
 
+TEST_CASE("Replay connects successive active rows within each lane", "[rfd0225][active_rows][replay]")
+{
+    const int n = GENERATE(1, 3);
+    const auto config = MakeConfig(48, n, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
+    const std::array gammas{ config.gamma };
+    const auto sample = [&](bool skip, bool defined, bool cut, bool mismatch) {
+        auto replay = MakeEpisodeReplay(config, 3);
+        for (int t = 1; t <= n + 3; ++t) {
+            const bool gap = skip && t == 2;
+            const float v = static_cast<float>(t);
+            auto batch = MakeBatch({ v, gap ? 0.f : 10 + v, 20 + v }, { v + 1, 11 + v, 21 + v },
+                { v, gap ? 99.f : v, v }, { false, false, false }, { false, gap && cut, false },
+                { t == 1, t == 1 || gap || (mismatch && t == 3), t == 1 });
+            if (defined) batch.state.active = torch::tensor({ true, !gap, true });
+            replay->Push(batch, gammas);
+        }
+        anet::RandomGenerator random(225);
+        rl::ExperienceSamples result;
+        REQUIRE(replay->SampleUniqueUniform(result, replay->Size(), random, gammas));
+        return result;
+    };
+    using Catch::Matchers::ContainsSubstring;
+    CHECK_THROWS_WITH(sample(true, true, false, true), ContainsSubstring("episode_start mismatch") && ContainsSubstring("lane=1"));
+    for (bool cut : { false, true }) {
+        const auto result = sample(true, true, cut, false);
+        bool found = false;
+        for (int64_t i = 0; i < result.actions.size(0); ++i) {
+            const auto obs = result.obs.At(kVectorKey)[i].item<int>();
+            const auto next = result.next_state.next_obs.At(kVectorKey)[i].item<int>();
+            const auto reward = result.target_returns[i].item<float>();
+            CHECK(obs != 0);
+            CHECK(next != 0);
+            CHECK(reward < 20);
+            if (obs != 11) continue;
+            found = true;
+            CHECK(next == (n == 1 ? 13 : 15));
+            CHECK(reward == (n == 1 ? 1.f : 3.5f));
+        }
+        CHECK(found);
+    }
+    const auto expected = sample(false, false, false, false);
+    const auto actual = sample(false, true, false, false);
+    CHECK(torch::equal(actual.obs.At(kVectorKey), expected.obs.At(kVectorKey)));
+    CHECK(torch::equal(actual.next_state.next_obs.At(kVectorKey), expected.next_state.next_obs.At(kVectorKey)));
+    CHECK(torch::equal(actual.actions, expected.actions));
+    CHECK(torch::equal(actual.target_returns, expected.target_returns));
+    CHECK(torch::equal(actual.next_state.terminals, expected.next_state.terminals));
+    CHECK(torch::equal(actual.next_state.truncated, expected.next_state.truncated));
+}
+
+
 TEST_CASE("Replay samples the discounted return through the end of its episode", "[replay_buffer][episode_discounted_return]")
 {
     // 終端の前後の遷移を同じ束に引き、未終了行の 0 と既知の収益を区別する。
@@ -1579,6 +1630,61 @@ TEST_CASE("Expired top episodes yield only within the lowest score", "[rfd0218][
         CHECK(fixture.memory.GetStats().max_return == 7.5);
         CHECK(fixture.memory.GetStats().expired_count == 1);
     }
+}
+
+TEST_CASE("Episode capture ignores inactive rewards and ends", "[rfd0225][active_rows][top_episode]")
+{
+    const auto config = MakeConfig(48, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM);
+    const auto source = MakeEpisodeReplay(config, 2);
+    const auto destination = MakeEpisodeReplay(config, 6);
+    std::vector<TopMemory::Admission> events;
+    const auto memory = std::make_shared<TopMemory>(destination, 6, 0, kNewerTie,
+        [&](const auto& event) { events.push_back(event); });
+    const auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 2, 24, 2, 0, true);
+    const std::array gammas{ config.gamma };
+    capture->Push(MakeBatch({1, 2}, {2, 3}, {1, 4}, {false, false}, {false, false}, {true, true}), gammas);
+    auto gap = MakeBatch({2, 0}, {3, 0}, {1, 99}, {false, true}, {false, false}, {false, false});
+    gap.state.active = torch::tensor({true, false});
+    capture->Push(gap, gammas);
+    REQUIRE(events.empty());
+    capture->Push(MakeBatch({3, 3}, {4, 4}, {1, 2}, {false, true}, {false, false}, {false, false}), gammas);
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().entry.episode_length == 2);
+    CHECK(events.front().entry.suffix_reward_sum == 6);
+    CHECK(events.front().entry.end_step == 5);
+}
+
+TEST_CASE("An inactive batch leaves every stored episode transition unchanged", "[rfd0225][active_rows][top_episode]")
+{
+    const auto config = MakeConfig(48, 1, 0.997f, 1, rl::ReplaySamplerType::UNIFORM);
+    const std::array gammas{ config.gamma };
+    const auto sample = [&](bool gap) {
+        const auto source = MakeEpisodeReplay(config, 3);
+        const auto destination = MakeEpisodeReplay(config, 6);
+        const auto memory = std::make_shared<TopMemory>(destination, 6, 0, kNewerTie, [](const auto&) {});
+        const auto capture = rl::CreateEpisodeCapturingReplayBuffer(source, memory, 3, 16, 2, 0, true);
+        const std::vector<bool> yes(3, true), no(3, false);
+        capture->Push(MakeBatch({1, 3, 5}, {3, 5, 7}, {1, 2, 3}, no, no, yes), gammas);
+        if (gap) {
+            auto skipped = MakeBatch({1000, 1000, 1000}, {1000, 1000, 1000}, {99, 99, 99}, yes, yes, no);
+            skipped.state.active = torch::zeros({3}, torch::kBool);
+            capture->Push(skipped, gammas);
+        }
+        capture->Push(MakeBatch({3, 5, 7}, {4, 6, 8}, {1, 2, 3}, yes, no, no), gammas);
+        REQUIRE(destination->Size() == 6);
+        anet::RandomGenerator random(225);
+        rl::ExperienceSamples result;
+        REQUIRE(destination->SampleUniqueUniform(result, destination->Size(), random, gammas));
+        return result;
+    };
+    const auto expected = sample(false);
+    const auto actual = sample(true);
+    CHECK(torch::equal(actual.obs.At(kVectorKey), expected.obs.At(kVectorKey)));
+    CHECK(torch::equal(actual.next_state.next_obs.At(kVectorKey), expected.next_state.next_obs.At(kVectorKey)));
+    CHECK(torch::equal(actual.actions, expected.actions));
+    CHECK(torch::equal(actual.target_returns, expected.target_returns));
+    CHECK(torch::equal(actual.next_state.terminals, expected.next_state.terminals));
+    CHECK(torch::equal(actual.next_state.truncated, expected.next_state.truncated));
 }
 
 TEST_CASE("Episode capture counts full lengths and the steps of all lanes", "[rfd0218][replay_buffer][top_episode]")

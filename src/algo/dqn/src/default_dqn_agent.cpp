@@ -78,6 +78,16 @@ constexpr const char* kSkipDetailTag = "skip.net.detail";
 constexpr const char* kSkipNetworkSeed = "skip_network";
 
 
+// 観測の全キーを同じ行順で取り出す。添字の転送はキー数によらず1回にまとめる。
+static anet::TensorDict SelectActiveObservations(const anet::TensorDict& observations, const torch::Tensor& rows)
+{
+    ANET_PROFILE_FUNC();
+    const auto indices = rows.to(observations.device());
+    anet::TensorDict selected;
+    for (const auto& [key, value] : observations) selected.Set(key, value.index_select(0, indices));
+    return selected;
+}
+
 namespace {
 
     // ======================================================
@@ -90,36 +100,41 @@ namespace {
         IntrinsicLearnRolloutBatcher(int64_t lanes, int64_t length, int64_t batch_size,
             int64_t steps, int64_t epochs, bool spread)
             : lanes_(lanes), length_(length), batch_size_(batch_size), total_steps_(steps),
-              steps_per_epoch_(steps / epochs), spread_(spread), collecting_(length), training_(length) {}
+              steps_per_epoch_(steps / epochs), spread_(spread),
+              collecting_(length, false, lanes), training_(length, false, lanes) {}
     public:
         int64_t AppendAndLearn(const anet::TensorDict& observations,
             anet::rl::intrinsic::LifelongNoveltyEstimator& estimator, std::mt19937_64& random)
         {
             ANET_PROFILE_SCOPE(intrinsic_rollout_append);
-            collecting_.Append(observations);
-            ANET_PROFILE_SCOPE_END(intrinsic_rollout_append);
-            if (!spread_) {
-                // ため終えた intake の中で一括学習し、次の rollout に備えて空にする。
-                if (collecting_.GetTimeCount() < length_) return 0;
-                ANET_PROFILE_SCOPE(intrinsic_rollout_batch);
-                const auto learned = LearnSteps(collecting_, total_steps_, estimator, random);
-                collecting_.Clear();
-                next_step_ = 0;
-                return learned;
-            }
-
+            const auto count = observations.Size(0);
+            const auto capacity = lanes_ * length_;
             int64_t learned = 0;
-            if (training_.GetTimeCount() != 0) {
-                // 商と余りを分け、intake 数と step 数を掛けずに累計の整数部分を得る。
-                spread_remainder_ += total_steps_ % length_;
-                const auto steps = total_steps_ / length_ + spread_remainder_ / length_;
-                spread_remainder_ %= length_;
-                learned = LearnSteps(training_, steps, estimator, random);
-            }
-            if (collecting_.GetTimeCount() == length_) {
-                // 前の rollout の学習を終えた領域を、次の蓄積に回す。
-                training_.Clear();
-                std::swap(collecting_, training_);
+            // 境目をまたぐときは前の学習を完了し、残った行を次の先頭から積む。
+            for (int64_t offset = 0; offset < count;) {
+                const auto take = std::min(count - offset, capacity - collected_);
+                if (take == lanes_ && collected_ % lanes_ == 0) {
+                    collecting_.Append(observations);
+                } else {
+                    for (int64_t i = 0; i < take; ++i) {
+                        collecting_.AppendLane((collected_ + i) % lanes_, observations[offset + i], false);
+                    }
+                }
+                offset += take;
+                collected_ += take;
+                if (spread_ && training_.GetTimeCount() != 0) {
+                    learned += LearnSteps(training_, SpreadSteps(take), estimator, random);
+                }
+                if (collected_ != capacity) continue;
+                if (spread_) {
+                    training_.Clear();
+                    std::swap(collecting_, training_);
+                } else {
+                    ANET_PROFILE_SCOPE(intrinsic_rollout_batch);
+                    learned += LearnSteps(collecting_, total_steps_, estimator, random);
+                    collecting_.Clear();
+                }
+                collected_ = 0;
                 next_step_ = 0;
                 spread_remainder_ = 0;
             }
@@ -129,10 +144,29 @@ namespace {
         {
             collecting_.Clear();
             training_.Clear();
+            collected_ = 0;
             next_step_ = 0;
             spread_remainder_ = 0;
         }
     private:
+        int64_t SpreadSteps(int64_t count)
+        {
+            // 累積件数と総 step 数の積を作らず、割り切れなかった分だけを持ち越す。
+            const auto capacity = lanes_ * length_;
+            if (count == lanes_) {
+                spread_remainder_ += (total_steps_ % length_) * lanes_;
+                const auto steps = total_steps_ / length_ + spread_remainder_ / capacity;
+                spread_remainder_ %= capacity;
+                return steps;
+            }
+            int64_t steps = 0;
+            for (int64_t i = 0; i < count; ++i) {
+                spread_remainder_ += total_steps_ % capacity;
+                steps += total_steps_ / capacity + spread_remainder_ / capacity;
+                spread_remainder_ %= capacity;
+            }
+            return steps;
+        }
         int64_t LearnSteps(const anet::LaneTimeTensorStore& source, int64_t steps,
             anet::rl::intrinsic::LifelongNoveltyEstimator& estimator, std::mt19937_64& random)
         {
@@ -172,6 +206,7 @@ namespace {
         anet::LaneTimeTensorStore training_;
         std::vector<int64_t> order_;
         std::vector<anet::LaneTimeIndex> batch_indices_;
+        int64_t collected_ = 0;
         int64_t next_step_ = 0;
         int64_t spread_remainder_ = 0;
     };
@@ -213,6 +248,8 @@ public:
                         << " exceeds num_envs=" << batch_env_spec.num_envs
                         << "; expected " << keys.GetFullKey("intrinsic.learn.intake.batch_size") << " <= run.train.num_envs when "
                         << keys.GetFullKey("learner.enabled") << "=true.");
+                } else {
+                    intake_batch_size_key_ = keys.GetFullKey("intrinsic.learn.intake.batch_size");
                 }
             }
             lifelong_novelty_ = anet::rl::intrinsic::LifelongNoveltyEstimatorFactory::Create(
@@ -251,7 +288,8 @@ public:
 
     float Beta() const { return last_intrinsic_beta_.value_or(0.0f); }
 
-    torch::Tensor ScoreBonus(const BatchExperience& batch_exp, const torch::Tensor& scaled_rewards, torch::Tensor* component = nullptr)
+    torch::Tensor ScoreBonus(const BatchExperience& batch_exp, const torch::Tensor& scaled_rewards,
+        const std::optional<torch::Tensor>& active, const torch::Tensor& rows, torch::Tensor* component)
     {
         ANET_PROFILE_FUNC();
 
@@ -261,17 +299,24 @@ public:
         const bool suppress_bonus = lifelong_novelty_->SuppressesBonus();
         const auto alpha = lifelong_novelty_->Estimate(intrinsic_observations);
         ANET_PROFILE_SCOPE_NEXT(bonus);
-        const auto unscaled = CalculateBonus(alpha, 1.0f, batch_exp.next_state.done,
+        auto unscaled = CalculateBonus(alpha, 1.0f, batch_exp.next_state.done,
             UsesDoneMask(), BonusMaskOperation::Copy);
-        auto scaled = reward_scaler_->Scale(unscaled);
+        // 割引和を保持するスケーラには元の lane 番号で渡す。
+        if (active) {
+            unscaled = torch::zeros({ active->numel() }, unscaled.options())
+                .index_copy_(0, rows.to(unscaled.device()), unscaled);
+        }
+        auto scaled = reward_scaler_->Scale(unscaled, active);
         if (suppress_bonus) scaled = torch::zeros_like(scaled);
-        auto bonus = *last_intrinsic_beta_ * scaled;
+        const auto full_bonus = *last_intrinsic_beta_ * scaled;
         if (component) *component = scaled;
 
         // ボーナスの診断値を公開する。比率の分母には加算前の外的報酬を使う。
         ANET_PROFILE_SCOPE_NEXT(diagnostics);
+        const auto bonus = active ? full_bonus.index_select(0, rows.to(full_bonus.device())) : full_bonus;
+        const auto external = active ? scaled_rewards.index_select(0, rows.to(scaled_rewards.device())) : scaled_rewards;
         const float bonus_sum = bonus.abs().sum().item<float>();
-        const float denominator = scaled_rewards.abs().sum().item<float>() + bonus_sum;
+        const float denominator = external.abs().sum().item<float>() + bonus_sum;
         intrinsic_diagnostics_.at(kIntrinsicBonusMean).store(bonus.mean().item<float>(), std::memory_order_relaxed);
         intrinsic_diagnostics_.at(kIntrinsicBonusMax).store(bonus.max().item<float>(), std::memory_order_relaxed);
         intrinsic_diagnostics_.at(kIntrinsicBonusMin).store(bonus.min().item<float>(), std::memory_order_relaxed);
@@ -279,7 +324,7 @@ public:
             std::memory_order_relaxed);
         intrinsic_diagnostics_.at(kIntrinsicBonusShare).store(denominator > 0.0f ? bonus_sum / denominator
             : std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
-        return bonus;
+        return full_bonus;
     }
 
     void Learn(const BatchExperience& batch_exp)
@@ -304,6 +349,15 @@ public:
         const auto batch_size = config_.learn.intake.batch_size;
         intrinsic_learn_credit_ += static_cast<float>(num_lanes) * config_.learn.intake.ratio / batch_size;
         if (intrinsic_learn_credit_ >= 1.0f) {
+            // 抽選できない回は未消費分を持ち越し、設定の見直しを Agent ごとに一度だけ促す。
+            if (num_lanes < batch_size) {
+                if (!warned_short_intake_) {
+                    anet::log::warn() << "Intrinsic learning deferred: " << intake_batch_size_key_
+                        << "=" << batch_size << " exceeds active rows=" << num_lanes << ".";
+                    warned_short_intake_ = true;
+                }
+                return;
+            }
             ANET_PROFILE_SCOPE(intrinsic_selection);
             std::vector<int64_t> lanes(num_lanes);
             std::iota(lanes.begin(), lanes.end(), 0);
@@ -463,6 +517,8 @@ private:
 private:
     const IntrinsicConfig config_;
     const bool learning_enabled_;
+    std::string intake_batch_size_key_;
+    bool warned_short_intake_ = false;
     std::unique_ptr<anet::rl::intrinsic::LifelongNoveltyEstimator> lifelong_novelty_;
     std::unique_ptr<RewardScaler> reward_scaler_;
     std::optional<anet::ProfiledValue<float>> intrinsic_beta_;
@@ -906,7 +962,8 @@ std::shared_ptr<anet::rl::Actor> DefaultDQNAgent::CreateActor(const ActorRequest
             .forward_config = forward_configs_.at(skip_forward_key),
             .use_amp = cfg.policy.use_amp, .use_amp_bf16 = cfg.policy.use_amp_bf16,
             .shared_policy = shared_policy, .max_length_mode = cfg.skip.max_length_mode,
-            .max_length = cfg.skip.max_length, .actor_keys = cfg.full_keys});
+            .max_length = cfg.skip.max_length, .actor_keys = cfg.full_keys,
+            .enabled_key = config_.GetFullKey("skip.enabled")});
     }
     const ActorActionValueConfig action_value{
         .munchausen = config_.learner.munchausen, .use_tbo = config_.learner.use_tbo,
@@ -920,7 +977,7 @@ std::shared_ptr<anet::rl::Actor> DefaultDQNAgent::CreateActor(const ActorRequest
     return DqnComponentAssembler::CreateActor(cfg, config_.learner, request, *model_, mutex_, policy,
         *forward_configs_.at(cfg.nn_forward_key), std::move(perception),
         true, action_value, ActorQHintConfig{.extrinsic_bootstrap_mode = config_.learner.intrinsic.extrinsic_bootstrap_mode},
-        cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip));
+        cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip), /*accepts_inactive_rows=*/true);
 }
 
 namespace {
@@ -1003,6 +1060,7 @@ namespace {
         anet::rl::AgentStepDiagnosticsResult Observe(const anet::rl::BatchExperience& experience) override
         {
             ANET_PROFILE_FUNC();
+            experience.state.RequireAllRowsActive("IntrinsicStepDiagnosticsProvider::Observe");
             // 既存の系列窓と遅延確定はそのまま使い、即時値だけを追加する。
             std::map<std::string, torch::Tensor> values;
             torch::Tensor component;
@@ -1093,7 +1151,24 @@ anet::rl::BatchUpdateResultList
 DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExperience& batch_exp)
 {
     ANET_PROFILE_FUNC();
-    ValidateLegalRows(batch_exp.next_state, visualization_perception_.get(), n_actions_, true);
+    auto active = batch_exp.state.ReadActiveRows();
+    torch::Tensor rows;
+    if (active) {
+        rows = active->nonzero().flatten();
+        if (rows.numel() == 0) return {};
+        if (rows.numel() == active->numel()) {
+            active.reset();
+            rows = torch::Tensor();
+        }
+    }
+    // 打ち切りの検査ではエラーの lane 番号を保つ。次の観測の active は参照しない。
+    if (active) {
+        auto next = batch_exp.next_state;
+        next.truncated = next.truncated & active->to(next.truncated.device());
+        ValidateLegalRows(next, visualization_perception_.get(), n_actions_, true);
+    } else {
+        ValidateLegalRows(batch_exp.next_state, visualization_perception_.get(), n_actions_, true);
+    }
 
     BatchUpdateResultList result_list;
 
@@ -1101,18 +1176,27 @@ DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::Batch
         // 排他ロック（Writeロック)
         std::unique_lock<std::shared_mutex> lock(*mutex_);
 
-        // RewardScaler
-        auto scaled_rewards = this->reward_scaler_->Scale(batch_exp.reward);
+        // 採点と観測の取り込みでは有効な行だけを使う。Replay に渡す経験は元の形を保つ。
+        std::optional<BatchExperience> selected;
+        if (active) {
+            selected.emplace(batch_exp);
+            selected->state.obs = SelectActiveObservations(batch_exp.state.obs, rows);
+            selected->next_state.obs = SelectActiveObservations(batch_exp.next_state.obs, rows);
+            const auto& done = batch_exp.next_state.done;
+            selected->next_state.done = done.index_select(0, rows.to(done.device()));
+        }
+        const auto& input = selected ? *selected : batch_exp;
+        auto scaled_rewards = this->reward_scaler_->Scale(batch_exp.reward, active);
 
         intrinsic_->AdvanceBeta(counts);
         torch::Tensor intrinsic_rewards;
         if (intrinsic_->IsLearningEnabled()) {
             ANET_PROFILE_SCOPE(intrinsic_reward);
-            const auto bonus = intrinsic_->ScoreBonus(batch_exp, scaled_rewards,
+            const auto bonus = intrinsic_->ScoreBonus(input, scaled_rewards, active, rows,
                 config_.learner.intrinsic.decomposed ? &intrinsic_rewards : nullptr);
             // 学習報酬へボーナスを加算する。
             scaled_rewards = config_.learner.intrinsic.decomposed ? torch::stack({scaled_rewards, intrinsic_rewards}, 1) : scaled_rewards + bonus;
-            intrinsic_->Learn(batch_exp);
+            intrinsic_->Learn(input);
         }
 
         // 現在と次の観測を順に通し、統計に終端の観測も反映する。
@@ -1122,8 +1206,14 @@ DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::Batch
             scaled_rewards,
             batch_exp.next_state
         };
-        exp.state.obs = frame_intake_->Forward(exp.state.obs);
-        exp.next_state.obs = frame_intake_->Forward(exp.next_state.obs);
+        if (active) {
+            // 取り込みは統計だけを更新し、保存する観測は加工しない。
+            frame_intake_->Forward(input.state.obs);
+            frame_intake_->Forward(input.next_state.obs);
+        } else {
+            exp.state.obs = frame_intake_->Forward(exp.state.obs);
+            exp.next_state.obs = frame_intake_->Forward(exp.next_state.obs);
+        }
 
         // Update実行
         auto result = this->learner_->UpdateFromBatch(counts, exp, intrinsic_->Beta());

@@ -75,12 +75,14 @@ q = (q * n + d² * n / (n + 1)) / (n + 1)
 
 ## 5. predictor の補助学習
 
-`intake` は受け取った lane の中から引く。lane 数 $N$、比率 $r$、1 step の件数 $k$ として、intake ごとに credit に $Nr/k$ を足す。整数の credit があり、今の intake に未使用の組が残っている間、重複なしで $k$ 件ずつ引く。学習が有効なときは $k$ を lane 数以下にする。
+経験の state の `BatchState::active` が未定義なら全行が有効になる。推定器の採点、終端処理、スケーラ、ボーナスの診断、補助学習は有効な行だけを使う。
 
-`rollout` は raw 観測を全 lane ぶんずつ $L$ intake ためる。各 step は $k$ 件を学ぶ。step 数 $S = N L r / k$ は正の整数で、指定したエポック数 $E$ で割り切る。毎エポック全 $NL$ 件をシャッフルして、先頭から $S/E$ 組を取る。同じ観測は同じエポックで最大 1 回、異なるエポックでは再び引ける。抽選は補助学習の名前付き seed `intrinsic.learn` から行う。
+`intake` は今回の有効な $M$ 行から引く。比率 $r$、1 step の件数 $k$ として credit に $Mr/k$ を足す。整数分がある間、重複なしで $k$ 件ずつ引く。`DefaultDQNAgent.intrinsic.learn.intake.batch_size` は毎回の有効行数以下にする。credit が 1 以上でも $M < k$ なら学習せずに持ち越し、最初の該当時だけ Agent ごとに WARN を出す。全行無効なら何もしない。
 
-- `use_spread = false` では、$L$ 回目の intake で $S$ step を一括実行する。
-- `use_spread = true` では、次の rollout をためながら学ぶ。その $i$ 回目の intake の終了までに、前の rollout で $\lfloor iS/L \rfloor$ step を済ませる。最初の rollout では蓄積だけを行う。
+`rollout` は lane 数 $N$ と長さ $L$ の積 $NL$ 件の有効な観測を到着順にためる。境目を越えた行は次の rollout の先頭に回す。各 step は $k$ 件を学ぶ。step 数 $S = N L r / k$ は正の整数で、指定したエポック数 $E$ で割り切る。毎エポック全 $NL$ 件をシャッフルして、先頭から $S/E$ 組を取る。同じ観測は同じエポックで最大 1 回、異なるエポックでは再び引ける。抽選は補助学習の名前付き seed `intrinsic.learn` から行う。
+
+- `use_spread = false` では、$NL$ 件がそろった時点で $S$ step を一括実行する。
+- `use_spread = true` では、次の rollout をためながら学ぶ。次の $i$ 件をためた時点までに、前の rollout で $\lfloor iS/(NL) \rfloor$ step を済ませる。最初の rollout では蓄積だけを行う。
 
 `LaneTimeTensorStore` が観測の型と device を保ち、lane と時間で必要な tensor を読み出す。学習はその時点の観測統計で正規化した全 $k$ 件を使う。待ちにより `Learn` が偽を返した step は消費し、成功回数 `intrinsic.learn_count` は増やさない。学習を無効にした Run では採点、蓄積、補助学習を休止する。
 

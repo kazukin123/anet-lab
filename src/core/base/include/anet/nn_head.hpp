@@ -204,6 +204,7 @@ namespace anet::nn {
         explicit LinearProjectionModule(const anet::ConfigData& data);
         ~LinearProjectionModule() override;
     public:
+        static bool HoldsNoiseForEpisode(const NetworkForwardConfig& config);
         void Bind(torch::nn::Linear layer);
     public:
         class Executor : public NetworkModuleExecutor {

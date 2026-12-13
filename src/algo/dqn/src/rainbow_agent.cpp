@@ -142,6 +142,7 @@ anet::rl::BatchUpdateResultList
 RainbowAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExperience& batch_exp)
 {
     ANET_PROFILE_FUNC();
+    batch_exp.state.RequireAllRowsActive("RainbowAgent::UpdateFromBatch");
     ValidateLegalRows(batch_exp.next_state, nullptr, n_actions_, true);
 
     anet::rl::BatchUpdateResultList result_list;

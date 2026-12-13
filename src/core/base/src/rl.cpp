@@ -518,6 +518,30 @@ BatchStepResult::BatchStepResult(torch::Tensor reward_in, BatchState next_state_
 {
 }
 
+std::optional<torch::Tensor> BatchState::ReadActiveRows() const
+{
+    if (!active.defined()) return std::nullopt;
+    ANET_PROFILE_FUNC();
+    const auto lanes = done.size(0);
+    if (active.scalar_type() != torch::kBool || active.dim() != 1 || active.size(0) != lanes) {
+        ANET_SYSTEM_ERROR("Invalid BatchState::active " << anet::ToDefString(active)
+            << ", expected bool [" << lanes << "].");
+    }
+    return active.cpu();
+}
+
+void BatchState::RequireAllRowsActive(std::string_view caller) const
+{
+    const auto rows = ReadActiveRows();
+    if (!rows) return;
+    const auto flags = rows->accessor<bool, 1>();
+    for (int64_t lane = 0; lane < flags.size(0); ++lane) {
+        if (!flags[lane]) {
+            ANET_SYSTEM_ERROR(caller << " does not support inactive rows. lane=" << lane);
+        }
+    }
+}
+
 std::string BatchState::ToString() const
 {
     std::ostringstream oss;
@@ -526,6 +550,7 @@ std::string BatchState::ToString() const
     oss << ", done=" << anet::ToString(done);
     oss << ", truncated=" << anet::ToString(truncated);
     oss << ", episode_start=" << anet::ToString(episode_start);
+    if (active.defined()) oss << ", active=" << anet::ToString(active);
     oss << "}";
     return oss.str();
 }

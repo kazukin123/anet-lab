@@ -1499,8 +1499,15 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
     const auto extra_component_rewards = config_.reward_component_count > 1 ? batch.reward.to(torch::kCPU).contiguous() : torch::Tensor();
     const auto* component_reward_values = extra_component_rewards.defined() ? extra_component_rewards.const_data_ptr<float>() : nullptr;
 
-    // どのlaneも書き込む前に、入力のepisode継ぎ目をbatch全体で検証する。
+    // 無効な行は継ぎ目の検査にも書き込みにも使わない。lane 番号は維持する。
+    const auto rows = batch.state.ReadActiveRows();
+    if (rows && rows->size(0) != num_envs_) {
+        ANET_SYSTEM_ERROR("ReplayBuffer::Push BatchState::active rows=" << rows->size(0) << " expected " << num_envs_);
+    }
+    const auto active = rows ? rows->contiguous() : torch::Tensor();
+    const auto* flags = rows ? active.const_data_ptr<bool>() : nullptr;
     for (int64_t b = 0; b < num_envs_; ++b) {
+        if (flags && !flags[b]) continue;
         const bool actual = batch.state.episode_start[b].item<bool>();
         const bool expected = lane_expects_episode_start_[static_cast<size_t>(b)];
         if (actual != expected) {
@@ -1552,6 +1559,7 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
     }
     const auto* truncated_flags = truncated.const_data_ptr<bool>();
     for (int64_t b = 0; b < num_envs_; ++b) {
+        if (flags && !flags[b]) continue;
         // Step 1: Storage に重いデータを即時 Push (重複排除)
 
         // 単一バッチ要素のDictを構築
@@ -3103,7 +3111,14 @@ namespace anet::rl {
                 && component_ < static_cast<int64_t>(gammas.size()) && batch.next_state.done.numel() == count
                 && batch.next_state.truncated.numel() == count, "Episode capture batch does not match lanes=" << count << " component=" << component_);
             primary_->Push(batch, gammas);
-            pushed_steps_ += count;
+            // 同じ呼び出しの採用時刻は、有効な行をすべて積んだ時点にそろえる。
+            const auto rows = batch.state.ReadActiveRows();
+            if (rows && rows->size(0) != count) {
+                ANET_SYSTEM_ERROR("Episode capture BatchState::active rows=" << rows->size(0) << " expected " << count);
+            }
+            const auto active = rows ? rows->contiguous() : torch::Tensor();
+            const auto* flags = rows ? active.const_data_ptr<bool>() : nullptr;
+            pushed_steps_ += flags ? std::count(flags, flags + count, true) : count;
             const auto rewards = (batch.reward.dim() == 1 ? batch.reward : batch.reward.select(1, component_)).to(torch::kCPU).contiguous();
             const auto done = batch.next_state.done.to(torch::kCPU).contiguous();
             const auto truncated = batch.next_state.truncated.to(torch::kCPU).contiguous();
@@ -3111,6 +3126,7 @@ namespace anet::rl {
             const auto* ended = done.const_data_ptr<bool>();
             const auto* cut = truncated.const_data_ptr<bool>();
             for (size_t i = 0; i < lanes_.size(); ++i) {
+                if (flags && !flags[i]) continue;
                 auto& lane = lanes_[i];
                 ++lane.length;
                 lane.total += step[i];

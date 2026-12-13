@@ -1589,8 +1589,10 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     ActorActionValueConfig action_value, ActorQHintConfig hint,
     std::optional<anet::ProfiledValueConfig<step_t>> snapshot_sync_interval,
     bool emit_snapshot_metrics, std::optional<SkipActorResources> skip,
-    const anet::TensorSpecMap& frame_specs, int num_lanes, const anet::TensorSpecMap& action_specs)
+    const anet::TensorSpecMap& frame_specs, int num_lanes, const anet::TensorSpecMap& action_specs,
+    bool accepts_inactive_rows, const ActionSpec& action_spec, std::string actor_key)
     : RandomHolder(seed), policy_(std::move(policy)), perception_(std::move(perception)), frame_specs_(frame_specs)
+    , accepts_inactive_rows_(accepts_inactive_rows), action_spec_(action_spec)
     , device_(device), mutex_(std::move(mutex))
     , network_(std::move(network)), src_network_(std::move(src_network))
     , action_value_config_(std::move(action_value))
@@ -1603,6 +1605,19 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     , emit_snapshot_metrics_(emit_snapshot_metrics)
     , skip_(std::move(skip))
 {
+    // 呼び出しのたびに設定を引かず、無効な行を扱えない最初の理由を保持する。
+    if (accepts_inactive_rows_) {
+        const auto lookback = perception_ ? anet::GetSeriesLookback(perception_->GetRequiredSeries()) : 0;
+        const auto& data = forward_config.GetConfigData();
+        if (lookback > 0) {
+            inactive_row_restriction_ = "Perception reads history: lookback=" + std::to_string(lookback)
+                + " actor_key=" + actor_key;
+        } else if (skip_) {
+            inactive_row_restriction_ = skip_->enabled_key + "=true";
+        } else if (anet::nn::LinearProjectionModule::HoldsNoiseForEpisode(forward_config)) {
+            inactive_row_restriction_ = data.GetFullKey("noisy.hold") + "=episode";
+        }
+    }
     if (perception_) {
         // 要求範囲に合わせて履歴を確保し、行動が必要な場合だけ未行動の列を用意する。
         series_ranges_ = perception_->GetRequiredSeries();
@@ -1696,11 +1711,37 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard ng;
+    // 有効な行の乱数の順番を保つため、行を詰めずに無効な行の合法手だけを補う。
+    std::optional<BatchState> adjusted;
+    if (!accepts_inactive_rows_) {
+        state.RequireAllRowsActive("dqn::Actor::MakeAction");
+    } else if (const auto rows = state.ReadActiveRows(); rows && !rows->all().item<bool>()) {
+        const auto inactive = rows->logical_not();
+        if (!inactive_row_restriction_.empty()) {
+            ANET_SYSTEM_ERROR("Inactive row is unsupported with " << inactive_row_restriction_
+                << " lane=" << inactive.nonzero()[0].item<int64_t>());
+        }
+        if (options.forced_actions) {
+            options.forced_actions->Validate(action_spec_, rows->size(0));
+            const auto invalid = inactive & options.forced_actions->MakeMask(rows->size(0), torch::kCPU);
+            if (invalid.any().item<bool>()) {
+                ANET_SYSTEM_ERROR("Invalid forced action on inactive row. lane=" << invalid.nonzero()[0].item<int64_t>());
+            }
+        }
+        if (state.obs.Contains(ObsKeys::kActionMask)) {
+            const auto& mask = state.obs.At(ObsKeys::kActionMask);
+            ANET_CHECK_MSG(mask.dim() == 2 && mask.size(0) == rows->size(0),
+                "Invalid action_mask " << mask.sizes() << " expected [" << rows->size(0) << ", actions].");
+            adjusted.emplace(state);
+            adjusted->obs.Set(ObsKeys::kActionMask, mask.masked_fill(inactive.to(mask.device()).unsqueeze(1), 1));
+        }
+    }
+    const auto& input = adjusted ? *adjusted : state;
     if (state.obs.Contains(ObsKeys::kActionMask) && (!perception_ || perception_->GetOutputSpecs().contains(ObsKeys::kActionMask))) {
         // Runner を経ない直接の強制も、履歴や skip の残りを変える前に検査する。
         ANET_CHECK_MSG(frame_specs_.contains(ObsKeys::kActionMask), "Missing Env spec for " << ObsKeys::kActionMask);
         const auto& spec = frame_specs_.at(ObsKeys::kActionMask);
-        ValidateLegalRows(state, perception_.get(), spec.shape.at(0), false, options.forced_actions);
+        ValidateLegalRows(input, perception_.get(), spec.shape.at(0), false, options.forced_actions);
     }
 
     // 方策状態はActorの実行境界だけで更新する。
@@ -1712,7 +1753,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     UpdateSnapshot(step);
 
     // Actor は観測を device へ移し、CPU 上の開始の印を履歴の処理に渡す。
-    auto perception = state.obs.To(device_, /*non_blocking=*/static_cast<bool>(perception_));
+    auto perception = input.obs.To(device_, /*non_blocking=*/static_cast<bool>(perception_));
     std::vector<anet::LaneTimeIndex> bases;
     if (history_) {
         const auto starts = state.episode_start.contiguous();

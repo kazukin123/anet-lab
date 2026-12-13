@@ -279,6 +279,7 @@ anet::rl::BatchUpdateResultList Learner::UpdateFromBatch(const StepCounts& step,
     const anet::rl::BatchExperience& experience)
 {
     ANET_PROFILE_FUNC();
+    experience.state.RequireAllRowsActive("ppo::Learner::UpdateFromBatch");
 
     // 経験 1 step ぶんを rollout にためる。長さに届くまでは学ばず、空の結果を返す。
     // on-policy の学習は、今の方策で集めた経験だけを使うので、ためた経験は 1 回の更新で使い切る。

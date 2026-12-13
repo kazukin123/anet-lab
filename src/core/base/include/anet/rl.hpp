@@ -350,12 +350,13 @@ namespace anet::rl {
         bool done;                  ///< Gymnasiumのterminated相当。真の終了（ゲームオーバー、クリア）。未来の価値は 0。doneとtruncatedは独立。
 		bool truncated;             ///< Gymnasiumのtruncated相当。時間切れなどの人工終了。未来の価値は 0。doneとtruncatedは独立。
         bool episode_start;
+        bool active = true;         ///< 受け取った Agent が扱う行か。
 
         SingleState To(torch::Device device) const
         {
             //ANET_ASSERT_SHAPE(obs, { ANET_SHAPE_ANY });
             //ANET_ASSERT_DTYPE(obs, torch::kFloat32);
-            return { obs.To(device), done, truncated, episode_start };
+            return { obs.To(device), done, truncated, episode_start, active };
         }
         std::string ToString() const;
     };
@@ -488,23 +489,35 @@ namespace anet::rl {
         torch::Tensor done;             ///< (N) kBool Gymnasiumのterminated相当。真の終了（ゲームオーバー、クリア）。未来の価値は 0。doneとtruncatedは独立。
         torch::Tensor truncated;        ///< (N) kBool Gymnasiumのtruncated相当。時間切れなどの人工終了。未来の価値は 0。doneとtruncatedは独立。
         torch::Tensor episode_start;    ///< reset直後    (N) kBool
+        /// (N) kBool。行動を決める行、または経験として積む行。未定義なら全行有効。
+        /// 経験では state の値だけを使い、next_state の値は読まない。
+        torch::Tensor active;
 
         BatchState() {}
 
         BatchState(const TensorDict& o, torch::Tensor d, torch::Tensor t, torch::Tensor e)
             : obs(std::move(o)), done(std::move(d)), truncated(std::move(t)), episode_start(std::move(e)) { }
 
+        /// CPU の bool [N] を返す。未定義なら全行有効として nullopt を返す。
+        std::optional<torch::Tensor> ReadActiveRows() const;
+        /// 無効な行を扱えない入口で、最初の該当 lane を報告する。
+        void RequireAllRowsActive(std::string_view caller) const;
+
         BatchState Clone() const {
-            return { obs.Clone(), done.clone(), truncated.clone(), episode_start.clone() };
+            BatchState copy{ obs.Clone(), done.clone(), truncated.clone(), episode_start.clone() };
+            if (active.defined()) copy.active = active.clone();
+            return copy;
         }
 
         SingleState GetSingle(int64_t index) const
         {
+            const auto rows = ReadActiveRows();
             return {
                 .obs = obs[index],
                 .done = done[index].item<bool>(),
                 .truncated = truncated[index].item<bool>(),
-                .episode_start = episode_start[index].item<bool>()
+                .episode_start = episode_start[index].item<bool>(),
+                .active = !rows || (*rows)[index].item<bool>()
             };
         }
 
@@ -529,10 +542,12 @@ namespace anet::rl {
             ANET_ASSERT_DTYPE(truncated, torch::kBool);
             ANET_ASSERT_DTYPE(episode_start, torch::kBool);
 
-            return {
+            BatchState result{
                 obs.To(device, non_blocking), done.to(device, non_blocking),
                 truncated.to(device,non_blocking), episode_start.to(device, non_blocking)
             };
+            if (active.defined()) result.active = active.to(device, non_blocking);
+            return result;
         }
         bool IsDone() const
         {

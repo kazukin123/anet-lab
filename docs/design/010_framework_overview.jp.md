@@ -46,7 +46,7 @@ ANET は、環境との相互作用から方策を学習する強化学習実験
 | 用語 | ANET での意味 |
 |---|---|
 | Env | 行動を受け取り、次の Observation、Reward、終了状態を返す環境 |
-| State | Env のある時点の状態。Observation と `done`、`truncated`、`episode_start` をまとめ、単体は `SingleState`、batch は `BatchState` で表す |
+| State | Env のある時点の状態。Observation と `done`、`truncated`、`episode_start` をまとめ、単体は `SingleState`、batch は `BatchState` で表す。`BatchState::active` は受け取った Agent が扱う行を示す。未定義なら全行が有効 |
 | Observation | Env が Agent へ渡す観測。複数の観測キーを持つ `TensorDict` として表現する |
 | Action | Agent が選択し Env へ渡す行動。離散値または連続値の仕様を `ActionSpec` が定義する |
 | Reward | Action の結果を評価する値 |

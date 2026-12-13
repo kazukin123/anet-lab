@@ -919,6 +919,27 @@ TEST_CASE("ImageClsAgent builds logits head from action spec", "[image_cls][head
     CHECK(torch::equal(forced->GetInfo().At(kProbabilitiesKey), probs));
 }
 
+TEST_CASE("ImageCls rejects inactive rows", "[rfd0225][active_rows][imagecls]")
+{
+    EnsureImageClsNnInitialized();
+    ScopedNoopMetricsLogger metrics_logger;
+    auto config = anet::rl::img_cls::ImageClsAgentConfig(MakeImageClsSerializeTestConfigData());
+    auto spec = MakeImageClsEnvSpec();
+    anet::rl::img_cls::ImageClsAgent agent(config, MakeImageClsAgentHeadNetworkConfig(), spec,
+        anet::rl::BatchEnvSpec{ .num_envs = 2, .num_threads = 1 }, torch::kCPU, 123);
+    auto actor = agent.CreateActor({ .batch_env_spec = { .num_envs = 2, .num_threads = 1 }, .env_spec = spec,
+        .device = torch::kCPU, .seed = 123, .actor_key = "eval" });
+    auto learner = agent.CreateLearner();
+    auto exp = MakeImageClsLearningExperience();
+    using Catch::Matchers::ContainsSubstring;
+    exp.state.active = torch::tensor({ true, false });
+    CHECK_THROWS_WITH(actor->MakeAction({}, exp.state), ContainsSubstring("ImageClsActor::MakeAction") && ContainsSubstring("lane=1"));
+    CHECK_THROWS_WITH(learner->UpdateFromBatch({}, exp), ContainsSubstring("ImageClsLearner::UpdateFromBatch") && ContainsSubstring("lane=1"));
+    exp.state.active = GENERATE(true, false) ? torch::ones({ 2 }, torch::kBool) : torch::Tensor();
+    CHECK_NOTHROW(actor->MakeAction({}, exp.state));
+    CHECK_NOTHROW(learner->UpdateFromBatch({}, exp));
+}
+
 TEST_CASE("ImageClsAgentFactory reads its class-owned net tree", "[image_cls][config][tracer]")
 {
     EnsureImageClsNnInitialized();

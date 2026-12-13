@@ -199,10 +199,11 @@ static anet::nn::NetworkConfig MakeIntrinsicNetworkConfig()
 }
 
 static std::shared_ptr<anet::rl::dqn::DefaultDQNAgent> MakeIntrinsicAgent(const anet::ConfigData& data, int num_envs = 2,
-    torch::Device device = torch::kCPU)
+    torch::Device device = torch::kCPU, bool unscaled = false)
 {
     anet::rl::EnvSpec spec;
     spec.state_spec.obs_spec = RndTestSpec();
+    if (unscaled) spec.state_spec.obs_spec.at(kObservation).scale = anet::ValueScale::Unscaled;
     spec.action_spec.is_discrete = true;
     spec.action_spec.value_labels = {"a0"};
     spec.reward_range = {-1000.0f, 1000.0f};
@@ -421,6 +422,242 @@ TEST_CASE("DQN intrinsic state scoring ignores next observations and terminal ma
     CHECK(share > 0.0f);
     CHECK(share <= 1.0f);
 }
+
+TEST_CASE("RND intake selects active lanes and warns once when credit cannot be used", "[rfd0225][active_rows][intrinsic]")
+{
+    IntrinsicMetricsScope metrics;
+    constexpr char key[] = "DefaultDQNAgent.intrinsic.learn.intake.batch_size";
+    const int batch_size = GENERATE(1, 2);
+    auto data = IntrinsicAgentData(true);
+    data.Set(key, batch_size);
+    data.Set("DefaultDQNAgent.intrinsic.learn.intake.ratio", 1.f);
+    auto agent = MakeIntrinsicAgent(data);
+    auto learner = agent->CreateLearner();
+    for (int step = 0; step < 4; ++step) {
+        auto exp = IntrinsicExperience(1.f, false, false, step == 0);
+        exp.state.active = torch::tensor({ true, step == 3 });
+        exp.state.episode_start[1].fill_(step == 3);
+        anet::test::LogCaptureGuard logs;
+        learner->UpdateFromBatch({}, exp);
+        logs.Flush();
+        CAPTURE(batch_size, step);
+        CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, { key }) == (batch_size == 2 && step == 1));
+        const auto expected = batch_size == 1 ? (step == 3 ? 5 : step + 1) : (step == 3 ? 1 : 0);
+        CHECK(*agent->GetScalar(kIntrinsicLearnCount) == expected);
+    }
+}
+
+
+TEST_CASE("RND rollouts carry active rows across collection boundaries", "[rfd0225][active_rows][intrinsic]")
+{
+    IntrinsicMetricsScope metrics;
+    const bool spread = GENERATE(false, true);
+    const int pattern = GENERATE(0, 1, 2);
+    auto data = IntrinsicAgentData(true);
+    data.Set("DefaultDQNAgent.intrinsic.learn.mode", anet::rl::dqn::DefaultDQNAgentConfig::kIntrinsicLearnRollout);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.length", 2);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.epochs", 1);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.ratio", 1);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.batch_size", 2);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.use_spread", spread);
+    auto agent = MakeIntrinsicAgent(data);
+    auto learner = agent->CreateLearner();
+    int total = 0;
+    bool started = false;
+    for (int step = 0; step < 8; ++step) {
+        const bool second = pattern == 1 || (pattern == 2 && step > 0);
+        auto exp = IntrinsicExperience(1.f, false, false, step == 0);
+        exp.state.active = torch::tensor({ true, second });
+        exp.state.episode_start[1].fill_(!started);
+        started |= second;
+        learner->UpdateFromBatch({}, exp);
+        total += second ? 2 : 1;
+        CAPTURE(step, spread, pattern, total);
+        CHECK(*agent->GetScalar(kIntrinsicLearnCount) == (spread ? std::max(0, total - 4) / 2 : total / 4 * 2));
+    }
+}
+
+
+static void SetRunningObservationNorm(anet::ConfigData& data)
+{
+    data.Set("DefaultDQNAgent.perception.structure", "norm");
+    data.Set("DefaultDQNAgent.perception.block.[norm].type", "Normalize");
+    data.Set("DefaultDQNAgent.perception.block.[norm].mode", "running");
+}
+
+TEST_CASE("Inactive input cannot affect DefaultDQN statistics or replay", "[rfd0225][active_rows][learner]")
+{
+    using namespace anet::rl;
+    IntrinsicMetricsScope metrics;
+    const bool empty_call = GENERATE(false, true);
+    const bool top = GENERATE(false, true);
+    CAPTURE(empty_call, top);
+    auto data = IntrinsicAgentData(true);
+    if (top) data.Set("DefaultDQNAgent.intrinsic.value_mode", dqn::DefaultDQNAgentConfig::kValueModeDecomposed);
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", !top);
+    data.Set("DefaultDQNAgent.reward_scaler.dynamic_mode", RewardScaler::kRewardStdState);
+    data.Set("DefaultDQNAgent.intrinsic.learn.intake.ratio", 1.f);
+    data.Set("DefaultDQNAgent.learner.use_n_step", false);
+    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.use_rb_prefetch", false);
+    data.Set("DefaultDQNAgent.learner.replay_capacity", 96);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", top);
+    data.Set("DefaultDQNAgent.learner.top_episode.episodes", 4);
+    data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 8);
+    data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    SetRunningObservationNorm(data);
+    if (empty_call) {
+        data.Set("DefaultDQNAgent.intrinsic.learn.mode", dqn::DefaultDQNAgentConfig::kIntrinsicLearnRollout);
+        data.Set("DefaultDQNAgent.intrinsic.learn.rollout.length", 2);
+        data.Set("DefaultDQNAgent.intrinsic.learn.rollout.epochs", 1);
+        data.Set("DefaultDQNAgent.intrinsic.learn.rollout.ratio", 1);
+        data.Set("DefaultDQNAgent.intrinsic.learn.rollout.batch_size", 3);
+        data.Set("DefaultDQNAgent.intrinsic.learn.rollout.use_spread", false);
+    }
+    constexpr auto mask = ObsKeys::kActionMask;
+    EnvSpec spec;
+    spec.state_spec.obs_spec = RndTestSpec();
+    spec.state_spec.obs_spec.at(kObservation).scale = anet::ValueScale::Unscaled;
+    spec.state_spec.obs_spec[mask] = { .shape = { 1 }, .dtype = torch::kBool };
+    spec.action_spec.is_discrete = true;
+    spec.action_spec.value_labels = { "a0" };
+    spec.reward_range = { -1000.f, 1000.f };
+    const auto run = [&](bool dirty) {
+        torch::manual_seed(225);
+        auto agent = std::make_shared<dqn::DefaultDQNAgent>(dqn::DefaultDQNAgentConfig(data),
+            MakeIntrinsicNetworkConfig(), BatchEnvSpec{ .num_envs = 3, .num_threads = 1 }, spec, torch::kCPU, 123);
+        auto learner = agent->CreateLearner();
+        auto starts = torch::ones({ 3 }, torch::kBool);
+        size_t updates = 0;
+        for (int step = 0; step < (empty_call ? 3 : 8); ++step) {
+            if (empty_call && step == 1 && !dirty) continue;
+            auto active = torch::ones_like(starts);
+            if (empty_call) active.fill_(step != 1);
+            else active[step % 3].fill_(false);
+            const auto inactive = ~active;
+            const auto done = torch::full_like(starts, empty_call ? step == 2 : step == 3 || step == 6);
+            const auto flags = torch::zeros_like(starts);
+            const auto obs = torch::arange(1, 7, torch::kFloat32).reshape({ 3, 2 }) + step;
+            const auto frame = [&](int offset) {
+                return anet::TensorDict{ { kObservation, (obs + offset).masked_fill(inactive.unsqueeze(1), dirty ? 1000 : 0) },
+                    { mask, active.unsqueeze(1) } };
+            };
+            BatchExperience exp{ BatchState(frame(0), flags, flags, starts & active),
+                std::make_shared<BatchActionInfo>(torch::zeros({ 3 }, torch::kLong)),
+                torch::tensor({ 1.f, 2.f, 3.f }).masked_fill(inactive, dirty ? 99 : 0),
+                BatchState(frame(1), (done & active) | (dirty && step == 2 ? inactive : flags),
+                    dirty ? inactive : flags, flags) };
+            exp.state.active = active;
+            exp.next_state.active = ~active;
+            if (!dirty && !empty_call && step == 0) {
+                auto invalid = exp;
+                invalid.state.active = torch::Tensor();
+                invalid.next_state.truncated = inactive;
+                CHECK_THROWS_WITH(learner->UpdateFromBatch({}, invalid), Catch::Matchers::ContainsSubstring("No legal action in action_mask."));
+            }
+            updates += learner->UpdateFromBatch({ .exp_step = static_cast<step_t>(step * 3) }, exp).size();
+            starts = torch::where(active, done, starts);
+        }
+        return std::pair{ agent, updates };
+    };
+    auto [a, first] = run(false);
+    auto [b, second] = run(true);
+    CHECK(first == second);
+    if (!top) CHECK(a->GetScalar(RewardScaler::kKeyCount) == (empty_call ? 6.f : 16.f));
+    CHECK(a->GetScalar(kIntrinsicLearnCount) == (empty_call ? 2.f : 8.f));
+    constexpr std::array top_keys{ "top_episode_return_min", "top_episode_return_max",
+        "top_episode_length_min", "top_episode_length_mean", "top_episode_length_max" };
+    constexpr auto count_key = "top_episode_count";
+    constexpr auto transitions_key = "top_episode_transitions";
+    if (top) {
+        REQUIRE(a->GetScalar(count_key).value() > 0);
+        REQUIRE(a->GetScalar(transitions_key).value() > 0);
+    }
+    const auto compare = [&](const std::string& key) {
+        CAPTURE(key);
+        REQUIRE(a->GetScalar(key).has_value());
+        REQUIRE(b->GetScalar(key).has_value());
+        const auto x = a->GetScalar(key).value();
+        const auto y = b->GetScalar(key).value();
+        CHECK((x == y || (std::isnan(x) && std::isnan(y))));
+    };
+    for (auto key : { RewardScaler::kKeyCount, RewardScaler::kKeyMean, RewardScaler::kKeyStd,
+            ObservationNormalizer::kKeyCount, ObservationNormalizer::kKeyMeanMean, ObservationNormalizer::kKeyStdMean,
+            ObservationNormalizer::kKeyClipRatio, ObservationNormalizer::kKeyRobustOutlierRatio,
+            count_key, transitions_key, kRfd0121IntrinsicRewardScalerScale }) compare(key);
+    for (auto key : top_keys) compare(key);
+    for (auto key : kAllIntrinsicScalarKeys) compare(key);
+    for (const auto& [key, value] : intrinsic::LifelongNoveltyEstimatorFactory::InitialDiagnostics())
+        compare("intrinsic." + key);
+    for (auto field : { ReplayBuffer::STATE_OBS, ReplayBuffer::NEXT_STATE_OBS, ReplayBuffer::ACTION,
+            ReplayBuffer::TARGET_RETURN, ReplayBuffer::NEXT_STATE_TERMINAL, ReplayBuffer::N_STEP }) {
+        const bool observation = field == ReplayBuffer::STATE_OBS || field == ReplayBuffer::NEXT_STATE_OBS;
+        const std::string key = observation ? std::string(field) + "." + kObservation : field;
+        CAPTURE(key);
+        auto left = a->GetTensorVector(key).value();
+        auto right = b->GetTensorVector(key).value();
+        REQUIRE_FALSE(left.empty());
+        REQUIRE(left.size() == right.size());
+        for (size_t i = 0; i < left.size(); ++i) {
+            CHECK(torch::equal(left[i], right[i]));
+            if (observation) CHECK_FALSE(((left[i] == 1000) | (left[i] == 0)).any().item<bool>());
+            if (field == ReplayBuffer::TARGET_RETURN) CHECK_FALSE((left[i] == 99).any().item<bool>());
+        }
+    }
+}
+
+
+TEST_CASE("DefaultDQN accepts each feature with inactive rows and matches a smaller batch", "[rfd0225][active_rows][learner]")
+{
+    using namespace anet::rl;
+    IntrinsicMetricsScope metrics;
+    enum class Feature { Scale, Rnd, Norm, Top, Compare };
+    const auto feature = GENERATE(Feature::Scale, Feature::Rnd, Feature::Norm, Feature::Top, Feature::Compare);
+    CAPTURE(feature);
+    const bool compare = feature == Feature::Compare;
+    auto data = IntrinsicAgentData(feature == Feature::Rnd);
+    data.Set("DefaultDQNAgent.learner.replay_capacity", 96);
+    data.Set("DefaultDQNAgent.learner.use_n_step", false);
+    data.Set("DefaultDQNAgent.learner.use_rb_prefetch", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", feature == Feature::Scale || compare);
+    data.Set("DefaultDQNAgent.reward_scaler.dynamic_mode", RewardScaler::kRewardStdState);
+    data.Set("DefaultDQNAgent.intrinsic.learn.intake.ratio", 1.f);
+    if (feature == Feature::Norm || compare) {
+        SetRunningObservationNorm(data);
+    }
+    if (feature == Feature::Top) {
+        data.Set("DefaultDQNAgent.learner.top_episode.enabled", true);
+        data.Set("DefaultDQNAgent.learner.top_episode.episodes", 4);
+        data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 8);
+        data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    }
+    const auto run = [&](int lanes) {
+        auto agent = MakeIntrinsicAgent(data, lanes, torch::kCPU, true);
+        auto learner = agent->CreateLearner();
+        for (int step = 0; step < 8; ++step) {
+            auto flags = torch::zeros({ lanes }, torch::kBool);
+            const auto obs = lanes == 2 ? RndTestObservation().At(kObservation)
+                : torch::tensor({ { 1.f, 2.f }, { 0.f, 0.f }, { 3.f, -1.f } });
+            BatchState state({ kObservation, obs }, flags, flags, torch::full_like(flags, step == 0));
+            if (lanes == 3) state.active = torch::tensor({ true, false, true });
+            const auto reward = lanes == 2 ? torch::tensor({ 1.f, 2.f }) : torch::tensor({ 1.f, 0.f, 2.f });
+            learner->UpdateFromBatch({}, { state, std::make_shared<BatchActionInfo>(torch::zeros({ lanes }, torch::kLong)),
+                reward, BatchState({ kObservation, obs * 2 }, flags, flags, flags) });
+        }
+        return agent;
+    };
+    auto three = run(3);
+    if (!compare) return;
+    auto two = run(2);
+    for (auto key : { RewardScaler::kKeyCount, RewardScaler::kKeyMean, RewardScaler::kKeyStd,
+            ObservationNormalizer::kKeyCount, ObservationNormalizer::kKeyMeanMean,
+            ObservationNormalizer::kKeyStdMean, ObservationNormalizer::kKeyClipRatio }) {
+        CAPTURE(key);
+        REQUIRE(three->GetScalar(key));
+        CHECK(three->GetScalar(key) == two->GetScalar(key));
+    }
+}
+
 
 TEST_CASE("DQN intrinsic learning cadence follows experience count", "[rfd0116][intrinsic][rnd_schedule]")
 {

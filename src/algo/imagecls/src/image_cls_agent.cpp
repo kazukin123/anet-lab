@@ -42,6 +42,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> ImageClsActor::MakeAction(
     const anet::rl::StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options) const
 {
     ANET_PROFILE_FUNC();
+    state.RequireAllRowsActive("ImageClsActor::MakeAction");
     torch::NoGradGuard no_grad;
 
     // 推論準備
@@ -324,6 +325,7 @@ anet::rl::BatchUpdateResultList ImageClsLearner::UpdateFromBatch(
     const anet::rl::BatchExperience& experiences)
 {
     ANET_PROFILE_FUNC();
+    experiences.state.RequireAllRowsActive("ImageClsLearner::UpdateFromBatch");
 
     // バッチデータの取得と前処理
     // 環境からByte型(0-255)で送られてくる画像を Float32(0.0-1.0) に正規化

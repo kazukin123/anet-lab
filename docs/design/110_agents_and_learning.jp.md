@@ -38,6 +38,14 @@ DQN固有の構成と学習方式は[DQN系Agent](200_dqn_agents.jp.md)、PPO系
 
 `Actor`と`Learner`は行動選択と学習更新の依存方向を分けるinterfaceである。ActorまたはPolicyからLearnerの内部状態を参照してはならない。
 
+#### 有効な行
+
+`BatchState::active` は lane ごとの bool 配列 `[N]` で、未定義なら全行が有効になる。`ReadActiveRows()` が型と `done` の行数を検査し、定義済みなら CPU 上の値を返す。Env と Runner はこの欄を設定しない。行動選択の state ではその Agent が手を決める行、経験の state ではその Agent の遷移がそろった行を示す。経験の next_state の印は参照しない。
+
+基盤の外で書く Actor・Learner も、無効な行を扱うか、入口で `state.RequireAllRowsActive(呼び手の名前)` を呼ぶ。PPO・MuZero・ImageCls・Rainbow は無効な行で停止し、最初の lane を報告する。DefaultDQN の制限は [DQN 系 Agent](200_dqn_agents.jp.md) を参照。
+
+複数の Agent を束ねる側は lane 数と順序を保ち、無効な行の観測と報酬を 0、各フラグと合法手マスクを偽にする。各 Agent の次の手番か終端までの報酬をまとめ、その行動を選んだときの情報と必要な優先度ヒントを添える。強制行動は手を決める側だけに渡し、打ち切りの次観測にはその Agent の合法手を残す。渡した経験は先読みが参照するので書き換えない。詳細は [RFD0225 §6.9](../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) を参照。
+
 ### 2.2 Actorカタログと生成
 
 `run.train.actor`は既定`train`、`run.eval.[tag].actor`は既定タグ名で、`<Agent>.actor.[key]`を参照する。EvalPanelは参照する評価タグの指定を使う。Actor用seedは`actor/<Runner名>`から派生し、各Actorが独立した乱数・方策状態を持つ。RunModeはEnvの用途選択だけに残る。

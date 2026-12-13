@@ -19,6 +19,22 @@ static std::shared_ptr<anet::rl::Actor> MakeActor(const Rig& rig, const std::str
         .env_spec = rig.env_spec, .device = device, .seed = 321, .actor_key = actor_key });
 }
 
+TEST_CASE("PPO rejects inactive rows", "[rfd0225][active_rows][ppo]")
+{
+    auto rig = MakeRig(MakeConfigData(), MakeEnvSpec(kObsSize, kActionCount), 2, torch::kCPU);
+    auto actor = rig.actor;
+    auto learner = rig.learner;
+    auto state = MakeState(torch::zeros({ 2, kObsSize }));
+    anet::rl::BatchExperience exp{ state, actor->MakeAction({}, state), torch::zeros({ 2 }), state };
+    using Catch::Matchers::ContainsSubstring;
+    exp.state.active = torch::tensor({ true, false });
+    CHECK_THROWS_WITH(actor->MakeAction({}, exp.state), ContainsSubstring("ppo::Actor::MakeAction") && ContainsSubstring("lane=1"));
+    CHECK_THROWS_WITH(learner->UpdateFromBatch({}, exp), ContainsSubstring("ppo::Learner::UpdateFromBatch") && ContainsSubstring("lane=1"));
+    exp.state.active = GENERATE(true, false) ? torch::ones({ 2 }, torch::kBool) : torch::Tensor();
+    CHECK_NOTHROW(actor->MakeAction({}, exp.state));
+    CHECK_NOTHROW(learner->UpdateFromBatch({}, exp));
+}
+
 // 方策の Head の出力を大きくして、行動の確率に差を付ける（既定の gain 0.01 では、ほぼ一様になる）。
 static anet::ConfigData MakeDistinctPolicyConfigData()
 {

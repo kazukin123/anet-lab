@@ -252,6 +252,18 @@ ProfiledValueのrootの定数は `epsilon = 0.05` のようにbare値で指定�
 
 logラダーは `max(端, 1e-4)` の列を指定端へ線形に伸縮する。clamp後の両端が等しければ指定端の線形補間を使う。両端とも下限以上なら従来の生成経路を維持する。DropMergeとLunarLanderのlast=0は0のまま扱い、中間laneも旧系列から変わる。`epsilon`・`uqe_epsilon`・`uqe_tau`は使用中のlane平均を返し、各値の `_lane_min`・`_lane_max`も取得できる。方策に使わない既知の指標はNaNとなる。
 
+#### 有効な行を指定する場合
+
+DefaultDQN は `BatchState::active` が偽の行だけ合法手マスクを全真に置き換え、全 lane で推論と探索を行う。呼び手は無効な行の行動と付帯情報を捨てる。無効な行を指す強制行動は受け付けない。次のいずれかを使う Actor は無効な行を受け取ると履歴や方策を更新する前に停止する。
+
+- 過去の行を参照する Perception（FrameStack 2 枚以上、直前の行動など。1 枚だけなら使える）
+- `DefaultDQNAgent.skip.enabled=true`
+- 行動選択時の `noisy.mode=sample` と `noisy.hold=episode` の組み合わせ
+
+Rainbow の Actor と Learner、DQN 系の step 診断も無効な行で停止する。
+
+DefaultDQN の学習では有効な行だけで打ち切り時の合法手を検査し、現在と次の観測の統計、報酬スケーラの統計とクリップ率、内的報酬、Replay を更新する。無効な lane の割引和は保持する。更新回数の加算量には有効な行数を lane 数で割った比率を掛ける。全行無効なら更新結果は空で、統計も診断も進めない。未定義または全行有効なら従来の加算量を使う。warm-up などは呼び手が渡した step 数に従う。
+
 ### 2.5 DQNとReplayBuffer
 
 内側の`dqn::Learner`はCPU上の共通ReplayBufferを所有し、ExperienceをPushしてからwarmup、sample可能数、update creditを確認する。更新可能な間はminibatchをsampleし、学習deviceへ移してTDまたはquantile lossを計算する。N-step、frame stack、generation-aware item key、PER、prefetchの共通contractは[ReplayBuffer](150_replay_buffer.jp.md)を正本とする。

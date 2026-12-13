@@ -14,6 +14,54 @@ constexpr const char* kRfd0121IntrinsicRewardScaler = "intrinsic.reward_scaler";
 
 const std::string kDirectGammaKey = anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("gamma");
 
+TEST_CASE("Reward scalers advance only active lanes", "[rfd0225][active_rows][reward_scaler]")
+{
+    using Scaler = anet::rl::RewardScaler;
+    const auto mode = GENERATE(std::string(Scaler::kRewardStdState), std::string(Scaler::kReturnStdState),
+        std::string(Scaler::kConstantState));
+    CAPTURE(mode);
+    anet::rl::RewardScalerConfig config;
+    config.use_auto_post_scale = false;
+    config.use_dynamic_scaling = mode != Scaler::kConstantState;
+    if (config.use_dynamic_scaling) config.dynamic_mode = mode;
+    config.use_clipping = !config.use_dynamic_scaling;
+    config.clip_range = 3.0f;
+    config.constant_scale = 1.0f;
+    config.epsilon = 0.01f;
+    const auto make = [&] { return anet::rl::RewardScalerFactory(config).CreateRewardScaler(0.5f, 2, kDirectGammaKey); };
+    auto scaler = make();
+    auto control = make();
+    auto all = make();
+    const auto start = torch::tensor({ 2.f, 4.f });
+    const auto middle = torch::tensor({ 1.f, 99.f });
+    const auto end = torch::tensor({ 3.f, 5.f });
+    CHECK_THROWS(scaler->Scale(start, torch::tensor({ true })));
+    if (mode == Scaler::kReturnStdState) {
+        const auto wrong = torch::ones({ 3 });
+        CHECK_THROWS(scaler->Scale(wrong, torch::tensor({ true, true, false })));
+        CHECK_THROWS(scaler->Scale(wrong, torch::zeros({ 3 }, torch::kBool)));
+    }
+    scaler->Scale(start);
+    scaler->Scale(middle, torch::tensor({ true, false }));
+    if (!config.use_dynamic_scaling) CHECK(scaler->GetScalar(Scaler::kKeyClipRatio) == 0.f);
+    scaler->Scale(end);
+    if (config.use_dynamic_scaling) {
+        const auto values = mode == Scaler::kReturnStdState ? torch::tensor({ 2.f, 4.f, 2.f, 4.f, 7.f })
+            : torch::tensor({ 2.f, 4.f, 1.f, 3.f, 5.f });
+        CHECK(scaler->GetScalar(Scaler::kKeyCount) == 5.f);
+        CHECK(scaler->GetScalar(Scaler::kKeyMean).value() == Catch::Approx(values.mean().item<float>()));
+        CHECK(scaler->GetScalar(Scaler::kKeyStd).value() == Catch::Approx(values.std().item<float>() + config.epsilon));
+    }
+    for (const auto& reward : { start, middle, end }) {
+        CHECK(torch::equal(control->Scale(reward), all->Scale(reward, torch::tensor({ true, true }))));
+        for (auto key : { Scaler::kKeyCount, Scaler::kKeyMean, Scaler::kKeyStd, Scaler::kKeyClipRatio }) {
+            const auto a = control->GetScalar(key).value();
+            const auto b = all->GetScalar(key).value();
+            CHECK((a == b || (std::isnan(a) && std::isnan(b))));
+        }
+    }
+}
+
 TEST_CASE("Return reward scaling follows per-lane discounted returns", "[rfd0121][scaler]")
 {
     // 2 laneの割引和の累積分散を、公開factoryの変換結果から確かめる。

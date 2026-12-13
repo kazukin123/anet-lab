@@ -848,6 +848,7 @@ void MuZeroActor::Sync()
 std::shared_ptr<anet::rl::BatchActionInfo> MuZeroActor::MakeAction(const anet::rl::StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options) const
 {
     ANET_PROFILE_FUNC();
+    state.RequireAllRowsActive("MuZeroActor::MakeAction");
 
     // 表示用の追加出力は未実装なので、最初の要求だけ理由を知らせる。
     if (options.nn_trace && !nn_trace_warned_) {
@@ -952,6 +953,7 @@ anet::rl::BatchUpdateResultList MuZeroLearner::UpdateFromBatch(
     const anet::rl::StepCounts& step, const anet::rl::BatchExperience& experiences)
 {
     ANET_PROFILE_FUNC();
+    experiences.state.RequireAllRowsActive("MuZeroLearner::UpdateFromBatch");
 
     // Runnerから渡された最新の経験をReplayBufferに蓄積する
     replay_buffer_->Push(experiences, gamma_);

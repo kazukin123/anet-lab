@@ -1918,8 +1918,11 @@ Learner::UpdateFromBatch(const anet::rl::StepCounts& counts, const anet::rl::Bat
         return result_list;  // 空配列
     }
 
-    // Credit加算
-    update_credit_ += earned_credit_;
+    // 全行有効なら丸め方を変えず、部分的な経験では積んだ行の比率だけ加算する。
+    const auto rows = experiences.state.ReadActiveRows();
+    const auto active_count = rows ? rows->sum().item<int64_t>() : num_envs_;
+    update_credit_ += active_count == num_envs_ ? earned_credit_
+        : earned_credit_ * (static_cast<float>(active_count) / num_envs_);
 
     // update_credit が十分な間、学習ループを回す
     while (update_credit_ >= 1.0f) {

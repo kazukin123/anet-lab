@@ -302,7 +302,7 @@ updated: 2026-12-13
 - [replay_buffer_test.cpp](../../../../src/core/base/src/replay_buffer_test.cpp)
 - [replay_buffer_impl.cpp](../../../../src/core/base/src/replay_buffer_impl.cpp) / [replay_buffer_impl.hpp](../../../../src/core/base/src/replay_buffer_impl.hpp)
 - [replay_experience.cpp](../../../../src/core/base/src/replay_experience.cpp)
-- [rl.cpp](../../../../src/core/base/src/rl.cpp)
+- [rl.cpp](../../../../src/core/base/src/rl.cpp) / [rl_test.cpp](../../../../src/core/base/src/rl_test.cpp)
 - [serialize.cpp](../../../../src/core/base/src/serialize.cpp)
 - [trainer.cpp](../../../../src/core/base/src/trainer.cpp) / [trainer_test.cpp](../../../../src/core/base/src/trainer_test.cpp)
 
@@ -360,6 +360,7 @@ updated: 2026-12-13
 - [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) — 上位エピソード記憶で、同じ点なら短いエピソードを残す RFD
 - [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md) — Atari のメトリクスに、最後の報酬からの長さと、RAM の滞在・条件・今の値・初めての時点の畳み方を足す RFD
 - [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md) — DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない RFD
+- [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) — RFD0225: BatchState に行ごとのフラグを足し、DefaultDQN を、手を決めない行の混ざった観測と経験に対応させる
 
 ## 課題
 

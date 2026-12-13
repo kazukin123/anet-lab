@@ -777,13 +777,30 @@ torch::Tensor ConstantRewardScaler::Transform(const torch::Tensor& reward) const
     return reward * scale_factor_;
 }
 
-torch::Tensor ConstantRewardScaler::Scale(const torch::Tensor& reward)
+// 全行有効なら従来の演算順を保ち、行の抽出と書き戻しを省く。
+static torch::Tensor SelectRewardRows(const torch::Tensor& reward, const std::optional<torch::Tensor>& active)
+{
+    if (!active) return {};
+    if (!active->defined() || active->scalar_type() != torch::kBool || reward.dim() != 1
+        || active->sizes() != reward.sizes()) {
+        ANET_SYSTEM_ERROR("Invalid RewardScaler::Scale active "
+            << (active->defined() ? anet::ToDefString(*active) : "undefined") << " expected bool " << reward.sizes());
+    }
+    const auto rows = active->cpu().nonzero().flatten();
+    if (rows.numel() == reward.numel()) return {};
+    return rows.to(reward.device());
+}
+
+torch::Tensor ConstantRewardScaler::Scale(const torch::Tensor& reward, const std::optional<torch::Tensor>& active)
 {
     ANET_PROFILE_FUNC();
-    const auto [scaled, ratio] = ClipValues(Transform(reward), clip_range_, true);
+    const auto rows = SelectRewardRows(reward, active);
+    if (rows.defined() && !rows.numel()) return reward;
+    const auto values = rows.defined() ? reward.index_select(0, rows) : reward;
+    const auto [scaled, ratio] = ClipValues(Transform(values), clip_range_, true);
     // clip が無効のときも、今回の適用率を 0 として記録する。
     last_clip_ratio_ = ratio;
-    return scaled;
+    return rows.defined() ? reward.index_copy(0, rows, scaled) : scaled;
 }
 
 torch::Tensor ConstantRewardScaler::ScaleWithoutUpdate(const torch::Tensor& reward) const
@@ -822,7 +839,7 @@ void RunningStdRewardScaler::Reset()
     diagnostic_std_.store(static_cast<float>(stats_.GetStd().item<double>()), std::memory_order_relaxed);
 }
 
-torch::Tensor RunningStdRewardScaler::Scale(const torch::Tensor& reward)
+torch::Tensor RunningStdRewardScaler::Scale(const torch::Tensor& reward, const std::optional<torch::Tensor>& active)
 {
     ANET_PROFILE_FUNC();
 
@@ -832,7 +849,10 @@ torch::Tensor RunningStdRewardScaler::Scale(const torch::Tensor& reward)
     // reward: [N] (並列環境数分の報酬)
 
     // ---- 統計更新 (RunningMeanStdに丸投げ)
-    UpdateStatistics(reward);
+    const auto rows = SelectRewardRows(reward, active);
+    if (rows.defined() && !rows.numel()) return reward;
+    const auto values = rows.defined() ? reward.index_select(0, rows) : reward;
+    UpdateStatistics(values, rows);
 
     // ---- スケーリング
 
@@ -846,10 +866,10 @@ torch::Tensor RunningStdRewardScaler::Scale(const torch::Tensor& reward)
     diagnostic_std_.store(stdev_val, std::memory_order_relaxed);
 
 
-    const auto [scaled, ratio] = ClipValues(Transform(reward, stdev_val), clip_range_, true);
+    const auto [scaled, ratio] = ClipValues(Transform(values, stdev_val), clip_range_, true);
     // clip 無効時は、RunningStd の従来どおり割合の記録を進めない。
     if (clip_range_) last_clip_ratio_ = ratio;
-    return scaled;
+    return rows.defined() ? reward.index_copy(0, rows, scaled) : scaled;
 }
 
 torch::Tensor RunningStdRewardScaler::Transform(const torch::Tensor& reward, float stdev) const
@@ -887,7 +907,7 @@ std::optional<float> RunningStdRewardScaler::GetScalar(const std::string& key, i
     return std::nullopt;
 }
 
-void RunningStdRewardScaler::UpdateStatistics(const torch::Tensor& reward)
+void RunningStdRewardScaler::UpdateStatistics(const torch::Tensor& reward, const torch::Tensor&)
 {
     stats_.Update(reward);
 }
@@ -921,13 +941,29 @@ ReturnStdRewardScaler::ReturnStdRewardScaler(float gamma, int64_t num_lanes,
             << "; expected num_lanes >= 1 and finite " << gamma_key << " in [0,1].");
 }
 
-void ReturnStdRewardScaler::UpdateStatistics(const torch::Tensor& reward)
+torch::Tensor ReturnStdRewardScaler::Scale(const torch::Tensor& reward, const std::optional<torch::Tensor>& active)
+{
+    // 抽出してからでは、末尾にある余分な無効行を検出できない。
+    if (reward.dim() != 1 || reward.size(0) != num_lanes_) {
+        ANET_SYSTEM_ERROR("Invalid return_std reward shape=" << reward.sizes() << " expected [" << num_lanes_ << "].");
+    }
+    return RunningStdRewardScaler::Scale(reward, active);
+}
+
+void ReturnStdRewardScaler::UpdateStatistics(const torch::Tensor& reward, const torch::Tensor& rows)
 {
     ANET_PROFILE_FUNC();
-    ANET_ASSERT_SHAPE(reward, {num_lanes_});
+    ANET_ASSERT_SHAPE(reward, {rows.defined() ? rows.numel() : num_lanes_});
     // laneごとの履歴はエピソードで切らず、報酬を割る統計だけをこの割引和で更新する。
-    if (!returns_.defined()) returns_ = torch::zeros_like(reward);
+    if (!returns_.defined()) returns_ = torch::zeros({ num_lanes_ }, reward.options());
     else if (returns_.device() != reward.device()) returns_ = returns_.to(reward.device());
+    if (rows.defined()) {
+        // 無効な lane は次の有効な報酬が届くまで減衰させない。
+        const auto updated = gamma_ * returns_.index_select(0, rows) + reward;
+        returns_.index_copy_(0, rows, updated);
+        stats_.Update(updated);
+        return;
+    }
     returns_ = gamma_ * returns_ + reward;
     stats_.Update(returns_);
 }

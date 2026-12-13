@@ -531,6 +531,13 @@ std::unique_ptr<NetworkModuleExecutor> LinearProjectionModule::CreateExecutor(
 }
 
 
+bool LinearProjectionModule::HoldsNoiseForEpisode(const NetworkForwardConfig& config)
+{
+    // 実行器と同じ設定解釈を使い、Noise の指定が無い要求も扱う。
+    const Impl::ForwardConfig forward(config, false);
+    return forward.mode == Impl::Mode::kSample && forward.hold == Impl::Hold::kEpisode;
+}
+
 void LinearProjectionModule::ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const
 {
     impl_->ValidateForwardReuse(source, requested);

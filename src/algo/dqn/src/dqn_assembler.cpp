@@ -109,6 +109,7 @@ public:
     anet::rl::AgentStepDiagnosticsResult Observe(const anet::rl::BatchExperience& experience) override
     {
         ANET_PROFILE_FUNC();
+        experience.state.RequireAllRowsActive("DqnAgentStepDiagnosticsProvider::Observe");
         torch::NoGradGuard no_grad;
         // Actorが行動時に評価したscalarを既存GetScalar経路で受け取り、収益とhintのγを揃える。
         const auto scalar = [&](size_t index) {
@@ -372,7 +373,7 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
     std::shared_ptr<anet::SpecForwarder> perception,
     bool emit_snapshot_metrics, ActorActionValueConfig action_value, ActorQHintConfig hint,
     std::optional<anet::ProfiledValueConfig<step_t>> sync_interval,
-    std::optional<SkipActorResources> skip)
+    std::optional<SkipActorResources> skip, bool accepts_inactive_rows)
 {
     auto source = config.network == "target" ? model.GetTargetNetwork() : model.GetOnlineNetwork();
     auto network = source;
@@ -392,7 +393,8 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
         request.device, request.seed, mutex, network, source, forward, std::move(action_value),
         std::move(hint), sync_interval, emit_snapshot_metrics, std::move(skip),
         request.env_spec.state_spec.obs_spec, request.batch_env_spec.num_envs,
-        MakeActionSeriesSpecs(request.env_spec.action_spec));
+        MakeActionSeriesSpecs(request.env_spec.action_spec), accepts_inactive_rows, request.env_spec.action_spec,
+        request.actor_key);
 }
 
 std::optional<float> DqnComponentAssembler::GetScalar(

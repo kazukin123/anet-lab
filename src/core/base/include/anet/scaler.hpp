@@ -95,9 +95,11 @@ namespace anet::rl {
         /**
          * @brief 報酬(Batch)を受け取り、統計を更新し、スケールされたTensorを返す
          * @param reward [N] の形状を持つ Tensor (CPU or CUDA、kFloat32)
-         * @return [N] スケール済みの Tensor
+         * @param active [N] bool。有効な行だけで統計と割引和を更新する。省略時は全行有効。
+         * @return [N] スケール済みの Tensor。無効な行の値は使わない。
          */
-        virtual torch::Tensor Scale(const torch::Tensor& reward) = 0;
+        virtual torch::Tensor Scale(const torch::Tensor& reward,
+            const std::optional<torch::Tensor>& active = std::nullopt) = 0;
     public:
         static constexpr char kConstantState[] = "constant";
         static constexpr char kRewardStdState[] = "reward_std";

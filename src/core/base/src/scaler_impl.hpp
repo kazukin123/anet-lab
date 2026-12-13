@@ -196,7 +196,8 @@ namespace anet::rl {
     public:
         ConstantRewardScaler(float scale_factor, const std::optional<float>& clip_range = std::nullopt);
 
-        torch::Tensor Scale(const torch::Tensor& reward) override;
+        torch::Tensor Scale(const torch::Tensor& reward,
+            const std::optional<torch::Tensor>& active = std::nullopt) override;
         torch::Tensor ScaleWithoutUpdate(const torch::Tensor& reward) const override;
         void Reset() override {}
         std::string StateKind() const override { return kConstantState; }
@@ -217,7 +218,8 @@ namespace anet::rl {
     public:
         RunningStdRewardScaler(const std::optional<float>& clip_range = std::nullopt, float epsilon = 1e-8f, float post_scale = 1.0f);
 
-        torch::Tensor Scale(const torch::Tensor& reward) override;
+        torch::Tensor Scale(const torch::Tensor& reward,
+            const std::optional<torch::Tensor>& active = std::nullopt) override;
         torch::Tensor ScaleWithoutUpdate(const torch::Tensor& reward) const override;
         void Reset() override;
         std::string StateKind() const override { return kRewardStdState; }
@@ -227,7 +229,7 @@ namespace anet::rl {
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     protected:
-        virtual void UpdateStatistics(const torch::Tensor& reward);
+        virtual void UpdateStatistics(const torch::Tensor& reward, const torch::Tensor& rows);
     private:
         torch::Tensor Transform(const torch::Tensor& reward, float stdev) const;
     protected:
@@ -247,13 +249,15 @@ namespace anet::rl {
     public:
         ReturnStdRewardScaler(float gamma, int64_t num_lanes, const std::optional<float>& clip_range,
             float epsilon, float post_scale, std::string prefix, const std::string& gamma_key);
+        torch::Tensor Scale(const torch::Tensor& reward,
+            const std::optional<torch::Tensor>& active = std::nullopt) override;
         void Reset() override;
         std::string StateKind() const override { return kReturnStdState; }
     public:
         int64_t Save(anet::OutputArchive& archive) const override;
         int64_t Load(anet::InputArchive& archive) override;
     protected:
-        void UpdateStatistics(const torch::Tensor& reward) override;
+        void UpdateStatistics(const torch::Tensor& reward, const torch::Tensor& rows) override;
     private:
         float gamma_;
         int64_t num_lanes_;

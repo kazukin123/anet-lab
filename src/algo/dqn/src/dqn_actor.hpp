@@ -318,6 +318,7 @@ namespace anet::rl::dqn {
         std::string max_length_mode = DQNActorConfig::kMaxLengthFull;
         std::optional<anet::ProfiledValueConfig<int>> max_length;
         ConfigFullKeyTable actor_keys;
+        std::string enabled_key;
     };
 
     class Actor : public anet::rl::Actor, public anet::RandomHolder {
@@ -336,7 +337,8 @@ namespace anet::rl::dqn {
             bool emit_snapshot_metrics = false,
             std::optional<SkipActorResources> skip = std::nullopt,
             const anet::TensorSpecMap& frame_specs = {}, int num_lanes = 0,
-            const anet::TensorSpecMap& action_specs = {});
+            const anet::TensorSpecMap& action_specs = {}, bool accepts_inactive_rows = false,
+            const ActionSpec& action_spec = {}, std::string actor_key = {});
         std::shared_ptr<BatchActionInfo> MakeAction(const StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override;
         void Sync() override;
         bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower> follower) override;
@@ -356,6 +358,9 @@ namespace anet::rl::dqn {
         std::shared_ptr<ActionPolicy> policy_;
         std::shared_ptr<anet::SpecForwarder> perception_;
         anet::TensorSpecMap frame_specs_;
+        bool accepts_inactive_rows_;
+        ActionSpec action_spec_;
+        std::string inactive_row_restriction_;
         std::vector<std::string> frame_keys_;
         std::vector<anet::SeriesRange> series_ranges_;
         mutable std::optional<anet::LaneTimeTensorStore> history_;

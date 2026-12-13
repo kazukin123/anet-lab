@@ -32,6 +32,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     const anet::rl::BatchState& state, const MakeActionOptions& options) const
 {
     ANET_PROFILE_FUNC();
+    state.RequireAllRowsActive("ppo::Actor::MakeAction");
     // 行動選択は勾配を作らない。学習の forward は、Learner が rollout の更新でやり直す。
     torch::NoGradGuard no_grad;
 

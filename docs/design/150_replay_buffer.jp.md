@@ -36,11 +36,13 @@ RunnerからのRewardは`[N]`である。Agentが複数の報酬成分を使う�
 RunnerはEnvが再利用するstorageからExperienceを切り離すため、State、Reward、次Stateを必要な境界でcloneする。
 Runnerの次行動用状態はStep結果の`continue_state`から取得する。終端laneはStep内で自動Resetされるが、ReplayBufferへ保存する`next_state`はリセット前の終端観測を保持する。
 
+経験の state の `BatchState::active` が偽の行は、その lane の遷移に数えない。例えば同じ lane の 2 回目だけが無効なら、1 回目の次の観測は 3 回目になる。無効な行では打ち切りの次観測も書かず、n-step の割引も進まない。フラグ未定義では全行を扱う。
+
 ### 2.2 ReplayBuffer公開contract
 
 | 操作 | 現行contract |
 |---|---|
-| `Push(batch_exp, gammas)` | 構築時の`num_envs`と同じlane数を持つ1 step分のExperienceと、成分数だけの割引率を受け取る。各laneの初回と直前入力が`done || truncated`だった次の入力だけ`BatchState::episode_start == true`とし、全laneを事前検証してから書き込む。`DefaultReplayBuffer`はObservation、Action、info、履歴開始を事前確保storageへ即時copyし、N-step確定用の軽量recordをlane別queueへ積む |
+| `Push(batch_exp, gammas)` | 構築時の`num_envs`と同じlane数を持つ1 step分のExperienceと、成分数だけの割引率を受け取る。各laneの最初の有効な行と、前の有効な行が`done || truncated`だった次の有効な行だけ`BatchState::episode_start == true`とし、有効な行をすべて事前検証してから書き込む。`DefaultReplayBuffer`は有効な行だけのObservation、Action、info、履歴開始を事前確保storageへ即時copyし、N-step確定用の軽量recordをlane別queueへ積む |
 | `Sample(out_samples, minibatch_size, beta, gammas)` | 成分数だけの割引率を受け取る。`Size() >= minibatch_size`を前提に、sample可能transitionからminibatchを作る。不足時はassertで停止し、暗黙に小さいbatchへ変更しない |
 | `Size()` | 保存済みraw slot数ではなく、ready rangeへstackのhistory marginとwindowの追加未来marginを適用し、dummyを除外したsampleable rangeのtransition数を返す |
 | `UpdatePriorities(item_keys, priorities)` | PER有効時にgeneration-aware keyへraw priorityを適用し、applied/stale件数を返す。uniform samplerでは更新を行わない |
@@ -300,7 +302,7 @@ futureを起動する前の`Push`はinnerへ同期委譲する。prefetch中の`
 ### 7.3 エラーと並行性
 
 - `Sample()`を呼ぶ側は`Size() >= minibatch_size`を満たすまで更新を開始しない。不足時はReplayBufferがfail-fastする。
-- `DefaultReplayBuffer::Push()`は書込み前に全laneの`episode_start`をpreflightする。各laneの期待値は初回がtrue、以後は直前入力の`done || truncated`であり、1 laneでも不一致ならどのlaneにも書き込まずfail-fastする。
+- `DefaultReplayBuffer::Push()`は書込み前に有効な行の`episode_start`をpreflightする。各laneの期待値は最初の有効な行がtrue、以後は前の有効な行の`done || truncated`であり、1 laneでも不一致ならどのlaneにも書き込まずfail-fastする。
 - shape、lane数、stack key、index範囲、priority値を境界で検証する。
 - background sample/transferの例外はfutureの`get()`または次の同期境界でcallerへ再送出する。
 - `DefaultReplayBuffer`はPushをstorageのunique lock、Sampleをshared storage lockとmetadata lock、Sizeとpriority更新をmetadata lockで保護する。並行最適化ではlock順序と決定性を維持する。
