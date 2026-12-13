@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/subjects/montezuma_revenge.md|Montezuma's Revenge]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # 上位エピソード記憶の TD・下限・margin 損失
 
@@ -16,10 +16,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md) blob:7e8d45b60eb6d8f2795cd2e090ec845206a175f6
+[216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md) blob:81a6ebe5a46b46c2e09d337b23647cd10602320a
 
 ## 要点
 
+- SAIL 項は合成の bootstrap でも外的 Q の最大を使う。他に合法手がなければ margin の損失は 0。記憶専用の SAIL と全行の SAIL は併用できない。
 - 両 DQN の `learner.top_episode.enabled` で上位エピソード記憶を有効にする。既定は無効。
 - 終わったエピソードのうち Replay に残る末尾の報酬和で採用を決め、その経験を別の Replay に保持する。
 - 記憶の行に掛ける TD を `td.mode`（none・plain・sail）で選び、下限の損失と margin 損失はそれぞれ別のキーで有効にする。`sail` は記憶の行の n-step 収益に SAIL項を 1 回足す。

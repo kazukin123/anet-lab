@@ -9,7 +9,7 @@ aliases:
   - ForcedActions
   - MakeActionOptions
 description: ReplayBufferのExperience、N-step、PER、stack履歴、転送とprefetchの共通契約を引く。RunnerとObserverの実行・通知の所在もまとめる。
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # 318 強化学習 共通基盤
 
@@ -272,6 +272,7 @@ updated: 2026-12-12
 - deep_rl_zoo（個人の公開の再実装）の系列の切り出しは、エピソードの境をまたぐかを引数で選べ、既定はまたぐ。IMPALA の agent はまたぎ、R2D2・NGU・Agent57 の agent はまたがない。またがないとき、系列の長さに足りずに終わったエピソードは、同じエピソードの前の系列の末尾で埋め、前の系列が無ければ書き出さない（出典: [value_decomposition_head_nstep_survey_2026-11-27.md](../../../../reports/survey/value_decomposition_head_nstep_survey_2026-11-27.md)、§3.3）。
 - Dopamine の Replay は、n-step の和を窓の中の最初の終端で止め（その step までの報酬だけを割り引いて足す）、終端の印なしにエピソードが終わる窓を抽選の対象から外す（出典: [value_decomposition_head_nstep_survey_2026-11-27.md](../../../../reports/survey/value_decomposition_head_nstep_survey_2026-11-27.md)、§3.2）。
 - 再帰を使う公開実装は、on-policy で rollout の先頭の状態だけを保存する型（CleanRL など）、境で系列を切って 0 詰めと mask をかける型（SB3 contrib、RLlib など）、replay に重なり付きの固定長の系列と先頭の状態を保存して burn-in する型（Acme・SEED RL の R2D2）に分かれる（出典: [RNN 系のサーベイ](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§1.1・§5）
+- PyTorch の DataLoader は抽選と取り出しとまとめ方を分け、反復子の後ろで順に呼ぶ。（出典: [バッチを作る手順を束ねる役](../../../../reports/notes/batch_assembly_ownership.md)、§1）
 
 ## 関係
 
@@ -390,7 +391,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261123-22d9bf](../../../management/issues/issue-20261123-22d9bf.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 110_runner_app, 322_env_individual | 学習基盤 | リファクタリング | — | 残件有り | TrainEvent の action_info が experience.action と同じ実体を重ねて持ち、読む側（Observer・パネル・View）が 2 通りに分かれている |
 | [issue-20261123-68723d](../../../management/issues/issue-20261123-68723d.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 324_dqn | 学習基盤 | リファクタリング | — | 残件有り | 共通の Replay が Actor の info をすべて slot ごとに保存し、抽選のたびに切り出して学習 device へ送るが、本番で読む箇所が無い（入るのは step の旗にも保存する TempoRL の decision だけ） |
 | [issue-20261123-cbe34a](../../../management/issues/issue-20261123-cbe34a.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 317_metrics, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | 共通の Runner が 1 フレームごとに MetricsLogger を flush し（学習スレッドでは毎 step）、設計 140 とアプリが書く「境界でだけ flush」と食い違う |
-| [issue-20261211-908590](../../../management/issues/issue-20261211-908590.md) | 未着手 | 2.0 | — | コード | 実装 | 318_rl_core | 開発 | リファクタリング | — | 未確認 | observers_test.cpp のエピソード長の出荷設定テストが ema_alpha などの文字列を直書きで繰り返している |
+| [issue-20261211-908590](../../../management/issues/issue-20261211-908590.md) | 未着手 | 2.0 | — | コード | 実装 | 318_rl_core | 開発 | リファクタリング | — | 残件有り | observers_test.cpp のエピソード長の出荷設定テストが ema_alpha などの文字列を直書きで繰り返している |
 | [issue-20261123-8cf911](../../../management/issues/issue-20261123-8cf911.md) | 未着手 | 1.7 | — | コード | 監査 | 318_rl_core, 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | Agent の拡張点 AgentFactory::CreateAgent が Notifier を受け取るが、本番の Agent 4 つはどれも使わず、使うのはテストの代役 1 つ（Observer の登録順を前にするため）だけ |
 | [issue-20261103-0ef7b8](../../../management/issues/issue-20261103-0ef7b8.md) | 未着手 | 1.6 | — | コード | RFD | 317_metrics, 311_dev_tools, 316_config, 318_rl_core, 321_agent_core, 120_metrics_viewer, 110_runner_app | UI | 機能改善 | [RFD0108](../../../memo/0108_metrics_tag_numbering_10rfd.md) | 残件有り | メトリクスの tag の番号を全体で振り直す（群の番号と群の中の番号） |
 | [issue-20261113-d38960](../../../management/issues/issue-20261113-d38960.md) | 未着手 | 1.6 | — | コード | 実装 | 110_runner_app, 324_dqn, 318_rl_core | UI | 性能改善 | — | 残件有り | EvalPanel のモデル同期が UI スレッドで学習ロックを待ち、画面の更新や操作応答を止め得る |

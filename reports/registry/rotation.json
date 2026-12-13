@@ -26,7 +26,7 @@
       "key": "324_dqn",
       "kind": "code",
       "last_seen": {
-        "test-gap": "2026-12-01",
+        "test-gap": "2026-12-13",
         "refactor": "2026-12-01",
         "defect": "2026-12-01",
         "architecture": "2026-12-01"
@@ -157,9 +157,9 @@
       "kind": "code",
       "last_seen": {
         "test-gap": "2026-12-02",
-        "refactor": "2026-12-01",
-        "defect": "2026-12-01",
-        "architecture": "2026-12-01"
+        "refactor": "2026-12-13",
+        "defect": "2026-12-13",
+        "architecture": "2026-12-13"
       }
     },
     {
@@ -289,6 +289,13 @@
       "kind": "doc",
       "last_seen": {
         "drift": "2026-12-01"
+      }
+    },
+    {
+      "key": "docs/design/155_lane_time_tensor_store.jp.md",
+      "kind": "doc",
+      "last_seen": {
+        "drift": "2026-12-13"
       }
     }
   ]

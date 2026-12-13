@@ -1,4 +1,4 @@
-<!-- translated-from: 160_applications_and_tools.jp.md blob:bc45c09334552deb56697d12d7eaccea6c0c88ca date:2026-12-09 progress:done -->
+<!-- translated-from: 160_applications_and_tools.jp.md blob:4a4b0ea64ed3769dea1362c376d2e06b09e75f10 date:2026-12-13 progress:done -->
 # Applications and Tools
 
 > Primary perspective: function (Runner GUI, Metrics Viewer, Optuna harness)
@@ -90,6 +90,8 @@ This document covers the runtime layout and how to launch. Runner and Metrics Vi
 | default config | [apps/runner/config](../../apps/runner/config) |
 
 For discrete forced actions, EvalPanel checks the ActionSpec retained at initialization. Out-of-range input displays the requested value and valid range in English in status field 0 without writing to the Run log. Rejection precedes Live restoration and model synchronization, preserving the environment, step counts, and Trace selection. Both EvalRunner constructors also retain the target environment's ActionSpec; directly supplied out-of-range forced actions fail fast before Reset, Actor execution, or Step. Validation does not retrieve EnvSpec again.
+
+For an in-range forced action, both keyboard input and QValuePanel clicks complete the initial Reset via `EvalRunner::EnsureEnvReset` and query lane 0 via `IsActionLegal`. A false result displays a message such as `Action 2 is not legal now.` in status field 0 without returning to Live, synchronizing or stepping. The query itself leaves state unchanged and returns `nullopt` before Reset or when `action_mask` is absent. Even for direct requests, the Runner checks the Env observation regardless of Agent settings and rejects illegal actions before passing them to the Actor.
 
 #### EvalPanel Episode-End Display
 

@@ -1,4 +1,4 @@
-<!-- translated-from: 115_on_policy_learning.jp.md blob:06589448c3cd8d992a1794454f373605a39d30a7 date:2026-12-02 progress:done -->
+<!-- translated-from: 115_on_policy_learning.jp.md blob:702c8f69722d73c7ecf0ffd64bc360bd476d04fc date:2026-12-13 progress:done -->
 # Shared components for policy-based learning
 
 > Primary focus: core components for agents that learn policies directly, including action distributions, advantage estimation, and Head composition.
@@ -47,7 +47,8 @@ const auto entropy = distribution.ComputeEntropy();                      // [行
 | `GetActionCount()` | Number of actions | Scalar |
 
 - The distribution converts logits to float32 before applying `log_softmax`, keeping the probabilities normalized even with half-precision inputs.
-- An action with zero probability (a logit of negative infinity) contributes zero to entropy.
+- An action with zero probability (negative-infinite logits or probability rounded to zero in float32) contributes zero entropy. All components of the entropy gradient with respect to logits remain finite. The gradient for a zero-probability component is zero.
+- For positive probabilities below the smallest normal float32 value, only the argument of the logarithm is raised to that minimum to keep values and gradients finite. When every probability is at least that minimum, the value and gradient are unchanged from `xlogy(p, p)`.
 - Log probabilities and entropy retain gradients when the logits require gradients. Callers disable gradients for operations such as action selection.
 
 ### 2.2 Errors
@@ -80,7 +81,8 @@ advantage[t]    = delta[t] + γ · λ · (1 − episode_end[t]) · advantage[t+1
 value_target[t] = advantage[t] + values[t]
 ```
 
-- `delta` is the one-step TD error. With λ = 0 the advantage equals `delta`, giving higher bias and lower variance. With λ = 1 it equals the discounted return minus the value estimate, giving lower bias and higher variance. Intermediate settings trade off the two.
+- `delta` is the one-step TD error. At λ = 0 the advantage equals `delta`, with higher bias and lower variance. At λ = 1, if `next_values[t] = values[t+1]` holds at intermediate steps, the advantage equals the discounted sum of rewards to the episode or rollout boundary, plus the discounted final `next_values` (zero if `terminated`), minus `values[t]`. See [ComputeGae](../../src/core/base/src/advantage.cpp).
+- For example, with final reward 4, γ = 0.9 and next value 3, the final value target is [4 + 0.9 × 3 = 6.7](../../src/core/base/src/advantage_test.cpp). This also applies at truncation. At termination the target is 4.
 - The returned `GaeResult` contains `advantages` and `value_targets`, both with the input shape. The computation does not track gradients.
 
 ### 3.2 Termination and episode boundaries

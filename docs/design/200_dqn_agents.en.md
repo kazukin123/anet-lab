@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:633b993d35c3ae1ddeae3910eef4020e0e087251 date:2026-12-09 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:0ee7bc13ccc16108622d7d4a2026eea2b2bde905 date:2026-12-13 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -216,7 +216,7 @@ Ape-X's Atari experiments keep ε fixed during training. [Ape-X (2018/03), Secti
 
 ### 2.2 Implementation Layers
 
-`DefaultDQNAgent` and `RainbowAgent` both implement `AgentBase` and the shared `rl::Learner`. `CreateLearner()` returns the outer Agent itself, which manages shared mutexes and pre/post-processing before delegating updates to an inner `dqn::Learner`. Both Agents call `DqnComponentAssembler`, supplying Head initialization and projection on each call. When RND is enabled, the target and predictor structure diagrams are recorded at the same time as the primary one. DefaultDQN creates the intake, visualization, and Actor Perception paths and checks their output specs, then selects the Head with `SelectHeadFactory`. It uses the visualization Perception output specs as Network inputs, adding `taus` for IQN. It creates the Learner with `InitializeLearner` and records the structure diagram with `RecordNetworkStructure`. See [Network input specs](#24-actionpolicy-and-dqnactioninfo) and [Perception construction and spec checks](135_forwarder_and_perception.en.md#3-defaultdqn-observation-processing).
+`DefaultDQNAgent` and `RainbowAgent` both implement `AgentBase` and the shared `rl::Learner`. `CreateLearner()` returns the outer Agent itself, which manages shared mutexes and pre/post-processing before delegating updates to an inner `dqn::Learner`. Both Agents call `DqnComponentAssembler`, supplying Head initialization and projection on each call. When RND is enabled, the target and predictor structure diagrams are recorded at the same time as the primary one. DefaultDQN creates the intake, visualization, and Actor Perception paths and checks their output specs, then selects the Head with `SelectHeadFactory`. It uses the visualization Perception output specs as Network inputs, adding `taus` for IQN. It creates the Learner with `InitializeLearner` and records the structure diagram with `RecordNetworkStructure`. See [Network input specs](#24-actionpolicy-and-dqnactioninfo) and [Perception construction and spec checks](135_forwarder_and_perception.en.md#61-construction).
 
 The shared DQN parts are divided into five roles: learning, action, Network, assembly, and shared computation. Both concrete Agents compose these components; neither inherits the inner `dqn::Learner`.
 
@@ -243,9 +243,9 @@ For DefaultDQN IQN, each Policy generates taus according to `tau_rule` (`num_tau
 
 IQN+UQE supports optional `full_distribution_query`, disabled by default. When enabled, risk taus and full `[0,1]` taus are concatenated for one forward. `q_values`/`uqe_values`/`q_quantiles` represent risk outputs; `full_q_values`/`full_q_quantiles` represent full outputs. The Head's mean `q` over the combined set is not used. Point-UQE risk queries collapse to one equivalent α. Non-IQN modes retain the enabled setting dormant and ignore it, so changing quantile mode requires no simultaneous change. With IQN enabled, choosing a non-UQE Policy while full queries remain enabled is a configuration error.
 
-The DefaultDQN Actor moves observations to its device, adds `episode_start` on CPU, and passes them to the action-selection Forwarder. It uses the resulting Perception to invoke Policy and add auxiliary information. The Rainbow Actor transfers observations to its device before calling Policy. Policy does not depend on Learner and uses Network and RNG for Action selection.
+The DefaultDQN Actor moves observations to its device and writes them with start markers to its series store. It builds a bundle at the latest row and passes it through the action-selection Forwarder. The policy and auxiliary information use the resulting Perception. If the action column is requested, it writes the action index after skip and forced actions to the latest row. The Rainbow Actor moves observations to its device and passes them to the policy.
 
-DefaultDQN passes the output specs of the visualization Perception to the Network and checks the action-selection and Sample output specs against them at construction. Stacked observations become `[S, *frame_shape]`, including when `frame_stack.count=1`, and dummy forward, Actor, Replay samples, and visualization use the same stack axis. Storage uses the same single-frame specs as the Env. See [observation processing paths and configuration](135_forwarder_and_perception.en.md#3-defaultdqn-observation-processing) and [axis handling in NN modules](130_neural_networks.en.md#22-frame-stack-input-axis-contract).
+DefaultDQN supplies the visualization Perception output specs to the Network and checks the action-selection and Sample outputs against them at construction. Observations requested by range have shape `[S, *frame_shape]` even when `perception.block.[stack].count` is 1. Storage uses the Env's single-frame specs. See [Forwarder and Perception](135_forwarder_and_perception.en.md#61-construction).
 
 ProfiledValue root constants use a bare value such as `epsilon = 0.05`; `type` defaults to `constant`. With a nonconstant effective type, the bare value is retained in `value` but is not used for evaluation or typed dumps. A bare value alone cannot switch the type to constant: specify both `epsilon.type = constant` and the intended bare value. Phase constants use `phase.[name].value`.
 
@@ -269,7 +269,7 @@ When PER is enabled and the initial priority mode is `actor_approx`, every Actor
 
 Shared ReplayBuffer transports opaque rows; only DQN's `InitialPriorityEstimator` validates and decodes `K = 5`. After N-step finalization, it adds the starting hint's bonus once to finalized returns and estimates pre-Learner raw priority using the bootstrap hint's state value and discount. True terminals retain the bonus and omit only bootstrap. With TBO, state values are converted back to real space for composition, then the completed target is transformed to h-space.
 
-Ordinary Q/QR hints use existing mean Q. IQN+UQE hints use the same risk-biased action score as action selection: upper-tail mean with `uqe.use_tail_mean=true`, or `Zτ` otherwise. Full queries do not substitute the full-distribution mean into Actor Q hints. Munchausen ON adds no forward; it approximates by softening the existing scores. With forced actions too, Actor finalizes the action before placing that action's Q and bonus in the hint. `ActorActionValueConfig` holds the shared `MunchausenConfig`, TBO, discount rates, value decomposition, and β settings. `ActorQHintConfig` specifies whether to emit hints and which policy to use for extrinsic bootstrapping with decomposed values. `munchausen.enabled` controls the Munchausen calculation, and `ActorQHintConfig::enabled` controls hint output. Shared `log_policy_mode` is Learner-only and ignored by Actor. Rainbow leaves Munchausen disabled and emits the same five-column hint when PER is enabled with actor-approximate initial priority (`actor_approx`).
+Ordinary Q and QR use the existing mean Q for hints. IQN with UQE uses the same risk-biased action score as action selection. `uqe.use_tail_mean=true` uses the upper-tail mean and `false` uses `Zτ`. Even with full queries, the Actor Q hint does not use the full-distribution mean. Munchausen approximates the soft value from this score without another forward pass. Even for forced actions, the Actor finalizes the action before writing its Q and bonus into the hint. `ActorActionValueConfig` holds the shared `MunchausenConfig`, TBO, discount, value decomposition and β settings. `ActorQHintConfig` controls hint output and the policy for extrinsic bootstrapping under decomposition. `munchausen.enabled` controls the Munchausen calculation and `ActorQHintConfig::enabled` controls hint emission. Only the Learner uses the shared `log_policy_mode`. Rainbow disables Munchausen and emits the same five columns when PER uses `actor_approx` initial priorities. With `action_mask`, state and soft values use only legal actions. Recomputation after forcing uses the same mask in the action's aux data.
 
 Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `munchausen.entropy_tau`, and `model.soft_update_tau` are evaluated from `exp_step` at the start of `UpdateFromBatch`, including during warmup. They update lr in all optimizer groups and decay in ordinary groups; σ groups retain fixed `noisy_weight_decay`. Soft updates receive the current τ. Only `per_beta` starts with its step-0 value and is evaluated at the end of each update for the next sampling request. Sampling-request order, including prefetch, is unchanged.
 
@@ -294,7 +294,7 @@ For QR and IQN, the priority written back to PER is the absolute difference betw
 | `DQNActionInfo` | ActionInfo carrying Actions, Q auxiliaries, Replay initial-priority hints, evaluated γ/Munchausen values, and snapshot diagnostics |
 | `SpatialLadderSchedule` | Owns time-varying endpoints and spacing, retaining lane Tensors and statistics |
 | `ActionPolicy` | Base component selecting Actions from Network outputs |
-| `dqn::Actor` | Actor implementation combining the frame stacker, normalization, Policy, Network, RNG, and synchronization State |
+| `dqn::Actor` | Actor implementation combining the series store, Forwarder, Policy, Network, RNG and synchronization state |
 | `dqn::Learner` | Internal Learner combining the single-batch update flow, scalar Q computation, ReplayBuffer, optimizer, update credit, target synchronization, and PER updates |
 | `TDLearner` | Concrete type selected for ordinary Q. It prepares the ReplayBuffer and optimizer and defines no overrides. Its base, `dqn::Learner`, handles targets, errors, forward passes, and TBO transforms |
 | `QuantileLearnerBase` / `QRLearner` / `IQNLearner` | Compute target quantiles and method-specific quantile Huber losses |
@@ -311,9 +311,9 @@ For QR and IQN, the priority written back to PER is the absolute difference betw
 | Rainbow | [rainbow_agent.hpp](../../src/algo/dqn/src/rainbow_agent.hpp), [rainbow_agent.cpp](../../src/algo/dqn/src/rainbow_agent.cpp) |
 | ReplayBuffer | [replay_buffer.hpp](../../src/core/base/include/anet/replay_buffer.hpp), [replay_buffer_impl.hpp](../../src/core/base/src/replay_buffer_impl.hpp), [replay_buffer_impl.cpp](../../src/core/base/src/replay_buffer_impl.cpp) |
 | Intrinsic reward | [intrinsic.hpp](../../src/core/base/include/anet/intrinsic.hpp), [intrinsic.cpp](../../src/core/base/src/intrinsic.cpp), [intrinsic_rnd.hpp](../../src/core/base/src/intrinsic_rnd.hpp), [intrinsic_rnd.cpp](../../src/core/base/src/intrinsic_rnd.cpp). See [Intrinsic Reward](212_rnd_lifelong_novelty.en.md) |
-| Frame stack | [stacker.hpp](../../src/core/base/include/anet/stacker.hpp), [stacker.cpp](../../src/core/base/src/stacker.cpp) |
+| Series storage and retrieval | [tensor_store.hpp](../../src/core/base/include/anet/tensor_store.hpp), [tensor_store.cpp](../../src/core/base/src/tensor_store.cpp) |
 | Runner configuration examples | [apps/runner/config](../../apps/runner/config) |
-| DQN test | `dqn_*_test.cpp` for each DQN role and concrete Agent, [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp), [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) (exploration ladder), [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp), and [stacker_test.cpp](../../src/core/base/src/stacker_test.cpp) |
+| DQN tests | `dqn_*_test.cpp` for individual DQN roles and concrete Agents, [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp), [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) (exploration ladder), [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp) and [tensor_store_test.cpp](../../src/core/base/src/tensor_store_test.cpp) |
 
 
 ## 5. Static Structure
@@ -383,6 +383,10 @@ DqnLearner --> ActionPolicy : target用
 
 ### 6.1 Actor Creation and Action Selection
 
+If Perception retains `action_mask`, DefaultDQN checks the [Env contract](120_environments.en.md) and the Actor and Learner series at construction. A series of that name must originate from the same Env key and end at the current row. If `has_stack_axis` is true, it uses the final row of `[B,S,A]`. Rainbow uses the Env's `[B,A]`. Q, skip and RND can explicitly bind the mask as input. An unused mask produces no warning. Removing it with `DropKeys` disables DQN legality checks and restrictions. Evaluation Runner checks for forced actions and RND inputs follow the Env observation.
+
+Greedy, UQE and Thompson select the legal action with the highest respective score, breaking ties by lowest index. ε exploration samples uniformly from legal actions per lane. The Actor stops before selection if a CPU observation has no legal actions. At truncation the Agent also checks the next observation with `done` false before inserting it into Replay. During training a row without legal actions has value 0. Double DQN online selection, QR and IQN quantiles, value decomposition and skip window endpoints all select among actions legal in the corresponding state and gather the original values. Diagnostics also [aggregate legal actions only](140_observability.en.md).
+
 ```mermaid
 sequenceDiagram
     participant R as Runner
@@ -395,7 +399,7 @@ sequenceDiagram
     R->>G: CreateActor(actor_request)
     G->>G: カタログ項目のpolicyからPolicyを作り、source Networkを選ぶ
     opt DefaultDQN
-        G->>G: 行数と開始の印を含むspecでForwarderを作成
+        G->>G: 単フレームと行動のspecからForwarderを作成
     end
     opt modelを複製
         G->>N: sourceからcloneを作成
@@ -404,8 +408,8 @@ sequenceDiagram
     R->>A: MakeAction(step_counts, batch_state)
     A->>A: DefaultDQN Train snapshotを判定
     alt DefaultDQN
-        A->>A: 観測をdevice転送し、CPUのepisode_startを鍵として追加
-        A->>S: Forward(input)
+        A->>A: 観測をdevice転送し、系列を使う場合は開始の印とともに保存して束を取得
+        A->>S: Forward(観測の束)
         S-->>A: Network入力
     else Rainbow
         A->>A: 観測をdevice転送
@@ -419,6 +423,9 @@ sequenceDiagram
     P-->>A: DQNActionInfo
     opt PER有効かつ初期優先度がactor_approx
         A->>A: Q hintをfloat32 Bx5でpack
+    end
+    opt 行動の系列を使う場合
+        A->>A: 強制行動とスキップを反映した行動を同じ時刻に記録
     end
     A-->>R: DQNActionInfo
 ```
@@ -458,7 +465,10 @@ sequenceDiagram
         else 更新可能
             loop update creditが1以上
                 L->>B: Sample(minibatch, beta)
-                B-->>L: ExperienceSamples
+                B-->>L: ExperienceSamples（現在と次の観測の束）
+                opt DefaultDQN
+                    L->>L: Sample 用 Forwarder で束から Perception を作成
+                end
                 opt IQNLearner
                     L->>L: current/target用tausを独立生成
                 end
@@ -484,6 +494,8 @@ DefaultDQN scales Rewards and updates ObservationNormalizer statistics in the ou
 `learner.enabled=false` is for evaluation-only Runs with learning completely stopped. `learner.enabled` defaults to `true`. For tags requiring an immediate evaluation, set `run.eval_schedule.[tag].warmup_count = 0` and also `offset = 0` when the inherited offset is unwanted (the default suppresses the first firing). With `learner.enabled=false`, no ReplayBuffer is constructed, and Push, Sample, forward, backward, and optimizer step are never called. Optimizer remains constructed for checkpoint payload compatibility. It returns one `BatchUpdateResult` whose diagnostic keys are all unavailable (`NaN`). This is because LEARN events do not fire for empty `update_results`, and evaluation is driven by `EpisodeEvalObserver::OnLearn`. This makes one train step equal one learn step, allowing `eval_schedule` `interval` to serve directly as a train-step period. Reward scaling, Perception statistics updates, and ActionPolicy schedules still operate. Configurations that do not update observation statistics omit Normalize or use `perception.block.[norm].mode=none` or `constant`. `learner.enabled=false` without `auto_load_file` evaluates initial weights, so it warns once.
 
 ### 6.3 Munchausen RL
+
+With `action_mask`, the current bonus and next soft value are normalized over each state's legal actions. Illegal actions have zero probability and zero-probability terms contribute zero.
 
 With all-row SAIL and a negative lower clip, the two action penalties add up and the Learner logs a warning once per Run. [Section 6.6](#66-all-row-sail)
 
@@ -555,7 +567,7 @@ Shared skip settings remain disabled under `DefaultDQNAgent.@baseline` in agent.
 
 Head reads `features`, returning `skip_q` for TD or both `skip_q_dist` and its quantile mean `skip_q` for QR/IQN. The default separate-output form predicts every action×J; inclusive `skip.network_mode=action_in` predicts only J values. `skip.head.use_dueling=true` (default false) detaches the primary selected action value and constructs `Q(s,a) + advantage(j) - advantage(1)` per quantile. Override projection and initialization with `skip.head.projection.*` and `skip.head.init.*`; omitted fields inherit primary settings.
 
-Actor runs primary on every lane every step. Only decision lanes adopt the selected action and length j; the remaining j−1 steps return the same action. Episode start discards the remaining count. Skip forward runs once including continuing lanes, with a policy RNG separate from primary. The default skip policy uses the same ActionPolicy's current ε, τ, and spatial layout. Specifying `actor.[key].skip.policy.*` creates an independent Policy. Greedy evaluation makes skip greedy too.
+The Actor runs primary for all lanes every step. Only decision lanes adopt the selected action and length j. The same action repeats for the remaining j−1 steps while legal. If it becomes illegal, that lane immediately chooses a new action and length. Episode start clears the remaining count. The skip forward runs once including continuing lanes and uses a policy RNG separate from primary. By default the skip policy uses the current ε, τ and spatial arrangement of the same ActionPolicy. Specifying `actor.[key].skip.policy.*` constructs an independent Policy. Greedy evaluation also makes skip greedy.
 
 Actor `skip.nn_forward_mode=shared` (default) uses the same NN execution setting selected by the Q side's `nn_forward_key`. `dedicated` selects a declared setting through `skip.nn_forward_key`. Sharing settings does not share purpose-specific execution objects, noise, or RNG state. Both modes retain the same skip seed, clock, forward count, and order; even `single` performs skip forward. Learner skip continues using `learner.current.nn_forward_key`.
 
@@ -574,6 +586,8 @@ Actor accumulates decision-length counts on device and clears them on `Sync()`, 
 See [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md) for independent profiles comparing sharing through convolution against fully separate networks, numerical examples, checkpoints, configuration migration, and Run equivalence. These profiles do not change the default Network topology and are incompatible with its checkpoints.
 
 ### 6.6 All-row SAIL
+
+With `action_mask`, choose the reference action among legal actions. Use the extrinsic Q of the action maximizing extrinsic Q plus β times intrinsic Q for combined bootstrapping, or of the action maximizing extrinsic Q otherwise.
 
 For each ordinary extrinsic TD row, use current-state target-network values in real space. Invert TBO separately for each quantile before averaging. Let V be the extrinsic value of the reference action and q = min(Q(s,a), V).
 
@@ -876,7 +890,7 @@ See [RFD0101 validation assets](../../src/core/base/testdata/rfd0101/README.md) 
 
 Changes to TempoRL windows, Actor, Learner, checkpoints, or metrics require the contract tests, disabled-skip equivalence across four Envs, smoke checks, and Atari performance comparisons in [RFD0098 validation assets](../../src/core/base/testdata/rfd0098/README.md). Record long-learning acceptance separately from short validation.
 
-Main DQN tests reside in `dqn_*_test.cpp` for each DQN role and concrete Agent and in [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp); see also [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) (exploration ladder), [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp), and [stacker_test.cpp](../../src/core/base/src/stacker_test.cpp). Shared Replay tests are in [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp).
+Main DQN tests reside in `dqn_*_test.cpp` for individual roles and concrete Agents and in [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp). [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) covers the exploration ladder. DQN validation also uses [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp) and [tensor_store_test.cpp](../../src/core/base/src/tensor_store_test.cpp). Shared Replay tests reside in [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp).
 
 When adding or modifying a DQN Agent, check at least the following:
 

@@ -1,4 +1,4 @@
-<!-- translated-from: 214_value_decomposition.jp.md blob:082e45a4687d8a35b55760a853305e03c3b24f99 date:2026-12-09 progress:done -->
+<!-- translated-from: 214_value_decomposition.jp.md blob:89f6cc02cd06f5dbb16f7dc0f060079b94b9eee1 date:2026-12-13 progress:done -->
 # Extrinsic and Intrinsic Value Decomposition
 
 > Main perspective: DefaultDQNAgent reward components, heads, action selection, learning, diagnostics, and persistence.
@@ -76,7 +76,7 @@ With shared discounts, episodic masking, and combined bootstrap, `y_ext + β y_i
 
 ### 3.3 Loss, priorities, and optimization
 
-Top episode memory applies its lower-bound term to the extrinsic head. Rows from this memory contribute zero intrinsic and skip loss, including with `feature_gradient=split`. [Top episode memory](216_top_episode_memory.en.md)
+The lower-bound loss for rows from top episode memory applies to the extrinsic Head. [Intrinsic Head loss is zero for memory rows](../../src/algo/dqn/src/dqn_learner.cpp). Even with `feature_gradient=split` the lower-bound term contributes to the extrinsic update. [Margin loss](216_top_episode_memory.en.md#2-which-loss-applies) ranks legal actions by combined score and [detaches intrinsic Q, sending gradients only to the extrinsic Head](../../src/algo/dqn/src/dqn_math.cpp).
 
 The loss is `L_ext + loss_weight * L_int`; the PER error is `abs(delta_ext) + priority_lambda * abs(delta_int)`. Compute the existing TD, QR, or IQN loss and error separately for each head, then apply PER bounds once after summation. Huber thresholds, quantile κ, and TD error clipping are shared. The loss weight must be positive; the priority weight must be nonnegative.
 
@@ -88,7 +88,7 @@ The loss is `L_ext + loss_weight * L_int`; the PER error is `abs(delta_ext) + pr
 
 | Key under DefaultDQNAgent | Values and default | Behavior and conditions |
 |---|---|---|
-| `intrinsic.value_mode` | `combined`, `decomposed`; default `combined` | `combined` stores the sum of the extrinsic reward and the β-scaled intrinsic reward and learns one value. `decomposed` stores both rewards separately and learns two values. Decomposition requires intrinsic enabled and skip disabled |
+| `intrinsic.value_mode` | `combined` or `decomposed`. Default `combined` | `combined` stores extrinsic reward plus β times intrinsic reward and learns one value. `decomposed` stores the rewards separately and learns two values. Decomposition requires intrinsic enabled and skip disabled. With intrinsic enabled, top episode memory (`learner.top_episode.enabled`) or all-row SAIL (`learner.sail.enabled`) [requires `decomposed`](../../src/algo/dqn/src/default_dqn_agent.hpp) |
 | `learner.intrinsic.discount_mode` | `shared`, `separate`; default `shared` | `shared` uses the same discount factor as the extrinsic reward. `separate` uses the explicitly specified `learner.intrinsic.gamma` |
 | `learner.intrinsic.gamma` | Greater than 0 and less than 1; no default | Constant or schedule |
 | `learner.intrinsic.terminal_mode` | `episodic`, `non_episodic`; default `episodic` | `episodic` stops adding the intrinsic value at a terminal. `non_episodic` adds the intrinsic value from the first observation after reset. Neither adds it when termination coincides with truncation |
@@ -120,18 +120,20 @@ Combining return_std with `use_auto_post_scale=true` is rejected. Trace uses a t
 |---|---|---|
 | `$agent_step` | `extrinsic_q_sa`, `intrinsic_q_sa` | Selected-action Q per head |
 | `$agent_step` | `extrinsic_state_value`, `intrinsic_state_value` | State value per head |
-| `$agent` | `extrinsic_loss`, `intrinsic_loss` | Each loss before weighting |
+| `$agent` | `extrinsic_loss`, `intrinsic_loss` | [Means over regular rows only](../../src/algo/dqn/src/dqn_learner.cpp). Apply importance weights when PER is enabled. Exclude the intrinsic `loss_weight` |
 | `$agent` | `extrinsic_q_sa_mean`, `intrinsic_q_sa_mean` | Mean selected-action Q per head |
 | `$agent` | `extrinsic_head_grad_norm`, `intrinsic_head_grad_norm` | Gradient norm of each head's final projections before clipping |
 | `$agent` | `extrinsic_grad_norm`, `intrinsic_grad_norm` | Per-loss gradient norms before clipping in split mode |
 | `$agent` | `intrinsic_q_share` | Intrinsic share of absolute selected-action values |
 | `$agent` | `intrinsic.reward_scaler.scale` | Intrinsic reward scaling factor |
 
+[Both Heads' `q_sa_mean`](../../src/algo/dqn/src/dqn_learner.cpp) are averaged in output space. `intrinsic_q_share` uses real space. For quantiles with TBO, invert each quantile before taking the mean for the ratio. [`extrinsic_state_value`](../../src/algo/dqn/src/dqn_assembler.cpp) is the [second column of the Actor Q hint](../../src/algo/dqn/src/dqn_actor.cpp). It uses the extrinsic Q of the legal action selected by combined or extrinsic score according to `extrinsic_bootstrap_mode`. With Munchausen, it uses the soft state value under the policy over legal actions. Both store transformed values when TBO is enabled.
+
 `intrinsic_q_share` is the sample mean of `abs(β Q_int) / (abs(Q_ext) + abs(β Q_int))`, using 0 when both are zero. Split-only norms are NaN in merge mode; the other per-head metrics and four Trace keys are NaN in combined mode. The intrinsic scaler factor is NaN when intrinsic rewards are disabled. Values that have not yet become available also return NaN. Existing q_sa, state_value, and learning Q metrics use combined values.
 
 ### 5.2 Effect on action selection
 
-Actors compute four values from each head's mean Q in real space and that Actor's β. Distributional outputs invert each quantile before averaging. These values do not depend on UQE or Thompson scores, ε exploration, or forced actions.
+The Actor computes the following four values from each Head's mean real-space Q and the Actor's β. For distributional outputs, invert individual quantiles before averaging. These values are independent of UQE or Thompson scores, ε exploration and forced actions. With `action_mask`, maxima and rankings use legal actions only. Lanes with only one legal action are excluded from gap statistics.
 
 | Lane key | Lane-mean key | Evaluation session key | Value |
 |---|---|---|---|
@@ -146,7 +148,7 @@ Read lane means through `@train $action_info`, and evaluation accumulation throu
 
 ### 5.3 Actor Q hints
 
-Hints always contain five float32 columns: extrinsic Q_sa, extrinsic V_s, the Munchausen term, intrinsic Q_sa, and intrinsic V_s. In combined mode, the first two retain the previous Q_sa and V_s semantics and the last two are zero. Other column counts are rejected. Replacing an action regathers extrinsic Q_sa, intrinsic Q_sa, and the Munchausen term while retaining state values. No extra forward is performed.
+The hint always has five float32 columns in order, extrinsic Q_sa, extrinsic V_s, Munchausen term, intrinsic Q_sa and intrinsic V_s. In combined mode the first two retain the original Q_sa and V_s and the last two are zero. Any other column count is rejected. The [Actor](../../src/algo/dqn/src/dqn_actor.cpp) builds the hint once from the final action after applying forced actions ([ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)). No extra forward pass is needed.
 
 Initial priorities estimate each head's error from component returns, discounts, and hints, then apply bounds once to the weighted sum of absolute errors, matching post-learning PER.
 
@@ -170,3 +172,5 @@ Intrinsic head weights also belong to the network's readout side. When extending
 
 - [ADR on Replay reward components and discount factors](../adr/0073-replay-keeps-reward-components-and-builds-returns-per-component-discount.md) (§2.2 and §3.1)
 - [ADR on placement of the intrinsic value Head](../adr/0074-intrinsic-value-head-lives-in-primary-network-as-composite-head.md) (§2.1)
+- [Five Actor Q hint columns (ADR 0075)](../adr/0075-actor-q-hint-five-columns-carry-per-head-values.md)
+- [Forced actions and Actor output (ADR 0083)](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)

@@ -11,7 +11,7 @@ aliases:
   - RAMメトリクス
   - distinct_seen
 description: 共通Env contract上のCartPole、GridMaze、LunarLander、DropMerge、ImageCls、Atariなどの具象環境の所在をまとめる。
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # 322 Env個別実装
 
@@ -70,6 +70,7 @@ updated: 2026-12-12
 - 2026-12-11: Env が出来事に結び付けて返す報酬の値は、`<Env>.reward.<出来事の名前>` に置き、名前に符号の語を持たせないと決めた。報酬の単位がモードで変わるときは `reward.mode` を置く（出典: [ADR 0106](../../../adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event.md)、本文）。
 - 2026-12-11: LunarLander の `obs_include_action`（env が観測に直前の行動を足す入れ方）を、Agent の並びの部品（`PrevAction`）へ移して、env のフラグを消すと決めた。DropMerge の `obs_include_prev_action` は残す。移す前との一致を確かめられるのは、ReplayBuffer が一周するまでである（一周したあとは、抽出できる位置が lane ごとに 1 つ減る。開発者が受け入れた）。RND を使う Run プロファイル（`run.@rnd`）は書き換えず、env のフラグを消すと、RND の入力は、観測と直前の行動の 12 次元から、観測だけの 8 次元になる（2026-12-12）。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.4 D36〜D39・D47）。
   - LunarLander は8値の観測を返し、既定の DQN は `PrevAction` から4つの直前行動を受ける。（出典: [設計文書](../../../design/020_user_guide_run.jp.md)）
+- 2026-12-11: Atari の Life 喪失時の報酬を追加し、DropMerge・GridMaze と出来事ごとの報酬の名前をそろえた。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§7）
 
 ## 選ばなかった形
 
@@ -152,6 +153,7 @@ updated: 2026-12-12
 - 画像を読む ImageCls Env テストを変えるときは、そのテスト単独、宣言順、乱順で実行し、初期化を別のテストに依存させていないことを確かめる（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§7）
 - 今ある 8 語の意味、値なしの規則、集計の単位は変えず、`_count` の語は毎フレームの値を前のフレームと比べるままにする（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.1 の D19）。
 - `.metrics` の行の読み取りと、評価側の上書きを読まない決まりは変えない（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.1）。
+- 報酬のキーを移すときも DropMerge と GridMaze の既存テストの期待値を変えない。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§10）
 
 ## 外の事例
 
@@ -249,7 +251,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | 未着手 | 1.3 | — | コード | RFD | 110_runner_app, 318_rl_core, 322_env_individual | UI | 機能追加 | [RFD0159](../../../memo/0159_input_mapping_joystick_10rfd.md) | 残件有り | 操作入力の Joystick 対応と操作マッピングの設定化（EvalPanel） |
 | [issue-20261103-8c3c6d](../../../management/issues/issue-20261103-8c3c6d.md) | 未着手 | 1.2 | — | コード | RFD | 318_rl_core, 324_dqn, 321_agent_core, 322_env_individual | 学習基盤 | 機能追加 | [RFD0171](../../../memo/0171_replay_eviction_sample_count_10rfd.md) | 残件有り | replay の遷移が消えるまでの抽選回数と優先度を、PER の外の区分で測る |
 | [issue-20261103-dbe666](../../../management/issues/issue-20261103-dbe666.md) | 未着手 | 1.2 | — | コード | RFD | 322_env_individual, 318_rl_core, 311_dev_tools | Env | 調査 | [RFD0163](../../../memo/0163_dropmerge_neet_diagnostics_10rfd.md) | 残件有り | DropMerge の NEET 診断（trace で足りるか確かめてから指標化） |
-| [issue-20261211-e3dc7e](../../../management/issues/issue-20261211-e3dc7e.md) | 未着手 | 1.2 | — | コード | RFD | 322_env_individual | Env | リファクタリング | — | 未確認 | DropMerge の NoDropTimeout の設定が、step 数の 0 で「しない」を表し、1 つの真偽のフラグで終わり方と観測の次元の両方を切り替えている。モードの形にまとめるかを決める |
+| [issue-20261211-e3dc7e](../../../management/issues/issue-20261211-e3dc7e.md) | 未着手 | 1.2 | — | コード | RFD | 322_env_individual | Env | リファクタリング | — | 残件有り | DropMerge の NoDropTimeout の設定が、step 数の 0 で「しない」を表し、1 つの真偽のフラグで終わり方と観測の次元の両方を切り替えている。モードの形にまとめるかを決める |
 | [issue-20261103-51220d](../../../management/issues/issue-20261103-51220d.md) | 未着手 | 1.1 | — | コード | RFD | 318_rl_core, 321_agent_core, 322_env_individual, 317_metrics | 学習基盤 | 機能追加 | [RFD0144](../../../memo/0144_episode_forensics_10rfd.md) | 残件有り | Episode Forensics（特殊挙動エピソード自動捕捉・事後調査） |
 | [issue-20261103-c16aab](../../../management/issues/issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |

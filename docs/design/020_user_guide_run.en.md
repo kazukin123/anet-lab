@@ -1,4 +1,4 @@
-<!-- translated-from: 020_user_guide_run.jp.md blob:61fce662a39d767b0994b7fff8f12a093414e204 date:2026-12-09 progress:done -->
+<!-- translated-from: 020_user_guide_run.jp.md blob:56c69565aefe4442567437b9bead2df551598528 date:2026-12-13 progress:done -->
 # Run Execution User Guide
 
 > Primary perspective: workflow (configuration, startup, operation, shutdown, and artifact inspection)
@@ -129,14 +129,14 @@ This chapter explains only the syntax and precedence needed to read and write fi
 | Catalog | A set of component definitions identified by `[key]` and referenced by name | `net.block.[Linear_120]`, `run.eval.[test1]`, `metrics.scalar.@baseline.[21_eval/01_target_reward]` |
 | Override layer | An ordinary prefix for differences placed at the end of a chain in an Env-specific file. A1/A2/A3 target Agent, E1 targets Env, M1/M2 target Metrics, and P1 targets app; larger numbers indicate more temporary settings | `A2.learner.per_alpha = 0.2` |
 | Run profile | A named set of selections and values characterizing a Run, declared as `run.@<name>` and selected with `run.$` | `run.@repro` |
-| Explicit assignment | A value assigned directly to a configuration key with `=`, overriding the base | `E1.obs_include_action = true` |
+| Explicit assignment | Value assigned directly to the key with `=`. Overrides the base | `E1.enable_wind = true` |
 | Default key | A default written with `?=`, overridden only when that configuration's base supplies the same key | `AtariEnv.game ?= pong` |
 
 ### 3.3 Syntax Reference
 
 | Syntax | Example | Meaning |
 |---|---|---|
-| `key = value` | `E1.obs_include_action = true` | Explicit assignment. Overrides the base and default key |
+| `key = value` | `E1.enable_wind = true` | Explicit assignment. Overrides the base and the default key |
 | `key ?= value` | `AtariEnv.game ?= pong` | Default key. Remains unless the configuration's `.$` supplies the same key |
 | `Owner.@name : key = v` | `LunarLanderEnv.@trunk : wind_power = 3.0`, `DefaultDQNAgent.@qr  : quantile_mode = qr` | Profile definition. Separate the boundary with `:` and do not continue it with `.`. `:` means the same as `.` and is used only at a profile boundary |
 | `@vars : key = v` | `@vars : max_exp_step  = 100,000,000` | Value slot, referenced with `${@vars.max_exp_step}` |
@@ -331,6 +331,10 @@ run.@repro : backend.$ = backend.@deterministic
 
 In a normal Run, `cudnn_benchmark`, `cudnn_deterministic`, and `deterministic_algorithms` take the values from `@non-deterministic`; other default keys such as `deterministic_warn_only` remain unchanged. Starting with `run.$=run.@repro` replaces the chain with `@deterministic`, without affecting the default keys.
 
+**Previous actions in LunarLander**
+
+With the default `LunarLander.txt`, the Q Network receives four observations and their four corresponding previous actions. For another configuration, add a module of type `PrevAction` to the Agent's `perception.structure` and set `bind` on the Network branch to `prev_action`. To match the number of stacked frames, set the module's `count` to that number. For the values in the bundle, see [Forwarder and Perception](135_forwarder_and_perception.en.md#71-configuration-keys).
+
 **DropMergeEnv defaults and selection chain**
 
 ```properties
@@ -499,6 +503,8 @@ The number of Actions varies by Env. Check the valid range in the QValue pane or
 
 Executing a forced action with an arrow key, a numpad key, or a click on a QValue row displays its number and name in status field 0, for example `Forced action: 2:UP`. `Ctrl` and the toolbar's Step do not display this notification.
 
+If you see a message such as `Action 2 is not legal now.`, choose another action that is legal in the current state. You can continue evaluation from the same step.
+
 EvalPanel's shared default is `app.eval_panel.eval_config_tag = eval_panel`, referencing a dedicated Actor through `run.eval.[eval_panel].actor = eval_panel`. DQN Agents use Greedy on the target net (Rainbow uses ε=0); MuZero uses temperature 0 without search noise; ImageCls selects the highest-scoring Action. Periodic evaluation's ε and UQE settings remain available. Override `<Agent>.actor.[eval_panel].*` to change the display policy, or set `app.eval_panel.eval_config_tag` to display a different evaluation configuration.
 
 `app.eval_panel.model_sync.mode` synchronizes periodically by `frame`, `time`, or `episode`. The referenced `<Agent>.actor.[key].clone_model` determines whether to clone the model. Even shared models update the training-side counts at synchronization, and synchronization also occurs on resume. The displayed Eval may not always match Train's latest parameters; record the Actor name, clone setting, mode, and interval when comparing.
@@ -546,13 +552,13 @@ Use `run.eval_schedule.[tag].offset` (default 0) to shift evaluation firings in 
 
 Show Evaluation Trace from the View menu to stream Eval actions and results into a table, newest first. Selecting a row pauses Eval and displays that row's screen, Q values, and activations for Conv2d panes that were open at the time. Steps recorded before a pane was opened show `no data for this step`.
 
-From left to right, the top icons are play/pause (right triangle/two bars), stop (square), step backward (left triangle with a vertical bar on its right), step forward (right triangle with a vertical bar on its left), slower (double left triangle), and faster (double right triangle). The first button pauses during playback and plays otherwise. English tooltips also identify the operations. Speed is displayed as `x0.125`, `x0.25`, `x0.5`, `x1`, `x2`, `x4`, or `x8`. Starting playback from Live proceeds from the bottom of the table to the top and stops there. In Trace, playback continues from the selected row; starting while stopped at the top begins again at the bottom. Stop or Esc in the table returns to Live. Eval Resume, Step (including `Ctrl`), and forced actions also return to Live. Returning to Live alone does not resume Eval. Trace stepping selects a recorded step, whereas Eval Step advances the actual game.
+The top icons, from left to right, are play/pause (right triangle or two bars), stop (square), step back (left triangle with a bar on its right), step forward (bar followed by a right triangle), slow down (double left triangle) and speed up (double right triangle). The first button pauses during playback and plays otherwise. English tooltips identify each control. The speed indicator shows `x0.125`, `x0.25`, `x0.5`, `x1`, `x2`, `x4` or `x8`. Playback from Live moves up from the bottom row and stops at the top. In Trace it continues from the selected row. Playing while stopped at the top restarts at the bottom. Stop or Esc in the table returns to Live. Eval Resume, Step (including Ctrl variants) and accepted forced actions also return to Live. Returning to Live alone does not resume Eval. Stepping through Trace selects a record. Eval Step advances the actual game.
 
 Stepping backward from Live selects the second row from the top; with only one row, it stays on that row. Stepping forward from Live selects the top row. In Trace, step forward moves one row up and step backward moves one row down; the slider also moves from the bottom of the table to the top. A red border around the entire control bar indicates Trace mode. It remains while paused and disappears on returning to Live.
 
 Click a column header to sort that column in descending order; click it again for ascending order. Empty cells always appear at the bottom, and ties use descending step order. The current sort column shows a downward triangle for descending order or an upward triangle for ascending order. Its color follows the system selection highlight color. The default step column also shows a descending triangle. To restore newest-first order, sort step in descending order. Sorting in Trace preserves the selected row. Reopening restores the default order.
 
-In Trace, use ↑↓ in the table, an Env View, QValuePanel, or similar panes to move one row in table order. ←→ forwarded from Views and similar panes do nothing. In the table, ←→ scroll horizontally; arrow keys in the log field or slider operate that control. This also applies while maximization hides Trace. Numpad keys and clicks on QValue rows execute forced actions and return to Live.
+In Trace, use ↑ or ↓ in the table, Env View or QValuePanel to move one row in table order. Forwarded ← and → from a View have no effect. In the table they scroll horizontally. Arrow keys in the log area and sliders operate those controls. The same applies when a maximized pane hides Trace. Use the numeric keypad or click a QValue row to force an action. A legal action returns to Live. An illegal action keeps the current Trace position.
 
 Double-click a row to select it and dump its notification contents to the log. One INFO line beginning `Trace dump step=... lane=...:` contains column values and a notification summary; one VERBOSE entry contains all Tensor elements, including observations and Q values. Select verbose in `View > Log Level` to inspect the details in the log pane. The same row can be dumped repeatedly.
 
@@ -564,7 +570,7 @@ Specify columns as follows. Numbers must be at least 1, gaps are allowed, and co
 |---|---|---|
 | 100–199 | Free (columns to show left of step) | — |
 | 200–299 | Action and outcome | 200 step, 210 ep_step, 220 action, 230 reward, 235 rnd_bonus (run.@rnd), 240 decision, 250 skip, 260 forced |
-| 300–349 | Main environment-specific values | Atari: 300 `game_score`, 310 `lives`, 320 `since_reward_steps`. Appending `run.@montezuma_columns` to the end of the selection chain displays 330 `room` and 340 `x` |
+| 300–349 | Main Env-specific values | Atari has 300 `game_score` and 310 `lives`. Add `life_loss_count` and `since_reward_steps` as needed through `$env_step`. Append `run.@montezuma_columns` to the chain to display 330 `room` and 340 `x` |
 | 350–399 | Episode end | 350 done, 360 trunc |
 | 400–499 | Values | 400 Q_sa, 410 V_s, 420–429 skip values q1–q10 |
 | 500–599 | Priority | 500 prio, 510 prio_pct |

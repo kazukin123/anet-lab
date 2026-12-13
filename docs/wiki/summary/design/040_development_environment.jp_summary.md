@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 # ANET 開発環境構築ガイド
 
@@ -15,10 +15,11 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[ANET 開発環境構築ガイド](../../../design/040_development_environment.jp.md) blob:b834861588f82cd0f2a4c6d9b9144007fb31270d
+[ANET 開発環境構築ガイド](../../../design/040_development_environment.jp.md) blob:449c3c31d765745ab6b44fa590d2c90c2876c943
 
 ## 要点
 
+- CMake の最低バージョンは 3.22。
 - Windows の C++ 開発では Visual Studio の CMake preset を使い、Runner と単体テストをビルドする。
 - libtorch、wxWidgets、CUDA、Atari 用の ALE は環境変数と CMake の検出結果を対応させる。
 - CLI で C++ をビルドするときは MSVC と Windows SDK の環境を初期化する。

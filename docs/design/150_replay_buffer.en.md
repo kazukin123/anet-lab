@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:9a548ed6d7105510cd1412a307b727879e2f0f30 date:2026-12-09 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:635c104f413bf5c568c5c425695bc62348cd5f14 date:2026-12-13 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -54,7 +54,7 @@ ReplayBuffer capacity is specified across all lanes. The current implementation 
 
 Keys are `generation * actual_capacity + flat_slot_index`, not physical indices, enabling stale updates after ring overwrite to be identified. The caller owns sample Tensor handles and metadata. Asynchronous CUDA transfers internally retain source payloads until ready events complete and apply `record_stream` to consumer streams to prevent premature reuse.
 
-For each Env lane, `ValidIndexManager` manages ready ranges: logical intervals not overwritten and satisfying future-side N-step/unroll requirements. Uniform sampling, PER, `Size()`, visualization accessors, and `DumpToLog()` share sampleable ranges obtained by applying the post-wrap history margin (`stack_count - 1`), the additional future margin when a window is configured, and dummy-slot exclusion. Before wrap, or with `stack_count == 1`, the history margin is zero. Section 6.1.1 defines window future-side requirements. `InitialPriorityCompleter` and eviction statistics use ready ranges because they need neither past stack history nor windows.
+`ValidIndexManager` tracks a ready range per lane containing retained experiences whose future requirements for n-step and unroll are settled. Uniform sampling, PER, `Size()` and visualization accessors exclude rows with missing history after overwrites, apply the window's future requirements and exclude terminal-only rows. The history margin after overwrite equals the longest lookback. `InitialPriorityCompleter` and eviction statistics use the ready range.
 
 Push, Sample, uniform probes, and sampling-history probes receive a vector of current component discounts from the caller; builders and extractors do not retain γ persistently. Push stores each component's n-step return using its γ. Entries awaiting initial-priority completion retain component returns and bootstrap discounts evaluated at the same Push.
 
@@ -66,15 +66,13 @@ Prefetch retains the snapshot taken at sampling and finalizes returns with γ at
 
 ### 2.3 Frame Stacking
 
-Frame stacking is used in two places:
+The Actor and ReplayBuffer each own a [LaneTimeTensorStore](155_lane_time_tensor_store.en.md). ReplayBuffer saves start markers at `Push` and leaves terminal rows at truncation unmarked. `obs` uses the sampled row as its reference point and `next_obs` uses the row at `t + actual_n_steps`. The series store handles padding before the start marker. Sampling excludes positions whose history has been overwritten. The training contract makes no guarantees about `next_obs` at true termination.
 
-- DefaultDQN's action-selection Forwarder uses `DictFrameStacker` to stack recent Frames per lane, refilling the history of lanes receiving `episode_start` with the current Frame.
-- ReplayBuffer stores Push-time `BatchState::episode_start` beside the Observation as the history start for each real slot. Truncation dummy slots are never history starts.
-- Sample extraction uses time `t` as the latest slot for `obs` and `t + actual_n_steps` for `next_obs`, scanning backward within the stack width. Frames before the first stored history start are padded by copying that start frame. If none is found, the entire stack width is used; `stack_count == 1` performs no scan. Terminals and N-step metadata readiness are not stack boundaries.
+The Learner builds ReplayBuffer for the ranges requested by the Sample Forwarder and checks `GetSampleObsSpecs` against its input specs. Keys requested by range have shape `[B, S, *frame_shape]` even at length 1. Other observation keys have shape `[B, *frame_shape]`. TempoRL uses the same ranges at the window endpoint. See [Forwarder and Perception](135_forwarder_and_perception.en.md#64-sample).
 
-History lost through ring overwrite is not an episode boundary and is not padded; `ValidIndexManager` excludes affected transitions from sampleable ranges. A true terminal's `next_obs` value remains outside the learning contract, but is reconstructed deterministically by the same history-start rule.
+ReplayBuffer stores observations, actions, start markers and action info together. Late-arriving info columns have zeros for past rows and rows that omit the value. Visualization and episode export return only observation keys as observations. `DumpToLog()` emits only retained rows per lane and no rows for an empty ReplayBuffer.
 
-DefaultDQN determines the number of frames and the keys from `frame_stack.*` directly under the Agent and passes them to ReplayBuffer and each Forwarder request. ReplayBuffer reports the specs of `obs` and `next_obs` through `GetSampleObsSpecs`. With one frame, it returns `[B, *frame_shape]` without the axis, and the length-1 axis of the target keys is added after Sample. With multiple frames, ReplayBuffer's stack axis is used. The next observations of TempoRL windows use the same shape. See [Forwarder and Perception](135_forwarder_and_perception.en.md#3-defaultdqn-observation-processing).
+The previous action sequence in a Sample ends one row before the reference point. Terminal rows saved at truncation or by replacement include the last action executed. If a regular `Push` ends in true termination and `next_obs` refers to the first row of the next episode, padding uses the configured value, −1 for `PrevAction`.
 
 ### 2.4 PER
 
@@ -114,8 +112,7 @@ Concrete Agents decide whether to use the shared interface. ReplayBuffer is not 
 | `PrefetchingReplayBuffer` | Decorator prefetching one sample/device transfer ahead |
 | `DeviceTransfer` | Transfers CPU samples synchronously or from pinned sources to a CUDA copy stream |
 | `EventRecycler` | Retains/reuses CUDAEvents and source payload lifetimes through completion |
-| `DictFrameStacker` | Stacks recent Observations per key on the Actor side, independently of ReplayBuffer |
-| `LaneTimeTensorStore` | Holds tensors for all lanes in time order and reads them by lane and time; used for [RND rollout auxiliary learning](212_rnd_lifelong_novelty.en.md#5-predictor-auxiliary-learning) |
+| `LaneTimeTensorStore` | ReplayBuffer and Actor each own one. Stores tensors for all lanes over time and supports reads by lane and time. `GetAll` exposes the stored range as time × lane without copying. Used by [RND rollout auxiliary learning](212_rnd_lifelong_novelty.en.md#5-predictor-auxiliary-learning) and [PPO rollouts](230_ppo_agents.en.md#61-collection). |
 
 ## 4. Code Map
 
@@ -125,7 +122,7 @@ Concrete Agents decide whether to use the shared interface. ReplayBuffer is not 
 | Replay configuration/factory/prefetch | [replay_buffer.hpp](../../src/core/base/include/anet/replay_buffer.hpp) |
 | Replay internals | [replay_buffer_impl.hpp](../../src/core/base/src/replay_buffer_impl.hpp), [replay_buffer_impl.cpp](../../src/core/base/src/replay_buffer_impl.cpp) |
 | Device transfer | [transfer.hpp](../../src/core/base/include/anet/transfer.hpp), [transfer.cpp](../../src/core/base/src/transfer.cpp) |
-| Frame stacking | [stacker.hpp](../../src/core/base/include/anet/stacker.hpp), [stacker.cpp](../../src/core/base/src/stacker.cpp) |
+| Series storage and retrieval | [tensor_store.hpp](../../src/core/base/include/anet/tensor_store.hpp), [tensor_store.cpp](../../src/core/base/src/tensor_store.cpp) |
 | Runner Experience creation | [trainer.cpp](../../src/core/base/src/trainer.cpp) |
 | DQN usage | [DQN Agents](200_dqn_agents.en.md) |
 | Tests | [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp) |

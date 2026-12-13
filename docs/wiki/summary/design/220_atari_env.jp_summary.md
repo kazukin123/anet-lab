@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
   - "[[docs/wiki/concepts/framework/320_env_core.md|320 Env 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # Atari Env（ALE 統合）
 
@@ -16,10 +16,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[Atari Env（ALE 統合）](../../../design/220_atari_env.jp.md) blob:a6d1096ce15266cf2d67de28bf70ce34153d6fbb
+[Atari Env（ALE 統合）](../../../design/220_atari_env.jp.md) blob:59e599b5e402cbb85a4260c8fd190b36d41edee0
 
 ## 要点
 
+- reward.mode が raw なら生報酬、clip なら符号変換後に Life 喪失時の値を足す。clip の結果は −1〜1 に収める。game over では直前の残機が 1 のときだけ喪失に数える。
 - AtariEnv は ALE を利用し、ROM を指定して共通の単体環境の口から Atari のゲームを実行する。
 - ROM と外部ライブラリの準備、ゲームごとの設定とプロトコルを区別する。
 - 観測画像の前処理、行動の繰り返し、報酬・終端、seed の扱いが学習・評価条件を決める。

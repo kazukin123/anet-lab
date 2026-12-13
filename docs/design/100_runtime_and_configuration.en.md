@@ -1,4 +1,4 @@
-<!-- translated-from: 100_runtime_and_configuration.jp.md blob:7266d127579b9dae83895dd99058dfe3fcc3dc6f date:2026-12-09 progress:done -->
+<!-- translated-from: 100_runtime_and_configuration.jp.md blob:9f6632f510eb5736c350168fb29d07bbfdd8b078 date:2026-12-13 progress:done -->
 # Runtime Infrastructure and Configuration
 
 > Primary perspective: function (runtime infrastructure and configuration, with internal processing stages in chronological order)
@@ -91,7 +91,7 @@ Reading configuration and recording it are separate. A bare value inherited unde
 - `RunManager` determines human-facing BatchEnv names: `train` for main Train, the tag for configured Eval, and the supplied name in `CreateEvalRunner(name, ...)` for dynamic Eval, without reinterpreting it.
 - BatchEnv names are unique within a Run by case-sensitive exact matching, owned by a private run-local registry in `RunManager`. Factories, Envs, and Runners hold no uniqueness state.
 - `Runner` advances through `DoStep` or `DoUpdateFrame` and updates `StepCounts`. Both accept `MakeActionOptions` with an empty default and pass it unchanged to that step's `Actor::MakeAction`. `DoUpdateFrame` passes the same value to every step in the frame.
-- Manual actions in `EvalRunner` also accept requests through `DoStep(action, counts, options)`. `RunSession` accepts no request and advances with empty options. `RunnerThread` retains options supplied at construction and passes them to each step. See [Observability](140_observability.en.md#54-nn_trace-requests-and-notifications) for how callers choose nn_trace requests.
+- [EvalPanel](../../src/apps/runner/src/EvalPanel.cpp) specifies a manual action with `ForcedActions::ByLane(0, action)`, sets `forced_actions` in `MakeActionOptions` and passes it to [EvalRunner's `DoStep(counts, options)`](../../src/core/base/include/anet/trainer.hpp). See also [forced action validation order](110_agents_and_learning.en.md#22-actor-catalog-and-creation). `RunSession` takes no requests and uses empty options. `RunnerThread` retains the options supplied at construction and passes them to each step. See [Observability](140_observability.en.md#54-nn_trace-requests-and-notifications) for how callers request nn_trace.
 - `RunnerStatus` represents uninitialized, running, or completed. GUI pause keeps Runner alive and simply stops RunnerThread from invoking steps.
 - `ControlSignal` returned by pre/post callbacks requests continuation within a frame, ending the frame, or stopping Runner.
 
@@ -202,7 +202,7 @@ sequenceDiagram
     App->>App: MetricsLogger初期化 / config text・resolution metadata保存
     App->>App: backend / repository初期化
     App->>RM: RunManager(config, reserved_env_names)
-    RM->>RM: Validate train, configured Eval tags, app-reserved Env names, and eval schedules together
+    RM->>RM: train・configured Eval tag・アプリが渡す予約 Env 名と eval schedule を一括検証
     RM->>EB: Train BatchEnvを生成
     EB-->>RM: EnvSpec / BatchEnvSpec
     RM->>AF: Agentを生成
@@ -386,8 +386,8 @@ Configuration DTOs support `std::optional<T>` for native `ConfigData` value type
 
 - [RFD0094 validation resources](../../src/core/base/testdata/rfd0094/README.md): columns, timing, diagnostics, playback, snapshots, and numerical equivalence across five configurations.
 
-- [config_test.cpp](../../src/core/base/src/config_test.cpp): conversion fail-fast, missing-key defaults, structured configuration, includes, selections, two-phase CLI handling, value references, and golden equivalence with old AutoMerge
-- [config_baseline_test.cpp](../../src/core/base/src/config_baseline_test.cpp): checks of the shipped configuration (`[shipped_config]`): common-layer defaults, resolution of every Actor reference, and the Atari protocol presets and per-group RAM metric alignment. What a test that reads the shipped configuration may pin is defined in the Tests rules of [Implementation Review Viewpoints](../quality/impl.md#%E3%83%86%E3%82%B9%E3%83%88)
+- [config_test.cpp](../../src/core/base/src/config_test.cpp) covers fail-fast type conversions, defaults for missing keys, structured config, includes, selection, two-phase CLI handling and value references.
+- [config_baseline_test.cpp](../../src/core/base/src/config_baseline_test.cpp) checks shipped configurations with `[shipped_config]`, including common defaults, resolution of every Actor reference, Atari protocol presets and consistent RAM metrics across groups. The hidden `[.][rfd0072-baseline]` compares resolution results for fixed shipped inputs. The Tests section of the [implementation review criteria](../quality/impl.md#%E3%83%86%E3%82%B9%E3%83%88) defines what tests that read production configuration may fix as expectations.
 - [metrics_logger_test.cpp](../../src/core/base/src/metrics_logger_test.cpp): file/Metrics master output boundaries for config text and JSON resolution metadata
 - [trainer_test.cpp](../../src/core/base/src/trainer_test.cpp): delegation of Train clone policy to Agent, prohibition of implicit Pipeline synchronization, and Eval Actor/Agent device consistency
 - [episode_end_test.cpp](../../src/core/base/src/episode_end_test.cpp): Runner episode-end notifications and forced actions in Eval

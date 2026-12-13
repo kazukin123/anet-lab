@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # 314 テンソル処理
 
@@ -25,6 +25,7 @@ updated: 2026-12-12
 - Forwarder の部品は基盤の外で書ける拡張点で、`anet/forwarder.hpp` の `ForwarderModule`・`ForwarderModuleFactory` を実装し、`RegisterForwarderModuleFactory` で登録する。変更の要らない依頼の部品は `MakePassThroughForwarder` を使える（出典: [ANETフレームワーク全体概要](../../../design/010_framework_overview.jp.md)、§4.3；[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§5）。
 - 標準の部品は `FrameStack`（重ねる）・`Normalize`（`none`・`constant`・`running`）・`DropKeys`（Perception からキーを除く）・`SetSpec`（spec の宣言を変え、値は通す）・`PrevAction`（直前の離散行動）・`Series`（任意の列の範囲）の 6 つである。並びは設定の宣言順に組み、各部品が自分に届いた spec を検査する。`running` の統計を更新するのは経験の受入れの依頼だけで、Perception を作る依頼は統計を読むだけである（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§3・§4）。
 - 観測の `TensorSpec` は、値のスケール（`scale`。作る側か正規化がスケールを決めた `Scaled` と、正規化でそろえる連続値の `Unscaled`）と、先頭が stack 軸か（`has_stack_axis`）を宣言する。整数の dtype と離散のキーは `Unscaled` にできない（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§2）。
+- Actor と ReplayBuffer の各ストアは、開始の印を使ってエピソードの外に出た位置を埋め、列ごとの相対範囲を切り出す。（出典: [設計 155](../../../design/155_lane_time_tensor_store.jp.md)、§2〜3）
 
 ## 成立の経緯
 
@@ -132,6 +133,7 @@ updated: 2026-12-12
 
 - TorchRL の TensorDict は先頭の batch shape を共有する tensor を格納し、batch 軸の indexing と reshape を全要素へ一括して適用する（出典: [Survey: TorchRL の設計と現状 ― Transforms、実装の参考、実験結果の比較元](../../../../reports/survey/torchrl_survey_2026-11-20.md)、2. 設計の全体像「2.2 TensorDict と TensorDictModule」）。
 - frame stack と 1 フレーム＋再帰（LSTM など）の比較は出典ごとに比べ方が違う。DRQN は Atari 9 本で系統的な差なし、R2D2 は 4 フレーム＋LSTM が 4 フレームの FF を中央値で上回り、NGU・MEME は frame stack をやめた構成を使う（出典: [RNN 系のサーベイ](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.9）
+- Reverb の TrajectoryWriter は、同じ履歴から列ごとに異なる長さを参照できる。（出典: [行動選択の履歴と Replay の保存](../../../../reports/notes/recent_history_and_replay_storage.md)、§2）
 
 ## 関係
 
@@ -141,6 +143,7 @@ updated: 2026-12-12
 - ユーザーガイド: [Run実行ガイド](../../../design/020_user_guide_run.jp.md)。
 - 含まれるアプリケーション: なし。
 - 置き場とテストの参照範囲: [ソース配置とライブラリの境界](../../../design/011_source_layout.jp.md)、「ライブラリとアプリ」「テスト」。
+- 系列の保持と読み出し（出典: [設計 155](../../../design/155_lane_time_tensor_store.jp.md)、§1〜4）
 
 ## ファイル
 
@@ -194,7 +197,8 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 未確認 | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
+| [issue-20261213-ca9b61](../../../management/issues/issue-20261213-ca9b61.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor | 基盤 | 不整合 | — | 未確認 | 設計155の GetAll の説明から空のときの例外と保存領域を再利用した後の扱いが抜けている |
+| [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 残件有り | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
 | [issue-20261113-b96b2c](../../../management/issues/issue-20261113-b96b2c.md) | 未着手 | 2.3 | — | コード | RFD | 324_dqn, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | 観測の正規化の統計が checkpoint に保存されず、統計を使う構成では checkpoint 引き継ぎのたびに 0 から始まる |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
@@ -205,5 +209,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-f40ae8](../../../management/issues/issue-20261103-f40ae8.md) | 未着手 | 0.9 | — | コード | RFD | 317_metrics, 314_tensor, 318_rl_core | UI | 性能改善 | [RFD0056](../../../memo/0056_timehistogram_fine_grid_10rfd.md) | 残件有り | TimeHistogram fine-bin保持・描画時集約 |
 | [issue-20261122-ba42c9](../../../management/issues/issue-20261122-ba42c9.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | RND の観測の加工（byte を float に直す、自前の統計で正規化する）が、Q の側の Forwarder の並びと別に書かれている |
 
-着手できる 10 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
+着手できる 11 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

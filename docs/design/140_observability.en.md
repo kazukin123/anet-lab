@@ -1,4 +1,4 @@
-<!-- translated-from: 140_observability.jp.md blob:d1ebafb203efedccc5018ab3d80ea41b730ce396 date:2026-12-09 progress:done -->
+<!-- translated-from: 140_observability.jp.md blob:50ee56d2032b3b010a0b3754de4231349b36eedd date:2026-12-13 progress:done -->
 # Observability
 
 > Primary perspective: function (Events, Observers, metrics, logs, profiling, and artifacts)
@@ -223,7 +223,7 @@ The periodic timer flushes only `RunName.log`. Metrics, stdout, and stderr are f
 
 ### 5.3 Evaluation Trace Scoring and Synchronization
 
-DefaultDQN with requested intrinsic columns, and DefaultDQN step diagnostics with value decomposition enabled, perform read-only scoring once for all lanes. Decomposed mode also uses it for intrinsic returns in approximate priorities. With a cloned Actor, the estimator and beta are copied under the same read lock as the network. Creation alone does not copy them; synchronization while the pane is closed discards the snapshot. With an Actor that shares its network, each scoring call takes the Agent read lock. See [intrinsic diagnostics](212_rnd_lifelong_novelty.en.md#46-values-in-evaluation-trace) for values and constraints.
+DefaultDQN with requested intrinsic columns, and DefaultDQN step diagnostics with value decomposition enabled, perform read-only scoring once for all lanes. Decomposed mode also uses it for intrinsic returns in approximate priorities. With a cloned Actor, the estimator and beta are copied under the same read lock as the network. Creation alone does not copy them; synchronization while the pane is closed discards the snapshot. With an Actor that shares its network, each scoring call takes the Agent read lock. See [intrinsic diagnostics](212_rnd_lifelong_novelty.en.md#98-values-in-evaluation-trace) for values and constraints.
 
 ```mermaid
 sequenceDiagram
@@ -293,9 +293,11 @@ metrics.scalar.[tag] = key [$step_axis] [@event] [$target] [$runner_scope] [$ema
 | `$target` | `$runner`, `$agent`, `$actor`, `$env`, `$env_step`, `$exp`, `$update_result`, `$action_info` | Value source |
 | `$runner_scope` | `$train`, `$eval.[name]` | Restricts the originating Runner; also affects whose counter supplies the step |
 | `$ema` | - | Computes EMA inside the Observer |
-| `ema_alpha:A` | Finite value greater than 0 and at most 1 | Coefficient controlling EMA movement toward new values |
-| `interval:N` | Integer at least 1 | Thins events |
+| `ema_alpha:A` | Finite, greater than 0 and at most 1. [Default 0.01](../../src/core/base/src/observers.cpp) | Weight of the new value in the EMA. Specifying it enables EMA even without `$ema` |
+| `interval:N` | Integer of at least 1. [Default 1](../../src/core/base/src/observers.cpp) | Subsamples events |
 | `clip:C` | Finite value at least 0 | Clips values to `[-C, C]` before recording |
+
+Without `$target`, the [Observer](../../src/core/base/src/observers.cpp) looks up the key in UpdateResult → Agent → Experience (if included in the notification) → Runner → Env order. If UpdateResult recognizes the key, the search ends there even when there is no recordable value. It searches neither Actor nor `$action_info`.
 
 Without an explicit step axis, `@train` uses `train_step`; `@learn`, `@episode_end`, and `@session_end` use `exp_step`. Scalar JSON records contain only `type`, `tag`, `step`, and `value`, not the axis name. Do not reuse a tag for a different step axis when changing configuration.
 
@@ -330,11 +332,15 @@ EMA state updates on every event independently of `interval`. Changing `interval
 
 Unknown events, step axes, targets, and attributes stop construction with `ANET_SYSTEM_ERROR`; unsupported Eval scope/field combinations fail fast. Scalar Eval scope is limited to `@session_end` or Eval `@train $action_info`. Eval scalar `@episode_end` fails fast with its replacement indicated; train scalar `@session_end` is also rejected.
 
+[`$action_info` is available only with `@train`](../../src/core/base/src/observers.cpp). Neither `$exp` nor `$update_result` is available at `@episode_end` or `@session_end`.
+
 Keys available through `$agent`, `$actor`, `$action_info`, and `$update_result` depend on the shared interface and concrete Agent's metrics. Unsupported keys are not made to appear equivalent across Agents; Observers handle `std::optional` and `NaN` according to metric definitions. See [DQN Agents](200_dqn_agents.en.md) for Agent-specific keys such as DefaultDQN Train Actor snapshot diagnostics.
 
 Value decomposition exposes `$agent` keys for per-head `extrinsic_loss` / `intrinsic_loss`, `extrinsic_q_sa_mean` / `intrinsic_q_sa_mean`, `extrinsic_head_grad_norm` / `intrinsic_head_grad_norm`, split-only `extrinsic_grad_norm` / `intrinsic_grad_norm`, and `intrinsic_q_share`. Read the intrinsic scaler factor through `intrinsic.reward_scaler.scale`. Scalers support reward_std and return_std; Trace does not update statistics. See [value decomposition](214_value_decomposition.en.md#5-diagnostics) for definitions and NaN conditions.
 
 Read the four action-selection metrics `extrinsic_q_argmax_disagreement`, `extrinsic_q_regret`, `extrinsic_q_gap`, and `intrinsic_q_gap` through lane-specific `$action_info`. Training uses separate lane-mean keys with `@train $action_info`; evaluation uses separate session keys with `$eval.[eval] $actor @session_end` and `$eval.[eval_target] $actor @session_end`. The optional `metrics.scalar.@value_decomposition` group records them under `77_agent_value`. It is absent from default chains and Trace columns. See [effect on action selection](214_value_decomposition.en.md#52-effect-on-action-selection) for all twelve keys and their interpretation.
+
+When DQN uses `action_mask`, maxima and argmax consider only legal actions. Policy churn and Noisy probe Q differences average over all legal entries. Per-action means include only rows where that action is legal and omit actions with no eligible rows. Rank gaps such as `q_gap`, `q_gap_rel` and the UQE margin ratio require at least two legal actions. Per-action win rates and margins require both the specified action and another legal action. Empty aggregates yield NaN.
 
 `GetScalar()` returning `std::nullopt` means the key is unknown or cannot be handled by a delegate. A known key whose value is unavailable because of current state, timing, configuration, or missing input returns `NaN`. Observers, wrappers, and aggregators distinguish unknown keys from unavailable values, without replacing uninitialized EMA, unfinished episodes, disabled PER, or insufficient batches with zero, previous values, or defaults.
 
@@ -412,7 +418,7 @@ DefaultDQN skip metrics use the `50_agent_skip` group. Selecting `metrics.scalar
 
 Scalar tags may also contain indices. For example, configuration key `metrics.scalar.[50_agent_skip/03_skip_length_rate.[01]]` produces tag `50_agent_skip/03_skip_length_rate.[01]`, retaining the inner closing bracket. Tag indices have two digits, while source-key indices remain `[1]`.
 
-Actor `skip_length_mean`, `skip_length_rate.[j]`, and `skip_q_gap` aggregate only decision lanes and return NaN on steps without decisions. Recognized keys also return NaN when skip is disabled. Payloads are aggregated on device and transferred together to the CPU on first access. Learner results likewise own seven metrics and transfer them on first access. Additional `17_skip_primary_grad_norm` and `18_skip_primary_clip_ratio` represent the pre-clipping norm of the skip gradient entering the primary network in split mode and a flag indicating threshold exceedance; both are NaN outside split. `19_skip_primary_clip_ratio_ema` is an EMA of the flag in 18 using the default coefficient and is not emitted outside split.
+Actor metrics `skip_length_mean`, `skip_length_rate.[j]` and `skip_q_gap` cover decision lanes only and yield NaN on steps without decisions. Recognized keys also return NaN when skip is disabled. The device aggregates the payload and transfers it to the CPU in one batch on first read. The result object likewise holds the seven Learner metrics until first access. `17_skip_primary_grad_norm` and `18_skip_primary_clip_ratio` report the pre-clip norm and threshold flag for skip gradients entering the primary network in split mode. Both yield NaN outside split mode. `19_skip_primary_clip_ratio_ema` is the EMA of flag 18 with the default coefficient and is emitted only in split mode. A lane whose continuing action is prohibited by `action_mask` counts as a new decision.
 
 Read evaluation `skip_session_decision_rate`, `skip_session_length_mean`, and `skip_session_length_rate.[j]` through `$eval.[greedy] $actor @session_end`. Actor retains decision counts, selected lengths, and lane-step counts between Sync calls, returning the decision rate, mean length, and per-length proportions. Tags are `21_greedy_decision_rate`, `22_greedy_length_mean`, and `23_greedy_length_rate.[01]` onward, recorded with `runner=train` in training-side coordinates. These are approximate decision-count metrics for sessions with multiple lanes and early termination. GridMaze/LunarLander/DropMerge greedy reward uses `21_eval/09_greedy_reward`; its EMA, episode steps, and maximum steps use `10`–`12`. Atari also uses session name `greedy`, retaining the existing `53_evalg` group and evaluation conditions. See [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md) for numerical examples, shortened Runs, and metric-definition checks.
 
@@ -426,7 +432,7 @@ Evaluation Trace reads a specified lane through `$action_info skip_decision` and
 | `config/*.txt` | `MetricsLogger` | Written per tag when Config is logged; Env uses `env.<Env name>.txt`. On write failure, logs one WARN per kind and tag per Run and continues the Run |
 | `json/*.json` | `MetricsLogger` | Overwritten or created per step when JSON metadata is logged. If the individual file write fails, logs one WARN per kind and tag per Run, continues writing to `metrics.jsonl`, and continues the Run |
 | `json/eval.[<tag>].session_cancelled.json` | `MetricsLogger` | Records the coordinates, elapsed time, and number of completed episodes when an evaluation session is cooperatively cancelled. Also appended to the Metrics master with `type=json` |
-| `videos/<tag>.mkv` | `VideoLogger` | The first frame sets the logger’s width and height. The logger closes at Run end. It omits subsequent frames with different dimensions and invalid images (0×0), and emits one WARN per tag per Run. The receiver of ffmpeg termination notification deletes wxProcess; if its owner releases it first, it deletes itself upon notification |
+| `videos/<tag>.mkv` | `VideoLogger` | [Runner settings](../../src/apps/runner/src/RunnerApp.cpp) include `app.metrics_logger.video_codec` (default `auto`) and `app.metrics_logger.video_fps` (default `30`). See [defaults](../../src/core/base/include/anet/metrics_logger.hpp) and [codec selection](../../src/core/base/src/metrics_logger.cpp). The logger uses the first frame's width and height and closes at the end of the Run. It skips subsequent images of different dimensions and invalid images (0×0), logging one WARN per tag per Run. The recipient of the ffmpeg exit notification deletes wxProcess. If the owner relinquishes it earlier, it deletes itself on notification |
 | `images/<tag>/*.png` | `MetricsLogger` | Created per frame when `use_png_dump=true` |
 | `dot/**/*.dot` | `MetricsLogger` | Created per GraphViz event. On write failure, logs one WARN per kind and tag per Run and continues the Run |
 | `dot/perception.structure.dot`, `dot/perception.detail.dot` | `DefaultDQNAgent`, `MetricsLogger` | Records the diagrams of the visualization Forwarder at construction. The detailed diagram includes each module's output specs, seed, and configuration values used |
@@ -462,7 +468,15 @@ Abnormal termination does not emit a normal end line. The startup `scheduled` li
 ```text
 run.eval.[<tag>]: scheduled (run.eval_schedule.[<tag>].interval=…, run.eval_schedule.[<tag>].offset=…, run.eval_schedule.[<tag>].warmup_count=…, run.eval_schedule.[<tag>].use_background=…, run.eval_schedule.[<tag>].wait_on_exit=…, run.eval.[<tag>].eval_episodes=…, run.eval.[<tag>].eval_batch_size=…)
 ```
-Generic evaluation episode lengths are available in baseline/full through `21_eval/05_target_ep_steps`–`08_policy_ep_steps_max`.
+The following tags record general episode length from `mean.episode_steps` and `max.episode_steps` on `$runner`. The unit is calls to the Env's `Step()`.
+
+| Tag | List | Content |
+|---|---|---|
+| `20_eps/16_train_ep_steps` and `17_train_ep_steps_max` | baseline / full / ppo | Training mean and maximum on the exp step axis |
+| `21_eval/05_target_ep_steps` through `08_policy_ep_steps_max` | baseline / full | Session means and maxima for `eval_target` and `eval` |
+| `21_eval/11_greedy_ep_steps` and `12_greedy_ep_steps_max` | Env configurations with `[greedy]` evaluation | Session mean and maximum for `[greedy]` |
+
+Both training tags and `05` and `06` have EMA counterparts with the suffix `_ema`.
 
 ### 7.3 Image Memory Ownership
 

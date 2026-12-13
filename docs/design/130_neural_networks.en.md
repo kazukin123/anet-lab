@@ -1,4 +1,4 @@
-<!-- translated-from: 130_neural_networks.jp.md blob:9eb0b2b1ddc5460a475802a23ad441036449df73 date:2026-12-09 progress:done -->
+<!-- translated-from: 130_neural_networks.jp.md blob:5cd3abe3635fdbb2e46cbc2df0ec404b2c8426db date:2026-12-13 progress:done -->
 # Neural Networks
 
 > Primary perspective: function (Networks and modules, with internal processing stages in chronological order)
@@ -39,9 +39,9 @@ At the Network Body entrance, `NetworkBoundaryPreprocessor`:
 
 ### 2.2 Frame-Stack Input Axis Contract
 
-The producer of each observation declares the scale and stack-axis attributes of its spec. See [Forwarder and Perception](135_forwarder_and_perception.en.md#2-observation-specs).
+The producer of each observation declares the scale and stack-axis attributes of its spec. See [Forwarder and Perception](135_forwarder_and_perception.en.md#22-observation-specs).
 
-`DefaultDQNAgent` uses the output specs of the visualization Forwarder as the Network input and checks the action-selection and Sample specs against them at construction. Stacked keys have a leading stack axis even when the count is one, and `stack_axis` is true. Construction-time dummy inputs, Actor, and Learner use `[B, S, *original_shape]` with a batch axis added.
+`DefaultDQNAgent` uses the visualization Forwarder's output specs as Network inputs and checks action selection and Sample against them at construction. Keys obtained from ranges have a leading stack axis even for one observation or one `prev_action`, with `stack_axis` set to true. The dummy input at construction, Actor and Learner add a batch dimension to give `[B, S, *original_shape]`.
 
 Network configurations explicitly select the following modules for their intended use rather than implicitly restoring a stack axis.
 
@@ -56,6 +56,8 @@ Network configurations explicitly select the following modules for their intende
 `StackMerge` accepts `[B, S, C, H, W]`. `NetworkBoundaryPreprocessor`, which formats discrete Grids, reads `stack_axis` from the spec and merges one-hot classes and the stack into channels. Branches on this path receive `[B, S*C, H, W]`. Continuous Grids and Grids with formatting disabled retain the stack axis.
 
 If an input with a stack axis reaches a branch whose first module does not declare that it handles the axis, construction emits a WARN with the branch, module, key, and shape. `Flatten`, `StackMerge`, `Permute`, `Reshape`, and the two DropMerge Embedders handle the stack axis.
+
+The Network input converts discrete values to one-hot vectors. If the minimum of `min_values` is −1, entries of −1 become all zeros. If the lower bound is omitted or nonnegative, class indices are encoded directly. The only permitted negative lower bound is −1. For a discrete Vector with one `prev_action`, for example, `[B, 1]` becomes `[B, num_classes]`. With four, the result has shape `[B, 4, num_classes]`.
 
 ### 2.3 Body and Head
 

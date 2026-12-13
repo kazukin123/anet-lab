@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # Run分析ユーザーガイド
 
@@ -16,10 +16,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[Run分析ユーザーガイド](../../../design/030_user_guide_analysis.jp.md) blob:2787052f408c01d711b05f1f94c698335f821e1a
+[Run分析ユーザーガイド](../../../design/030_user_guide_analysis.jp.md) blob:98b7d930c293bfe586dddf9a1bf40a0f96f9ac6b
 
 ## 要点
 
+- EMA の tag は元の値と同じ軸で読む。学習 Actor は train_step、評価の session 値は学習側の exp_step を使う。
 - Metrics Viewer は Run の記録を読み、同じタグを複数の Run で重ねて表示する。
 - 比較前に環境、実効設定、seed、評価条件、step 軸を確認し、共通の経験数の範囲を選ぶ。
 - 表示の解像度と平滑化、欠測、タグの記録間隔は曲線の見え方に影響する。

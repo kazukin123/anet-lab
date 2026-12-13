@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/320_env_core.md|320 Env 共通基盤]]"
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 # AtariEnv は SingleDiscreteEnv として登録し、前処理は env 内自前・frame stack は既存 stucker/RB に委ねる
 
@@ -16,10 +16,11 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[ADR 0026](../../../adr/0026-atari-env-single-seam-own-preprocessing.md) blob:e790eb5a3934b2d1f9ac37005cd0d4eca5f23f84
+[ADR 0026](../../../adr/0026-atari-env-single-seam-own-preprocessing.md) blob:4cca231e1ae824f901bb0d8ff6172b23360c5a31
 
 ## 要点
 
+- ADR 0107 以降、FrameStack の設定を基に構築済みの Forwarder が必要な範囲を答え、Actor と ReplayBuffer がそれぞれ履歴を持つ。
 - ALE の1インスタンスを SingleDiscreteEnv として登録し、lane 並列化は共通基盤に任せる。
 - Atari 固有のフレームスキップ、最大値合成、縮小は環境で行う。
 - 環境の出力と ReplayBuffer への保存は uint8 の単フレームにする。

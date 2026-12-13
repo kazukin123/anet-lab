@@ -6,7 +6,7 @@ material_kind: RFD
 concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない
 
@@ -18,7 +18,7 @@ updated: 2026-12-12
 
 ## 要点
 
-- 2026-12-12 に課題を題材にグリルを行い、起こした。未実装である。
+- 2026-12-12 に課題を題材にグリルを行い、起こした。2026-12-13 に実装済み。
 - DefaultDQN と Rainbow が、mask を使う構成（Agent が使う入力に `action_mask` が残る構成。`DropKeys` で外した構成は含まない）で、行動選択（Greedy・ε・UQE・Thompson・skip の継続・強制行動）で合法でない行動を出さない。
 - 学習の目標・損失・PER の初期優先度・診断の指標で行動ごとの値を畳むとき、次の局面でも今の局面でも、合法でない行動の値を使わない。Munchausen の方策は合法な行動だけで正規化する。
 - mask は、方策と畳む関数が Perception から読み、重なっていれば最新の行だけを使う。切る設定キーは置かず、`DropKeys` で外す。

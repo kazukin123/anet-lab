@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # RND による新しさの評価と内的報酬
 
@@ -16,10 +16,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md) blob:e1a43f724eab73cb69e59cb657e0932463cb38cd
+[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md) blob:b51b76b2773be1c87f3c3c15e66dda5240021334
 
 ## 要点
 
+- 選ばなかった補助学習モードの設定も型と値域を検査する。その値は学習や採点には使わず、通知も出さない。
 - RND は固定した Network の出力を predictor に予測させ、誤差からあまり経験していない観測を採点する。
 - 採点に使う観測、正規化、報酬への変換と倍率、predictor の補助学習を個別の段階として設定する。
 - 待ちはすべて採点した観測数で決まる。whiten は batch の採点前、feedback の倍率は各 lane、predictor の学習は採点後の件数で判定する。

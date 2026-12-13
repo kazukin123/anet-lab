@@ -1,4 +1,4 @@
-<!-- translated-from: 216_top_episode_memory.jp.md blob:7e8d45b60eb6d8f2795cd2e090ec845206a175f6 date:2026-12-05 progress:done -->
+<!-- translated-from: 216_top_episode_memory.jp.md blob:81a6ebe5a46b46c2e09d337b23647cd10602320a date:2026-12-13 progress:done -->
 # TD, Lower-Bound and Margin Losses for Top Episode Memory
 
 Top episode memory keeps rare, high-return experiences available for training after ordinary replay overwrites them. RND encourages exploration of unfamiliar states. Top episode memory reuses experience the agent has already collected. DQN enables it with `learner.top_episode.enabled`. [RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) / [RFD0216](../memo/0216_top_episode_sail_form_10rfd.md) / [RND](212_rnd_lifelong_novelty.en.md)
@@ -35,9 +35,11 @@ flowchart LR
 
 A second replay stores one episode per slot. It uses the same n-step horizon, frame stack and reward components as ordinary replay, and samples uniformly. For example, if the requested mix is 32 top transitions in a batch of 256, ordinary replay supplies all 256 until 32 transitions are eligible in top episode memory. Filling every episode slot does not establish eligibility for that draw. [ReplayBuffer](150_replay_buffer.en.md) / [Architecture decision](../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md)
 
+The [regular Replay discounted return field](../adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end.md) is disabled for [top episode replay](../../src/algo/dqn/src/dqn_learner.cpp). Required discounted returns are computed [when copying into memory](../../src/core/base/src/replay_buffer_impl.cpp).
+
 ## 2. Which loss applies
 
-Select TD on memory rows with `td.mode`. Use `none` to omit TD, `plain` for the ordinary target, or `sail` to add the following term to its reward.
+`td.mode` selects the TD term for memory rows ([ADR 0102](../adr/0102-top-episode-row-losses-are-configured-per-concern.md)). `none` disables TD, `plain` uses the ordinary target and `sail` adds the following SAIL term to the reward side of the ordinary target.
 
 `b = α × clip(max(G, Q⁻(s,a)) − max_j Q⁻(s,j), clip_min, clip_max)`
 
@@ -45,13 +47,15 @@ Q⁻ is the target network's extrinsic value at the current state. Convert each 
 
 Enable the lower-bound and margin losses independently. The margin loss is `max_j[Q(s,j) + width × 1(j ≠ a)] − Q(s,a)`. Use the online action-selection values, combining extrinsic and detached β-weighted intrinsic values with the same TBO and quantile averaging as action selection. The loss and gradient are zero once the recorded action leads all alternatives by the requested width. Weight the row losses and average over the entire mixed batch.
 
+With `action_mask`, both equations maximize over legal actions only. Top episode SAIL uses maximum extrinsic Q even with combined bootstrapping. If the stored action is the only legal action, margin loss is zero.
+
 Top rows receive no intrinsic or skip loss and have an importance-sampling weight of 1. Only rows drawn from ordinary replay update its priorities. With value decomposition, the lower bound applies to the extrinsic head. [Extrinsic and intrinsic value decomposition](214_value_decomposition.en.md)
 
 Let G be the discounted return from a transition to the episode end. If Q (the mean predicted quantile for QR or IQN) falls below G, the gap incurs a Huber loss. The Huber threshold κ is `learner.quantile_huber_kappa` for QR and IQN, and 1 otherwise. With κ equal to 1 and a gap of 3, the unweighted loss is 2.5 and its derivative with respect to Q is −1. Enabling `learner.use_td_clip` for ordinary TD preserves this lower-bound gradient. When Q reaches or exceeds the target, the lower-bound loss is zero.
 
 With TBO, the algorithm transforms G and compares it with Q in the model's transformed space. If any predicted quantile is negative on the original scale, the mean on that scale can fall below G even when the transformed mean meets its bound.
 
-All-row SAIL applies the same target shift to primary rows and memory rows with `td.mode = plain`. Combining it with memory-only `td.mode = sail` fails at construction. [DQN Agents §6.6](200_dqn_agents.en.md#66-all-row-sail)
+All-row SAIL applies the same term to regular rows and memory rows with `td.mode = plain`. Combining it with memory-only `td.mode = sail` fails at construction. With both all-row SAIL (`learner.sail.enabled = true`) and memory enabled using `td.mode = plain`, combining memory `truncation_mode = terminal` with all-row `learner.sail.truncation_mode = exclude` also [fails at construction](../../src/algo/dqn/src/dqn_config.cpp). See [DQN Agents §6.6](200_dqn_agents.en.md#66-all-row-sail).
 
 ## 3. Configuration and truncation
 
@@ -61,11 +65,11 @@ Prefix each key with `learner.top_episode.` For example, `learner.top_episode.td
 |---|---|---|
 | `enabled` | `false` | `false` uses ordinary replay only.<br>`true` stores top episodes separately and mixes them with ordinary replay for training. |
 | `episodes` | `16` | Maximum episodes retained |
-| `max_episode_length` | `4096` | Maximum suffix length copied per episode |
+| `max_episode_length` | `4096` | Maximum tail length copied from one episode. With memory enabled, the [minimum](../../src/algo/dqn/src/dqn_config.cpp) is the larger of the n-step length (1 if disabled) and maximum skip length, plus 1 and the lookback in rows of the [ranges requested by the Sample Forwarder](../../src/algo/dqn/src/dqn_learner.cpp) |
 | `truncation_mode` | `exclude` | `exclude` omits truncated episodes from consideration.<br>`terminal` considers truncated episodes and computes the discounted return G from rewards through truncation. |
 | `tie.mode` | `newer` | How ties are broken. Choose `newer`, `shorter`, or `fresh_shorter` as described in section 1. |
 | `tie.fresh_shorter.lifetime_steps` | `8000000` | Entry lifetime for `fresh_shorter`. A signed 64-bit integer of at least 1. Validated in every mode, even when memory is disabled. |
-| `batch_size` | `32` | Top transitions requested per update |
+| `batch_size` | `32` | Transitions drawn from top episodes per update. Nonnegative and [schedulable](../../src/algo/dqn/src/dqn_learner.cpp). With memory enabled, the [schedule maximum must be below `learner.replay_batch_size`](../../src/algo/dqn/src/dqn_config.cpp) |
 | `td.mode` | `plain` | `none` skips TD loss on memory transitions. With memory enabled, at least one of `lower_bound.enabled` and `margin.enabled` must be `true`.<br>`plain` uses the ordinary extrinsic TD target on memory transitions.<br>`sail` adds the SAIL term from section 2 once to the n-step return to form the extrinsic TD target. |
 | `td.sail.alpha` | `0.9` | Scheduled multiplier after clipping |
 | `td.sail.clip_min` | `0` | Nonpositive lower limit |
@@ -125,6 +129,8 @@ metrics.scalar.$ = metrics.scalar.@min > metrics.scalar.@top_episode
 Admission, replacement, mixing, and fallback sampling are in the [replay implementation](../../src/core/base/src/replay_buffer_impl.cpp). The [DQN Learner](../../src/algo/dqn/src/dqn_learner.cpp) applies the extrinsic, intrinsic, and skip losses and logs admissions. [DQN math](../../src/algo/dqn/src/dqn_math.cpp) computes the one-sided Huber loss. The [DQN tests](../../src/algo/dqn/src/dqn_learner_test.cpp) exercise the loss boundary, gradients, and prefetch modes. The [replay tests](../../src/core/base/src/replay_buffer_test.cpp) check pre-reset observations on truncation and sampling after replacement.
 
 Both `tmp_rfd0201_verify1_atari_1` (AtariSmoke-01, Breakout ROM) and `tmp_rfd0201_verify1_dropmerge_1` (DropMerge-01) ran for 8,192 exp steps with 16 training lanes. Episode numbers were consecutive from 1 in every lane. Atari produced 189 end records and 33 admissions including 31 replacements. DropMerge produced 256 end records and 10 admissions including 8 replacements. Each of the 43 admissions matched exactly one end record in the same Run and training lane with the same episode number. The following VERBOSE records omit the timestamps.
+
+> The following format dates from RFD0201. See [§4](#4-logs-and-verification) for the current [adoption log](../../src/algo/dqn/src/dqn_learner.cpp) format.
 
 ```text
 [V] env.[train].[1]: Life lost. episode_count=1 lives=4

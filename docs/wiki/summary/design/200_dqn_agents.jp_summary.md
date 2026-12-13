@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # DQN系Agent
 
@@ -19,10 +19,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:633b993d35c3ae1ddeae3910eef4020e0e087251
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:0ee7bc13ccc16108622d7d4a2026eea2b2bde905
 
 ## 要点
 
+- Actor と Sample は Forwarder の要求に従って系列を取り出す。action_mask があれば最新行の合法手に選択と目標計算を限り、学習時に合法手のない行の値を 0 にする。
 - DefaultDQN と Rainbow は Agent・Actor・Learner の契約を共有し、学習用 Network と目標値用 Network を使う。
 - 方策が Q 値や分位点から行動を選び、行動時の情報を経験と学習・診断へ渡す。
 - ReplayBuffer から N-step の Sample を引き、設定した更新方法に応じた目標値と損失を計算する。

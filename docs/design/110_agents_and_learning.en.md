@@ -1,4 +1,4 @@
-<!-- translated-from: 110_agents_and_learning.jp.md blob:b5f70c84387a52e98fe40a3c671f56773f7ae287 date:2026-12-02 progress:done -->
+<!-- translated-from: 110_agents_and_learning.jp.md blob:d9438c8748bb4024b1eeb125e4d9984a1e8c7cfe date:2026-12-13 progress:done -->
 # Agents and Learning
 
 > Primary perspective: function (shared Agent, Actor, and Learner contracts, with processing stages in chronological order)
@@ -27,10 +27,12 @@ Future designs and unimplemented proposals are not normative specifications.
 ### 2.1 Agent, Actor, and Learner
 
 - `Agent` is the Run-facing entry point and creates Actors and Learners. It also exposes device access, save/load, and visualization functions.
+- [Agent::CreateStepDiagnosticsProvider](../../src/core/base/include/anet/rl.hpp) creates a component for per-step diagnostics or returns an empty result when unsupported. See [Observability](140_observability.en.md).
 - `Actor::MakeAction(step, state, options)` produces `BatchActionInfo` from `StepCounts`, `BatchState`, and `MakeActionOptions` with an empty default. `Sync()` forces inference Resources to synchronize from Actor-specific sources.
+- [Actor::AttachSyncFollower](../../src/core/base/include/anet/rl.hpp) accepts a weak reference to an `ActorSyncFollower` synchronized with the Actor. It returns `false` when unsupported. See [synchronization](100_runtime_and_configuration.en.md#63-pipeline-train-step) and [DQN Agents](200_dqn_agents.en.md).
 - `MakeActionOptions.nn_trace` defaults to false. Only when it is true for that call does a supporting Actor create nn_trace from the action forward and place it in AuxData. False skips capture, slicing env 0, FP32 conversion, and cloning. An unsupported Actor warns only on the first request and continues without nn_trace. Requests are passed per call, without registration in Actor or Notifier.
 - Do not invoke `MakeAction()` and `Sync()` concurrently on the same Actor instance. The Runner using the Actor must provide the required serialization.
-- `Agent::CreateActor(const ActorRequest&)` receives target specs, device, seed, and `actor_key`. Agent resolves the name in its typed Actor catalog read during construction and selects policy, network, and clone behavior. Undefined names, unsupported cloning, and shared-device mismatches fail fast before creation.
+- `Agent::CreateActor(const ActorRequest&)` receives the target specs, device, seed and `actor_key`. The Agent resolves the name in the typed Actor catalog read at construction and selects a policy, network and clone mode. Unknown names, unsupported clones and device mismatches for shared models fail before creation. Evaluation and training Runners prefix exceptions from `MakeAction` and `UpdateFromBatch` with the Runner name, Env name and `actor_key`, retaining the original message. Asynchronous training adds this context when collecting results at the next step or during `Shutdown`.
 - `Agent::CreateActor()` receives the target Env's `BatchEnvSpec` and `EnvSpec` in the request; the concrete Agent decides whether it can create that Actor. `EnvSpec::CheckSameStateActionSpec()` is available for ordinary matching state/action contracts, but the shared layer does not impose blanket restrictions on Agents capable of handling different specs.
 - `Learner` accepts `BatchExperience` and returns zero or more `BatchUpdateResult` entries as `BatchUpdateResultList`. Accepting one Experience does not necessarily update parameters.
 - `AgentBase` holds runtime resources shared across Agent implementations, such as device, Env specs, and a shared mutex.
@@ -41,11 +43,11 @@ Future designs and unimplemented proposals are not normative specifications.
 
 `run.train.actor` defaults to `train`; `run.eval.[tag].actor` defaults to the tag name. Both reference `<Agent>.actor.[key]`. EvalPanel uses the selection from its referenced evaluation tag. Actor seeds derive from `actor/<Runner name>`, giving each Actor independent random and policy state. RunMode remains only for selecting the Env's usage.
 
-Pass forced actions for the current call in `MakeActionOptions::forced_actions`. `ForcedActions::ByLane(lane, action)` selects one lane. `ByMask(mask, actions)` accepts bool and int64 tensors with one element per lane and applies actions where the mask is true. Eval Runner validates the request before Reset and records the transition's `forced` for each lane. The Env executes the action returned by Actor.
+Pass forced actions in `MakeActionOptions::forced_actions` for the current call. `ForcedActions::ByLane(lane, action)` targets one lane. `ByMask(mask, actions)` takes bool and int64 tensors of length equal to the lane count. Only lanes marked true receive the actions. The Eval Runner checks bounds before Reset and legality against the Env's `action_mask` after Reset. It records `forced` per lane in the transition. The Env executes the action returned by the Actor ([ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)).
 
 Actor is also a Module: epsilon, temperature, and similar values are available through `Runner::GetActor()` and metrics `$actor`. Policy schedules advance using the training-side counts passed to `MakeAction`. EvalRunner retains training-side counts via `Sync(source_counts)` while counting evaluation-event steps separately.
 
-DefaultDQN accepts experience and constructs its ReplayBuffer using the same single-frame specs as the Env. Action selection, experience intake, Sample, and visualization share a Builder and supply their own input specs when building a Forwarder. ReplayBuffer supplies the Sample input specs. See [Forwarder and Perception, §6](135_forwarder_and_perception.en.md#6-processing-flows).
+DefaultDQN uses the same Builder and the Env's single-step observation specs to create Forwarders for ingestion, visualization, action selection and Sample. The Actor builds its series store and the Learner builds its ReplayBuffer for the ranges their Forwarders request. Each checks the resulting bundle specs against its Forwarder inputs. See [Forwarder and Perception](135_forwarder_and_perception.en.md#6-processing-flows).
 
 ### 2.3 State and Resources
 
@@ -69,15 +71,15 @@ The [Agent Implementation Ownership Guidelines](../ownership_guideline.md) are a
 | `MuZeroAgent` | Prototype MuZero implementation | See current code |
 | `ImageClsAgent` | Image classification on the shared Run/Agent contracts | See current code |
 
-Runner registers factories by calling each Agent family's public initialization function, and `AgentRepository` resolves class IDs to `AgentFactory` instances.
+Runner registers each family by calling its public initialization function. `AgentRepository` resolves the `AgentFactory` by class ID ([ADR 0079](../adr/0079-agents-live-in-per-family-libraries-outside-core-and-head-authoring-parts-are-public.md)).
 Repeated calls to the same public initialization function register the factories only once. If the first call fails partway through registration, subsequent calls also fail. Registering a factory directly with the repository under an existing class ID throws an exception and preserves the original factory.
 
 ## 3. Component Definitions
 
 | Component | Definition |
 |---|---|
-| `AgentRepository` | Process-wide AgentFactory registry mapping class IDs to factories |
-| `AgentFactory` | Interface constructing concrete Agents from EnvSpec, BatchEnvSpec, device, ConfigData, and seed |
+| `AgentRepository` | Process-wide AgentFactory registry mapping class IDs to factories. [MarkUnusedConfigInventory](../../src/core/base/src/agent.cpp) treats settings declared by each factory as inventory except for the prefixes used by the selected Agent |
+| `AgentFactory` | Interface for constructing a concrete Agent from EnvSpec, BatchEnvSpec, device, ConfigData and seed. [GetConfigPrefixes](../../src/core/base/include/anet/rl.hpp) declares the configuration prefixes it reads, defaulting to the class ID |
 | `DefaultAgentFactory` | Resolves `agent.class_id` and `agent.device`, then delegates construction to a registered factory |
 | `Agent` | Shared interface exposing Actor/Learner creation, device, and save/load |
 | `AgentBase` | Base implementation providing device, Env information, and a shared mutex |
@@ -96,7 +98,7 @@ Repeated calls to the same public initialization function register the factories
 | Shared policy-based components (action distributions and advantage estimation) | [distribution.hpp](../../src/core/base/include/anet/distribution.hpp), [advantage.hpp](../../src/core/base/include/anet/advantage.hpp). See [Shared components for policy-based learning](115_on_policy_learning.en.md). |
 | ImageCls | [image_cls_agent.hpp](../../src/algo/imagecls/src/image_cls_agent.hpp), [image_cls_agent.cpp](../../src/algo/imagecls/src/image_cls_agent.cpp) |
 | MuZero prototype | [muzero_proto_agent.hpp](../../src/algo/muzero/src/muzero_proto_agent.hpp), [muzero_proto_agent.cpp](../../src/algo/muzero/src/muzero_proto_agent.cpp) |
-| Initial registration | [init.cpp](../../src/core/base/src/init.cpp) |
+| Initial registration | [RunnerApp](../../src/apps/runner/src/RunnerApp.cpp) calls each family's public initialization function, [InitDqn](../../src/algo/dqn/src/dqn.cpp), [InitMuZero](../../src/algo/muzero/src/muzero.cpp), [InitImageCls](../../src/algo/imagecls/src/imagecls.cpp) and [InitPpo](../../src/algo/ppo/src/ppo.cpp) |
 
 ## 5. Static Structure
 
@@ -107,10 +109,12 @@ direction LR
 class AgentRepository {
   +Register(factory)
   +GetAgentFactory(class_id)
+  +MarkUnusedConfigInventory(data, active_class_id)
 }
 class AgentFactory {
   +CreateAgent()
   +GetTargetAgentClassId()
+  +GetConfigPrefixes()
 }
 class Agent {
   +CreateActor()
@@ -165,7 +169,7 @@ Observation preparation, Network forward, Policy, and snapshot synchronization i
 
 DefaultDQN selects the skip network configuration with `skip.network_mode=action_out|action_in`. action_in requires an action-input bind; action_out prohibits it. The skip network is constructed only when enabled; when disabled, only the configuration values are validated. The default IQN input is the primary network's fused features, and a taus bind on the skip side is not required. The Env supplies the default J; the implementation default is unspecified (0). An explicit 1 is allowed, while explicit values of 0 or less are rejected even when skip is disabled.
 
-With DefaultDQN skip enabled, Actor owns each lane's ongoing action, selected length, and remaining count. `episode_start` clears continuation, and `decision` in info marks a new decision. Runner steps and Env frame skip remain unchanged, and the primary forward still runs every step. Primary and skip cloning and synchronization occur under the same Agent lock. Forced actions are passed per lane in `MakeActionOptions::forced_actions`. Actor applies them after policy selection, and Runner executes the resulting action. TempoRL records the forced step as a decision of length one and makes a new decision for that lane on the next step.
+With skip enabled in DefaultDQN, the Actor owns the continuing action, selected length and remaining count per lane. `episode_start` clears continuation and `decision` in info marks a new decision. Runner steps and Env frame skip stay unchanged. The primary forward runs every step. Cloning and synchronization of primary and skip networks use the same Agent lock. Forced actions arrive per lane via `MakeActionOptions::forced_actions`. The Actor applies them after policy selection and the Runner executes the result ([ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)). TempoRL records a forced step as a decision of length 1 and decides again on that lane at the next step. If a continuing action becomes illegal under the latest `action_mask`, the decision window closes immediately before that step and the lane selects a new action and length. The mask does not apply to lengths.
 
 DefaultDQN Actors choose full, single or variable through `skip.max_length_mode`. Full/variable own continuation state; single decides every step and uses the primary proposal directly. Variable advances its integer ProfiledValue with the training exp_step supplied to MakeAction (evaluation uses the latest synchronized counts). Every mode retains skip forward and J-wide auxiliary values. The Agent validates the entire Actor catalog against the auxiliary target-window choice without inferring Runner roles. See [DQN skip policy](200_dqn_agents.en.md) and [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md).
 
@@ -233,7 +237,7 @@ Shared factory registration and Runner integration are checked in [init_test.cpp
 
 When adding or modifying an Agent, check at least the following:
 
-1. Call `RegisterAgentFactory` from the Agent family's public initialization function to register the factory under a unique class ID.
+1. Call `RegisterAgentFactory` from the family's public initialization function to register a factory with a unique class ID. Override [GetConfigPrefixes](../../src/core/base/include/anet/rl.hpp) in the factory if the Agent reads settings under a different prefix.
 2. Validate shape and action-count compatibility with EnvSpec/BatchEnvSpec during construction.
 3. Define Actor sharing, cloning, and `Sync()` contracts for Train and every Eval use.
 4. Ensure `UpdateFromBatch()` represents no updates with an empty list and returns multiple results in the correct order.
@@ -255,5 +259,7 @@ When adding or modifying an Agent, check at least the following:
 - [DQN Agents](200_dqn_agents.en.md)
 - [PPO Agents](230_ppo_agents.en.md)
 - [Agent Implementation Ownership Guidelines](../ownership_guideline.md)
+- [ADR 0079](../adr/0079-agents-live-in-per-family-libraries-outside-core-and-head-authoring-parts-are-public.md) Agent registration in per-family libraries
+- [ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md) Why forced actions are passed to MakeAction
 - [Glossary](../../CONTEXT.md)
 - [ADR Index](../adr/)

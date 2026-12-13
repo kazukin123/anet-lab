@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 # MunchausenターゲットはDQN Learnerに局所化し、実空間で計算し、3つのlog-policy modeを持つ
 
@@ -15,10 +15,11 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[ADR 0035](../../../adr/0035-munchausen-target-learner-local-real-space.md) blob:c38cd7ee19fc5f5e5badeabb3769b30d49832dc6
+[ADR 0035](../../../adr/0035-munchausen-target-learner-local-real-space.md) blob:33b45ab419c47b082da16e5ced844686d3f5b135
 
 ## 要点
 
+- ADR 0108 で action_mask の未対応を解消した。Perception の最新の行にある合法手だけを使う。
 - Munchausen target は実行行動の scaled log-policy を報酬側に加え、次状態では soft 価値を使う。
 - ターゲットは実空間で組み立て、完成後にだけ値変換をかける。
 - log-policy の取得には target、online の新規推論、既存 online 出力の再利用を用意する。

@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/intrinsic_novelty.md|内的報酬による探索の比較]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # 外的と内的の価値の分解
 
@@ -16,10 +16,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:082e45a4687d8a35b55760a853305e03c3b24f99
+[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:89f6cc02cd06f5dbb16f7dc0f060079b94b9eee1
 
 ## 要点
 
+- 上位エピソード記憶から引いた行では内的 Head の損失が 0 になる。Actor は各分位点を実空間へ戻してから平均し、合法な行動の中で順位を求める。
 - DefaultDQN は外的と内的の価値を別々に学び、行動選択に使う値を β で結合できる。
 - ReplayBuffer は成分ごとの報酬・割引率・収益を保持し、外的・内的の意味や β を扱うのは DQN 側である。
 - 外的報酬と RND 由来の内的報酬は、それぞれのスケーラと終端の扱いを通す。

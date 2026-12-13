@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # ANET ドキュメント
 
@@ -17,10 +17,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[ANET ドキュメント](../../../design/README.jp.md) blob:acd43786e9862ce095917406dd2749426047ee7e
+[ANET ドキュメント](../../../design/README.jp.md) blob:74b96b76a3153738b28f8d332f10c8b5827a4536
 
 ## 要点
 
+- 系列を要求する側は設計 135、lane 別に保存して開始位置を考慮して取り出す側は設計 155 に分けている。
 - 設計文書の入口から、ANET の全体像、利用手順、共通機能、具象実装の資料を引ける。
 - 0xx は概要・Run の利用と分析・開発環境のガイドを扱う。
 - 1xx は実行基盤、Agent、方策ベースの学習の共通部品、Env、Network、可観測性など共通の設計を扱う。

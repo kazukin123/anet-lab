@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # 可観測性
 
@@ -17,10 +17,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[可観測性](../../../design/140_observability.jp.md) blob:d1ebafb203efedccc5018ab3d80ea41b730ce396
+[可観測性](../../../design/140_observability.jp.md) blob:50ee56d2032b3b010a0b3754de4231349b36eedd
 
 ## 要点
 
+- Observer の interval は 1 以上、ema_alpha は 0 より大きく 1 以下とする。DQN の最大値や順位は合法手の範囲で求める。
 - 実行中の event を Observer が受け、scalar、trace、画像、動画、ログ、プロファイルへ変換する。
 - 各 scalar 行はタグ・step・値を持ち、軸名を持たない。タグごとの座標は `metrics.scalar.defs` の `runner` と `step_axis` で確認する。
 - 個体単位の trace と集約した scalar は、観測対象と記録のタイミングが異なる。

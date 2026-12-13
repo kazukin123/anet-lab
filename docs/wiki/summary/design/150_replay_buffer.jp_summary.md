@@ -10,7 +10,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/prioritized_replay.md|優先度付き経験再生（PER）]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # ReplayBuffer
 
@@ -18,10 +18,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:9a548ed6d7105510cd1412a307b727879e2f0f30
+[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:635c104f413bf5c568c5c425695bc62348cd5f14
 
 ## 要点
 
+- Actor と ReplayBuffer は別々の LaneTimeTensorStore を持つ。Sample で要求した系列には長さ 1 でも stack 軸が付き、開始の印をまたぐ履歴は埋める。
 - ReplayBuffer は Experience を蓄え、Learner に観測、行動、N-step 収益や終端情報を含む Sample を返す。
 - フレームの束と N-step の窓は、lane とエピソード境界を考慮して作る。
 - 優先度付き抽選ではサンプルに重みと更新用の識別子を添え、学習後の優先度を元の項目に反映する。

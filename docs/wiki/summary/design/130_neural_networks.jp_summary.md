@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # ニューラルネットワーク
 
@@ -17,10 +17,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:9eb0b2b1ddc5460a475802a23ad441036449df73
+[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:5cd3abe3635fdbb2e46cbc2df0ec404b2c8426db
 
 ## 要点
 
+- Network は離散値を one-hot にし、下限が −1 のときは未行動の −1 を全ゼロにする。DefaultDQN は行動選択と Sample の出力を可視化用の spec と照合する。
 - Network は TensorDict の各キーを TensorSpec に照らし、設定で組み立てた Body と Head に渡す。
 - Body は分岐を含む計算グラフを実行して特徴を作り、Head が用途別の出力を返す。1 つの Network から複数の出力（PPO の方策の logits と value など）を取るときは、複数の Head を `CompositeHeadFactory` で並べる。
 - フレームを重ねる軸と入力の形は構築時の契約に含まれ、Forward への入力がその仕様に合う必要がある。

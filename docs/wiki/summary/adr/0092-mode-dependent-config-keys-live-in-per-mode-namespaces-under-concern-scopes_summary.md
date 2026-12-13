@@ -5,7 +5,7 @@ material: "[[docs/adr/0092-mode-dependent-config-keys-live-in-per-mode-namespace
 material_kind: ADR
 concepts:
   - "[[docs/wiki/concepts/framework/316_config.md|316 設定管理]]"
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 # モードで使う設定キーが変わるときは、関心ごとのスコープに mode を置き、設定キーはモードの名前空間に持つ
 
@@ -13,10 +13,11 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[ADR 0092](../../../adr/0092-mode-dependent-config-keys-live-in-per-mode-namespaces-under-concern-scopes.md) blob:2eeee68634a32842d9ffeeb6c0945b8f3852e44f
+[ADR 0092](../../../adr/0092-mode-dependent-config-keys-live-in-per-mode-namespaces-under-concern-scopes.md) blob:e1ab83b5a5243a0d5ad9301696bb20a75ddfe230
 
 ## 要点
 
+- ADR 0106 の出来事別報酬は、別の設定で出来事が起きなくても reward の下に置き、使わない値も読む。
 - モードで使うキーや意味が変わる設定には関心ごとのスコープを設ける。
 - 選択はスコープの mode で表し、個別の設定はモード名の下に置く。
 - 同名でも単位や適した値が異なればモード別に分ける。

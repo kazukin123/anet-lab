@@ -1,4 +1,4 @@
-<!-- translated-from: 230_ppo_agents.jp.md blob:762955405a206a2c5d7227ef7ff27667abf77c3a date:2026-12-09 progress:done -->
+<!-- translated-from: 230_ppo_agents.jp.md blob:19f6d2ba4dadfecae196efb6da47c0ef055069f9 date:2026-12-13 progress:done -->
 # PPO agents
 
 > Primary focus: PPOAgent components, Network structure, action selection, rollout collection and updates, configuration, metrics, and persistence.
@@ -336,7 +336,7 @@ Minibatch keys report one value per minibatch. Rollout keys report the same valu
 | `78_agent_ppo/11_approx_kl` | `approx_kl` | minibatch | Distance from the collection policy. Persistent values well above 0.01–0.02 suggest too large an update. |
 | `78_agent_ppo/12_kl_first_epoch` | `kl_first_epoch` | rollout | Mean `approx_kl` in the first epoch |
 | `78_agent_ppo/13_kl_last_epoch` | `kl_last_epoch` | rollout | Mean `approx_kl` in the last epoch executed |
-| `78_agent_ppo/14_epochs_run` | `epochs_run` | rollout | Number of epochs executed |
+| `78_agent_ppo/14_epochs_run` | `epochs_run` | rollout | [CPU] Number of epochs run |
 | `78_agent_ppo/15_ratio_clip_fraction` | `ratio_clip_fraction` | minibatch | Fraction of ratios outside the clipping range, indicating how often clipping applies |
 | `78_agent_ppo/16_value_clip_fraction` | `value_clip_fraction` | minibatch | Fraction of value changes exceeding the clipping range (NaN when value clipping is disabled) |
 | `78_agent_ppo/17_ratio_mean` | `ratio_mean` | minibatch | Mean ratio |
@@ -358,29 +358,38 @@ Minibatch keys report one value per minibatch. Rollout keys report the same valu
 | `78_agent_ppo/53_grad_norm_policy` | `grad_norm_policy` | minibatch | Gradient norm of the policy Head and parameters feeding only that Head |
 | `78_agent_ppo/54_grad_norm_value` | `grad_norm_value` | minibatch | Gradient norm of the value Head and parameters feeding only that Head |
 | `78_agent_ppo/55_grad_clipped` | `grad_clipped` | minibatch | One if gradients were clipped, zero otherwise. The mean is the fraction of minibatches clipped. NaN if gradient clipping is disabled. |
-| `78_agent_ppo/61_learning_rate` | `learning_rate` | rollout | Learning rate used for this rollout |
-| `78_agent_ppo/62_ratio_clip_range` | `ratio_clip_range` | rollout | Ratio clipping range used for this rollout |
-| `78_agent_ppo/63_entropy_coef` | `entropy_coef` | rollout | Entropy coefficient used for this rollout |
+| `78_agent_ppo/61_learning_rate` | `learning_rate` | rollout | [CPU] Learning rate used for the rollout |
+| `78_agent_ppo/62_ratio_clip_range` | `ratio_clip_range` | rollout | [CPU] Ratio clipping width used for the rollout |
+| `78_agent_ppo/63_entropy_coef` | `entropy_coef` | rollout | [CPU] Entropy coefficient used for the rollout |
 | `79_agent_policy/01_entropy` | `entropy` | minibatch | Mean policy entropy |
 | `79_agent_policy/02_entropy_ratio` | `entropy_ratio` | minibatch | Entropy divided by log(action count). One indicates a uniform policy and zero a policy concentrated on one action. |
 | `79_agent_policy/03_max_prob_mean` | `max_prob_mean` | minibatch | Mean probability of the most probable action |
 | `79_agent_policy/31_terminated_ratio` | `terminated_ratio` | rollout | Fraction of rollout transitions ending in termination |
 | `79_agent_policy/32_truncated_ratio` | `truncated_ratio` | rollout | Fraction ending in truncation. A transition that also terminates counts as terminated. |
 | `79_agent_policy/33_episode_end_count` | `episode_end_count` | rollout | Number of episodes ending in the rollout |
-| `79_agent_policy/34_policy_lag` | `policy_lag` | rollout | Mean policy lag (§6.3) |
+| `79_agent_policy/34_policy_lag` | `policy_lag` | rollout | [CPU] Mean policy lag (§6.3) |
 
 ### 9.3 Per-action keys
 
-Both `action_prob_<n>` (mean probability of action n) and `action_freq_<n>` (fraction of minibatch actions equal to n) are minibatch statistics. They return values for n from zero to action count minus one, and NaN for n at or above the action count. A suffix other than a sequence of digits makes the key unknown, and the lookup returns no value.
+`action_prob_<n>` (mean probability of action n) and `action_freq_<n>` (fraction of minibatch actions equal to n) are per-minibatch values.
+
+- Read n as one or more decimal ASCII digits (`0` through `9`). Leading zeros are allowed. `action_prob_00` refers to the same action as `action_prob_0`.
+- Empty n or any non-ASCII-digit character such as a sign, space or full-width digit yields no value, as for an unknown key. This includes `action_prob_-0`.
+- If n is below the action count, return that action's value (NaN when statistics are disabled). At or above the action count, return NaN even if the digits exceed the integer range.
 
 The env configuration supplies tags because it determines the action count. CartPole ships `79_agent_policy/10_action_prob_0`, `11_action_prob_1`, `20_action_freq_0`, and `21_action_freq_1`.
 
 ### 9.4 Subscriptions and computation
 
-- Statistics are computed only if a Train LEARN subscription requests a key from §9.2 or a per-action key. Without a subscription, no device statistics are built and their keys return NaN.
-- Gradient breakdowns (`grad_norm_shared`, `grad_norm_policy`, `grad_norm_value`) are computed only when a corresponding key is subscribed.
-- Time-varying values, `policy_lag`, and `epochs_run` are already available on the CPU and return values without subscriptions.
-- Statistics are packed together on the device and copied to the CPU once, the first time the rollout's update results are read.
+The five [CPU] keys in §9.2 (`learning_rate`, `ratio_clip_range`, `entropy_coef`, `policy_lag` and `epochs_run`) return values regardless of subscription.
+Device statistics are enabled by the remaining keys in §9.2 and the per-action keys in §9.3 with ASCII digits only. Indices at or above the action count also enable statistics.
+
+| Keys subscribed to in Train LEARN | Device statistics and readback | Device key values | Five CPU key values |
+|---|---|---|---|
+| No enabling key, including empty subscriptions, CPU-only keys, unknown keys, invalid index formats or combinations of these | No computation or readback | NaN | Available |
+| At least one enabling key | Aggregate on device and copy to CPU once per rollout on first demand | Available, or NaN when undefined | Available |
+
+Subscribing to any gradient breakdown key (`grad_norm_shared`, `grad_norm_policy` or `grad_norm_value`) in Train LEARN computes all three. With none subscribed, the breakdown is skipped even if other statistics are enabled.
 
 ### 9.5 Performance measures
 

@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 # 方策ベースの学習の共通部品
 
@@ -17,10 +17,11 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md) blob:06589448c3cd8d992a1794454f373605a39d30a7
+[方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md) blob:702c8f69722d73c7ecf0ffd64bc360bd476d04fc
 
 ## 要点
 
+- GAE で λ が 1 でも打ち切り時には末尾の value を含める。確率 0 の行動が entropy に寄与する値とその成分の勾配は 0 になる。
 - 方策を直接学ぶ Agent が使う core の共通部品として、離散行動の分布 `CategoricalDistribution`、advantage と value の目標を GAE で作る `ComputeGae`、複数の Head を 1 つの Network に並べる `CompositeHeadFactory`、ためた経験の全体を読む `LaneTimeTensorStore::GetAll` の 4 つを扱う。
 - 部品は特定の Agent の名前を持たず、`anet-core-base` の公開ヘッダから使う。計算だけを受け持ち、損失の式、rollout をいつ更新に使うか、optimizer は使う側の Agent が持つ。
 - 部品は入力と同じ device で計算して結果も同じ device に返し、値を CPU へ読み戻さない。設定キーも読まず、設定の読み取りと値域の検証は使う側の Config が行う。

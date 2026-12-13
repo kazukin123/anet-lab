@@ -1,4 +1,4 @@
-<!-- translated-from: 120_environments.jp.md blob:a1d1c0cc1512bff3f746dcd28f6110d48a6fcf06 date:2026-12-09 progress:done -->
+<!-- translated-from: 120_environments.jp.md blob:5aef7295cd584054f33420d74f99494d7884564f date:2026-12-13 progress:done -->
 # Environments
 
 > Primary perspective: function (Env, with internal processing stages in chronological order)
@@ -33,6 +33,8 @@ This document covers current `SingleDiscreteEnv`, `BatchEnv`, batch wrappers, na
 - `aux_spec`: specification of auxiliary data that Env optionally declares. Each key uses a `TensorSpec` to describe shape, dtype, and element labels. JSON includes it even when the declaration is empty. It is excluded from Observation and Action compatibility checks.
 
 Standard Observation keys are `vector`, `grid`, and `action_mask`. `action_mask` is legal-action metadata and is treated separately from ordinary Network inputs.
+
+For A discrete actions, the `TensorSpec` of `action_mask` has shape `[A]`, `num_classes = 0` and a bool or integer dtype. Nonzero entries in the `[B, A]` observation indicate legal actions. `ReadActionMask` returns a bool mask. Every state with `done` false must have at least one legal action, including the pre-Reset observation at truncation. Set `done` to true for states without legal actions.
 
 `BatchEnvSpec` contains `num_envs`, `num_threads`, and `episode_scope`. With `episode_scope=PER_LANE`, each lane is one episode group; with `SHARED`, the entire batch is one episode group. JSON uses `per_lane` / `shared`. `GroupCount()` returns the number of groups. `LaneOfGroup()` and `EnvIndexOfGroup()` return the representative lane and the Env index used in notifications. `GroupOfLane()` returns the group containing a lane.
 
@@ -259,7 +261,7 @@ Arcs are centered directly above the lander, with positive values drawn counterc
 
 ### 7.6 DropMerge NOOP Penalties
 
-`noop_penalty` is added once per Env Step only when the selected command is NOOP in its action mode. `direct` has no NOOP; column zero is also DROP. Action zero is NOOP in `direct_noop`, `move`, and `move_fast`. A NOOP converted to movement by `noop_override` still receives the penalty. A DROP rejected while the dropper is busy remains DROP. The same penalty is included in the Step reward and current episode return; raw score and physical transitions are unchanged.
+Add `reward.noop` once per Env step only when the selected command denotes NOOP in the current action mode. `direct` has no NOOP and column 0 is also DROP. Action 0 is NOOP in `direct_noop`, `move` and `move_fast`. The penalty still applies when `noop_override` converts NOOP to movement. A DROP that cannot execute, for example during a fall, does not count as NOOP. Apply the same penalty to the step reward and cumulative episode reward. Raw score and physics transitions stay unchanged.
 
 ## 8. Tests and Extension Checks
 
@@ -267,7 +269,7 @@ Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/RE
 
 See the [extension point table in the framework overview](010_framework_overview.en.md#43-extension-points) for the public extension points.
 
-The DropMerge `[noop_penalty]` tests compare two instances with the same seed and action sequence, changing only the penalty. They cover all four action modes, NOOP overrides, rejected DROP commands, terminal steps, cumulative rewards, and multiple physics steps. Execution conditions are described in the [RFD0115 verification materials](../../src/core/base/testdata/rfd0115/README.md).
+The DropMerge `[reward_noop]` test varies only the penalty between two instances with the same seed and action sequence. It compares four action modes, NOOP conversion, unexecuted DROP, the final step and cumulative reward, and multiple physics steps. See [RFD0115 validation assets](../../src/core/base/testdata/rfd0115/README.md) for the conditions.
 
 When adding or modifying an Env, check the following:
 

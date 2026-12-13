@@ -6,7 +6,7 @@ material_kind: ADR
 concepts:
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 # DropMergeのNoDropTimeoutをtruncationではなく敗着(done+罰)とする
 
@@ -14,10 +14,11 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[ADR 0014](../../../adr/0014-dropmerge-nodroptimeout-loss-not-truncation.md) blob:647e8556c463dc3af36ab7089fa595de148c1237
+[ADR 0014](../../../adr/0014-dropmerge-nodroptimeout-loss-not-truncation.md) blob:386982e1d170362e159055520b8faceaaa21109b
 
 ## 要点
 
+- ADR 0106 により、独立に決める二つの値の名前は reward.no_drop_timeout と reward.game_over になった。敗着とする条件は変わらない。
 - ショットクロックは NOOP を選ぶと進み、残量は観測に含まれる。
 - 時間切れは行動の帰結なので、打ち切りではなく罰を伴う敗着とする。
 - 罰がゼロだと危険な盤面で合法な DROP を避ける誘因が生じる。

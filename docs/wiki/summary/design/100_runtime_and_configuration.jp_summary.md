@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # 実行基盤と設定
 
@@ -17,10 +17,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md) blob:7266d127579b9dae83895dd99058dfe3fcc3dc6f
+[実行基盤と設定](../../../design/100_runtime_and_configuration.jp.md) blob:9f6632f510eb5736c350168fb29d07bbfdd8b078
 
 ## 要点
 
+- EvalPanel は強制行動を MakeActionOptions に入れて EvalRunner に渡す。出荷設定の検査は config_baseline_test.cpp にある。
 - 設定の解決から Env・Agent・Runner・Observer の構築、Run の開始と終了までを扱う。
 - 実効設定を config_data.txt に、解決の経緯を構造化された記録に残す。
 - Serial と Pipeline は経験を渡すタイミングが異なる。Pipeline では直前の経験に対する学習と次の環境ステップが並行する。

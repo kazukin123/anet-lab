@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "2b0d8f9d8c3e5bc40b9000a24ff72a9fdf12cd01"
+      "revision": "e314991e39888aa6ae7a4d03d18e470e182f77e3"
     }
   },
   "components": [
@@ -27,7 +27,7 @@
       "sources": [
         {
           "path": "src/apps/runner/src/RunnerApp.cpp",
-          "line": 297,
+          "line": 300,
           "label": "RunnerApp::OnInit"
         },
         {
@@ -89,12 +89,12 @@
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 1024,
+          "line": 1063,
           "label": "RunManager::RunManager"
         },
         {
           "path": "src/core/base/include/anet/trainer.hpp",
-          "line": 266,
+          "line": 273,
           "label": "class RunManager"
         }
       ]
@@ -116,7 +116,7 @@
       "sources": [
         {
           "path": "src/algo/dqn/src/dqn_network_model.hpp",
-          "line": 42,
+          "line": 41,
           "label": "dqn::NetworkModel"
         },
         {
@@ -148,7 +148,7 @@
       "sources": [
         {
           "path": "src/core/base/include/anet/rl.hpp",
-          "line": 1272,
+          "line": 1282,
           "label": "class Notifier"
         },
         {
@@ -175,17 +175,17 @@
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 525,
+          "line": 564,
           "label": "SerialTrainRunner::DoStep"
         },
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 668,
+          "line": 707,
           "label": "PipelineTrainRunner::DoStep"
         },
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 1310,
+          "line": 1349,
           "label": "RunnerThread::ProcessStep"
         }
       ]
@@ -296,12 +296,16 @@
       "sources": [
         {
           "path": "src/algo/dqn/src/dqn_learner.cpp",
-          "line": 1074,
+          "line": 1008,
           "label": "Learner::SetupReplayBuffer（上位エピソード記憶）"
         },
         {
           "path": "src/core/base/src/replay_buffer_impl.cpp",
           "label": "MixedReplayBuffer の抽選と優先度更新"
+        },
+        {
+          "path": "src/core/base/include/anet/tensor_store.hpp",
+          "label": "LaneTimeTensorStore"
         }
       ]
     },
@@ -484,7 +488,7 @@
       "title": "起動と構築",
       "items": [
         "OnInit が workspace を解決し、共通 _main.txt に workspace config と key=value を重ねる",
-        "DQN・MuZero・PPO などを登録し、背景スレッドで RunManager を構築する。Pause と速度表示は StepStatusObserver が受け持つ"
+        "DQN・MuZero・PPO などを登録する。追加登録の指定があれば OnInit で呼び、背景スレッドで RunManager を構築する。"
       ]
     },
     {
@@ -492,7 +496,7 @@
       "title": "thread・device・観測の加工",
       "items": [
         "TrainThread が行動・Step・学習・通知を順に呼ぶ。Pipeline では学習だけ LearnThread へ移る。Env と ReplayBuffer は CPU",
-        "観測の加工は設定の並び 1 つで定め、DefaultDQN が用途ごとの Forwarder を作って Frame から Perception を得る"
+        "DefaultDQN では Actor と ReplayBuffer が別々に履歴を保持する。各 Forwarder が必要な系列の範囲を答える。"
       ]
     },
     {

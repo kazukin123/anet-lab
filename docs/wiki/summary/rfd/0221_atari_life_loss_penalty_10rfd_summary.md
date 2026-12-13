@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/subjects/montezuma_revenge.md|Montezuma's Revenge]]"
   - "[[docs/wiki/concepts/subjects/atari.md|Atari横断]]"
   - "[[docs/wiki/concepts/framework/322_env_individual.md|322 Env個別実装]]"
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 # Env の出来事ごとの報酬の設定を reward にそろえ、Atari で Life を失った step に報酬を足す
 
@@ -15,15 +15,15 @@ updated: 2026-12-11
 
 ## 元の材料
 
-[RFD0221　Env の出来事ごとの報酬の設定を `reward` にそろえ、Atari で Life を失った step に報酬を足す RFD](../../../memo/0221_atari_life_loss_penalty_10rfd.md) blob:ac5929447db6e800017d1b7f5a103429010632f6
+[RFD0221　Env の出来事ごとの報酬の設定を `reward` にそろえ、Atari で Life を失った step に報酬を足す RFD](../../../memo/0221_atari_life_loss_penalty_10rfd.md) blob:2ac124b6619b6b73accfec40b51bc433bd7c37ed
 
 ## 要点
 
-- 2026-12-11 にグリルを行い、暫定の印を外した。未実装である。
+- 2026-12-11 にグリルを行い、暫定の印を外した。2026-12-11 に実装済み。
 - AtariEnv が、Life を失った step の返す報酬に、設定した値を足す。既定は 0 で、足さない。エピソードの区切り、観測、生スコアは変わらない。
 - 報酬の切り方をモード `AtariEnv.reward.mode`（`raw`・`clip`）にし、足す値はモードごとの設定キー（`reward.raw.life_loss`・`reward.clip.life_loss`）に持つ。`reward_clip` は消す。
 - 出来事に結び付けた報酬の設定を、どの Env でも `<Env>.reward.<出来事の名前>` にそろえる。DropMerge の 4 つ（`*_penalty`）と GridMaze の 4 つ（`reward_*`）も移し、値は変えない。別名は置かない。
-- 評価用の Env にも同じ報酬を入れる。1 ゲームで Life を失った回数 `life_loss_count` を、記録・ログ行・グラフ・Evaluation Trace の列に出す。
+- 評価用の Env にも同じ報酬を入れる。1 ゲームで Life を失った回数 `life_loss_count` を、記録・ログ行・グラフに出す。Evaluation Trace では個別に列を指定できる。
 - 学習の序盤が縮むかは、この RFD では確かめない。効果の測定は Atari の枠の仕事にした。
 
 ## 内容

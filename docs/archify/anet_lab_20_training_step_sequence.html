@@ -5074,11 +5074,11 @@
         </g>
         </g>
 
-        <g data-edge-from="actor" data-edge-to="forwarder" data-edge-label="Frame＋開始の印" data-edge-key="2">
+        <g data-edge-from="actor" data-edge-to="forwarder" data-edge-label="履歴から系列を取得" data-edge-key="2">
           <path data-composition-edge-from="actor" data-composition-edge-to="forwarder" data-composition-points="335,214;432.5,214" d="M 335 214 L 432.5 214" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g data-detail="context">
-          <rect x="338.75" y="194" width="90" height="16" rx="3" class="c-mask"/>
-          <text x="383.75" y="204" class="t-backend" font-size="9" text-anchor="middle">Frame＋開始の印</text>
+          <rect x="330.95" y="194" width="105.60000000000001" height="16" rx="3" class="c-mask"/>
+          <text x="383.75" y="204" class="t-backend" font-size="9" text-anchor="middle">履歴から系列を取得</text>
         </g>
         </g>
 
@@ -5154,11 +5154,11 @@
         </g>
         </g>
 
-        <g data-edge-from="learner" data-edge-to="forwarder" data-edge-label="重ねた束 → Perception" data-edge-key="12">
+        <g data-edge-from="learner" data-edge-to="forwarder" data-edge-label="系列の束 → Perception" data-edge-key="12">
           <path data-composition-edge-from="learner" data-composition-edge-to="forwarder" data-composition-points="767,482;446.5,482" d="M 767 482 L 446.5 482" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g data-detail="context">
           <rect x="546.15" y="462" width="121.2" height="16" rx="3" class="c-mask"/>
-          <text x="606.75" y="472" class="t-backend" font-size="9" text-anchor="middle">重ねた束 → Perception</text>
+          <text x="606.75" y="472" class="t-backend" font-size="9" text-anchor="middle">系列の束 → Perception</text>
         </g>
         </g>
 
@@ -5528,7 +5528,7 @@
           <h3>代表経路</h3>
         </div>
         <ul>
-          <li>&bull; DQN の直列更新を示す。Pipeline は学習を別スレッドに渡す。</li>
+          <li>&bull; DefaultDQN の直列更新。Actor は履歴から観測や直前の行動を取り出す。Pipeline は学習を別スレッドに渡す。</li>
         </ul>
       </div>
 
@@ -5538,7 +5538,7 @@
           <h3>条件つきの呼び出し</h3>
         </div>
         <ul>
-          <li>&bull; Sample は更新可能で credit がある時だけ。設定により SAIL 項と margin 損失を足す。PPO は rollout から GAE を計算する。</li>
+          <li>&bull; Sample は更新可能で credit がある時だけ。次状態に合法手がなければ次の価値を 0 とする。PPO は rollout から GAE を計算する。</li>
         </ul>
       </div>
 

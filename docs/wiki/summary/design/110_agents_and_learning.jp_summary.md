@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/325_muzero.md|325 Agent個別実装 MuZero系列]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
-updated: 2026-12-02
+updated: 2026-12-13
 ---
 # Agentと学習
 
@@ -17,10 +17,11 @@ updated: 2026-12-02
 
 ## 元の材料
 
-[Agentと学習](../../../design/110_agents_and_learning.jp.md) blob:b5f70c84387a52e98fe40a3c671f56773f7ae287
+[Agentと学習](../../../design/110_agents_and_learning.jp.md) blob:d9438c8748bb4024b1eeb125e4d9984a1e8c7cfe
 
 ## 要点
 
+- Actor の同期に追従する部品は弱参照で登録する。強制行動はその回だけ lane またはマスクで指定する。
 - Agent は Actor と Learner が使う状態と資源を管理し、具象 Agent が生成・保存の契約を実装する。
 - Actor の方策や参照する Network は ActorRequest の actor_key でカタログから解決する。
 - 同じ Actor に MakeAction と Sync を同時に呼ばないよう、Runner 側が直列化する。

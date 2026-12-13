@@ -3,7 +3,10 @@ title: PPO の行動ごとの鍵の読み取り・統計の鍵の定義・entrop
 page_kind: サマリ
 material: "[[docs/memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md|0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd]]"
 material_kind: RFD
-concepts: []
+concepts:
+  - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
+  - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
+  - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
 updated: 2026-12-13
 ---
 # PPO の行動ごとの鍵の読み取り・統計の鍵の定義・entropy の勾配を直す
@@ -16,7 +19,7 @@ updated: 2026-12-13
 
 ## 要点
 
-- 2026-12-13 に、PPO の課題 4 件を題材に起こした。開発者の指示で、問いを出さずに、設計文書と課題の方針から導ける事項と細部の推奨の既定で決めた。未実装である。
+- 2026-12-13 に、PPO の課題 4 件を題材に起こした。開発者の指示で、問いを出さずに、設計文書と課題の方針から導ける事項と細部の推奨の既定で決めた。2026-12-13 に実装済み。
 - 行動ごとの鍵（`action_prob_<n>`・`action_freq_<n>`）は、`<n>` が半角数字だけの並びのときに番号とする。`-0` など符号や空白を含む鍵は値なしで、購読しても統計を有効にしない。`00` は行動 0、整数の範囲を超える数字の並びは行動数以上として NaN で、どちらも購読では統計を有効にする。購読の全体で統計の有効・無効が今と変わるのは、`-0` のような鍵だけの購読（有効から無効へ）と、整数の範囲を超える数字の並びの鍵だけの購読（無効から有効へ）である。
 - CPU で分かる 5 つの鍵（`learning_rate`・`ratio_clip_range`・`entropy_coef`・`policy_lag`・`epochs_run`）だけを購読した Run では device の上の統計を作らず、読み戻しも起きない。設計 230 §9.4 をこの形に書き直す（実装は変えない）。
 - `CategoricalDistribution::ComputeEntropy` は、確率 0 の成分があっても値と勾配が有限で、その成分の勾配は 0 になる。確率が float32 の最小の正規化数以上の成分だけの入力では、値と勾配が今の `xlogy(p, p)` と bit まで一致し、PPO の学習の結果は変わらない。0 より大きく最小の正規化数より小さい確率（非正規化数）の成分を含む入力では、有限であることだけを求める。
@@ -43,3 +46,9 @@ PPO 系に小さな食い違いが 4 つあった。行動ごとの鍵が符号�
 ### 選ばなかった形
 
 符号付きで読んで `-` だけを除く形、範囲を超える数字の並びを値なしにする形、CPU の鍵の購読でも統計を計算する形、PyTorch の形の entropy（Run の結果が変わる）、`where` で 0 にする形（選ばれない側の勾配で NaN が残る）、名前と置き場の対をマクロで展開する形。
+
+## 主要な概念
+
+- [326 Agent個別実装 PPO系列](../../concepts/framework/326_ppo.md)
+- [321 Agent 共通基盤](../../concepts/framework/321_agent_core.md)
+- [317 可視化・メトリクス](../../concepts/framework/317_metrics.md)

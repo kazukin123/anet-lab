@@ -107,7 +107,7 @@
       "from": "actor",
       "to": "forwarder",
       "y": 214,
-      "label": "Frame＋開始の印"
+      "label": "履歴から系列を取得"
     },
     {
       "from": "actor",
@@ -173,7 +173,7 @@
       "from": "learner",
       "to": "forwarder",
       "y": 482,
-      "label": "重ねた束 → Perception"
+      "label": "系列の束 → Perception"
     },
     {
       "from": "learner",
@@ -228,14 +228,14 @@
       "dot": "cyan",
       "title": "代表経路",
       "items": [
-        "DQN の直列更新を示す。Pipeline は学習を別スレッドに渡す。"
+        "DefaultDQN の直列更新。Actor は履歴から観測や直前の行動を取り出す。Pipeline は学習を別スレッドに渡す。"
       ]
     },
     {
       "dot": "amber",
       "title": "条件つきの呼び出し",
       "items": [
-        "Sample は更新可能で credit がある時だけ。設定により SAIL 項と margin 損失を足す。PPO は rollout から GAE を計算する。"
+        "Sample は更新可能で credit がある時だけ。次状態に合法手がなければ次の価値を 0 とする。PPO は rollout から GAE を計算する。"
       ]
     },
     {

@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/320_env_core.md|320 Env 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/subjects/imagecls.md|ImageCls]]"
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 # エピソード長は SHARED でも Step() 回数とし、episode return の総和とは非対称にする
 
@@ -15,10 +15,11 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[ADR 0043](../../../adr/0043-episode-steps-shared-scope-is-step-count.md) blob:c8465333c6a17cf6033c9cd36963dde9cf3cf4bd
+[ADR 0043](../../../adr/0043-episode-steps-shared-scope-is-step-count.md) blob:07f473f2214a36579d530742b161d535f09a8278
 
 ## 要点
 
+- Atari のグラフは episode_steps に統一した。ゲーム全体の game_steps と game_frames は記録とログに残す。
 - PER_LANE のエピソード長はその lane で開始から完了までに呼んだ Step の回数とする。
 - SHARED でも batch 全体で呼んだ Step の回数を使う。
 - 共有報酬の return は全 lane・全 step を合計するため、長さと集約方法が異なる。

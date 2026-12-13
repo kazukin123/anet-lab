@@ -187,7 +187,7 @@
       "dot": "rose",
       "title": "失敗の扱い",
       "items": [
-        "背景スレッドの例外は RunnerApp が保持し、main thread で投げ直す。"
+        "行動選択や学習の例外には Runner・Env・actor_key が付く。RunnerApp は背景スレッドの例外をメインスレッドで投げ直す。"
       ]
     }
   ]

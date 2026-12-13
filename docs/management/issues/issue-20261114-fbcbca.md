@@ -10,7 +10,7 @@ area: []
 type: 機能改善
 domain: 開発
 ai_judge: 残件有り
-ai_judged: 2026-12-01
+ai_judged: 2026-12-13
 docs:
   - AGENTS.md
   - docs/wiki/README.md

@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # ANET フレームワーク全体概要
 
@@ -19,10 +19,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:7be3a2488da0ce2ccdecaf9dbc94ab2d84ddc960
+[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:bf1ad907fa23b9cfde9289ce894ea9554ae3c6cc
 
 ## 要点
 
+- ForwarderModule が必要な系列を宣言する。系列の保管と取り出しは tensor_store が担う。
 - ANET は Env・Agent・Runner・Observer の契約を分け、共通の実行基盤で学習と評価を行う。
 - Env が観測の形と行動の仕様を宣言し、Actor が行動を選び、Learner が蓄積した経験を使う。
 - 経験数・学習更新・環境の進行を別々の step 軸で数える。メトリクスを比較するときは記録軸をそろえる。

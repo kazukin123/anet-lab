@@ -1,4 +1,4 @@
-<!-- translated-from: 030_user_guide_analysis.jp.md blob:2787052f408c01d711b05f1f94c698335f821e1a date:2026-12-09 progress:done -->
+<!-- translated-from: 030_user_guide_analysis.jp.md blob:98b7d930c293bfe586dddf9a1bf40a0f96f9ac6b date:2026-12-13 progress:done -->
 # Run Analysis User Guide
 
 > Primary perspective: workflow (artifact inspection, visualization, comparison, and interpretation)
@@ -316,7 +316,7 @@ Append `metrics.scalar.@value_decomposition` to the existing metrics selection c
 
 Do not replace unavailable values from empty sessions, combined mode, or before learning with zero.
 
-The ten loss/gradient/Q rows use learn_step; four training-Actor rows use train_step; evaluation-session values use training exp_step. Check axes even within the same tag group. See the [Run Execution User Guide](020_user_guide_run.en.md#65-inspecting-transitions-with-evaluation-trace) for per-Head Evaluation Trace columns.
+`01`, `02`, `07`, `08` and `11` through `14` have EMA tags ending in `_ema`. Each uses the original axis. Loss, gradients and Q use learn_step, the four training Actor metrics use train_step, and eval session values use training exp_step. Check axes even within a tag group before comparing values. For per-Head Evaluation Trace columns, see the [Run User Guide](020_user_guide_run.en.md#65-inspecting-transitions-with-evaluation-trace).
 
 ## 5. Analyzing Optuna Results
 

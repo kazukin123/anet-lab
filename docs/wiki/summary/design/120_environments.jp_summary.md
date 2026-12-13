@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/subjects/gridmaze.md|GridMaze]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # 環境
 
@@ -17,10 +17,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[環境](../../../design/120_environments.jp.md) blob:a1d1c0cc1512bff3f746dcd28f6110d48a6fcf06
+[環境](../../../design/120_environments.jp.md) blob:5aef7295cd584054f33420d74f99494d7884564f
 
 ## 要点
 
+- action_mask は行動ごとの合法性を表す。打ち切り時の Reset 前を含め、非終端には合法手が必要である。DropMerge の reward.noop は選んだ命令で決まる。
 - EnvSpec は観測と行動の契約を表し、構築後に shape や行動数を変えない。
 - Reset と Step は次の行動に使う状態と、完了した遷移について通知する値を区別する。
 - 単体環境を batch にまとめた場合も、完了した group の数と次の episode_start が対応する。

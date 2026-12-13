@@ -10,7 +10,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # PPO系Agent
 
@@ -18,10 +18,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[PPO系Agent](../../../design/230_ppo_agents.jp.md) blob:762955405a206a2c5d7227ef7ff27667abf77c3a
+[PPO系Agent](../../../design/230_ppo_agents.jp.md) blob:19f6d2ba4dadfecae196efb6da47c0ef055069f9
 
 ## 要点
 
+- CPU だけで分かる 5 指標の購読では device の統計を計算しない。行動別の番号は半角数字だけを受け付ける。
 - PPO系は方策を直接学ぶAgentの系統で、最初の`PPOAgent`が離散行動のPPOを実装する。経験をReplayにためず、今の方策で集めたrolloutを1回の更新で使い切る。
 - `src/algo/ppo`に置いてcoreにだけ依存し、公開するのは初期化関数`InitPpo()`だけである。`PPOAgent`はRunnerの種類と評価の間隔を知らない。
 - Networkは1つで、方策と価値の2つのLinear Headをcoreの`CompositeHeadFactory`で並べる。Bodyの共有と分離は、2つのキーを向けるbranchの設定だけで決まる。

@@ -5404,7 +5404,7 @@
           <h3>反復と評価</h3>
         </div>
         <ul>
-          <li>&bull; RunnerThread が DoUpdateFrame(1) を呼び、Serial と Pipeline は別々の DoStep で反復する。</li>
+          <li>&bull; RunnerThread が DoUpdateFrame(1) を呼ぶ。DQN は最新行のマスクから合法手を選び、合法手がなければ選択を中止する。</li>
           <li>&bull; interval&gt;0 の評価タグだけが LearnEvent で発火し、offset と warmup_count で発火を遅らせる</li>
         </ul>
       </div>
@@ -5416,7 +5416,7 @@
         </div>
         <ul>
           <li>&bull; Close は agent_close.anet を保存して処理の完了を待ち、ログを閉じる。worker の例外は exit code 1</li>
-          <li>&bull; Viewer は Graphs と Config のタブで、scalar・範囲の統計・設定の差を Run ごとに並べる</li>
+          <li>&bull; Viewer は Run ごとの統計と設定を表示する。読み込みが追いつくと、同じファイルへの追記を5 秒を目安にまとめて取り込む。</li>
         </ul>
       </div>
     </div>

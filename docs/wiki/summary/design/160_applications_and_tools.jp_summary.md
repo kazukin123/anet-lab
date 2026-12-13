@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # アプリケーションとツール
 
@@ -16,10 +16,11 @@ updated: 2026-12-09
 
 ## 元の材料
 
-[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:bc45c09334552deb56697d12d7eaccea6c0c88ca
+[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:4a4b0ea64ed3769dea1362c376d2e06b09e75f10
 
 ## 要点
 
+- 手動操作と QValuePanel は初回の Reset を済ませて lane 0 の合法性を調べ、実行できない操作を止める。
 - Runner、Metrics Viewer、Optuna の共通の受け渡し先は Run ディレクトリである。
 - Runner が設定から学習・評価を開始し、Evaluation Trace や Logs を画面に表示する。
 - Viewer は Run の記録を読み、表示範囲に必要なデータをブラウザへ返す。
