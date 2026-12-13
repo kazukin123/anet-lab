@@ -1,5 +1,7 @@
 # action_mask は、方策が受け取る Perception の最新の行から読み、合法な行動が無い行は、行動選択では止め、学習の目標では値を 0 にする
 
+> 2026-12-13 注記（[ADR 0109](0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)）。有効な行のフラグが偽の行は、合法な行動が無い行の検査から外し、方策に渡すマスクを全部真に差し替える（その行の行動は実行しない）。フラグが真の行と、フラグを立てない構成では、本 ADR の判断は、引き続き有効である。
+
 DQN は観測の `action_mask` を読まず、合法でない行動を選び、学習の目標にもその値を入れていた（[RFD0222](../memo/0222_dqn_action_mask_10rfd.md)。[ADR 0035](0035-munchausen-target-learner-local-real-space.md) が既知の未対応事項としていたもの）。**方策と、行動ごとの値を畳む関数は、Forwarder を通したあとの観測（Perception）から `action_mask` を読み、重なっていれば最新の行だけを使う。合法な行動が 1 つも無い行は、行動選択（Actor）と、Actor が受け取らない打ち切りの観測（経験を受け取るとき）では止め、学習の側では値を 0 にして検査しない**ことを決定する。方策・Network・可視化は同じ Perception を受け取るので Forwarder と方策の口を変えずに済み、Env が同じ Step の中で Reset するので、合法な行動の無い終端の観測は外的の値が終端の印で消える学習の側にだけ現れ、終端の印が 0 の打ち切りの観測は Actor に届かないので、そこでの Env の誤りは経験を受け取るときにしか止められないためである。
 
 ## Considered Options

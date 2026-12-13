@@ -482,6 +482,10 @@ _Avoid_: `$agent_step`（Evaluation Trace の列で値を読む target）
 **lane**:
 BatchEnv 内で一つの Env に相当する単位。
 
+**有効な行**（active row）:
+lane ごとに 1 行ずつ渡る観測と経験の行のうち、受け取った Agent が扱う行で、行動選択ではその Agent が行動を決める行、経験ではその Agent から見た 1 つの遷移としてそろった行を指す。印を付けない構成では、すべての行が有効な行である。
+_Avoid_: 判断（スキップの語）, 手番の行（ゲームの語を持ち込まない）, valid row（Replay の語と紛れる）
+
 **エピソード長**（episode length）:
 一つのepisode groupが開始から完了までに要したEnvの`Step()`回数。`PER_LANE`では当該laneのstep数、`SHARED`ではbatch全体の`Step()`回数でlane数は掛けない——episode returnが全lane・全stepの総和なのとは意図的に非対称で、長さは量ではなく時間だから`num_envs`を変えても値の意味が変わらないようにする。全envで`$runner`から`mean./max./min./std.episode_steps`として取れる。単位はagent stepで、frameskip前のエミュレータフレームの数ではない。
 _Avoid_: episode_len（GridMazeの旧env固有キー）, game_steps（Atari固有。episodic_life下ではepisode境界が別）, game_frames（エミュレータフレームの数）, エピソードステップ数
