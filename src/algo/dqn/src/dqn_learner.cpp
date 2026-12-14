@@ -1008,11 +1008,14 @@ void Learner::SetupOptimizer()
 void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec& env_spec, seed_t seed,
     const LearnerPerceptionSetup* perception_setup)
 {
+    // 通常と上位エピソードの Replay、Sample が同じ Frame を扱う。
+    auto replay_spec = env_spec;
     std::vector<anet::SeriesRange> ranges;
     if (perception_setup) {
+        replay_spec.state_spec.obs_spec = perception_setup->frame_specs;
         // Sample の入力範囲を確定し、必要な履歴を含めて上位エピソードの長さを検査する。
         sample_perception_ = perception_setup->builder.BuildForwarder(MakePerceptionFromSeriesRequest(),
-            env_spec.state_spec.obs_spec, MakeActionSeriesSpecs(env_spec.action_spec));
+            perception_setup->frame_specs, MakeActionSeriesSpecs(env_spec.action_spec));
         ranges = sample_perception_->GetRequiredSeries();
         ValidateActionMaskSpec(env_spec, sample_perception_.get());
         anet::RequireSameSpecs(perception_setup->expected_specs, sample_perception_->GetOutputSpecs(),
@@ -1083,7 +1086,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         estimator = CreateInitialPriorityEstimator(config_);
     }
     auto primary_replay = anet::rl::CreateReplayBuffer(
-        rep_config, env_spec, batch_env_spec.num_envs, torch::kCPU, false, seed, std::move(estimator));
+        rep_config, replay_spec, batch_env_spec.num_envs, torch::kCPU, false, seed, std::move(estimator));
     const auto& top = config_.top_episode;
     if (top.enabled) {
         const int horizon = std::max(rep_config.n_step, rep_config.window_rule ? model_.GetSkipConfig().max_length : 1);
@@ -1093,7 +1096,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         memory_config.sampler_type = ReplaySamplerType::UNIFORM;
         memory_config.per_initial_priority_mode = ReplayInitialPriorityMode::FIXED;
         memory_config.capacity = (static_cast<int64_t>(top.max_episode_length) + horizon) * top.episodes;
-        top_episode_replay_ = CreateReplayBuffer(memory_config, env_spec, top.episodes, torch::kCPU, false, seed);
+        top_episode_replay_ = CreateReplayBuffer(memory_config, replay_spec, top.episodes, torch::kCPU, false, seed);
         const auto report = [](const TopEpisodeMemory::Admission& admission) {
             std::ostringstream line;
             line << "Top episode " << (admission.replaced ? "replaced" : "admitted")

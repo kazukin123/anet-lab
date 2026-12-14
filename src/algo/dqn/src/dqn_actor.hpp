@@ -321,6 +321,9 @@ namespace anet::rl::dqn {
         std::string enabled_key;
     };
 
+    // 受入れと同じキーを取り出し、統計や値を変えずに Frame を作る。
+    anet::TensorDict SelectFrameKeys(const anet::TensorDict& observations, const anet::TensorSpecMap& frame_specs);
+
     class Actor : public anet::rl::Actor, public anet::RandomHolder {
     public:
         Actor(std::shared_ptr<ActionPolicy> policy,
@@ -338,7 +341,8 @@ namespace anet::rl::dqn {
             std::optional<SkipActorResources> skip = std::nullopt,
             const anet::TensorSpecMap& frame_specs = {}, int num_lanes = 0,
             const anet::TensorSpecMap& action_specs = {}, bool accepts_inactive_rows = false,
-            const ActionSpec& action_spec = {}, std::string actor_key = {});
+            const ActionSpec& action_spec = {}, std::string actor_key = {},
+            const anet::TensorSpecMap& observation_specs = {});
         std::shared_ptr<BatchActionInfo> MakeAction(const StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override;
         void Sync() override;
         bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower> follower) override;
@@ -358,6 +362,7 @@ namespace anet::rl::dqn {
         std::shared_ptr<ActionPolicy> policy_;
         std::shared_ptr<anet::SpecForwarder> perception_;
         anet::TensorSpecMap frame_specs_;
+        anet::TensorSpecMap observation_specs_; ///< 初回に照合する、絞る前の Env 宣言
         bool accepts_inactive_rows_;
         ActionSpec action_spec_;
         std::string inactive_row_restriction_;

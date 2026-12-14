@@ -377,6 +377,7 @@ updated: 2026-12-13
 - [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md) — DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない RFD
 - [RFD0223](../../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) — PPO の行動ごとの鍵の読み取り・統計の鍵の定義・entropy の勾配を直す RFD
 - [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) — RFD0225: BatchState に行ごとのフラグを足し、DefaultDQN を、手を決めない行の混ざった観測と経験に対応させる
+- [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) — RFD0226: DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない
 
 ## 課題
 

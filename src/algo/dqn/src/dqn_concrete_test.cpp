@@ -68,6 +68,11 @@ TEST_CASE("DQN validates manual actions and reports the Runner context on agent 
 
 constexpr char kPerceptionStructure[] = "DefaultDQNAgent.perception.structure";
 constexpr char kDropKeys[] = "DropKeys";
+const std::string kStoredVector = std::string(rl::ReplayBuffer::STATE_OBS) + "." + kVectorKey;
+constexpr char kFlattenLinear[] = "Flatten > Linear";
+constexpr char kNormalizeType[] = "Normalize";
+constexpr char kSeriesType[] = "Series";
+constexpr char kRepeatFirst[] = "repeat_first";
 constexpr char kMaskDropBlock[] = "drop";
 constexpr char kMaskedMaxQ[] = "max_q";
 
@@ -106,6 +111,8 @@ TEST_CASE("Actor uses the latest raw frame and recomputes forced hints after Dro
     anet::ForwarderBuilder builder(config.perception_config, config.GetConfigPrefix() + ".perception", 222);
     auto frames = MakeLearnerEnvSpec().state_spec.obs_spec;
     frames[key] = {.shape = {5}, .dtype = dtype};
+    const auto observations = frames;
+    frames = builder.BuildForwarder(rl::MakeFrameWithStatsUpdateRequest(), observations)->GetOutputSpecs();
     auto perception = std::make_shared<RecordingForwarder>();
     perception->inner = builder.BuildForwarder(rl::MakePerceptionFromSeriesRequest(), frames, {});
     auto network = MakePassthroughNetwork(5, 4);
@@ -114,7 +121,7 @@ TEST_CASE("Actor uses the latest raw frame and recomputes forced hints after Dro
     auto policy = dqn::DqnComponentAssembler::CreateActionPolicy(policy_config, dqn::ActionPolicyConfig::kQuantileModeNone, false, 2, torch::kCPU);
     dqn::Actor actor(policy, perception, torch::kCPU, 222, std::make_shared<std::shared_mutex>(),
         network, network, anet::nn::NetworkForwardConfig::GetDefault(), {}, {.enabled = true}, std::nullopt, false,
-        std::nullopt, frames, 2);
+        std::nullopt, frames, 2, {}, false, {}, {}, observations);
     const auto mask = [&](int step) {
         auto row = torch::tensor({{false, true, false, true, false}, {true, true, true, true, true}});
         if (drop) row[1].zero_();
@@ -135,6 +142,8 @@ TEST_CASE("Actor uses the latest raw frame and recomputes forced hints after Dro
             CHECK(torch::equal(aux.at(key), mask(step).to(torch::kBool)));
             CHECK(torch::equal(result->GetAction(), step < 3 ? torch::tensor({2, 3}) : torch::tensor({3, 2})));
         } else {
+            CHECK_FALSE(perception->history.defined());
+            CHECK_FALSE(perception->GetInputSpecs().contains(key));
             CHECK_FALSE(aux.contains(key));
             CHECK(result->GetAction()[0].item<int>() == 4);
         }
@@ -157,7 +166,7 @@ TEST_CASE("DefaultDQN reads only the current action mask from Perception", "[dqn
     constexpr auto drop_type = kDropKeys;
     auto data = MakeNativeStackConfigData();
     data.Set("net.branch.[main_feature].bind", kVectorKey);
-    data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    data.Set("net.branch.[main_feature].structure", kFlattenLinear);
     data.Set("DefaultDQNAgent.actor.[eval].network", "online");
     constexpr auto key = rl::ObsKeys::kActionMask;
     auto env = MakeLearnerEnvSpec();
@@ -189,19 +198,19 @@ TEST_CASE("DefaultDQN reads only the current action mask from Perception", "[dqn
     SECTION("A history or another column cannot replace the current mask") {
         data.Set(structure_key, series_name);
         const std::string prefix = "DefaultDQNAgent.perception.block.[rows].";
-        data.Set(prefix + "type", "Series");
+        data.Set(prefix + "type", kSeriesType);
         const auto source = prefix + "input_key";
         const auto last = prefix + "last";
         data.Set(source, key);
         data.Set(prefix + "output_key", key);
         data.Set(prefix + "first", -2);
         data.Set(last, -1);
-        data.Set(prefix + "fill.mode", "repeat_first");
+        data.Set(prefix + "fill.mode", kRepeatFirst);
         CHECK_THROWS_WITH(make(), Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring("[-2, -1]"));
         data.Set(structure_key, "rows > drop");
         data.Set("DefaultDQNAgent.perception.block.[drop].type", drop_type);
         data.Set("DefaultDQNAgent.perception.block.[drop].keys", key);
-        CHECK_NOTHROW(make());
+        CHECK_THROWS_WITH(make(), Catch::Matchers::ContainsSubstring("requests unknown column=action_mask"));
         env.state_spec.obs_spec.erase(key);
         data.Set(structure_key, series_name);
         data.Set(source, kVectorKey);
@@ -229,7 +238,22 @@ TEST_CASE("DefaultDQN reads only the current action mask from Perception", "[dqn
         CHECK_FALSE(result->GetAuxData().contains(key));
         const auto& q = result->GetAuxData().at(dqn::DQNActionInfo::kActionQValuesAuxKey);
         CHECK(torch::equal(result->GetAuxData().at(kMaskedMaxQ), std::get<0>(q.max(1))));
-        CHECK_NOTHROW(agent->CreateLearner()->UpdateFromBatch({}, exp));
+        const auto learner = agent->CreateLearner();
+        CHECK_NOTHROW(learner->UpdateFromBatch({}, exp));
+        // 保存列の検査が空の抽出候補で終わらないように経験を積む。
+        for (rl::step_t step = 1; step <= 6; ++step) {
+            auto next = MakeDeterminismExperience(step, 1);
+            next.state.obs.Set(key, torch::zeros({1, 3}));
+            next.next_state.obs.Set(key, torch::zeros({1, 3}));
+            next.state.episode_start.fill_(step == 1);
+            next.next_state.done.zero_();
+            next.next_state.truncated.zero_();
+            learner->UpdateFromBatch({.exp_step = step}, next);
+        }
+        REQUIRE_FALSE(agent->GetTensorVector(kStoredVector).value().empty());
+        const auto stored_mask = std::string(rl::ReplayBuffer::STATE_OBS) + "." + key;
+        CHECK_THROWS_WITH(agent->GetTensorVector(stored_mask),
+            Catch::Matchers::ContainsSubstring("was not found"));
     }
     SECTION("FrameStack preserves the mask in history and Replay including the truncated observation") {
         const auto dtype = GENERATE(torch::kBool, torch::kInt8);
@@ -482,7 +506,7 @@ TEST_CASE("DefaultDQN rejects inactive rows before advancing Actor state", "[rfd
     if (stack) {
         data.Set("DefaultDQNAgent.perception.block.[stack].count", mode == Mode::History ? 2 : 1);
         data.Set("net.branch.[main_feature].bind", kVectorKey);
-        data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+        data.Set("net.branch.[main_feature].structure", kFlattenLinear);
         reason = "lookback=1 actor_key=train";
     } else if (mode == Mode::Skip) {
         reason = "DefaultDQNAgent.skip.enabled=true";
@@ -894,7 +918,7 @@ TEST_CASE("DefaultDQNAgent uses a configured one-frame Perception in the Actor",
     config.Set("DefaultDQNAgent.perception.block.[stack].type", "FrameStack");
     config.Set("DefaultDQNAgent.perception.block.[stack].count", 1);
     config.Set("net.branch.[main_feature].bind", kVectorKey);
-    config.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    config.Set("net.branch.[main_feature].structure", kFlattenLinear);
 
     const anet::TensorSpec spec{ .shape = { 8 } };
     const auto env_spec = MakeNativeStackEnvSpec({ { kVectorKey, spec } });
@@ -914,10 +938,10 @@ TEST_CASE("DefaultDQNAgent reports Perception normalization statistics after fra
     auto data = MakeNativeStackConfigData();
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 1000);
     data.Set("net.branch.[main_feature].bind", kVectorKey);
-    data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    data.Set("net.branch.[main_feature].structure", kFlattenLinear);
     if (behavior != kOmitted) {
         data.Set("DefaultDQNAgent.perception.structure", "stack > norm");
-        data.Set("DefaultDQNAgent.perception.block.[norm].type", "Normalize");
+        data.Set("DefaultDQNAgent.perception.block.[norm].type", kNormalizeType);
         data.Set("DefaultDQNAgent.perception.block.[norm].mode", kRunning);
     }
     const anet::TensorSpec spec{
@@ -956,7 +980,7 @@ TEST_CASE("DefaultDQN supplies a one-frame axis for a Normalize-only perception 
     PrepareNativeStackNetworkTest();
     auto data = MakeNativeStackConfigData();
     data.Set("DefaultDQNAgent.perception.structure", "stack > norm");
-    data.Set("DefaultDQNAgent.perception.block.[norm].type", "Normalize");
+    data.Set("DefaultDQNAgent.perception.block.[norm].type", kNormalizeType);
     data.Set("DefaultDQNAgent.perception.block.[norm].mode", "none");
     data.Set("DefaultDQNAgent.perception.block.[stack].count", 1);
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
@@ -1086,7 +1110,7 @@ TEST_CASE("DefaultDQN validates frame stacking when building perception", "[dqn]
     PrepareNativeStackNetworkTest();
     auto data = MakeNativeStackConfigData();
     data.Set("net.branch.[main_feature].bind", kVectorKey);
-    data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    data.Set("net.branch.[main_feature].structure", kFlattenLinear);
     auto env = MakeNativeStackEnvSpec({ { kVectorKey, { .shape = { 8 } } } });
     const auto construct = [&] {
         return std::make_shared<dqn::DefaultDQNAgent>(
@@ -1108,16 +1132,185 @@ TEST_CASE("DefaultDQN validates frame stacking when building perception", "[dqn]
     }
 }
 
-TEST_CASE("DefaultDQN validates observations from registered modules", "[dqn][perception]")
+constexpr int kBoardWidth = 2048;
+constexpr char kOpponentBoard[] = "opponent_board";
+constexpr char kExtraObservation[] = "test_extra";
+
+TEST_CASE("DefaultDQN excludes unused observations from frames", "[rfd0226][dqn]")
+{
+    ScopedNoopMetricsLogger logger;
+    PrepareNativeStackNetworkTest();
+    constexpr char kListedMode[] = "listed";
+    constexpr char kSetSpecType[] = "SetSpec";
+    constexpr char kScaleScaled[] = "Scaled";
+    constexpr char kPast[] = "past";
+    const rl::BatchEnvSpec batch{.num_envs = 2, .num_threads = 1};
+    const auto simple = MakeNativeStackEnvSpec({{kVectorKey, {.shape = {8}, .scale = anet::ValueScale::Unscaled}}});
+    auto env = simple;
+    env.state_spec.obs_spec[kOpponentBoard] = {.shape = {kBoardWidth}};
+    auto data = MakeNativeStackConfigData();
+    data.Set("net.branch.[main_feature].bind", kVectorKey);
+    data.Set("net.branch.[main_feature].structure", kFlattenLinear);
+    data.Set("DefaultDQNAgent.perception.block.[stack].count", 1);
+    data.Set("DefaultDQNAgent.learner.use_n_step", false);
+    data.Set("DefaultDQNAgent.learner.use_per", false);
+    const auto plain = data;
+    data.Set(kPerceptionStructure, "drop > stack");
+    data.Set("DefaultDQNAgent.perception.block.[drop].type", kDropKeys);
+    data.Set("DefaultDQNAgent.perception.block.[drop].keys", kOpponentBoard);
+    constexpr int kSeed = 226;
+    const auto make = [&](const anet::ConfigData& settings, const rl::EnvSpec& spec) {
+        // Agent の乱数と、重みの初期化に使う torch の乱数を両方そろえる。
+        torch::manual_seed(kSeed);
+        return std::make_shared<dqn::DefaultDQNAgent>(dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(settings)),
+            anet::nn::NetworkConfig(settings), batch, spec, torch::kCPU, kSeed);
+    };
+    SECTION("Replay has neither current nor next board columns") {
+        const bool active = GENERATE(false, true);
+        const bool top = GENERATE(false, true);
+        CAPTURE(active, top);
+        data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+        data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+        data.Set("DefaultDQNAgent.learner.top_episode.enabled", top);
+        data.Set("DefaultDQNAgent.learner.top_episode.episodes", 4);
+        data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 8);
+        data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+        const auto agent = make(data, env);
+        const auto learner = agent->CreateLearner();
+        for (rl::step_t step = 0; step < 6; ++step) {
+            auto exp = MakeDeterminismExperience(step, 2);
+            exp.state.episode_start.fill_(step == 0);
+            // 最後は打ち切りにして次の観測も保存させる。
+            exp.next_state.done.fill_(step == 5);
+            exp.next_state.truncated.fill_(step == 5);
+            if (active) exp.state.active = torch::tensor({true, false});
+            for (auto* state : {&exp.state, &exp.next_state}) {
+                state->obs.Set(kVectorKey, torch::ones({2, 8}));
+                state->obs.Set(kOpponentBoard, torch::zeros({2, kBoardWidth}));
+            }
+            learner->UpdateFromBatch({.exp_step = step * 2}, exp);
+        }
+        REQUIRE_FALSE(agent->GetTensorVector(kStoredVector).value().empty());
+        const auto current = std::string(rl::ReplayBuffer::STATE_OBS) + "." + kOpponentBoard;
+        const auto next = std::string(rl::ReplayBuffer::NEXT_STATE_OBS) + "." + kOpponentBoard;
+        for (const auto& key : {current, next}) {
+            CHECK_THROWS_WITH(agent->GetTensorVector(key),
+                Catch::Matchers::ContainsSubstring(std::string("observation storage key '") + kOpponentBoard + "' was not found"));
+        }
+    }
+    SECTION("Perception cannot read an excluded key") {
+        constexpr char kAux[] = "aux";
+        env.state_spec.obs_spec.erase(kOpponentBoard);
+        env.state_spec.obs_spec[kAux] = {.shape = {1}};
+        data.Set("DefaultDQNAgent.perception.block.[drop].keys", kAux);
+        const std::string prefix = "DefaultDQNAgent.perception.block.[read].";
+        using Catch::Matchers::ContainsSubstring;
+        SECTION("Series reads an excluded column") {
+            data.Set(kPerceptionStructure, "read > drop");
+            data.Set(prefix + "type", kSeriesType);
+            data.Set(prefix + "input_key", kAux);
+            data.Set(prefix + "output_key", kPast);
+            data.Set(prefix + "first", -1);
+            data.Set(prefix + "last", 0);
+            data.Set(prefix + "fill.mode", kRepeatFirst);
+            CHECK_THROWS_WITH(make(data, env), ContainsSubstring(std::string("requests unknown column=") + kAux));
+        }
+        SECTION("FrameStack") {
+            data.Set("DefaultDQNAgent.perception.block.[stack].keys.mode", kListedMode);
+            data.Set("DefaultDQNAgent.perception.block.[stack].keys.listed.names", kAux);
+            CHECK_THROWS_WITH(make(data, env), ContainsSubstring("keys.listed.names") && ContainsSubstring(kAux));
+        }
+        SECTION("SetSpec can run on intake alone") {
+            data.Set(kPerceptionStructure, "read > drop > stack");
+            data.Set(prefix + "type", kSetSpecType);
+            data.Set(prefix + "keys", kAux);
+            data.Set(prefix + "scale", kScaleScaled);
+            CHECK_THROWS_WITH(make(data, env), ContainsSubstring(std::string("Unknown key '") + kAux + "'"));
+            data.Set(prefix + "forward_kinds.mode", kListedMode);
+            data.Set(prefix + "forward_kinds.listed.names", rl::kForwardKindFrameWithStatsUpdate);
+            CHECK_NOTHROW(make(data, env));
+        }
+    }
+    SECTION("Perception retains the Env scale despite an intake-only SetSpec") {
+        data.Set(kPerceptionStructure, "set > norm");
+        data.Set("DefaultDQNAgent.perception.block.[set].type", kSetSpecType);
+        data.Set("DefaultDQNAgent.perception.block.[set].keys", kVectorKey);
+        data.Set("DefaultDQNAgent.perception.block.[set].scale", kScaleScaled);
+        data.Set("DefaultDQNAgent.perception.block.[set].forward_kinds.mode", kListedMode);
+        data.Set("DefaultDQNAgent.perception.block.[set].forward_kinds.listed.names", rl::kForwardKindFrameWithStatsUpdate);
+        data.Set("DefaultDQNAgent.perception.block.[norm].type", kNormalizeType);
+        data.Set("DefaultDQNAgent.perception.block.[norm].mode", kRunning);
+        CHECK_THROWS_WITH(make(data, env), Catch::Matchers::ContainsSubstring("Normalize key='vector' has no running statistics"));
+    }
+    SECTION("Actor transfers only Frame keys after checking the original observation") {
+        // meta Tensor の転送自体が失敗することを先に確認する。
+        const auto meta = torch::empty({2, kBoardWidth}, torch::TensorOptions().device(c10::kMeta));
+        REQUIRE_THROWS(anet::To(meta, torch::kCPU));
+        const auto agent = make(data, env);
+        const auto reference = make(plain, simple);
+        const auto actor_for = [&](const auto& owner, const rl::EnvSpec& spec) {
+            return owner->CreateActor({.batch_env_spec = batch, .env_spec = spec, .device = torch::kCPU,
+                .seed = kSeed, .actor_key = kMaskedTrainActor});
+        };
+        const auto actor = actor_for(agent, env);
+        const auto other = actor_for(reference, simple);
+        for (rl::step_t step = 0; step < 4; ++step) {
+            auto state = MakeDeterminismExperience(step, 2).state;
+            state.obs.Set(kVectorKey, torch::arange(16, torch::kFloat).reshape({2, 8}) + step);
+            const auto expected = other->MakeAction({.exp_step = step * 2}, state);
+            state.obs.Set(kOpponentBoard, meta);
+            const auto actual = actor->MakeAction({.exp_step = step * 2}, state);
+            CHECK(torch::equal(actual->GetAction(), expected->GetAction()));
+            constexpr auto q = dqn::DQNActionInfo::kActionQValuesAuxKey;
+            CHECK(torch::equal(actual->GetAuxData().at(q), expected->GetAuxData().at(q)));
+            if (step == 0) {
+                state.obs.Set(kExtraObservation, torch::zeros({2, 1}));
+                CHECK_THROWS_WITH(actor_for(agent, env)->MakeAction({}, state),
+                    Catch::Matchers::ContainsSubstring("Actor frame has 3 keys; expected 2."));
+            }
+        }
+    }
+    SECTION("Visualization transfers only Frame keys") {
+        const auto agent = make(data, env);
+        const auto reference = make(plain, simple);
+        anet::TensorDict obs{{kVectorKey, torch::arange(16, torch::kFloat).reshape({2, 8})}};
+        const auto expected = reference->GetTensorDictFunction(kPolicyForwardKey).value()(obs);
+        obs.Set(kOpponentBoard, torch::empty({2, kBoardWidth}, torch::TensorOptions().device(c10::kMeta)));
+        const auto actual = agent->GetTensorDictFunction(kPolicyForwardKey).value()(obs);
+        REQUIRE(actual.size() == expected.size());
+        for (const auto& [key, value] : expected) CHECK(torch::equal(actual.At(key), value));
+    }
+    SECTION("Only excluded keys contribute to the log") {
+        anet::test::LogCaptureGuard logs;
+        const auto full = make(plain, env);
+        logs.Flush();
+        CHECK_FALSE(anet::test::HasRecordContaining(logs.Records(), wxLOG_Message, {"Frame excludes"}));
+        const auto agent = make(data, env);
+        logs.Flush();
+        const auto& records = logs.Records();
+        CHECK(std::ranges::count_if(records, [](const auto& record) {
+            return record.level == wxLOG_Message && record.message.find(
+                std::string("DefaultDQN: Frame excludes observation keys=[\"") + kOpponentBoard + "\"] bytes_per_row=8192") != std::string::npos;
+        }) == 1);
+    }
+}
+
+TEST_CASE("DefaultDQN validates observations from registered modules", "[rfd0226][dqn][perception]")
 {
     constexpr char kType[] = "DqnTestDropObservationByKind";
-    const std::string aux_key = "test_aux";
+    static constexpr char kEmpty[] = "empty";
+    static constexpr char kShape[] = "shape";
     class DropForwarder final : public anet::SpecForwarder {
     public:
         DropForwarder(const anet::TensorSpecMap& inputs, const std::string& key)
             : inputs_(inputs), outputs_(inputs), key_(key)
         {
-            outputs_.erase(key_);
+            // 構築時に拒否する出力宣言と、許すキー削除を作り分ける。
+            if (key_ == kExtraObservation) outputs_[kExtraObservation] = {.shape = {1}};
+            else if (key_ == kVectorKey) outputs_.at(kVectorKey).dtype = torch::kInt64;
+            else if (key_ == kShape) outputs_.at(kVectorKey).shape = {9};
+            else if (key_ == kEmpty) outputs_.clear();
+            else outputs_.erase(key_);
         }
     public:
         const anet::TensorSpecMap& GetInputSpecs() const override { return inputs_; }
@@ -1168,16 +1361,24 @@ TEST_CASE("DefaultDQN validates observations from registered modules", "[dqn][pe
     auto data = MakeNativeStackConfigData();
     data.Set("DefaultDQNAgent.perception.structure", "stack > test_drop");
     data.Set("DefaultDQNAgent.perception.block.[test_drop].type", kType);
-    data.Set("DefaultDQNAgent.perception.block.[test_drop].key", aux_key);
+    data.Set("DefaultDQNAgent.perception.block.[test_drop].key", kOpponentBoard);
     data.Set("net.branch.[main_feature].bind", kVectorKey);
-    data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    data.Set("net.branch.[main_feature].structure", kFlattenLinear);
     const auto env = MakeNativeStackEnvSpec({ { kVectorKey, { .shape = { 8 } } },
-        { aux_key, { .shape = { 2 } } } });
+        { kOpponentBoard, { .shape = { kBoardWidth } } } });
     data.Set("DefaultDQNAgent.perception.block.[test_drop].kind", rl::kForwardKindFrameWithStatsUpdate);
-    CHECK_THROWS_WITH((dqn::DefaultDQNAgent(
-        dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(data)), anet::nn::NetworkConfig(data),
-        rl::BatchEnvSpec{ .num_envs = 2, .num_threads = 1 }, env, torch::kCPU, 161)),
-        Catch::Matchers::ContainsSubstring("FrameWithStatsUpdate output has 1 keys"));
+    const auto make = [&] {
+        return std::make_shared<dqn::DefaultDQNAgent>(dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(data)),
+            anet::nn::NetworkConfig(data), rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 161);
+    };
+    CHECK_NOTHROW(make());
+    for (const auto* key : {kExtraObservation, kVectorKey, kShape, kEmpty}) {
+        CAPTURE(key);
+        data.Set("DefaultDQNAgent.perception.block.[test_drop].key", key);
+        const auto expected = std::string_view(key) == kEmpty ? "FrameWithStatsUpdate output"
+            : std::string_view(key) == kShape ? kVectorKey : key;
+        CHECK_THROWS_WITH(make(), Catch::Matchers::ContainsSubstring(expected));
+    }
 }
 
 TEST_CASE("DefaultDQNAgent flattens native vector stacks for MLP branches", "[dqn][native_stack]")
@@ -1188,7 +1389,7 @@ TEST_CASE("DefaultDQNAgent flattens native vector stacks for MLP branches", "[dq
     // stack軸を保持したbranch入力をFlattenで従来の4*F特徴へ落とす。
     auto config_data = MakeNativeStackConfigData();
     config_data.Set("net.branch.[main_feature].bind", kVectorKey);
-    config_data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    config_data.Set("net.branch.[main_feature].structure", kFlattenLinear);
     const auto env_spec = MakeNativeStackEnvSpec({
         { kVectorKey, anet::TensorSpec{
                           .type = anet::SpaceType::Vector,
@@ -1294,9 +1495,9 @@ TEST_CASE("DefaultDQNAgent applies all and listed frame stack key modes", "[dqn]
         "DefaultDQNAgent.perception.block.[stack].keys.listed.names",
         std::vector<std::string>{ kVectorKey });
     config_data.Set("net.branch.[main_feature].bind", kVectorKey);
-    config_data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+    config_data.Set("net.branch.[main_feature].structure", kFlattenLinear);
     config_data.Set("net.branch.[aux_feature].bind", "aux");
-    config_data.Set("net.branch.[aux_feature].structure", listed ? "Linear" : "Flatten > Linear");
+    config_data.Set("net.branch.[aux_feature].structure", listed ? "Linear" : kFlattenLinear);
     const auto env_spec = MakeNativeStackEnvSpec({
         { kVectorKey, anet::TensorSpec{
                           .type = anet::SpaceType::Vector,
@@ -1399,9 +1600,9 @@ TEST_CASE("DefaultDQN visualization repeats one frame only for the selected stac
         data.Set("DefaultDQNAgent.perception.block.[stack].keys.mode", listed ? "listed" : "all");
         data.Set("DefaultDQNAgent.perception.block.[stack].keys.listed.names", std::vector<std::string>{kVectorKey});
         data.Set("net.branch.[main_feature].bind", kVectorKey);
-        data.Set("net.branch.[main_feature].structure", "Flatten > Linear");
+        data.Set("net.branch.[main_feature].structure", kFlattenLinear);
         data.Set("net.branch.[aux_feature].bind", kAuxKey);
-        data.Set("net.branch.[aux_feature].structure", listed ? "Linear" : "Flatten > Linear");
+        data.Set("net.branch.[aux_feature].structure", listed ? "Linear" : kFlattenLinear);
         const auto env = MakeNativeStackEnvSpec({
             {kVectorKey, {.shape = {8}, .dtype = torch::kFloat32}},
             {kAuxKey, {.shape = {3}, .dtype = torch::kFloat32}},

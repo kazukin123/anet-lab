@@ -1,4 +1,4 @@
-<!-- translated-from: 135_forwarder_and_perception.jp.md blob:6d8c5c23a0003cd87910f148f389fd7e7ce15763 date:2026-12-13 progress:done -->
+<!-- translated-from: 135_forwarder_and_perception.jp.md blob:36b0d53e3f64347001d51d30f6eb29df1b218b12 date:2026-12-15 progress:done -->
 # Forwarder and Perception
 
 > Primary focus: Forwarder construction and execution, observation flow in DefaultDQN, and ownership of history.
@@ -30,7 +30,7 @@ In production, [DefaultDQNAgent](../../src/algo/dqn/src/default_dqn_agent.cpp) c
 
 | ForwardKind | Input | Output |
 |---|---|---|
-| `FrameWithStatsUpdate` | Batch of single rows of current or next observations | Frame for storage, with normalization statistics updated as needed |
+| `FrameWithStatsUpdate` | Batch of single rows of current or next observations | Frame retaining some or all Env observation keys with unchanged values, with normalization statistics updated as needed |
 | `PerceptionFromSeries` | Bundle assembled by the Actor, ReplayBuffer or visualization path | Perception for the Q Network |
 
 `ForwarderBuilder::BuildForwarder` takes the request, single-row observation specs and specs of columns read only on demand. For `PerceptionFromSeries` it queries each module's ranges through `GetRequiredSeries`. All modules receive the same single-row specs. The Builder groups ranges by bundle name, then derives each module's input specs in order from the bundle specs. The resulting `SpecForwarder` reports the result through `GetInputSpecs`, `GetOutputSpecs` and `GetRequiredSeries`. See [ADR 0107](../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md).
@@ -47,7 +47,7 @@ In [TensorSpec](../../src/core/base/include/anet/common.hpp), `shape` excludes t
 
 ### 2.3 Frames, Perceptions, and episode-start flags
 
-A Frame is one row of observations for storage. The start marker `BatchState::episode_start` indicates that the observation is the first of the episode on that lane and accompanies the write to the series store.
+A Frame is one row combining the Env observation keys retained by the Agent with information the Agent adds. The start marker `BatchState::episode_start` indicates that the observation is the first of the episode on that lane and accompanies the write to the series store.
 
 A bundle is a `TensorDict` containing the reference observation and values from the requested ranges. Values requested by range have shape `[B, S, *frame_shape]` and retain the stack axis even for `S=1`. Observation keys unused as range names retain their reference values. The Forwarder converts the bundle into Perception. The caller adds IQN's `taus` when invoking the Network. See [LaneTimeTensorStore](155_lane_time_tensor_store.en.md).
 
@@ -85,7 +85,7 @@ A bundle is a `TensorDict` containing the reference observation and values from 
 | `PrevAction` | Requests the `count` rows preceding the reference point from the discrete action column as `prev_action`. Pads positions before the start with −1 |
 | `Series` | Requests a relative range of observations or discrete actions under a specified bundle name. Passes bundle values through during Forward |
 | `Normalize` | `none` passes values through, `constant` uses constants and `running` uses observation statistics. Applies to continuous floating-point values marked `Unscaled` |
-| `DropKeys` | Drops selected keys from Perception data and specs. Passes them through during ingestion |
+| `DropKeys` | Removes the specified keys from intake data and specs. For Perception, removes only the specified keys still present |
 | `SetSpec` | Changes the declarations of `scale`, `min_values`, `max_values` and `labels` for selected uses and keys without modifying values |
 
 `SetSpec` validates attributes against the single-row shape. Supply one range value shared by all elements or one per element in a row. For `Vector` specify labels for all elements. For `Grid` and `Sequence` specify one per position along the first dimension of a row.
@@ -108,21 +108,21 @@ flowchart LR
 
 ### 6.1 Construction
 
-The Agent builds ingestion and visualization Forwarders from the Env observation specs. It checks the ingestion output against the Frame keys, shapes and dtypes. It also builds a trial action-selection Forwarder, checks its inputs against the bundle specs derived from the ranges and checks its outputs against the visualization outputs. The latter define the Q Network input.
+The Agent builds the intake Forwarder from the Env observation specs. The output must retain at least one key and cannot introduce unknown keys or change shapes or dtypes. Frame specs use the Env declarations for retained keys and ignore changes made by `SetSpec` during intake. If keys are excluded, an INFO message lists them and their total bytes per row. The Agent builds the visualization Forwarder from Frame specs. It also builds a trial action-selection Forwarder, checks its inputs against the bundle specs derived from the ranges and checks its outputs against the visualization outputs. The latter define the Q Network input.
 
-The [DefaultDQN Learner](../../src/algo/dqn/src/dqn_learner.cpp) builds the Sample Forwarder from single-row specs and checks its outputs against the [visualization output specs](../../src/algo/dqn/src/default_dqn_agent.cpp). It does this even with `learner.enabled=false`, skipping ReplayBuffer construction and the corresponding input check.
+The [DefaultDQN Learner](../../src/algo/dqn/src/dqn_learner.cpp) builds the Sample Forwarder from Frame specs and checks its outputs against the [visualization output specs](../../src/algo/dqn/src/default_dqn_agent.cpp). It does this even with `learner.enabled=false`, skipping ReplayBuffer construction and the corresponding input check.
 
-For training, it builds ReplayBuffer with the requested ranges. With top episode memory enabled, `EpisodeCapturingReplayBuffer` wraps the regular replay and `MixedReplayBuffer` combines it with the memory replay. The Learner checks the primary specs returned by [`GetSampleObsSpecs`](../../src/core/base/src/replay_buffer_impl.cpp) against the Sample Forwarder's input specs.
+For training, it builds ReplayBuffer with the Frame specs and requested ranges. With top episode memory enabled, `EpisodeCapturingReplayBuffer` wraps the regular replay and `MixedReplayBuffer` combines it with the memory replay. The Learner checks the primary specs returned by [`GetSampleObsSpecs`](../../src/core/base/src/replay_buffer_impl.cpp) against the Sample Forwarder's input specs.
 
 ### 6.2 Action selection
 
-The Actor writes a full set of lanes to its series store, with observations on its compute device and start markers on the CPU. An Actor activated partway through an episode starts its history at the first observation it receives. It takes a bundle relative to the latest row. For a stack of four starting at A followed by B, that lane's bundles are `[A,A,A,A]` and `[A,A,A,B]`. The policy runs after the Forwarder processes the bundle.
+On the first call, the Actor checks the full observation against the Env specs before filtering. On every call it transfers only the Frame keys to its compute device. The Actor writes a full set of lanes to its series store, with observations on its compute device and start markers on the CPU. An Actor activated partway through an episode starts its history at the first observation it receives. It takes a bundle relative to the latest row. For a stack of four starting at A followed by B, that lane's bundles are `[A,A,A,A]` and `[A,A,A,B]`. The policy runs after the Forwarder processes the bundle.
 
 If the action column is requested, the new row initially records −1. After policy selection, skip and forced actions, the Actor writes the action index returned to the Env into that row. If action 2 executes on the first step, the next step's `prev_action` ends in 2.
 
 ### 6.3 Experience intake
 
-The Agent passes current and next observations to `FrameWithStatsUpdate` to update statistics. ReplayBuffer stores Frames, actions, info and start markers. This request collects no ranges.
+The Agent passes current and next observations to `FrameWithStatsUpdate` to update statistics. ReplayBuffer stores Frames, actions, info and start markers. Keys removed by `DropKeys` are omitted from storage. With `active`, only active rows update statistics. Current and next observations sent to ReplayBuffer retain only Frame keys across all rows. This request collects no ranges.
 
 ### 6.4 Sample
 
@@ -132,7 +132,7 @@ At every reference point the previous action sequence ends one row earlier. A te
 
 ### 6.5 Visualization
 
-The Agent moves the observation to its compute device and uses `MakeStartSeries` to build a start-of-episode bundle. Every `PrevAction` position contains −1. The Network receives the Forwarder output for visualization. The Run's `dot/` directory contains `perception.structure.dot` and `perception.detail.dot`.
+The Agent moves only the Frame keys of the observation to its compute device and uses `MakeStartSeries` to build a start-of-episode bundle. Every `PrevAction` position contains −1. The Network receives the Forwarder output for visualization. The Run's `dot/` directory contains `perception.structure.dot` and `perception.detail.dot`.
 
 ## 7. Configuration, lifetime, errors, and performance
 
@@ -176,15 +176,15 @@ The [shipped configuration](../../apps/runner/config/metrics_scalar.txt) records
 
 Training and evaluation Actors have separate series stores. Each retains the maximum lookback plus the latest row. ReplayBuffer also uses this range as a sampling margin. With [top episode memory](216_top_episode_memory.en.md) the [Learner](../../src/algo/dqn/src/dqn_learner.cpp) uses identical ranges for regular and memory replay. The Sample specs are [checked for agreement when mixed](../../src/core/base/src/replay_buffer_impl.cpp).
 
-A `running` `Normalize` module creates statistics for the single-frame shape of each selected incoming key when building the first intake Forwarder. The module and every Forwarder processing that key hold shared references to the same `ObservationNormalizer`. Intake writes statistics. Training, probes, visualization, and training and evaluation Actors read them. Statistics include keys dropped later by `DropKeys`. A preceding `SetSpec` can mark keys `Scaled` if they need no statistics. A `constant` normalizer is created per request. Statistics and diagnostics obtained through the Builder use the intake normalizer. Agent checkpoints omit Perception history and normalizer state. The Agent holds an exclusive lock for intake and learning updates. Visualization builds Perception under a shared lock. Actors produce action-selection Perception before taking the shared Network lock.
+A `running` `Normalize` module creates statistics for the single-frame shape of each selected incoming key when building the first intake Forwarder. The module and every Forwarder processing that key hold shared references to the same `ObservationNormalizer`. Intake writes statistics. Training, probes, visualization, and training and evaluation Actors read them. With `DropKeys` before `Normalize`, excluded keys have no statistics. With the reverse order, intake updates statistics for eligible keys even if Perception never uses them. A `constant` normalizer is created per request. Statistics and diagnostics obtained through the Builder use the intake normalizer. Agent checkpoints omit Perception history and normalizer state. The Agent holds an exclusive lock for intake and learning updates. Visualization builds Perception under a shared lock. Actors produce action-selection Perception before taking the shared Network lock.
 
 ### 7.3 Construction checks and errors
 
-The Builder checks module types, unread keys in selected blocks, request kinds and input specs. Definitions of blocks that `structure` does not select are [treated as inventory](../../src/core/base/src/forwarder.cpp) without errors or warnings. Duplicate range names merge only if column, relative positions and padding all agree. Any mismatch raises an error. `RequireSameSpecs` compares the specified range attributes directly. The Actor also checks input shapes and dtypes on the first history write.
+The Builder checks module types, unread keys in selected blocks, request kinds and input specs. Definitions of blocks that `structure` does not select are [treated as inventory](../../src/core/base/src/forwarder.cpp) without errors or warnings. Duplicate range names merge only if column, relative positions and padding all agree. Any mismatch raises an error. `RequireSameSpecs` compares the specified range attributes directly. The Actor also checks input shapes and dtypes on the first history write. `DropKeys` rejects unknown keys when building the intake Forwarder. Both requests reject removal of all keys. Perception construction fails if `Series`, an explicit `FrameStack` list or `SetSpec` refers to an excluded key. An intake-only `SetSpec` can reference it before `DropKeys`.
 
 ### 7.4 Devices, dtypes, and performance
 
-The Actor moves the latest observation to its device and reads start markers on the CPU. DefaultDQN stores replay data on the CPU. When prefetch is enabled, the prefetch path transfers the Sample. Normalization broadcasts single-row statistics along the stack axis on the input device.
+The Actor moves only the Frame keys of the latest observation to its device and reads start markers on the CPU. DefaultDQN stores replay data on the CPU. When prefetch is enabled, the prefetch path transfers the Sample. Normalization broadcasts single-row statistics along the stack axis on the input device.
 
 ## 8. Tests and extension checks
 

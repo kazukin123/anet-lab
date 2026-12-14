@@ -1119,12 +1119,11 @@ namespace {
         std::shared_ptr<SpecForwarder> CreateForwarder(const ForwarderRequest& request,
             const TensorSpecMap& input_specs) const override
         {
-            if (request.GetForwardKind() == rl::kForwardKindFrameWithStatsUpdate) {
-                return std::make_shared<TransformForwarder>(input_specs, input_specs, details_);
-            }
+            // 受入れで指定を検査する。Perception には既に外したキーが届かない。
+            const bool intake = request.GetForwardKind() == rl::kForwardKindFrameWithStatsUpdate;
             auto output_specs = input_specs;
             for (const auto& key : config_.keys) {
-                if (!input_specs.contains(key)) {
+                if (intake && !input_specs.contains(key)) {
                     ANET_SYSTEM_ERROR("Unknown key '" << key << "' in " << config_.GetFullKey("keys")
                         << "; available keys=" << json(SortedSpecKeys(input_specs)).dump() << ".");
                 }

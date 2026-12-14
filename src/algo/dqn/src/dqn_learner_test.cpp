@@ -37,7 +37,8 @@ TEST_CASE("Learner includes previous actions in the top episode length limit", "
     const anet::ForwarderBuilder builder(data, "perception", 161);
     const auto forwarder = builder.BuildForwarder(rl::MakePerceptionFromSeriesRequest(),
         spec.state_spec.obs_spec, rl::MakeActionSeriesSpecs(spec.action_spec));
-    const dqn::LearnerPerceptionSetup setup{.builder = builder, .expected_specs = forwarder->GetOutputSpecs()};
+    const dqn::LearnerPerceptionSetup setup{.builder = builder, .frame_specs = spec.state_spec.obs_spec,
+        .expected_specs = forwarder->GetOutputSpecs()};
     const auto head = std::make_shared<dqn::LinearHeadFactory>(1, anet::nn::WeightInitConfig{});
     dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(),
         spec.state_spec.obs_spec, 1, head, false, 201);
@@ -5703,7 +5704,8 @@ TEST_CASE("Attention probe preserves TD QR IQN learning RNG and spectral buffers
     const auto count_before = builder.GetScalar(rl::ObservationNormalizer::kKeyCount);
     auto perception_specs = env_spec.state_spec.obs_spec;
     perception_specs.at(kVectorKey).scale = anet::ValueScale::Scaled;
-    const dqn::LearnerPerceptionSetup sample_perception{ .builder = builder, .expected_specs = perception_specs };
+    const dqn::LearnerPerceptionSetup sample_perception{.builder = builder, .frame_specs = env_spec.state_spec.obs_spec,
+        .expected_specs = perception_specs};
     REQUIRE(count_before.has_value());
     auto make_learner = [&](dqn::NetworkModel& model) -> std::unique_ptr<dqn::Learner> {
         dqn::ActionPolicyConfig policy_config;

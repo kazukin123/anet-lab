@@ -393,7 +393,7 @@ DqnLearner --> ActionPolicy : target用
 
 ### 6.1 Actor生成と行動選択
 
-DefaultDQN は Perception に `action_mask` が残ると、構築時に [Env の契約](120_environments.jp.md) と Actor・Learner の系列を検査する。同名の系列は Env の同じキーに由来し、現在の行で終わる必要がある。`has_stack_axis` が真なら `[B,S,A]` の最後の行を使う。Rainbow は Env の `[B,A]` を使う。Q・skip・RND は明示的に入力に指定でき、未使用の mask に警告を出さない。`DropKeys` で除くと DQN の合法手の検査と制限が外れる。評価 Runner の強制の検査と RND の入力は Env の観測に従う。
+DefaultDQN は Perception に `action_mask` が残ると、構築時に [Env の契約](120_environments.jp.md) と Actor・Learner の系列を検査する。同名の系列は Env の同じキーに由来し、現在の行で終わる必要がある。`has_stack_axis` が真なら `[B,S,A]` の最後の行を使う。Rainbow は Env の `[B,A]` を使う。Q・skip・RND は明示的に入力に指定でき、未使用の mask に警告を出さない。`DropKeys` で除くと DQN の合法手の検査と制限が外れ、Replay にも `action_mask` を保存しない。評価 Runner の強制の検査と RND の入力は Env の観測に従う。
 
 Greedy・UQE・Thompson は各 score が最大の合法手を選び、同点は番号の小さい順とする。ε の探索は各 lane の合法手から一様に引く。Actor は CPU の観測に合法手がないと行動選択前に止まり、打ち切りで `done` が偽の次の観測は Agent が Replay に入れる前に同じ検査をする。学習時は合法手のない行の値を 0 とする。Double DQN の online 選択、QR・IQN の分位、価値分解、skip の窓の終点でも、その局面の合法手から行動を選び、元の値を取り出す。診断も [合法手だけで集計する](140_observability.jp.md)。
 

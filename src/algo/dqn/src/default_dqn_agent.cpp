@@ -596,18 +596,39 @@ DefaultDQNAgent::DefaultDQNAgent(
     this->reward_scaler_ = reward_scaler_factory.CreateRewardScaler(anet::ProfiledValue<float>(gamma).Evaluate(0), batch_env_spec.num_envs,
         GetInitialProfiledValueKey(gamma));
 
-    const auto& frame_specs = env_spec.state_spec.obs_spec;
-    if (frame_specs.contains(kActionSeriesKey)) {
+    const auto& observations = env_spec.state_spec.obs_spec;
+    if (observations.contains(kActionSeriesKey)) {
         ANET_SYSTEM_ERROR("Actor observation key conflicts with series key=" << kActionSeriesKey << ".");
     }
     const auto action_specs = MakeActionSeriesSpecs(env_spec.action_spec);
     perception_ = std::make_unique<anet::ForwarderBuilder>(
         config_.perception_config, config_.GetConfigPrefix() + ".perception",
         seed_maker.MakeNamedSeed(kPerceptionSeed));
-    // 取り込みの形と dtype を確認し、可視化の出力 spec を NN の基準にする。
-    frame_intake_ = perception_->BuildForwarder(MakeFrameWithStatsUpdateRequest(), frame_specs);
-    anet::RequireSameSpecs(frame_specs, frame_intake_->GetOutputSpecs(), anet::SpecMatch::ShapeAndDtype,
-        "FrameWithStatsUpdate output");
+    // 受入れが変えてよいのはキーの数だけ。SetSpec の宣言は Frame に引き継がない。
+    frame_intake_ = perception_->BuildForwarder(MakeFrameWithStatsUpdateRequest(), observations);
+    const auto& output = frame_intake_->GetOutputSpecs();
+    if (output.empty()) ANET_SYSTEM_ERROR("FrameWithStatsUpdate output must retain at least one key.");
+    for (const auto& [key, spec] : output) {
+        if (!observations.contains(key)) ANET_SYSTEM_ERROR("FrameWithStatsUpdate output has unknown key='" << key << "'.");
+    }
+    frame_specs_ = observations;
+    std::vector<std::string> excluded;
+    int64_t bytes_per_row = 0;
+    for (const auto& [key, spec] : observations) {
+        if (output.contains(key)) continue;
+        frame_specs_.erase(key);
+        excluded.push_back(key);
+        bytes_per_row += spec.CalcFlattenDim() * c10::elementSize(spec.dtype);
+    }
+    anet::RequireSameSpecs(frame_specs_, output, anet::SpecMatch::ShapeAndDtype, "FrameWithStatsUpdate output");
+    if (!excluded.empty()) {
+        std::ranges::sort(excluded);
+        LOG::info() << "DefaultDQN: Frame excludes observation keys=" << anet::json(excluded).dump()
+            << " bytes_per_row=" << bytes_per_row;
+    }
+
+    // 可視化の出力 spec を NN の基準にする。
+    const auto& frame_specs = frame_specs_;
     const auto request = MakePerceptionFromSeriesRequest();
     visualization_perception_ = perception_->BuildForwarder(request, frame_specs, action_specs);
     // 履歴を動かす前に、Actor の束と出力の spec を試作用の Forwarder で照合する。
@@ -743,6 +764,7 @@ void DefaultDQNAgent::InitializeLearner(const BatchEnvSpec& batch_env_spec, cons
     // Learner は Sample の範囲を決め、可視化と同じ出力か照合する。
     const LearnerPerceptionSetup perception_setup{
         .builder = *perception_,
+        .frame_specs = frame_specs_,
         .expected_specs = visualization_perception_->GetOutputSpecs(),
     };
     learner_ = DqnComponentAssembler::CreateLearner(config_.quantile_mode, config_.qr.num_quantiles, config_.learner,
@@ -891,7 +913,11 @@ std::optional<anet::TensorDictFunction> DefaultDQNAgent::GetTensorDictFunction(c
         // 学習中の Network と統計の更新から読み出しを保護する。
         std::shared_lock<std::shared_mutex> lock(*self->mutex_);
         torch::NoGradGuard grad_guard;
-        const auto bundle = anet::MakeStartSeries(obs.To(self->device_), action_specs, ranges);
+        // 可視化でも履歴と同じキーだけを転送する。
+        auto frame = self->frame_specs_.size() == self->env_spec_.state_spec.obs_spec.size()
+            ? obs.To(self->device_)
+            : SelectFrameKeys(obs, self->frame_specs_).To(self->device_);
+        const auto bundle = anet::MakeStartSeries(frame, action_specs, ranges);
         auto output = network_fn(perception->Forward(bundle));
         if (self->config_.learner.intrinsic.decomposed)
             DecomposedValueCombiner::Combine(output, self->intrinsic_->Beta(), self->config_.learner.use_tbo, self->config_.learner.tbo_epsilon);
@@ -972,12 +998,12 @@ std::shared_ptr<anet::rl::Actor> DefaultDQNAgent::CreateActor(const ActorRequest
         .beta = config_.learner.intrinsic.decomposed && cfg.intrinsic.action_beta_mode == DQNActorConfig::kActionBetaFixed
             ? anet::ProfiledValueConfig<float>{.value = cfg.intrinsic.action_beta.value(), .min_value = 0.0f} : config_.intrinsic.beta,
         .intrinsic_gamma = config_.learner.GetIntrinsicGammaConfig()};
-    auto perception = perception_->BuildForwarder(MakePerceptionFromSeriesRequest(), env_spec_.state_spec.obs_spec,
+    auto perception = perception_->BuildForwarder(MakePerceptionFromSeriesRequest(), frame_specs_,
         MakeActionSeriesSpecs(env_spec_.action_spec));
     return DqnComponentAssembler::CreateActor(cfg, config_.learner, request, *model_, mutex_, policy,
         *forward_configs_.at(cfg.nn_forward_key), std::move(perception),
         true, action_value, ActorQHintConfig{.extrinsic_bootstrap_mode = config_.learner.intrinsic.extrinsic_bootstrap_mode},
-        cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip), /*accepts_inactive_rows=*/true);
+        cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip), /*accepts_inactive_rows=*/true, frame_specs_);
 }
 
 namespace {
@@ -1176,7 +1202,7 @@ DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::Batch
         // 排他ロック（Writeロック)
         std::unique_lock<std::shared_mutex> lock(*mutex_);
 
-        // 採点と観測の取り込みでは有効な行だけを使う。Replay に渡す経験は元の形を保つ。
+        // 採点と観測の取り込みでは有効な行だけを使う。Replay に渡す経験は全行を保つ。
         std::optional<BatchExperience> selected;
         if (active) {
             selected.emplace(batch_exp);
@@ -1207,9 +1233,13 @@ DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::Batch
             batch_exp.next_state
         };
         if (active) {
-            // 取り込みは統計だけを更新し、保存する観測は加工しない。
+            // 有効な行だけで統計を更新し、保存する観測は全行のままキーを絞る。
             frame_intake_->Forward(input.state.obs);
             frame_intake_->Forward(input.next_state.obs);
+            if (frame_specs_.size() != env_spec_.state_spec.obs_spec.size()) {
+                exp.state.obs = SelectFrameKeys(exp.state.obs, frame_specs_);
+                exp.next_state.obs = SelectFrameKeys(exp.next_state.obs, frame_specs_);
+            }
         } else {
             exp.state.obs = frame_intake_->Forward(exp.state.obs);
             exp.next_state.obs = frame_intake_->Forward(exp.next_state.obs);

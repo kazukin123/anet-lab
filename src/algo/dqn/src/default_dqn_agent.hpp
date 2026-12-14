@@ -889,6 +889,7 @@ namespace anet::rl::dqn {
         std::unique_ptr<anet::rl::dqn::NetworkModel> model_;
         std::unique_ptr<anet::ForwarderBuilder> perception_;
         std::shared_ptr<anet::SpecForwarder> frame_intake_;
+        anet::TensorSpecMap frame_specs_; ///< 受入れに残るキーの Env 宣言
         std::shared_ptr<anet::SpecForwarder> visualization_perception_;
         std::unique_ptr<anet::rl::RewardScaler> reward_scaler_ = nullptr;
         std::unique_ptr<IntrinsicRewardCoordinator, IntrinsicRewardCoordinatorDeleter> intrinsic_;

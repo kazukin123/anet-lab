@@ -1578,6 +1578,18 @@ torch::Tensor UQEActionPolicy::SelectFromValues(const torch::Tensor& q, const to
 // Actor
 // ======================================================
 
+anet::TensorDict anet::rl::dqn::SelectFrameKeys(const anet::TensorDict& observations, const anet::TensorSpecMap& frame_specs)
+{
+    ANET_PROFILE_FUNC();
+    // 元の Tensor を共有し、Frame に無いキーを転送対象に含めない。
+    anet::TensorDict frame;
+    for (const auto& [key, spec] : frame_specs) {
+        if (!observations.Contains(key)) ANET_SYSTEM_ERROR("Missing Frame observation key='" << key << "'.");
+        frame.Set(key, observations.At(key));
+    }
+    return frame;
+}
+
 Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     std::shared_ptr<anet::SpecForwarder> perception,
     torch::Device device,
@@ -1590,8 +1602,10 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     std::optional<anet::ProfiledValueConfig<step_t>> snapshot_sync_interval,
     bool emit_snapshot_metrics, std::optional<SkipActorResources> skip,
     const anet::TensorSpecMap& frame_specs, int num_lanes, const anet::TensorSpecMap& action_specs,
-    bool accepts_inactive_rows, const ActionSpec& action_spec, std::string actor_key)
+    bool accepts_inactive_rows, const ActionSpec& action_spec, std::string actor_key,
+    const anet::TensorSpecMap& observation_specs)
     : RandomHolder(seed), policy_(std::move(policy)), perception_(std::move(perception)), frame_specs_(frame_specs)
+    , observation_specs_(observation_specs.empty() ? frame_specs : observation_specs)
     , accepts_inactive_rows_(accepts_inactive_rows), action_spec_(action_spec)
     , device_(device), mutex_(std::move(mutex))
     , network_(std::move(network)), src_network_(std::move(src_network))
@@ -1752,27 +1766,36 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     // action forwardより前にTrain Actor network snapshotを必要な場合だけ同期する。
     UpdateSnapshot(step);
 
-    // Actor は観測を device へ移し、CPU 上の開始の印を履歴の処理に渡す。
-    auto perception = input.obs.To(device_, /*non_blocking=*/static_cast<bool>(perception_));
-    std::vector<anet::LaneTimeIndex> bases;
-    if (history_) {
-        const auto starts = state.episode_start.contiguous();
+    // 履歴を使わずキーだけを外す構成でも、初回は元の観測を照合する。
+    const bool filter = perception_ && frame_specs_.size() != observation_specs_.size();
+    const bool first_frame = history_ ? history_->GetLatestTime(0) < 0 : filter && forward_clock_ == 0;
+    torch::Tensor starts;
+    if (history_ || first_frame) {
+        starts = state.episode_start.contiguous();
         if (!starts.device().is_cpu() || starts.scalar_type() != torch::kBool || starts.dim() != 1) {
             ANET_SYSTEM_ERROR("Actor episode_start must be a one-dimensional CPU bool tensor.");
         }
+    }
+    if (first_frame) {
         const auto lanes = starts.size(0);
-        const bool first_frame = history_->GetLatestTime(0) < 0;
-        if (first_frame) {
-            anet::TensorSpecMap observed;
-            for (const auto& [key, value] : perception) {
-                if (!value.defined() || value.dim() == 0 || value.size(0) != lanes) {
-                    ANET_SYSTEM_ERROR("Actor frame key='" << key << "' must have " << lanes << " rows.");
-                }
-                observed.emplace(key, anet::TensorSpec{
-                    .shape = value.sizes().slice(1).vec(), .dtype = value.scalar_type()});
+        anet::TensorSpecMap observed;
+        for (const auto& [key, value] : state.obs) {
+            if (!value.defined() || value.dim() == 0 || value.size(0) != lanes) {
+                ANET_SYSTEM_ERROR("Actor frame key='" << key << "' must have " << lanes << " rows.");
             }
-            anet::RequireSameSpecs(frame_specs_, observed, anet::SpecMatch::ShapeAndDtype, "Actor frame");
+            observed.emplace(key, anet::TensorSpec{
+                .shape = value.sizes().slice(1).vec(), .dtype = value.scalar_type()});
         }
+        anet::RequireSameSpecs(observation_specs_, observed, anet::SpecMatch::ShapeAndDtype, "Actor frame");
+    }
+
+    // Frame に残るキーだけを device へ移し、開始の印は CPU で読む。
+    auto perception = filter
+        ? SelectFrameKeys(input.obs, frame_specs_).To(device_, /*non_blocking=*/true)
+        : input.obs.To(device_, /*non_blocking=*/static_cast<bool>(perception_));
+    std::vector<anet::LaneTimeIndex> bases;
+    if (history_) {
+        const auto lanes = starts.size(0);
         // Actor を途中から使い始めた場合も、初回の観測で存在しない履歴を埋める。
         std::vector<uint8_t> marks(lanes, first_frame);
         if (!first_frame) std::copy_n(starts.const_data_ptr<bool>(), lanes, marks.begin());

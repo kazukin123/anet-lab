@@ -202,6 +202,7 @@ TEST_CASE("FrameStack declares the history that its Forwarder receives", "[rfd01
 constexpr char kPreviousActionKey[] = "prev_action";
 constexpr char kPreviousActionType[] = "PrevAction";
 constexpr char kSeriesType[] = "Series";
+constexpr char kRepeatFirst[] = "repeat_first";
 
 TEST_CASE("Previous actions use the same bundle with either series configuration", "[rfd0142][perception]")
 {
@@ -298,7 +299,7 @@ TEST_CASE("Series rejects invalid settings, ranges, and column specs", "[rfd0142
         }
         SECTION("Current action") { config.Set(set_key + "last", 0); message = "ending at or before -1"; }
         SECTION("Action repeating the start row") {
-            config.Set(set_key + "fill.mode", "repeat_first");
+            config.Set(set_key + "fill.mode", kRepeatFirst);
             message = "expected constant padding";
         }
         SECTION("Invalid discrete fill") {
@@ -389,9 +390,8 @@ TEST_CASE("FrameStack and DropKeys declare actual output specs for each Forward 
         const anet::TensorDict& input, bool stacked) {
         const auto forwarder = builder.BuildForwarder(request, specs);
         const auto output = forwarder->Forward(anet::MakeStartSeries(input, {}, forwarder->GetRequiredSeries()));
-        const int expected_size = stacked ? 1 : 2;
-        CHECK(output.size() == expected_size);
-        CHECK(forwarder->GetOutputSpecs().size() == expected_size);
+        CHECK(output.size() == 1);
+        CHECK(forwarder->GetOutputSpecs().size() == 1);
         CHECK(forwarder->GetOutputSpecs().at(kVector).has_stack_axis == stacked);
         if (stacked) CHECK(output.At(kVector).size(1) == count);
         for (const auto& [key, tensor] : output) {
@@ -544,11 +544,14 @@ TEST_CASE("SetSpec validates changed attributes against one frame", "[perception
     }
 }
 
-TEST_CASE("Intake Normalize tracks a dropped key unless SetSpec marks it scaled", "[perception]")
+TEST_CASE("Only Normalize before DropKeys tracks a dropped key", "[rfd0226][perception]")
 {
-    const bool set_scaled = GENERATE(false, true);
+    static constexpr char kNormDrop[] = "norm > drop";
+    static constexpr char kSetDropNorm[] = "set > drop > norm";
+    const std::string order = GENERATE(kNormDrop, "drop > norm", kSetDropNorm);
+    const bool set_scaled = order == kSetDropNorm;
     anet::ConfigData config;
-    config.Set("perception.structure", set_scaled ? "set > drop > norm" : "drop > norm");
+    config.Set("perception.structure", order);
     config.Set("perception.block.[drop].type", kDropKeysType);
     config.Set("perception.block.[drop].keys", kAux);
     config.Set("perception.block.[norm].type", kNormalizeType);
@@ -563,16 +566,20 @@ TEST_CASE("Intake Normalize tracks a dropped key unless SetSpec marks it scaled"
     const auto intake = builder.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), specs);
     const auto value = torch::ones({ 2, 1 });
     const anet::TensorDict input{ { kVector, value }, { kAux, value } };
-    CHECK(intake->Forward(input).At(kAux).is_same(value));
+    const auto stored = intake->Forward(input);
+    CHECK_FALSE(stored.Contains(kAux));
     const auto count = builder.GetScalar(anet::rl::ObservationNormalizer::kKeyCount);
-    if (set_scaled) {
+    if (order != kNormDrop) {
         CHECK_FALSE(count.has_value());
     } else {
         REQUIRE(count.has_value());
         CHECK(*count == 2);
     }
-    const auto view = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), specs);
-    CHECK_FALSE(view->Forward(input).Contains(kAux));
+    const auto build = [&] {
+        return builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), intake->GetOutputSpecs());
+    };
+    if (set_scaled) CHECK_THROWS_WITH(build(), Catch::Matchers::ContainsSubstring("Unknown key 'aux'"));
+    else CHECK_FALSE(build()->Forward(stored).Contains(kAux));
 }
 
 TEST_CASE("SetSpec can select a previously scaled float key for normalization", "[perception]")
@@ -664,7 +671,7 @@ TEST_CASE("FrameStack aligns actor history and replay frames without changing st
     CHECK(stored.At(kUnstacked).is_same(second));
 }
 
-TEST_CASE("DropKeys hides keys from Perception and preserves them in the stored frame", "[perception]")
+TEST_CASE("DropKeys removes keys from intake and Perception", "[rfd0226][perception]")
 {
     const int stack_count = GENERATE(1, 4);
     const auto structure = GENERATE("stack > drop >", "drop > stack");
@@ -695,8 +702,64 @@ TEST_CASE("DropKeys hides keys from Perception and preserves them in the stored 
         CHECK_FALSE(perception->Contains(kAux));
         CHECK(torch::equal(perception->At(kVector), stacked));
     }
-    const auto stored = builder.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), frame_specs)->Forward(frame);
-    CHECK(stored.At(kAux).is_same(value));
+    const auto intake = builder.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), frame_specs);
+    const auto stored = intake->Forward(frame);
+    CHECK_FALSE(stored.Contains(kAux));
+    CHECK_FALSE(intake->GetOutputSpecs().contains(kAux));
+    CHECK(stored.At(kVector).is_same(value));
+    const auto reduced = builder.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), intake->GetOutputSpecs());
+    const auto result = reduced->Forward(anet::MakeStartSeries(stored, {}, reduced->GetRequiredSeries()));
+    CHECK_FALSE(result.Contains(kAux));
+    CHECK(torch::equal(result.At(kVector), stacked));
+
+    // 未知のキーは受入れで検査し、既にキーが無い Perception では許す。
+    constexpr char kMissingKey[] = "missing";
+    constexpr char kPrefix[] = "perception";
+    config.Set("perception.block.[drop].keys", kMissingKey);
+    const anet::ForwarderBuilder missing(config, kPrefix, 42);
+    CHECK_THROWS_WITH(missing.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), frame_specs),
+        Catch::Matchers::ContainsSubstring(kMissingKey) && Catch::Matchers::ContainsSubstring("perception.block.[drop].keys"));
+    const auto unchanged = missing.BuildForwarder(anet::rl::MakePerceptionFromSeriesRequest(), frame_specs);
+    const auto both = unchanged->Forward(anet::MakeStartSeries(frame, {}, unchanged->GetRequiredSeries()));
+    CHECK(both.Contains(kVector));
+    CHECK(both.Contains(kAux));
+    config.Set("perception.block.[drop].keys", std::string(kVector) + " " + kAux);
+    const anet::ForwarderBuilder all(config, kPrefix, 42);
+    CHECK_THROWS_WITH(all.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), frame_specs),
+        Catch::Matchers::ContainsSubstring("expected at least one output key to remain"));
+}
+
+TEST_CASE("Intake preserves retained values for all built-in modules", "[rfd0226][perception]")
+{
+    const std::string type = GENERATE(kFrameStackType, kPreviousActionType, kSeriesType, kNormalizeType, kDropKeysType, kSetSpecType);
+    anet::ConfigData config;
+    config.Set("perception.structure", "part");
+    const std::string prefix = "perception.block.[part].";
+    config.Set(prefix + "type", type);
+    if (type == kSeriesType) {
+        config.Set(prefix + "input_key", kVector);
+        constexpr char kPast[] = "past";
+        config.Set(prefix + "output_key", kPast);
+        config.Set(prefix + "first", -1);
+        config.Set(prefix + "last", 0);
+        config.Set(prefix + "fill.mode", kRepeatFirst);
+    } else if (type == kNormalizeType) {
+        config.Set(prefix + "mode", GENERATE(kNoneMode, kConstantMode, kRunningMode));
+        config.Set(prefix + "constant.mean", "1 2 3");
+        config.Set(prefix + "constant.std", "2 2 2");
+    } else if (type == kDropKeysType || type == kSetSpecType) {
+        config.Set(prefix + "keys", kAux);
+        if (type == kSetSpecType) config.Set(prefix + "scale", kScaledValue);
+    }
+    const anet::ForwarderBuilder builder(config, "perception", 42);
+    const anet::TensorSpecMap specs{{kVector, {.shape = {3}, .scale = anet::ValueScale::Unscaled}},
+        {kAux, {.shape = {2}}}};
+    const anet::TensorDict obs{{kVector, torch::arange(6, torch::kFloat).reshape({2, 3})},
+        {kAux, torch::arange(4, torch::kFloat).reshape({2, 2})}};
+    const auto output = builder.BuildForwarder(anet::rl::MakeFrameWithStatsUpdateRequest(), specs)->Forward(obs);
+    CHECK(output.size() == (type == kDropKeysType ? 1 : 2));
+    CHECK(torch::equal(output.At(kVector), obs.At(kVector)));
+    if (type != kDropKeysType) CHECK(torch::equal(output.At(kAux), obs.At(kAux)));
 }
 
 TEST_CASE("Normalize applies one Frame's statistics across the stack", "[perception]")

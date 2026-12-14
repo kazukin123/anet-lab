@@ -458,6 +458,7 @@ namespace anet::rl::dqn {
 
     struct LearnerPerceptionSetup {
         const anet::ForwarderBuilder& builder; // 呼び出し元が所有し、Learner 構築中だけ借りる。
+        const anet::TensorSpecMap& frame_specs; // Agent が所有する保存用の観測の宣言。
         const anet::TensorSpecMap& expected_specs; // 呼び出し元の可視化 Forwarder 等が持つ比較基準。
     };
 

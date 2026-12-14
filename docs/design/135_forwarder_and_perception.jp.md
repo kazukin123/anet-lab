@@ -29,7 +29,7 @@ Agent、Actor、Learner の共通契約は [110 Agentと学習](110_agents_and_l
 
 | ForwardKind | 入力 | 出力 |
 |---|---|---|
-| `FrameWithStatsUpdate` | 現在または次の観測 1 行分のバッチ | 保存用の Frame。必要な正規化統計も更新する |
+| `FrameWithStatsUpdate` | 現在または次の観測 1 行分のバッチ | Env の観測のキーの一部または全部を、値を変えずに残した Frame。必要な正規化統計も更新する |
 | `PerceptionFromSeries` | Actor・ReplayBuffer・可視化が作った束 | Q Network の入力となる Perception |
 
 `ForwarderBuilder::BuildForwarder` は、依頼、観測 1 行分の spec、要求時だけ読む列の spec を受ける。`PerceptionFromSeries` では各部品に `GetRequiredSeries` で範囲を聞く。全ての部品が同じ 1 行分の spec を受ける。範囲を束の名前でまとめ、その束の spec から各部品へ届く spec を順に作る。作られた `SpecForwarder` は `GetInputSpecs`、`GetOutputSpecs`、`GetRequiredSeries` で構築結果を答える。[ADR 0107](../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md)
@@ -46,7 +46,7 @@ Agent、Actor、Learner の共通契約は [110 Agentと学習](110_agents_and_l
 
 ### 2.3 Frame、Perception、開始の印
 
-Frame は保存する観測 1 行分である。開始の印 `BatchState::episode_start` は、その lane の観測がエピソードの最初であることを示し、系列ストアへの書き込みに渡す。
+Frame は Env の観測のうち Agent が残すキーに、Agent が足した情報を合わせた 1 行分である。開始の印 `BatchState::episode_start` は、その lane の観測がエピソードの最初であることを示し、系列ストアへの書き込みに渡す。
 
 束は、基準点の観測と、要求された範囲から取り出す値をまとめた `TensorDict` である。範囲で求めた値は `[B, S, *frame_shape]` で、`S=1` でも stack 軸を持つ。範囲の名前に指定されない観測キーは、基準点の値をそのまま持つ。束を Forwarder で加工すると Perception になる。IQN の `taus` は Network を呼ぶ側が足す。[LaneTimeTensorStore](155_lane_time_tensor_store.jp.md)
 
@@ -84,7 +84,7 @@ Frame は保存する観測 1 行分である。開始の印 `BatchState::episod
 | `PrevAction` | 離散行動列から、基準点より前の `count` 行を `prev_action` として要求する。開始より前は −1 で埋める |
 | `Series` | 観測または離散行動を相対範囲で要求し、束での名前を指定する。Forward の実行時は束の値を通す |
 | `Normalize` | `none` は値を通す。`constant` は定数、`running` は観測統計を使う。対象は `Unscaled` の連続の浮動小数点値 |
-| `DropKeys` | Perception のデータと spec から指定したキーを除く。経験受入れでは通す |
+| `DropKeys` | 経験受入れで指定キーをデータと spec から除く。Perception では入力に残っている指定キーだけを除く |
 | `SetSpec` | 選択した用途とキーで `scale`、`min_values`、`max_values`、`labels` の宣言を変え、値を通す |
 
 `SetSpec` の属性は 1 行分の形で検査する。範囲値は全要素共通の 1 値か 1 行の全要素分で指定する。ラベルは `Vector` では全要素分、`Grid` と `Sequence` では 1 行の先頭次元分を指定する。
@@ -107,21 +107,21 @@ flowchart LR
 
 ### 6.1 構築
 
-Agent は Env の観測 spec から経験受入れと可視化の Forwarder を作る。受入れの出力は Frame とキー・形・dtype を照合する。行動選択用も試しに作り、範囲指定で作る束の spec をその入力と、出力を可視化用の出力と照合する。可視化用の出力が Q Network の入力の基準になる。
+Agent は Env の観測 spec で経験受入れの Forwarder を作る。出力には 1 つ以上のキーが必要で、Env にないキーや形・dtype の変更は認めない。残るキーの Env 宣言を Frame の spec として使う。受入れの `SetSpec` による変更は引き継がない。除外時はキー名と 1 行あたりの合計バイト数を INFO に出す。Frame の spec で可視化用の Forwarder を作る。行動選択用も試しに作り、範囲指定で作る束の spec をその入力と、出力を可視化用の出力と照合する。可視化用の出力が Q Network の入力の基準になる。
 
-[DefaultDQN の Learner](../../src/algo/dqn/src/dqn_learner.cpp) は 1 行分の spec で Sample 用の Forwarder を作り、出力 spec を[可視化用の出力 spec](../../src/algo/dqn/src/default_dqn_agent.cpp) と照合する。`learner.enabled=false` でもここまでは行い、ReplayBuffer の構築とその入力の照合を省く。
+[DefaultDQN の Learner](../../src/algo/dqn/src/dqn_learner.cpp) は Frame の spec で Sample 用の Forwarder を作り、出力 spec を[可視化用の出力 spec](../../src/algo/dqn/src/default_dqn_agent.cpp) と照合する。`learner.enabled=false` でもここまでは行い、ReplayBuffer の構築とその入力の照合を省く。
 
-学習時は要求された範囲で ReplayBuffer を作る。上位エピソード記憶が有効なら、通常の Replay を `EpisodeCapturingReplayBuffer` で包み、これと記憶用の Replay を `MixedReplayBuffer` で組み合わせる。[`GetSampleObsSpecs`](../../src/core/base/src/replay_buffer_impl.cpp) が返す通常側（primary）の spec を Sample 用 Forwarder の入力 spec と照合する。
+学習時は Frame の spec と要求された範囲で ReplayBuffer を作る。上位エピソード記憶が有効なら、通常の Replay を `EpisodeCapturingReplayBuffer` で包み、これと記憶用の Replay を `MixedReplayBuffer` で組み合わせる。[`GetSampleObsSpecs`](../../src/core/base/src/replay_buffer_impl.cpp) が返す通常側（primary）の spec を Sample 用 Forwarder の入力 spec と照合する。
 
 ### 6.2 行動選択
 
-Actor は自分の計算 device へ移した観測と CPU 上の開始の印を、lane 一式で系列ストアに書く。途中から使い始めた Actor は、最初に受け取った観測を自分の履歴の先頭にする。最新行を基準点に束を取り出す。たとえば 4 枚で開始が A、次が B なら、その lane の束は順に `[A,A,A,A]`、`[A,A,A,B]` になる。Forwarder が束を加工したあと、方策を呼ぶ。
+Actor は初回に絞る前の観測を Env の spec と照合する。毎回 Frame のキーだけを計算 device に移し、その観測と CPU 上の開始の印を、lane 一式で系列ストアに書く。途中から使い始めた Actor は、最初に受け取った観測を自分の履歴の先頭にする。最新行を基準点に束を取り出す。たとえば 4 枚で開始が A、次が B なら、その lane の束は順に `[A,A,A,A]`、`[A,A,A,B]` になる。Forwarder が束を加工したあと、方策を呼ぶ。
 
 行動列が要求される構成では、新しい行の行動を一時的に −1 として書く。方策の選択、skip と強制行動を反映したあと、Env に返す行動番号をその行へ書く。例えば開始の step で行動 2 を実行すると、次の step の `prev_action` の末尾は 2 になる。
 
 ### 6.3 経験の受入れ
 
-Agent は現在と次の観測を `FrameWithStatsUpdate` に渡して統計を更新し、ReplayBuffer が Frame・行動・info と開始の印を保存する。この依頼には範囲の収集がない。
+Agent は現在と次の観測を `FrameWithStatsUpdate` に渡して統計を更新し、ReplayBuffer が Frame・行動・info と開始の印を保存する。`DropKeys` で外したキーは保存しない。`active` がある場合は有効な行だけで統計を更新し、ReplayBuffer に渡す全行の現在と次の観測も Frame のキーに絞る。この依頼には範囲の収集がない。
 
 ### 6.4 Sample
 
@@ -131,7 +131,7 @@ ReplayBuffer は標本の位置と n-step 先を基準点に束を作る。Tempo
 
 ### 6.5 可視化
 
-Agent は受け取った観測を計算 device へ移し、`MakeStartSeries` で開始直後の束を作る。`PrevAction` の各位置には −1 が入る。Forwarder の出力を Network に渡して可視化する。Run の `dot/` には `perception.structure.dot` と `perception.detail.dot` を記録する。
+Agent は受け取った観測から Frame のキーだけを計算 device へ移し、`MakeStartSeries` で開始直後の束を作る。`PrevAction` の各位置には −1 が入る。Forwarder の出力を Network に渡して可視化する。Run の `dot/` には `perception.structure.dot` と `perception.detail.dot` を記録する。
 
 ## 7. 設定・lifetime・エラー・性能特性
 
@@ -175,15 +175,15 @@ Agent は受け取った観測を計算 device へ移し、`MakeStartSeries` で
 
 学習用と評価用の Actor は、それぞれの系列ストアを持つ。保持する長さは、要求が最も古くまで届く行数に最新の 1 行を足した長さである。ReplayBuffer はその範囲を抽選の余白にも使う。 [上位エピソード記憶](216_top_episode_memory.jp.md)を使うとき、[Learner](../../src/algo/dqn/src/dqn_learner.cpp) は通常の Replay と記憶用の Replay に同じ系列の範囲を使う。両者の Sample の spec は[混合時に一致を確かめる](../../src/core/base/src/replay_buffer_impl.cpp)。
 
-`running` の `Normalize` 部品は、最初の経験受入れ用の構築で、届いた対象キーごとに 1 枚分の形に対応する統計を用意する。その部品と、対象キーを加工する各 Forwarder が同じ `ObservationNormalizer` を共有参照で保持する。経験受入れが書き、学習・probe・可視化・学習用および評価用 Actor が読む。`DropKeys` で後から落とすキーにも統計を持つ。統計が不要なキーは前に置く `SetSpec` で `Scaled` にできる。`constant` の正規化器は依頼ごとに作り、Builder 経由の統計・診断の取得には経験受入れ用の正規化器を使う。Agent の checkpoint に Perception の履歴や正規化器の状態は含まれない。Agent の排他ロックは経験受入れと学習更新を囲み、可視化関数は共有ロック下で Perception を作る。Actor は行動選択用の Perception を Network 共有時のロックより前に作る。
+`running` の `Normalize` 部品は、最初の経験受入れ用の構築で、届いた対象キーごとに 1 枚分の形に対応する統計を用意する。その部品と、対象キーを加工する各 Forwarder が同じ `ObservationNormalizer` を共有参照で保持する。経験受入れが書き、学習・probe・可視化・学習用および評価用 Actor が読む。`Normalize` より前に `DropKeys` を置けば外したキーの統計は作らない。後ろに置けば受入れでは対象キーの統計を更新するが、Perception ではそのキーを使わない。`constant` の正規化器は依頼ごとに作り、Builder 経由の統計・診断の取得には経験受入れ用の正規化器を使う。Agent の checkpoint に Perception の履歴や正規化器の状態は含まれない。Agent の排他ロックは経験受入れと学習更新を囲み、可視化関数は共有ロック下で Perception を作る。Actor は行動選択用の Perception を Network 共有時のロックより前に作る。
 
 ### 7.3 構築時の検証とエラー
 
-Builder は部品の種類、選んだブロックの未読キー、依頼の種類、入力 spec を検査する。`structure` で選ばなかったブロックの定義は[在庫として扱い](../../src/core/base/src/forwarder.cpp)、エラーにも WARN にもしない。範囲の名前が重複するとき、列・相対位置・埋め方の全てが一致すれば一つにまとめ、いずれかが異なればエラーとする。`RequireSameSpecs` は、指定した範囲の属性を直接比較する。Actor の入力データの形と dtype は、履歴に最初に書くときにも確認する。
+Builder は部品の種類、選んだブロックの未読キー、依頼の種類、入力 spec を検査する。`structure` で選ばなかったブロックの定義は[在庫として扱い](../../src/core/base/src/forwarder.cpp)、エラーにも WARN にもしない。範囲の名前が重複するとき、列・相対位置・埋め方の全てが一致すれば一つにまとめ、いずれかが異なればエラーとする。`RequireSameSpecs` は、指定した範囲の属性を直接比較する。Actor の入力データの形と dtype は、履歴に最初に書くときにも確認する。 `DropKeys` の未知キーは受入れの構築時に拒否する。全キーの除外はどちらの依頼でも拒否する。外したキーを `Series`、`FrameStack` の明示指定、`SetSpec` が Perception で参照すると構築に失敗する。受入れだけに適用する `SetSpec` は `DropKeys` の前でそのキーを指定できる。
 
 ### 7.4 device・dtype・性能
 
-Actor は最新の観測を device に移す。開始の印は CPU 上で参照する。ReplayBuffer は DefaultDQN では CPU に記録し、prefetch 使用時は Sample を prefetch 側で転送する。正規化は入力 device 上で 1 行分の統計を stack 軸にブロードキャストする。
+Actor は最新の観測のうち Frame のキーだけを device に移す。開始の印は CPU 上で参照する。ReplayBuffer は DefaultDQN では CPU に記録し、prefetch 使用時は Sample を prefetch 側で転送する。正規化は入力 device 上で 1 行分の統計を stack 軸にブロードキャストする。
 
 ## 8. テストと拡張時の確認事項
 

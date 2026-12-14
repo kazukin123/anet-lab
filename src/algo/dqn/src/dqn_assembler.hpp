@@ -71,7 +71,8 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::SpecForwarder> perception = nullptr,
             bool emit_snapshot_metrics = false, ActorActionValueConfig action_value = {}, ActorQHintConfig hint = {},
             std::optional<anet::ProfiledValueConfig<step_t>> sync_interval = std::nullopt,
-            std::optional<SkipActorResources> skip = std::nullopt, bool accepts_inactive_rows = false);
+            std::optional<SkipActorResources> skip = std::nullopt, bool accepts_inactive_rows = false,
+            const anet::TensorSpecMap& frame_specs = {});
         static std::optional<float> GetScalar(const std::string& key, int64_t index,
             const Learner& learner, const ActionPolicy& target_policy,
             std::shared_mutex& mutex);
