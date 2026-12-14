@@ -673,7 +673,7 @@ Observation `TensorDict` の各エントリを識別する文字列キー。`vec
 _Avoid_: obs field, channel, feature key
 
 **Frame**:
-ReplayBuffer に保存する、観測側の 1 step 分で、Observation に Agent が足した情報を合わせた `TensorDict`。slot のうち観測にあたる部分で、行動・報酬・終了は含まない。
+ReplayBuffer に保存する、観測側の 1 step 分で、Observation のうち Agent が残すキー（Env の観測のキーの一部）に、Agent が足した情報を合わせた `TensorDict`。slot のうち観測にあたる部分で、行動・報酬・終了は含まない。
 _Avoid_: フレーム（ALE のエミュレータフレームと紛れる）, slot（行動・報酬・終了も含む ReplayBuffer の 1 件）, stacked obs
 
 **Perception（知覚）**:

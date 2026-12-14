@@ -153,7 +153,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## RFD
 
-220 本。
+221 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -377,6 +377,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない](rfd/0222_dqn_action_mask_10rfd_summary.md) | [0222_dqn_action_mask_10rfd](../../memo/0222_dqn_action_mask_10rfd.md) | 2026-12-13 |
 | [PPO の行動ごとの鍵の読み取り・統計の鍵の定義・entropy の勾配を直す](rfd/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd_summary.md) | [0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 2026-12-13 |
 | [設計文書 9 か所の食い違いを今のコードと ADR に合わせて直す](rfd/0224_design_doc_drift_fixes_10rfd_summary.md) | [0224_design_doc_drift_fixes_10rfd](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 2026-12-13 |
+| [DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない](rfd/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd_summary.md) | [0226_dropkeys_drops_keys_from_frame_at_intake_10rfd](../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) |  |
 
 ## 設計文書
 
@@ -410,7 +411,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## ADR
 
-108 本。
+109 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -522,3 +523,4 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [出来事ごとの報酬の名前と単位](adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event_summary.md) | [0106-env-event-rewards-live-under-a-reward-scope-named-by-event](../../adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event.md) | 2026-12-13 |
 | [要る系列の範囲は並びの部品の設定に書き、出来た Forwarder が答えて、置き場の持ち主がそれに合わせる](adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder_summary.md) | [0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder](../../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md) | 2026-12-12 |
 | [合法手のない行をどこで検出するか](adr/0108-action-mask-is-read-from-the-latest-perception-row-and-a-row-without-legal-actions-stops-selection-but-zeroes-targets_summary.md) | [0108-action-mask-is-read-from-the-latest-perception-row-and-a-row-without-legal-actions-stops-selection-but-zeroes-targets](../../adr/0108-action-mask-is-read-from-the-latest-perception-row-and-a-row-without-legal-actions-stops-selection-but-zeroes-targets.md) | 2026-12-13 |
+| [DropKeys で外すキーは保存する Frame からも外し、DefaultDQN は受入れの出力のキーで観測を絞る](adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys_summary.md) | [0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys](../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md) |  |
