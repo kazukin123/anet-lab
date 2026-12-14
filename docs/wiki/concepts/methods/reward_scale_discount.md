@@ -11,7 +11,7 @@ aliases:
   - 遷移ごとの割引
   - transition-based discounting
 description: 調査ではDQN系・約200M framesで報酬clipだけを外した整ったA/Bは確認できなかった。DropMergeのγ0.999は100Mで基準とほぼ同点だったが、序盤と中盤の推移は異なった。遷移ごとの割引でエピソード型と継続型を統一する定式化の保証は固定方策の評価と線形近似までだった。
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 # 報酬尺度と割引率
 
@@ -87,6 +87,7 @@ updated: 2026-12-11
   - 合わない事実: (1) Montezuma で Munchausen を有効にした rnd_b001 の学習側のゲームは、16〜28M に 2M 窓ごとに終わったゲームの 74〜89% が打ち切りで終わった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 8）。 (2) Montezuma の b001_s2 の Greedy は、10.2〜29.2M の 320 ゲームのうち打ち切りでないのが 4 本で、終わったときの lives の平均は 20.2〜29.2M に 3.50〜4.88 だった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、現時点のまとめ 10）。 (3) Life を失った step の報酬を足した 4 本（−10・−20・−50 の seed 1、−10 の seed 2）も、0〜3M の学習側のゲームでは部屋 1 で 1 ゲームあたり 4.99〜5.00 個の Life を失い、足さない土台の 5 本と同じだった。7.5〜10M は −10・−20 の 3 本が 2.77〜3.32 で、土台の幅（2.79〜4.19）とほぼ重なった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック37）。
   - 条件の違い: 支える事実の (1) は EvalPanel の 1 ゲームの観察で、(2) は学習側のゲームの窓の平均である。支える事実の Run（r123・g99ne_split）と合わない事実の Run（rnd_b001・b001_s2）は、Munchausen と RND の設定が違う。 支える事実と合わない事実の (3) は、Life の報酬の値ごとに 1〜2 本で、10M までである。
   - 確かめ方: Montezuma の Greedy の評価に step trace（`lives` の列）を足して、最後でない Life を失った step の前後の V の差を数える（評価だけの新しい Run が要る）。学習で Life の喪失を終端にした Run で、Life を失う回数と先への進みが変わるかを比べる（新しい Run が要る）。
+  - 合わない事実（2026-12-13 の取り込み）: (4) seed を足した −50 の 6 本（seed 1〜5。seed 2 は 10M と 30M の 2 本）は、7.5〜10M の学習側のゲームで部屋 1 で失った Life が 1 ゲームあたり 2.45〜4.14 で、足さない土台の 5 本（2.79〜4.19）と重なった。−10・−20 の 6 本は 2.77〜3.32 だった（出典: [2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、探索ブロック37）。
   - 出どころ: 開発者の発言（2026-11-12）
 
 ## 分かっていないこと

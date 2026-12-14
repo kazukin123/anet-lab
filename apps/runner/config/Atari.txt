@@ -727,6 +727,19 @@ run.@btrtrunknopool : DefaultDQNAgent.$ = @baseline > @iqn > @munchausen > A1 > 
 run.@btrtrunkpool4 : DefaultDQNAgent.net.branch.[main_feature].$ = net.branch.@AtariImpalaX2SNPool4Trunk
 run.@btrtrunkpool4 : DefaultDQNAgent.$ = @baseline > @iqn > @munchausen > A1 > @bf16 > A2 > A3
 
+# 直前の行動 1 つを観測に足し(RFD0142)、価値と優位の流れの入口で iqn_fusion に連結する。
+# Network の配線は素材の適用で戻るので、素材(既定の net.@iqn と run.@btrnet の net.@iqn2304)の側へ書く。
+run.@prev_action : DefaultDQNAgent.perception.structure = stack > prev > norm
+run.@prev_action : DefaultDQNAgent.perception.block.[prev].type = PrevAction
+run.@prev_action : net.@iqn.branch.[value_stream].bind = iqn_fusion, prev_action
+run.@prev_action : net.@iqn.branch.[value_stream].bind_concat_dim = -1
+run.@prev_action : net.@iqn.branch.[adv_stream].bind = iqn_fusion, prev_action
+run.@prev_action : net.@iqn.branch.[adv_stream].bind_concat_dim = -1
+run.@prev_action : net.@iqn2304.branch.[value_stream].bind = iqn_fusion, prev_action
+run.@prev_action : net.@iqn2304.branch.[value_stream].bind_concat_dim = -1
+run.@prev_action : net.@iqn2304.branch.[adv_stream].bind = iqn_fusion, prev_action
+run.@prev_action : net.@iqn2304.branch.[adv_stream].bind_concat_dim = -1
+
 
 run.@envs64 : run.train.num_envs = 64
 
