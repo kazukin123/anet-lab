@@ -1,6 +1,6 @@
 """wikiとissueの機械処理。本文の意味判断はskillを実行するエージェントが行う。"""
 from io import StringIO
-from os.path import relpath
+from os.path import abspath, relpath
 from pathlib import Path
 import json
 import re
@@ -1034,8 +1034,10 @@ def validate_issue(root, path, record):
         require(key,isinstance(value,list) and all(isinstance(v,str) for v in value),'a list of strings')
     require('area',all(value in keys for value in record['area']),sorted(keys))
     for value in record['docs']:
-        target = (Path(root)/value).resolve()
-        valid = not Path(value).is_absolute() and target.is_relative_to(Path(root).resolve()) and target.is_file()
+        # サブフォルダがジャンクションやシンボリックリンクでも通るよう、リンクをたどらずパスの文字だけで repo の中かを見る。
+        # Windows の is_absolute は "/dir/x.md" や "C:x.md" を絶対とみなさないので、anchor でどれも止める。
+        target = Path(abspath(Path(root)/value))
+        valid = not Path(value).anchor and target.is_relative_to(abspath(root)) and target.is_file()
         require('docs',valid,'existing repository-relative document paths')
     require('id',isinstance(record.get('id'),str) and re.fullmatch(r'issue-\d{8}-[0-9a-f]{6}',record['id']) is not None and record['id']==path.stem,'the issue filename without .md')
     # 課題と RFD を指す欄は Obsidian のリンクで書き、以後の処理には指す先の名前で渡す。

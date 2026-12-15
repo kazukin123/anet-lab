@@ -319,6 +319,33 @@ class IssueViewsTest(unittest.TestCase):
         with self.subTest(docs='same RFD'):
             self.assert_rejected('docs',rfd=self.link('0120_probe_10rfd'),docs=['docs/memo/0120_probe_10rfd.md'])
 
+    def test_docs_accepts_files_under_a_junction_but_not_paths_leaving_the_repo(self):
+        # repo の外に実体を置き、repo の中のジャンクションからも読めるようにする。
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        outside = Path(temp.name)
+        (outside/'design.jp.md').write_text('# design\n',encoding='utf-8',newline='\n')
+        junction = self.root/'linked'
+        subprocess.run(['cmd','/c','mklink','/J',str(junction),str(outside)],check=True,capture_output=True)
+        # 一時フォルダの片付けがリンクの先に及ばないよう、先にジャンクションだけを外す。
+        self.addCleanup(os.rmdir,junction)
+        # リンクの先が repo の外でも、repo の中のパスで読める文書なら scan も maps も止まらない。
+        issue_id = self.issue(docs=['linked/design.jp.md'])
+        self.cli('scan')
+        self.cli()
+        self.assertIn(issue_id,(self.root/'docs/management/issues/INDEX.md').read_text(encoding='utf-8'))
+        # 実在する文書でも、.. で外へ出るパスと、ドライブ名の有無によらず repo 相対でないパスは止まる。
+        absolute = (junction/'design.jp.md').as_posix()
+        for value in ('../'+outside.name+'/design.jp.md','docs/../../'+outside.name+'/design.jp.md',
+                      absolute,absolute.removeprefix(junction.drive)):
+            with self.subTest(docs=value):
+                self.assertTrue((self.root/value).is_file())
+                self.assert_rejected('docs',docs=[value])
+        # ジャンクションの下でも、実在しない文書とフォルダは止まる。
+        for value in ('linked/missing.md','linked'):
+            with self.subTest(docs=value):
+                self.assert_rejected('docs',docs=[value])
+
     def test_resolution_is_required_only_for_resolved_issues(self):
         # 解決の課題に理由がある正常な出力を作る。
         self.issue(status='解決',resolved='2026-11-03',resolution='対応済み')
