@@ -108,6 +108,7 @@
 | [issue-20261127-692b3e](issue-20261127-692b3e.md) | 未着手 | 2.0 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | RFD・ADR の採番が、ほかのワークツリーと main に無いブランチの番号を見ないので、並行の作業で同じ番号が重なる |
 | [issue-20261211-908590](issue-20261211-908590.md) | 未着手 | 2.0 | — | コード | 実装 | 318_rl_core | 開発 | リファクタリング | — | 残件有り | observers_test.cpp のエピソード長の出荷設定テストが ema_alpha などの文字列を直書きで繰り返している |
 | [issue-20261103-58696c](issue-20261103-58696c.md) | 未着手 | 1.9 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0112](../../memo/0112_claude_memory_tidy_10rfd.md) | 残件有り | Claude Code の memory の定期整備（`anet-tidy-memory` と housekeeping の候補 `memory-tidy`） |
+| [issue-20261215-e658dc](issue-20261215-e658dc.md) | 未着手 | 1.9 | — | コード | その他 | 315_nn | 基盤 | 機能追加 | [RFD0227](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 未確認 | TransformerEncoder が空きの token を外すマスクを受け取れず、空きの token も注意に加わる |
 | [issue-20261123-98baff](issue-20261123-98baff.md) | 未着手 | 1.8 | — | 文書 | 実装 | 311_dev_tools | 開発 | 不整合 | — | 残件有り | docs のリンク切れが実装の前から 258 件あり、memo README のリンク切れ検査が空にならないので、新しく切れたリンクを見分けられない |
 | [issue-20261119-9afcf4](issue-20261119-9afcf4.md) | 未着手 | 1.7 | — | コード | RFD | 311_dev_tools, 321_agent_core | 開発 | リファクタリング | — | 残件有り | テストごとに書かれている代役の Agent 8 個を、基盤のテスト用の口の代役へ寄せる |
 | [issue-20261123-8cf911](issue-20261123-8cf911.md) | 未着手 | 1.7 | — | コード | 監査 | 318_rl_core, 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | Agent の拡張点 AgentFactory::CreateAgent が Notifier を受け取るが、本番の Agent 4 つはどれも使わず、使うのはテストの代役 1 つ（Observer の登録順を前にするため）だけ |
@@ -121,6 +122,7 @@
 | [issue-20261211-d528a3](issue-20261211-d528a3.md) | 未着手 | 1.6 | — | コード | その他 | 311_dev_tools, 316_config | 開発 | リファクタリング | — | 残件有り | 設定を変えたときの確かめの段取りと検査の道具が RFD0072 の検証資材の中にある |
 | [issue-20261103-75b8da](issue-20261103-75b8da.md) | 未着手 | 1.5 | — | コード | RFD | 321_agent_core, 318_rl_core | アルゴリズム | 機能改善 | [RFD0168](../../memo/0168_nstep_target_correction_10rfd.md) | 残件有り | n-step の目標値の補正（窓の途中の Munchausen の項・方策オフの補正） |
 | [issue-20261212-9fa9f8](issue-20261212-9fa9f8.md) | 未着手 | 1.5 | — | コード | その他 | 110_runner_app, 320_env_core, 321_agent_core, 319_gui, 311_dev_tools | 基盤 | 機能追加 | — | 残件有り | Runner が Env・Agent を共有ライブラリ（DLL）から実行時に読み込めず、足すには anet-lab のビルドと Runner の初期化の一覧を書き換える必要がある |
+| [issue-20261215-e10f31](issue-20261215-e10f31.md) | 未着手 | 1.5 | — | コード | その他 | 315_nn | 基盤 | 機能追加 | [RFD0227](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 未確認 | 整数の番号で表の行を引く埋め込みの block が無く、離散の観測を毎回 one-hot に広げて Linear にかける |
 | [issue-20261103-e29c92](issue-20261103-e29c92.md) | 未着手 | 1.4 | — | コード | 監査 | 321_agent_core, 320_env_core, 319_gui, 315_nn | 基盤 | リファクタリング | — | 残件有り | 名前→factoryのRepositoryと自動登録マクロを4か所で別々に実装し、重複登録の扱いが食い違う |
 | [issue-20261103-df24e5](issue-20261103-df24e5.md) | 未着手 | 1.4 | — | コード | 監査 | 312_util | 基盤 | 不具合 | — | 残件有り | AnetExceptionのstack_trace()がwxStackWalkerに頼っていて、Runnerのプロセスでは空になる |
 | [issue-20261103-182ca1](issue-20261103-182ca1.md) | 未着手 | 1.4 | — | コード | RFD | 318_rl_core, 324_dqn, 315_nn, 320_env_core | 学習基盤 | 性能改善 | [RFD0180](../../memo/0180_core_perf_candidates_202607_10rfd.md) | 残件有り | 2026-07 のコアの詳細レビューで挙がった性能の改善候補 5 件 |
@@ -197,6 +199,7 @@
 | [issue-20261126-4c7b4e](issue-20261126-4c7b4e.md) | 対応中 | 1.6 | [issue-20261125-822a3e](issue-20261125-822a3e.md) | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | [RFD0203](../../memo/0203_wiki_page_yaml_header_10rfd.md) | 残件有り | サマリのページに YAML ヘッダが無く、Obsidian で題名や材料の日付を列にした一覧を作れない |
 | [issue-20261103-ca1a85](issue-20261103-ca1a85.md) | 未着手 | 1.6 | [issue-20261103-1beaf9](issue-20261103-1beaf9.md) | コード | 監査 | 318_rl_core | 学習基盤 | リファクタリング | — | 残件有り | SerialとPipelineのDoStepが初期化・経験の組み立て・通知・カウンタ更新を別々に持ち、既に食い違っている |
 | [issue-20261103-124da5](issue-20261103-124da5.md) | 未着手 | 1.5 | [issue-20261103-3e1cf6](issue-20261103-3e1cf6.md) | コード | RFD | 321_agent_core, 318_rl_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0167](../../memo/0167_smdp_transition_duration_10rfd.md) | 残件有り | SMDP 対応（遷移ごとの経過時間を割引に通す） |
+| [issue-20261215-18de18](issue-20261215-18de18.md) | 未着手 | 1.5 | [issue-20261215-e658dc](issue-20261215-e658dc.md) | コード | その他 | 315_nn | 基盤 | 機能追加 | [RFD0227](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 未確認 | token の並びを 1 つのベクトルにまとめる block（GAP1D・ClsExtract）が、空きの token を除けない |
 | [issue-20261103-736e39](issue-20261103-736e39.md) | 未着手 | 1.4 | [issue-20261103-75b8da](issue-20261103-75b8da.md), [issue-20261107-949e8a](issue-20261107-949e8a.md) | コード | RFD | 324_dqn, 321_agent_core, 318_rl_core, 322_env_individual, 110_runner_app | アルゴリズム | 機能追加 | [RFD0173](../../memo/0173_intrinsic_reward_novelty_10rfd.md) | 残件有り | 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 |
 | [issue-20261129-3b0dfd](issue-20261129-3b0dfd.md) | 未着手 | 1.4 | [issue-20261103-7c8cd7](issue-20261103-7c8cd7.md) | コード | その他 | 316_config, 110_runner_app | 基盤 | 機能改善 | — | 残件有り | 設定ファイルをalgoごとに分け、使うalgoのファイルだけを読み込んで、使わないAgentのキーを実効設定に入れない案 |
 | [issue-20261103-6661d2](issue-20261103-6661d2.md) | 未着手 | 1.3 | [issue-20261103-f39d10](issue-20261103-f39d10.md), [issue-20261103-2d66d2](issue-20261103-2d66d2.md) | コード | RFD | 318_rl_core, 324_dqn, 110_runner_app | 学習基盤 | 機能追加 | [RFD0136](../../memo/0136_best_checkpoint_10rfd.md) | 残件有り | best checkpoint の自動保存（eval 自己ベスト更新時の重み保持） |
@@ -206,7 +209,7 @@
 | [issue-20261103-578986](issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 190 / 待ち 11 / 保留 0 / 次版 0 / 解決 0
+着手できる 192 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 

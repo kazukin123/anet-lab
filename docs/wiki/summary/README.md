@@ -153,7 +153,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## RFD
 
-221 本。
+222 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -378,6 +378,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [PPO の行動ごとの鍵の読み取り・統計の鍵の定義・entropy の勾配を直す](rfd/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd_summary.md) | [0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 2026-12-13 |
 | [設計文書 9 か所の食い違いを今のコードと ADR に合わせて直す](rfd/0224_design_doc_drift_fixes_10rfd_summary.md) | [0224_design_doc_drift_fixes_10rfd](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 2026-12-13 |
 | [DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない](rfd/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd_summary.md) | [0226_dropkeys_drops_keys_from_frame_at_intake_10rfd](../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) |  |
+| [整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめの案](rfd/0227_embedding_lookup_and_token_mask_10rfd_summary.md) | [0227_embedding_lookup_and_token_mask_10rfd](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 2026-12-15 |
 
 ## 設計文書
 
