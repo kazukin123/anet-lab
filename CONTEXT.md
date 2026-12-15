@@ -672,6 +672,18 @@ _Avoid_: obs tensor, state input
 Observation `TensorDict` の各エントリを識別する文字列キー。`vector`（低次元ベクトル観測）、`grid`（画像・格子観測）、`action_mask`（合法手マスク。学習入力には含めない）。
 _Avoid_: obs field, channel, feature key
 
+**空きの要素**:
+要素の数が足りないときに、長さの決まった並びの観測キーに残る、中身の無い位置。番号の並びでは −1 で表す。
+_Avoid_: パディング, 欠損（値が取れなかったことと紛れる）, 未行動（直前の行動が無いこと）
+
+**有効な token**:
+Network が扱う token の並びのうち、空きの要素から作られたのではない token。並びの先頭に足す、学習する token も含む。
+_Avoid_: valid token, 実 token
+
+**token のマスク**:
+token の並びの、どれが有効な token かを表す真偽の並び。真が有効を表す。
+_Avoid_: padding mask（真が空きを表す向きと紛れる）, attention mask（query と key の組ごとのマスクと紛れる）, mask（それだけでは合法手マスクと紛れる）
+
 **Frame**:
 ReplayBuffer に保存する、観測側の 1 step 分で、Observation のうち Agent が残すキー（Env の観測のキーの一部）に、Agent が足した情報を合わせた `TensorDict`。slot のうち観測にあたる部分で、行動・報酬・終了は含まない。
 _Avoid_: フレーム（ALE のエミュレータフレームと紛れる）, slot（行動・報酬・終了も含む ReplayBuffer の 1 件）, stacked obs
@@ -797,7 +809,7 @@ Spectral Normalization 適用層で forward が実際に使う正規化後の重
 _Avoid_: normalized weight（手法名の Weight Normalization と紛れる）, W_eff（記号は文書内の式でのみ使う）
 
 **attention エントロピー**:
-TransformerEncoder の層で、各 head の各クエリの attention 分布のエントロピーを ln n（n は系列長）で割り、head・クエリ・sample で平均した値。1 が一様、0 が 1 トークンへの集中。
+TransformerEncoder の層で、各 head の各クエリの attention 分布のエントロピーを ln n（n は有効な token の数。token のマスクが無ければ系列長）で割り、n が 2 以上の sample の有効な token のクエリの全部を、head と sample をまたいで同じ重みで平均した値。1 が一様、0 が 1 トークンへの集中。
 _Avoid_: 反復エントロピー（ノイズ probe の行動頻度の指標）, attention collapse（現象の名前であって指標ではない）, 注意エントロピー（表記ゆれ）
 
 **層平均**:

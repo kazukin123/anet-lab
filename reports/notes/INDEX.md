@@ -11,4 +11,5 @@
 | 2026-12-11 | [distributional_rl_atari_scores.md](distributional_rl_atari_scores.md) | 分布型の価値学習の Atari の公開成績 | [τ配置とIQN比較](../../docs/wiki/concepts/methods/tau_sampling.md)、[Montezuma's Revenge](../../docs/wiki/concepts/subjects/montezuma_revenge.md) |
 | 2026-12-12 | [invalid_action_masking.md](invalid_action_masking.md) | 価値ベースの学習で合法でない行動を外す事例 | [issue-20261212-eb08e5](../../docs/management/issues/issue-20261212-eb08e5.md) |
 | 2026-12-13 | [turn_based_multi_agent_api.md](turn_based_multi_agent_api.md) | 交代で行動する複数 agent の Env の口の事例 | [issue-20261213-edb222](../../docs/management/issues/issue-20261213-edb222.md) |
+| 2026-12-15 | [token_mask_and_pooling.md](token_mask_and_pooling.md) | 系列の空きを表すマスクの運び方と、まとめ方の事例 | [RFD0227](../../docs/memo/0227_embedding_lookup_and_token_mask_10rfd.md) |
 | 2026-10-10 | [metrics_viewer_resolution_investigation_2026-10-10.md](metrics_viewer_resolution_investigation_2026-10-10.md) | Metrics Viewer の複数 Run 表示粒度の再現調査 | [Metrics Viewer の設計](../../docs/design/210_metrics_viewer.jp.md) |

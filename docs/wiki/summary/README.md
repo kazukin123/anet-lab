@@ -137,7 +137,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## 作業ノート
 
-9 本。
+10 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -150,6 +150,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [行動選択の履歴と Replay の保存](reports/notes/recent_history_and_replay_storage_summary.md) | [recent_history_and_replay_storage](../../../reports/notes/recent_history_and_replay_storage.md) | 2026-12-13 |
 | [作業ノート：強化学習実験向けの GPU レンタル](reports/notes/rl_experiment_gpu_rental_summary.md) | [rl_experiment_gpu_rental](../../../reports/notes/rl_experiment_gpu_rental.md) | 2026-12-04 |
 | [作業ノート: 自己模倣の記憶の持ち方の事例](reports/notes/self_imitation_memory_summary.md) | [self_imitation_memory](../../../reports/notes/self_imitation_memory.md) | 2026-12-05 |
+| [作業ノート: 系列の空きを表すマスクの運び方と、まとめ方の事例](reports/notes/token_mask_and_pooling_summary.md) | [token_mask_and_pooling](../../../reports/notes/token_mask_and_pooling.md) | 2026-12-15 |
 
 ## RFD
 
@@ -378,7 +379,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [PPO の行動ごとの鍵の読み取り・統計の鍵の定義・entropy の勾配を直す](rfd/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd_summary.md) | [0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd](../../memo/0223_ppo_metric_keys_and_entropy_gradient_fixes_10rfd.md) | 2026-12-13 |
 | [設計文書 9 か所の食い違いを今のコードと ADR に合わせて直す](rfd/0224_design_doc_drift_fixes_10rfd_summary.md) | [0224_design_doc_drift_fixes_10rfd](../../memo/0224_design_doc_drift_fixes_10rfd.md) | 2026-12-13 |
 | [DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない](rfd/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd_summary.md) | [0226_dropkeys_drops_keys_from_frame_at_intake_10rfd](../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) |  |
-| [整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめの案](rfd/0227_embedding_lookup_and_token_mask_10rfd_summary.md) | [0227_embedding_lookup_and_token_mask_10rfd](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 2026-12-15 |
+| [整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す](rfd/0227_embedding_lookup_and_token_mask_10rfd_summary.md) | [0227_embedding_lookup_and_token_mask_10rfd](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 2026-12-15 |
 
 ## 設計文書
 
@@ -412,7 +413,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## ADR
 
-109 本。
+110 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -525,3 +526,4 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [要る系列の範囲は並びの部品の設定に書き、出来た Forwarder が答えて、置き場の持ち主がそれに合わせる](adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder_summary.md) | [0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder](../../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md) | 2026-12-12 |
 | [合法手のない行をどこで検出するか](adr/0108-action-mask-is-read-from-the-latest-perception-row-and-a-row-without-legal-actions-stops-selection-but-zeroes-targets_summary.md) | [0108-action-mask-is-read-from-the-latest-perception-row-and-a-row-without-legal-actions-stops-selection-but-zeroes-targets](../../adr/0108-action-mask-is-read-from-the-latest-perception-row-and-a-row-without-legal-actions-stops-selection-but-zeroes-targets.md) | 2026-12-13 |
 | [DropKeys で外すキーは保存する Frame からも外し、DefaultDQN は受入れの出力のキーで観測を絞る](adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys_summary.md) | [0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys](../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md) |  |
+| [token のマスクは、branch が鍵で指し、forward の呼び出し情報で運び、block が扱いを宣言する](adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling_summary.md) | [0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling](../../adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling.md) | 2026-12-15 |
