@@ -5490,6 +5490,803 @@ TEST_CASE("StackMerge requires batch, stack, channel, height and width", "[nn][p
         Catch::Matchers::ContainsSubstring(kStackMergeType));
 }
 
+
+// ======================================================
+// 埋め込みと token のマスク
+// ======================================================
+
+constexpr char kRfd0227Valid[] = "valid";
+constexpr char kRfd0227Ids[] = "ids";
+constexpr char kRfd0227Items[] = "items";
+constexpr char kRfd0227Encoder[] = "TransformerEncoder";
+constexpr char kRfd0227Embedding[] = "Embedding";
+constexpr char kRfd0227MeanPool[] = "GAP1D";
+constexpr char kRfd0227Append[] = "ClsAppend";
+constexpr char kRfd0227ItemsMask[] = "items/token_mask";
+constexpr char kRfd0227Lookup[] = "Lookup";
+constexpr char kRfd0227RawIds[] = "ids(raw)";
+constexpr char kRfd0227RawValid[] = "valid(raw)";
+constexpr char kRfd0227LookupEncoderPool[] = "Lookup > TransformerEncoder > GAP1D";
+constexpr char kRfd0227Flatten[] = "Flatten";
+constexpr char kRfd0227MaskOption[] = "token_mask_key";
+constexpr char kRfd0227Second[] = "second";
+constexpr char kRfd0227Tokens[] = "tokens";
+constexpr char kRfd0227Other[] = "other";
+constexpr char kRfd0227Mean[] = "mean";
+constexpr char kRfd0227Override[] = "B";
+constexpr char kRfd0227Encoded[] = "encoded";
+constexpr char kRfd0227Extract[] = "ClsExtract";
+constexpr char kRfd0227Mask[] = "mask";
+constexpr char kRfd0227Source[] = "z";
+constexpr char kRfd0227Branches[] = "branches";
+constexpr char kRfd0227Later[] = "later";
+constexpr char kRfd0227TokensMask[] = "tokens/token_mask";
+constexpr char kRfd0227ItemCls[] = "item_cls";
+constexpr char kRfd0227ItemMean[] = "item_mean";
+constexpr char kRfd0227Cls[] = "cls";
+constexpr char kRfd0227Copy[] = "copy";
+constexpr char kRfd0227Blocks[] = "blocks";
+constexpr char kRfd0227Config[] = "config";
+constexpr char kRfd0227Reshape[] = "Reshape";
+
+TEST_CASE("Embedding matches the discrete linear projection", "[nn][rfd0227][embedding]")
+{
+    EnsureNNInitialized();
+    anet::ConfigData data;
+    data.Set("net.branch.[encoded].bind", kRfd0227RawIds);
+    data.Set("net.branch.[encoded].structure", kRfd0227Lookup);
+    data.Set("net.block.[Lookup].type", kRfd0227Embedding);
+    data.Set("net.block.[Lookup].embed.dim", "4");
+    data.Set("net.block.[Lookup].embed.num_classes", "7");
+    data.Set("net.body.output.[features]", kRfd0227Encoded);
+    anet::TensorSpec spec{ .shape = {5}, .dtype = torch::kLong, .num_classes = 7, .min_values = {-1} };
+    auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+        {{kRfd0227Ids, spec}}, nullptr, 0, torch::kCPU);
+    torch::nn::Linear linear(torch::nn::LinearOptions(7, 4).bias(false));
+    REQUIRE(net->parameters().size() == 1);
+    auto weight = net->parameters().front();
+    {
+        torch::NoGradGuard guard;
+        weight.copy_(linear->weight.t());
+    }
+    const auto ids = torch::arange(15, torch::kLong).remainder(8).reshape({3, 5}) - 1;
+    const auto project = [&](const torch::Tensor& x) {
+        return linear->forward(torch::one_hot(x.clamp_min(0), 7).to(torch::kFloat32)
+            .masked_fill(x.eq(-1).unsqueeze(-1), 0));
+    };
+    auto actual = net->Forward({{kRfd0227Ids, ids}}).At(kFeaturesOutput);
+    auto expected = project(ids);
+    CHECK(torch::equal(actual, expected));
+    CHECK(actual[0][0].equal(torch::zeros({4})));
+    auto coeff = torch::arange(actual.numel(), torch::kFloat32).reshape_as(actual);
+    (actual * coeff).sum().backward();
+    (expected * coeff).sum().backward();
+    CHECK(weight.grad().equal(linear->weight.grad().t()));
+    auto stacked = ids.unsqueeze(0).repeat({2, 1, 1});
+    CHECK(net->Forward({{kRfd0227Ids, stacked}}).At(kFeaturesOutput).equal(project(stacked)));
+}
+
+
+TEST_CASE("Embedding resolves its table from input declarations", "[nn][rfd0227][embedding]")
+{
+    EnsureNNInitialized();
+    anet::ConfigData data;
+    data.Set("net.branch.[encoded].bind", kRfd0227RawIds);
+    data.Set("net.branch.[encoded].structure", kRfd0227Lookup);
+    data.Set("net.block.[Lookup].type", kRfd0227Embedding);
+    data.Set("net.body.output.[features]", kRfd0227Encoded);
+    anet::TensorSpec spec{ .shape = {5}, .dtype = torch::kLong, .num_classes = 7, .min_values = {-1} };
+    anet::TensorSpecMap specs{{kRfd0227Ids, spec}};
+    const auto build = [&] {
+        return anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data), specs, nullptr, 0, torch::kCPU);
+    };
+    constexpr char kRows[] = "net.block.[Lookup].embed.num_classes";
+    constexpr char kDim[] = "net.block.[Lookup].embed.dim";
+    data.Set(kDim, "4");
+    REQUIRE(build()->parameters().front().size(0) == 7);
+    SECTION("explicit capacity never expands the declared domain") {
+        data.Set(kRows, "9");
+        auto net = build();
+        CHECK(net->parameters().front().size(0) == 9);
+        const auto run = [&](int64_t value) {
+            return net->Forward({{kRfd0227Ids, torch::full({1,5}, value, torch::kLong)}});
+        };
+        CHECK_NOTHROW(run(-1));
+        CHECK_NOTHROW(run(6));
+        for (int rows : {9, 7}) {
+            data.Set(kRows, rows);
+            net = build();
+            for (int index : {7, -2}) {
+                CAPTURE(rows, index);
+                CHECK_THROWS_WITH(run(index), Catch::Matchers::ContainsSubstring(kRfd0227Lookup)
+                    && Catch::Matchers::ContainsSubstring("index=" + std::to_string(index))
+                    && Catch::Matchers::ContainsSubstring("[-1, 6]"));
+            }
+        }
+        data.Set(kRows, "5");
+        CHECK_THROWS_WITH(build(), Catch::Matchers::ContainsSubstring(kRfd0227Ids) && Catch::Matchers::ContainsSubstring("5")
+            && Catch::Matchers::ContainsSubstring("7"));
+    }
+    SECTION("multiple keys") {
+        specs[kRfd0227Other] = spec;
+        data.Set("net.branch.[encoded].bind", "ids(raw),other(raw)");
+        CHECK(build()->parameters().front().size(0) == 7);
+        specs.at(kRfd0227Other).num_classes = 9;
+        CHECK_THROWS(build());
+        data.Set(kRows, "9");
+        auto mixed = build();
+        CHECK(mixed->parameters().front().size(0) == 9);
+        auto eight = torch::full({1,5}, 8, torch::kLong);
+        CHECK_NOTHROW(mixed->Forward({{kRfd0227Ids,eight},{kRfd0227Other,eight}}));
+        CHECK_THROWS(mixed->Forward({{kRfd0227Ids,eight},{kRfd0227Other,eight+1}}));
+        data.Set(kRows, "8");
+        CHECK_THROWS(build());
+    }
+    SECTION("indirect input") {
+        data.Set("net.branch.[source].bind", kRfd0227RawIds);
+        data.Set("net.branch.[source].structure", "");
+        data.Set("net.branch.[encoded].bind", "source");
+        CHECK_THROWS(build());
+        data.Set(kRows, "9");
+        auto net = build();
+        CHECK_NOTHROW(net->Forward({{kRfd0227Ids, torch::tensor({{-1,8}}, torch::kLong)}}));
+        CHECK_THROWS(net->Forward({{kRfd0227Ids, torch::tensor({{9}}, torch::kLong)}}));
+    }
+    SECTION("invalid declarations") {
+        specs.at(kRfd0227Ids).dtype = torch::kFloat32;
+        CHECK_THROWS(build());
+        specs.at(kRfd0227Ids).dtype = torch::kBool;
+        CHECK_THROWS(build());
+        specs.at(kRfd0227Ids) = spec;
+        specs.at(kRfd0227Ids).shape = {2,3,5};
+        CHECK_THROWS(build());
+        specs.at(kRfd0227Ids) = spec;
+        specs.at(kRfd0227Ids).min_values.clear();
+        auto net = build();
+        CHECK_THROWS(net->Forward({{kRfd0227Ids, torch::full({1,5}, -1, torch::kLong)}}));
+        data.Set("net.branch.[encoded].bind", kRfd0227Ids);
+        CHECK_THROWS_WITH(build(), Catch::Matchers::ContainsSubstring("(raw)"));
+    }
+    SECTION("invalid options") {
+        data.Set(kDim, "0");
+        CHECK_THROWS(build());
+        data.Set(kDim, "4");
+        data.Set(kRows, "0");
+        CHECK_THROWS(build());
+        data.Set(kRows, "7");
+        data.Set("net.block.[Lookup].weight_norm.mode", "none");
+        CHECK_THROWS(build());
+    }
+}
+
+
+TEST_CASE("Embedding initializes as a transposed bias-free Linear", "[nn][rfd0227][embedding]")
+{
+    EnsureNNInitialized();
+    for (const std::string mode : {"", "default", "xavier", "he", "orthogonal", "constant", "trunc_normal", "variance_scaling"}) {
+        CAPTURE(mode);
+        const auto weight = [&](bool lookup) {
+            anet::ConfigData data;
+            data.Set("net.branch.[encoded].bind", lookup ? kRfd0227RawIds : kRfd0227Ids);
+            data.Set("net.branch.[encoded].structure", "Projection");
+            data.Set("net.block.[Projection].type", lookup ? kRfd0227Embedding : kLinearType);
+            data.Set(lookup ? "net.block.[Projection].embed.dim" : "net.block.[Projection].linear.out_features", "8");
+            if (!lookup) data.Set("net.block.[Projection].linear.bias", "false");
+            if (!mode.empty()) data.Set("net.block.[Projection].init.mode", mode);
+            data.Set("net.body.output.[features]", kRfd0227Encoded);
+            anet::TensorSpec spec{ .shape = {5}, .dtype = torch::kLong, .num_classes = 37 };
+            torch::manual_seed(42);
+            auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+                {{kRfd0227Ids, spec}}, nullptr, 0, torch::kCPU);
+            return net->parameters().front();
+        };
+        CHECK(weight(true).equal(weight(false).t()));
+    }
+}
+
+
+static anet::ConfigData MakeTokenConfig(const std::string& structure, bool masked = true)
+{
+    anet::ConfigData data;
+    data.Set("net.branch.[items].bind", kObservationKey);
+    data.Set("net.branch.[items].structure", structure);
+    if (masked) data.Set("net.branch.[items].token_mask_key", kRfd0227Valid);
+    for (const std::string name : std::initializer_list<const char*>{kRfd0227MeanPool, kRfd0227Flatten, kRfd0227Append, kRfd0227Extract, kLinearType, kRfd0227Encoder}) {
+        data.Set("net.block.[" + name + "].type", name);
+    }
+    data.Set("net.block.[Linear].linear.out_features", 8);
+    data.Set("net.block.[TransformerEncoder].tf.d_model", 8);
+    data.Set("net.block.[TransformerEncoder].tf.nhead", 2);
+    data.Set("net.block.[TransformerEncoder].tf.num_layers", 2);
+    data.Set("net.block.[TransformerEncoder].tf.dim_feedforward", 16);
+    data.Set("net.body.output.[features]", kRfd0227Items);
+    return data;
+}
+
+static auto BuildTokenNetwork(const anet::ConfigData& data, int64_t length = 6, int64_t width = 8)
+{
+    anet::TensorSpecMap specs{
+        {kObservationKey, anet::TensorSpec{ .shape = {length, width} }},
+        {kRfd0227Valid, anet::TensorSpec{ .shape = {length}, .dtype = torch::kBool }}
+    };
+    torch::manual_seed(227);
+    auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data), specs, nullptr, 227, torch::kCPU);
+    net->eval();
+    return net;
+}
+
+TEST_CASE("Pooling uses only valid tokens", "[nn][rfd0227][token_mask][pooling]")
+{
+    EnsureNNInitialized();
+    auto x = torch::arange(24, torch::kFloat32).reshape({2,4,3});
+    auto mask = torch::tensor({{1,1,1,0},{0,0,0,0}}).to(torch::kBool);
+    const auto run = [&](const std::string& structure, bool masked = true) {
+        auto net = BuildTokenNetwork(MakeTokenConfig(structure, masked), 4, 3);
+        return net->Forward({{kObservationKey, x}, {kRfd0227Valid, mask}}).At(kFeaturesOutput);
+    };
+    auto mean = run(kRfd0227MeanPool);
+    CHECK(mean[0].equal(x[0].narrow(0,0,3).mean(0)));
+    CHECK(mean[1].equal(torch::zeros({3})));
+    CHECK(run(kRfd0227Flatten).equal(x.masked_fill(mask.logical_not().unsqueeze(-1), 0).flatten(1)));
+    CHECK(run(kRfd0227MeanPool, false).equal(x.mean(1)));
+    CHECK(run(kRfd0227Flatten, false).equal(x.flatten(1)));
+    CHECK(run("ClsAppend > GAP1D")[1].equal(run(kRfd0227Append)[1][0]));
+    auto first = run(kRfd0227Extract);
+    CHECK(first[0].equal(x[0][0]));
+    CHECK(first[1].equal(torch::zeros({3})));
+}
+
+
+TEST_CASE("Standalone structures cannot resolve a block mask", "[nn][rfd0227]")
+{
+    EnsureNNInitialized();
+    auto data = MakeTokenConfig(kRfd0227MeanPool, false);
+    data.Set("net.block.[GAP1D].token_mask_key", kRfd0227Valid);
+    const anet::nn::NetworkConfig config(data);
+    CHECK_THROWS_WITH(anet::nn::NetworkStructBuilder::Build(config, kRfd0227MeanPool, MakeTestModuleRandomSource()),
+        Catch::Matchers::ContainsSubstring(kRfd0227MaskOption));
+}
+
+TEST_CASE("Mask sources follow branch dependencies and lifetimes", "[nn][rfd0227][token_mask]")
+{
+    EnsureNNInitialized();
+    constexpr char kMask[] = "net.branch.[items].token_mask_key";
+    auto data = MakeTokenConfig(kRfd0227MeanPool);
+    SECTION("invalid references") {
+        for (const auto key : std::initializer_list<const char*>{"", "unknown", kRfd0227ItemsMask, kObservationKey}) {
+            data.Set(kMask, key);
+            CHECK_THROWS_WITH(BuildTokenNetwork(data), Catch::Matchers::ContainsSubstring(kMask));
+        }
+        data.Set("net.branch.[items].structure", kRfd0227Append);
+        data.Set(kMask, kRfd0227ItemsMask);
+        CHECK_THROWS_WITH(BuildTokenNetwork(data), Catch::Matchers::ContainsSubstring(kMask));
+        for (const std::string name : std::initializer_list<const char*>{kLinearType, kRfd0227Append, "Conv1d"}) {
+            auto invalid = MakeTokenConfig(name);
+            const auto option = "net.block.[" + name + "].token_mask_key";
+            invalid.Set("net.block.[" + name + "].type", name);
+            invalid.Set(option, kRfd0227Valid);
+            CHECK_THROWS_WITH(BuildTokenNetwork(invalid), Catch::Matchers::ContainsSubstring(option)
+                && Catch::Matchers::ContainsSubstring("branch=items"));
+        }
+    }
+    SECTION("the source sorts after its consumer") {
+        data.Set("net.branch.[z].bind", kRfd0227RawValid);
+        data.Set("net.branch.[z].structure", "");
+        data.Set(kMask, kRfd0227Source);
+        auto net = BuildTokenNetwork(data);
+        auto x = torch::randn({2,6,8});
+        auto m = torch::zeros({2,6}, torch::kBool);
+        auto partial = net->ForwardUpTo({{kObservationKey, x},{kRfd0227Valid, m}}, kRfd0227Items);
+        CHECK(partial.At(kRfd0227Source).equal(m));
+        CHECK(partial.At(kRfd0227Items).equal(torch::zeros({2,8})));
+    }
+    SECTION("mask-only inputs remain raw") {
+        anet::TensorSpecMap specs{{kObservationKey, anet::TensorSpec{.shape = {6,8}}},
+            {kRfd0227Valid, anet::TensorSpec{.shape = {6}, .dtype = torch::kLong, .num_classes = 7, .min_values = {-1}}}};
+        const auto build = [&] {
+            return anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data), specs, nullptr, 227, torch::kCPU);
+        };
+        anet::test::LogCaptureGuard logs;
+        auto net = build();
+        CHECK_FALSE(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {"input key 'valid'"}));
+        auto ids = torch::full({2,6}, -1, torch::kLong);
+        CHECK(net->ForwardUpTo({{kObservationKey, torch::randn({2,6,8})},{kRfd0227Valid, ids}}, kRfd0227Items).At(kRfd0227Valid).equal(ids));
+        specs.at(kRfd0227Valid).shape = {1,6};
+        CHECK_THROWS_WITH(build(), Catch::Matchers::ContainsSubstring(kMask));
+        specs.at(kRfd0227Valid).shape = {6};
+        specs.at(kRfd0227Valid).num_classes = 0;
+        specs.at(kRfd0227Valid).min_values = {-5};
+        CHECK_NOTHROW(build());
+        specs.at(kRfd0227Valid).dtype = torch::kBool;
+        specs.at(kRfd0227Valid).min_values.clear();
+        specs.at(kRfd0227Valid).num_classes = 2;
+        CHECK_NOTHROW(build());
+        CHECK_FALSE(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {kRfd0227MaskOption}));
+        specs.at(kRfd0227Valid).dtype = torch::kLong;
+        CHECK_NOTHROW(build());
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 1);
+        specs.at(kRfd0227Valid).min_values = {0};
+        CHECK_NOTHROW(build());
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 2);
+    }
+    SECTION("export extends the mask and pooling consumes it") {
+        data.Set("net.branch.[items].structure", kRfd0227Append);
+        data.Set("net.branch.[mean].bind", kRfd0227Items);
+        data.Set("net.branch.[mean].structure", kRfd0227MeanPool);
+        data.Set("net.branch.[mean].token_mask_key", kRfd0227ItemsMask);
+        data.Set("net.body.output.[mask]", kRfd0227ItemsMask);
+        data.Set("net.body.output.[mean]", kRfd0227Mean);
+        auto net = BuildTokenNetwork(data);
+        auto x = torch::randn({2,6,8});
+        auto m = torch::zeros({2,6}, torch::kBool);
+        auto out = net->Forward({{kObservationKey, x},{kRfd0227Valid, m}});
+        CHECK(out.At(kRfd0227Mask).equal(torch::cat({torch::ones({2,1}, m.options()), m}, 1)));
+        CHECK(out.At(kRfd0227Mean).equal(out.At(kFeaturesOutput).select(1,0)));
+        for (const std::string name : std::initializer_list<const char*>{kRfd0227MeanPool, kRfd0227Flatten, kRfd0227Append, kRfd0227Encoder}) {
+            data.Set("net.branch.[mean].structure", name);
+            data.Set("net.branch.[mean].token_mask_key", kRfd0227Valid);
+            CHECK_THROWS_WITH(BuildTokenNetwork(data), Catch::Matchers::ContainsSubstring(name)
+                && Catch::Matchers::ContainsSubstring("[1, 7, 8]") && Catch::Matchers::ContainsSubstring("[1, 6]"));
+        }
+    }
+    SECTION("warnings are scoped to the live interval") {
+        anet::test::LogCaptureGuard logs;
+        auto unused = MakeTokenConfig(kLinearType, false);
+        unused.Set("net.branch.[unused_mask].bind", kObservationKey);
+        unused.Set("net.branch.[unused_mask].structure", kLinearType);
+        unused.Set("net.branch.[unused_mask].token_mask_key", kRfd0227Valid);
+        CHECK_NOTHROW(BuildTokenNetwork(unused));
+        CHECK_NOTHROW(BuildTokenNetwork(unused));
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 1);
+        const auto build_swapped = [](bool masked) {
+            auto config = MakeTokenConfig("Swap > Swap > TransformerEncoder", masked);
+            config.Set("net.block.[Swap].type", "Permute");
+            config.Set("net.block.[Swap].permute.dims", "0 2 1");
+            return BuildTokenNetwork(config);
+        };
+        auto obs = torch::randn({2,6,8});
+        auto valid = torch::tensor({{1,1,1,1,0,0},{1,1,0,0,0,0}}).to(torch::kBool);
+        auto net = build_swapped(true);
+        CHECK_NOTHROW(build_swapped(true));
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 2);
+        auto changed = torch::where(valid.unsqueeze(-1), obs, torch::randn_like(obs));
+        auto y = net->Forward({{kObservationKey,obs},{kRfd0227Valid,valid}}).At(kFeaturesOutput);
+        auto z = net->Forward({{kObservationKey,changed},{kRfd0227Valid,valid}}).At(kFeaturesOutput);
+        CHECK((y-z).masked_select(valid.unsqueeze(-1)).abs().max().item<float>() <= 1e-6f);
+        auto plain = build_swapped(false);
+        CopyModuleState(*net, *plain);
+        auto a = plain->Forward({{kObservationKey,obs},{kRfd0227Valid,valid}}).At(kFeaturesOutput);
+        auto b = plain->Forward({{kObservationKey,changed},{kRfd0227Valid,valid}}).At(kFeaturesOutput);
+        CHECK((a-b).masked_select(valid.unsqueeze(-1)).abs().max().item<float>() > 1e-3f);
+    }
+}
+
+
+TEST_CASE("Attention excludes padded keys through both normalization orders", "[nn][rfd0227][token_mask][transformer][pooling]")
+{
+    EnsureNNInitialized();
+    torch::manual_seed(227);
+    auto x = torch::randn({2,6,8});
+    auto mask = torch::tensor({{1,1,1,1,0,0},{1,1,0,0,0,0}}).to(torch::kBool);
+    auto valid = mask.unsqueeze(-1);
+    auto changed = torch::where(valid, x, torch::randn_like(x));
+    auto changed_valid = torch::where(valid, torch::randn_like(x), x);
+    auto empty = mask.clone();
+    empty[1].zero_();
+    for (bool pre : {false,true}) {
+        torch::Tensor reference;
+        for (bool sdpa : {false,true}) {
+            CAPTURE(pre, sdpa);
+            const auto build = [&](const std::string& structure, bool masked = true) {
+                auto data = MakeTokenConfig(structure, masked);
+                data.Set("net.block.[TransformerEncoder].tf.use_sdpa", sdpa);
+                data.Set("net.block.[TransformerEncoder].tf.norm_first", pre);
+                return BuildTokenNetwork(data);
+            };
+            const auto run = [](auto net, torch::Tensor input, torch::Tensor m) {
+                return net->Forward({{kObservationKey,input},{kRfd0227Valid,m}}).At(kFeaturesOutput);
+            };
+            auto net = build(kRfd0227Encoder);
+            auto plain = build(kRfd0227Encoder, false);
+            CopyModuleState(*net, *plain);
+            auto y = run(net, x, mask);
+            auto diff = [&](auto t) { return t.masked_select(valid).abs().max().template item<float>(); };
+            CHECK(diff(y-run(net, changed, mask)) <= 1e-6f);
+            CHECK(diff(run(plain,x,mask)-run(plain,changed,mask)) > 1e-3f);
+            CHECK((run(net,x,torch::ones_like(mask))-run(plain,x,mask)).abs().max().item<float>() <= 1e-6f);
+            if (reference.defined()) CHECK(diff(y-reference) <= 1e-5f);
+            reference = y;
+            {
+                torch::NoGradGuard guard;
+                int biases = 0;
+                for (const auto& p : net->named_parameters()) {
+                    if (p.key().ends_with("out_proj.bias")) {
+                        p.value().copy_(torch::arange(8, torch::kFloat32) + 1);
+                        ++biases;
+                    }
+                }
+                REQUIRE(biases == 2);
+                CopyModuleState(*net, *plain);
+                for (const auto& p : plain->named_parameters()) {
+                    if (p.key().find("out_proj.") != std::string::npos) p.value().zero_();
+                }
+            }
+            auto result = run(net,x,empty);
+            CHECK(result.isfinite().all().item<bool>());
+            CHECK((result[1]-run(plain,x,empty)[1]).abs().max().item<float>() <= 1e-6f);
+            result.sum().backward();
+            for (auto p : net->parameters()) CHECK(p.grad().isfinite().all().item<bool>());
+            for (const std::string structure : {"ClsAppend > TransformerEncoder > ClsExtract",
+                "TransformerEncoder > GAP1D", "TransformerEncoder > Flatten"}) {
+                CAPTURE(structure);
+                auto pool = build(structure);
+                auto output = run(pool,x,mask);
+                CHECK((output-run(pool,changed,mask)).abs().max().item<float>() <= 1e-6f);
+                CHECK((output-run(pool,changed_valid,mask)).abs().max().item<float>() > 1e-3f);
+                CHECK(run(pool,x,empty).isfinite().all().item<bool>());
+            }
+        }
+    }
+}
+
+
+TEST_CASE("Entropy weights each valid query equally", "[nn][rfd0227][attention]")
+{
+    EnsureNNInitialized();
+    // 1 行目は一様、2 行目は 4 つのうち同じ位置だけが高い対数確率を持つ。
+    auto x = torch::stack({torch::zeros({4,4}), torch::eye(4)*4});
+    auto w = torch::cat({torch::eye(4),torch::eye(4)},0);
+    auto m = torch::tensor({{1,1,0,0},{1,1,1,1}}).to(torch::kBool);
+    auto measure = [&] { return anet::ComputeAttentionEntropy(x,w,{},1,m).item<double>(); };
+    double z = std::exp(8.0)+3;
+    double h = (std::log(z)-8*std::exp(8.0)/z)/std::log(4.0);
+    CHECK(std::abs(measure()-(2+4*h)/6) <= 1e-6);
+    CHECK(std::abs(measure()-(1+h)/2) > 1e-3);
+    m.fill_(true);
+    CHECK(std::abs(measure()-anet::ComputeAttentionEntropy(x,w,{},1).item<double>()) <= 1e-6);
+    m[0].zero_();
+    m[0][0].fill_(true);
+    CHECK(std::abs(measure()-h) <= 1e-6);
+    m[1].zero_();
+    CHECK(std::isnan(measure()));
+    auto net = BuildTokenNetwork(MakeTokenConfig(kRfd0227Encoder));
+    const auto prefix = std::string(anet::nn::kTransformerEncoderAttentionEntropyCaptureKey) + "/";
+    auto valid = torch::arange(6).lt(3).repeat({2,1});
+    auto input = torch::randn({2,6,8});
+    const auto capture = [&](const torch::Tensor& value) {
+        anet::ForwardCapture box({prefix});
+        net->ForwardUpTo({{kObservationKey,value},{kRfd0227Valid,valid}}, kRfd0227Items, &box);
+        return box.Get(prefix + "items/TransformerEncoder_0");
+    };
+    CHECK((capture(input)-capture(torch::where(valid.unsqueeze(-1),input,torch::randn_like(input)))).abs().max().item<float>() <= 1e-6f);
+}
+
+
+TEST_CASE("Mask references and resolved embedding rows appear in configuration and graph", "[nn][rfd0227][token_mask]")
+{
+    EnsureNNInitialized();
+    auto data = MakeTokenConfig(kRfd0227LookupEncoderPool);
+    data.Set("net.branch.[items].bind", kRfd0227RawIds);
+    data.Set("net.block.[Lookup].type", kRfd0227Embedding);
+    data.Set("net.block.[Lookup].embed.dim", 8);
+    data.Set("net.block.[TransformerEncoder].token_mask_key", kRfd0227Ids);
+    data.Set("net.branch.[copy].bind", kRfd0227Items);
+    data.Set("net.branch.[copy].structure", "");
+    const anet::nn::NetworkConfig config(data);
+    auto json = config.ToJson();
+    CHECK(json[kRfd0227Branches][kRfd0227Items][kRfd0227MaskOption] == kRfd0227Valid);
+    CHECK_FALSE(json[kRfd0227Branches][kRfd0227Copy].contains(kRfd0227MaskOption));
+    CHECK(json[kRfd0227Blocks][kRfd0227Encoder][kRfd0227Config][kRfd0227MaskOption] == kRfd0227Ids);
+    anet::TensorSpecMap specs{
+        {kRfd0227Ids, anet::TensorSpec{.shape = {6}, .dtype = torch::kLong, .num_classes = 983, .min_values = {-1}}},
+        {kRfd0227Valid, anet::TensorSpec{.shape = {6}, .dtype = torch::kBool}}
+    };
+    auto net = anet::nn::NetworkBuilder::BuildNetwork(config, specs, nullptr, 227, torch::kCPU);
+    anet::nn::NetworkGraphVizConfig viz;
+    viz.show_param_shapes = true;
+    auto dot = net->MakeGraphViz(viz)->ToDotString();
+    CHECK(Contains(dot, "983"));
+    CHECK(Contains(dot, "token_mask_key=valid"));
+    CHECK(Contains(dot, "token_mask_key=ids"));
+}
+
+
+TEST_CASE("Masked embedding updates are deterministic on CUDA", "[nn][rfd0227][.cuda]")
+{
+    EnsureNNInitialized();
+    if (!torch::cuda::is_available()) SKIP("CUDA unavailable");
+    struct RestoreAlgorithms {
+        bool enabled = at::globalContext().deterministicAlgorithms();
+        bool warn = at::globalContext().deterministicAlgorithmsWarnOnly();
+        ~RestoreAlgorithms() { at::globalContext().setDeterministicAlgorithms(enabled, warn); }
+    } restore;
+    at::globalContext().setDeterministicAlgorithms(true, false);
+    const torch::Device device(torch::kCUDA);
+    auto ids = torch::tensor({{1,2,-1,2,4,6},{-1,-1,-1,-1,-1,-1}}, torch::kLong).to(device);
+    for (bool sdpa : {false,true}) {
+        for (bool amp : {false,true}) {
+            CAPTURE(sdpa, amp);
+            auto data = MakeTokenConfig(kRfd0227LookupEncoderPool);
+            data.Set("net.branch.[items].bind", kRfd0227RawIds);
+            data.Set("net.branch.[items].token_mask_key", kRfd0227Ids);
+            data.Set("net.block.[Lookup].type", kRfd0227Embedding);
+            data.Set("net.block.[Lookup].embed.dim", 8);
+            data.Set("net.block.[TransformerEncoder].tf.use_sdpa", sdpa);
+            anet::TensorSpec spec{.shape = {6}, .dtype = torch::kLong, .num_classes = 7, .min_values = {-1}};
+            const auto train = [&] {
+                torch::manual_seed(227);
+                auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+                    {{kRfd0227Ids, spec}}, nullptr, 227, device);
+#if ANET_ENABLE_ASSERT
+                CHECK_THROWS_WITH(net->Forward({{kRfd0227Ids, torch::full_like(ids,7)}}),
+                    Catch::Matchers::ContainsSubstring(kRfd0227Lookup) && Catch::Matchers::ContainsSubstring("index=7")
+                    && Catch::Matchers::ContainsSubstring("[-1, 6]"));
+#endif
+                net->train();
+                auto params = net->parameters();
+                auto initial = params.front().detach().clone();
+                for (int step = 0; step < 10; ++step) {
+                    net->zero_grad();
+                    torch::Tensor loss;
+                    {
+                        anet::Autocast precision(device, amp, torch::kBFloat16);
+                        loss = net->Forward({{kRfd0227Ids, ids}}).At(kFeaturesOutput).select(1,0).sum();
+                    }
+                    loss.backward();
+                    torch::NoGradGuard guard;
+                    for (auto& p : params) p.add_(p.grad(), -0.001);
+                }
+                CHECK_FALSE(initial.equal(params.front()));
+                return params;
+            };
+            const auto first = train();
+            const auto second = train();
+            REQUIRE(first.size() == second.size());
+            for (size_t i = 0; i < first.size(); ++i) {
+                CHECK(first[i].isfinite().all().item<bool>());
+                CHECK(first[i].equal(second[i]));
+            }
+        }
+    }
+}
+
+
+TEST_CASE("Block masks override just one call and preserve the branch mask", "[nn][rfd0227][token_mask]")
+{
+    EnsureNNInitialized();
+    auto data = MakeTokenConfig("TransformerEncoder > B > GAP1D");
+    const auto definitions = MakeTokenConfig(kRfd0227Encoder);
+    for (const auto& [key,value] : definitions.Map()) {
+        const std::string prefix = "net.block.[TransformerEncoder]";
+        if (key.starts_with(prefix)) data.Set("net.block.[B]" + key.substr(prefix.size()), value);
+    }
+    data.Set("net.block.[B].token_mask_key", kRfd0227Second);
+    anet::TensorSpecMap specs{
+        {kObservationKey, anet::TensorSpec{.shape = {3,8}}},
+        {kRfd0227Valid, anet::TensorSpec{.shape = {3}, .dtype = torch::kBool}},
+        {kRfd0227Second, anet::TensorSpec{.shape = {3}, .dtype = torch::kBool}}
+    };
+    const auto build = [&](const anet::ConfigData& config) {
+        auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(config), specs, nullptr, 227, torch::kCPU);
+        net->eval();
+        return net;
+    };
+    auto x = torch::randn({1,3,8});
+    auto m1 = torch::tensor({{1,0,0}}).to(torch::kBool);
+    auto m2 = torch::tensor({{1,1,0}}).to(torch::kBool);
+    auto run = [&](auto net, const torch::Tensor& input) {
+        return net->Forward({{kObservationKey,input},{kRfd0227Valid,m1},{kRfd0227Second,m2}}).At(kFeaturesOutput);
+    };
+    auto copy = [](auto from, auto to) {
+        torch::NoGradGuard guard;
+        const auto parameters = from->named_parameters();
+        for (const auto& p : to->named_parameters()) {
+            auto suffix = p.key().substr(p.key().find(".network_struct."));
+            p.value().copy_(parameters["body.branch_items" + suffix]);
+        }
+    };
+    SECTION("the outer mask returns for pooling") {
+        auto combined = build(data);
+        auto split_data = data;
+        split_data.Set("net.branch.[items].structure", kRfd0227Encoder);
+        split_data.Set("net.branch.[later].bind", kRfd0227Items);
+        split_data.Set("net.branch.[later].structure", kRfd0227Override);
+        split_data.Set("net.branch.[later].token_mask_key", kRfd0227Second);
+        split_data.Set("net.body.output.[features]", kRfd0227Later);
+        // 別 branch ではその branch の指定だけで同じマスクを得る。
+        auto config = anet::nn::NetworkConfig(split_data);
+        config.block_configs.at(kRfd0227Override).config_data = config.block_configs.at(kRfd0227Encoder).config_data;
+        auto split = anet::nn::NetworkBuilder::BuildNetwork(config, specs, nullptr, 227, torch::kCPU);
+        split->eval();
+        copy(combined, split);
+        auto result = run(combined,x);
+        CHECK(result.equal(run(split,x).select(1,0)));
+        auto other = x.clone();
+        other[0][2].normal_();
+        CHECK((run(combined,other)-result).abs().max().item<float>() <= 1e-6f);
+        other[0][1].normal_();
+        CHECK((run(combined,other)-result).abs().max().item<float>() > 1e-3f);
+        data.Set("net.branch.[items].structure", "TransformerEncoder > B");
+        auto pair = build(data);
+        copy(combined,pair);
+        CHECK(run(pair,x).equal(run(split,x)));
+    }
+    SECTION("the override includes the prepended token") {
+        data.Set("net.branch.[items].structure", "ClsAppend > B");
+        auto combined = build(data);
+        data.Set("net.branch.[items].structure", kRfd0227Append);
+        data.Set("net.branch.[items].token_mask_key", kRfd0227Second);
+        data.Set("net.branch.[later].bind", kRfd0227Items);
+        data.Set("net.branch.[later].structure", kRfd0227Override);
+        data.Set("net.branch.[later].token_mask_key", kRfd0227ItemsMask);
+        data.Set("net.body.output.[features]", kRfd0227Later);
+        auto config = anet::nn::NetworkConfig(data);
+        config.block_configs.at(kRfd0227Override).config_data = config.block_configs.at(kRfd0227Encoder).config_data;
+        auto split = anet::nn::NetworkBuilder::BuildNetwork(config, specs, nullptr, 227, torch::kCPU);
+        split->eval();
+        copy(combined,split);
+        CHECK(run(combined,x).equal(run(split,x)));
+    }
+}
+
+TEST_CASE("Prepared projections preserve padded attention and unmasked parameter names", "[nn][rfd0227][token_mask]")
+{
+    EnsureNNInitialized();
+    auto plain = BuildTokenNetwork(MakeTokenConfig("Linear > ClsAppend > TransformerEncoder > GAP1D", false));
+    const std::string root = "body.branch_items.network_struct.";
+    const auto encoder = root + "TransformerEncoder_0.inner.";
+    std::set<std::string> expected{root+"Linear_0.inner.linear.weight",root+"Linear_0.inner.linear.bias",
+        root+"ClsAppend_0.inner.cls_token",encoder+"norm.weight",encoder+"norm.bias"};
+    for (int layer = 0; layer < 2; ++layer) {
+        for (auto key : {"self_attn.in_proj_weight","self_attn.in_proj_bias","self_attn.out_proj.weight",
+            "self_attn.out_proj.bias","linear1.weight","linear1.bias","linear2.weight","linear2.bias",
+            "norm1.weight","norm1.bias","norm2.weight","norm2.bias"}) {
+            expected.insert(encoder+"layer_"+std::to_string(layer)+"."+key);
+        }
+    }
+    std::set<std::string> names;
+    for (const auto& p : plain->named_parameters()) names.insert(p.key());
+    CHECK(names == expected);
+    CHECK(plain->named_buffers().size() == 0);
+    anet::ConfigData selected;
+    selected.Set("noisy.mode","sample");
+    selected.Set("noisy.hold","call");
+    selected.Set("noisy.share","batch");
+    auto x = torch::randn({2,6,8});
+    auto mask = torch::tensor({{1,1,1,1,0,0},{1,1,0,0,0,0}}).to(torch::kBool);
+    const anet::nn::NetworkForwardCallInfo info({.clock=0});
+    auto changed = torch::where(mask.unsqueeze(-1), x, torch::randn_like(x));
+    const auto build = [](bool masked) {
+        auto data = MakeTokenConfig("Linear > TransformerEncoder", masked);
+        data.Set("net.block.[Linear].noisy.enabled", true);
+        return BuildTokenNetwork(data);
+    };
+    auto net = build(true);
+    auto control = build(false);
+    CopyModuleState(*net, *control);
+    const auto difference = [&](const auto& model) {
+        auto executor = model->CreateForwardExecutor(anet::nn::NetworkForwardConfig("selected", selected),
+            anet::nn::NetworkForwardClock::kTransientRows, 227);
+        const auto run = [&](const torch::Tensor& value) {
+            return executor->Forward({{kObservationKey,value},{kRfd0227Valid,mask}},info).At(kFeaturesOutput);
+        };
+        return (run(x)-run(changed)).masked_select(mask.unsqueeze(-1)).abs().max().template item<float>();
+    };
+    CHECK(difference(net) <= 1e-6f);
+    CHECK(difference(control) > 1e-3f);
+}
+
+
+TEST_CASE("One encoder supplies both summaries and a float mask to the head", "[nn][rfd0227][token_mask][pooling]")
+{
+    EnsureNNInitialized();
+    class EchoHeadFactory final : public anet::nn::NetworkHeadFactory {
+    public:
+        std::shared_ptr<anet::nn::NetworkHead> CreateHead(const anet::TensorDict&) const override
+        {
+            return std::make_shared<DotTestHead>();
+        }
+    };
+    auto data = MakeTokenConfig(kRfd0227Lookup);
+    data.Set("net.branch.[items].bind", kRfd0227RawValid);
+    data.Set("net.block.[Lookup].type", kRfd0227Embedding);
+    data.Set("net.block.[Lookup].embed.dim", 4);
+    data.Set("net.branch.[tokens].bind", "items,obs");
+    data.Set("net.branch.[tokens].bind_concat_dim", -1);
+    data.Set("net.branch.[tokens].structure", "Linear > ClsAppend > TransformerEncoder");
+    data.Set("net.branch.[tokens].token_mask_key", kRfd0227ItemsMask);
+    data.Set("net.branch.[item_cls].bind", kRfd0227Tokens);
+    data.Set("net.branch.[item_cls].structure", kRfd0227Extract);
+    data.Set("net.branch.[item_mean].bind", kRfd0227Tokens);
+    data.Set("net.branch.[item_mean].structure", kRfd0227MeanPool);
+    data.Set("net.branch.[item_mean].token_mask_key", kRfd0227TokensMask);
+    data.Set("net.body.output.[features]", kRfd0227Tokens);
+    data.Set("net.body.output.[cls]", kRfd0227ItemCls);
+    data.Set("net.body.output.[mean]", kRfd0227ItemMean);
+    data.Set("net.body.output.[mask]", kRfd0227TokensMask);
+    anet::TensorSpecMap specs{
+        {kObservationKey, anet::TensorSpec{.shape = {3,4}}},
+        {kRfd0227Valid, anet::TensorSpec{.shape = {3}, .dtype = torch::kLong, .num_classes = 7, .min_values = {-1}}}
+    };
+    auto config = anet::nn::NetworkConfig(data);
+    auto net = anet::nn::NetworkBuilder::BuildNetwork(config, specs, std::make_shared<EchoHeadFactory>(), 227, torch::kCPU);
+    net->eval();
+    anet::TensorDict input{{kRfd0227Valid,torch::tensor({{1,-1,3},{-1,-1,-1}},torch::kLong)},{kObservationKey,torch::randn({2,3,4})}};
+    auto out = net->Forward(input);
+    CHECK(out.At(kRfd0227Mask).scalar_type() == torch::kFloat32);
+    CHECK(out.At(kRfd0227Mask).equal(torch::tensor({{1.f,1.f,0.f,1.f},{1.f,0.f,0.f,0.f}})));
+    auto tokens = out.At(kFeaturesOutput);
+    CHECK((out.At(kRfd0227Mean)[0]-(tokens[0][0]+tokens[0][1]+tokens[0][3])/3).abs().max().item<float>() <= 1e-6f);
+    CHECK(out.At(kRfd0227Mean)[1].equal(tokens[1][0]));
+    config.branches.erase(kRfd0227ItemCls);
+    config.branches.erase(kRfd0227ItemMean);
+    config.branches.at(kRfd0227Tokens).structure_str += " > ClsExtract";
+    config.output_keys = {{kFeaturesOutput,kRfd0227Tokens}};
+    auto single = anet::nn::NetworkBuilder::BuildNetwork(config, specs, nullptr, 227, torch::kCPU);
+    single->eval();
+    CopyModuleState(*net,*single);
+    CHECK(single->Forward(input).At(kFeaturesOutput).equal(out.At(kRfd0227Cls)));
+}
+
+TEST_CASE("Embedding and mask reject invalid ranks and preserve valid indirect input", "[nn][rfd0227][embedding][token_mask]")
+{
+    EnsureNNInitialized();
+    auto data = MakeTokenConfig(kRfd0227Lookup,false);
+    data.Set("net.branch.[items].bind","obs(raw)");
+    data.Set("net.block.[Lookup].type",kRfd0227Embedding);
+    anet::TensorSpec spec{.shape={5}, .dtype=torch::kLong, .num_classes=7};
+    auto build = [&] {
+        return anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data), {{kObservationKey,spec}}, nullptr, 227, torch::kCPU);
+    };
+    CHECK_THROWS(build());
+    data.Set("net.block.[Lookup].embed.dim",4);
+    auto net = build();
+    CHECK_THROWS(net->Forward({{kObservationKey,torch::zeros({1,5})}}));
+    CHECK_THROWS(net->Forward({{kObservationKey,torch::zeros({5},torch::kLong)}}));
+    CHECK_THROWS(net->Forward({{kObservationKey,torch::zeros({1,2,3,5},torch::kLong)}}));
+    CHECK(net->Forward({{kObservationKey,torch::zeros({1,1},torch::kLong)}}).At(kFeaturesOutput).sizes() == torch::IntArrayRef({1,1,4}));
+    data.Set("net.branch.[items].structure","Flatten > Lookup");
+    CHECK_THROWS(build());
+    data.Set("net.block.[Lookup].embed.num_classes",7);
+    CHECK_NOTHROW(build());
+    data = MakeTokenConfig(kRfd0227Flatten);
+    spec = anet::TensorSpec{.shape={2,6,8}};
+    anet::TensorSpecMap specs{{kObservationKey,spec},{kRfd0227Valid,anet::TensorSpec{.shape={6},.dtype=torch::kBool}}};
+    CHECK_THROWS_WITH(anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data), specs, nullptr, 227, torch::kCPU),
+        Catch::Matchers::ContainsSubstring(kRfd0227Flatten) && Catch::Matchers::ContainsSubstring("[1, 2, 6, 8]")
+        && Catch::Matchers::ContainsSubstring("[1, 6]"));
+    anet::test::LogCaptureGuard logs;
+    data = MakeTokenConfig("GAP1D > View");
+    data.Set("net.block.[View].type",kRfd0227Reshape);
+    data.Set("net.block.[View].reshape.dims","2 4");
+    CHECK_NOTHROW(BuildTokenNetwork(data));
+    data = MakeTokenConfig(kLinearType);
+    data.Set("net.branch.[pool].bind",kRfd0227Items);
+    data.Set("net.branch.[pool].structure",kRfd0227MeanPool);
+    data.Set("net.branch.[pool].token_mask_key",kRfd0227ItemsMask);
+    CHECK_NOTHROW(BuildTokenNetwork(data));
+    CHECK_FALSE(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {kRfd0227MaskOption}));
+}
+
+
+TEST_CASE("Unsigned token 255 is distinct from signed padding", "[nn][rfd0227][embedding][token_mask]")
+{
+    EnsureNNInitialized();
+    auto data = MakeTokenConfig("Lookup > GAP1D");
+    data.Set("net.branch.[items].bind", kRfd0227RawValid);
+    data.Set("net.block.[Lookup].type", kRfd0227Embedding);
+    data.Set("net.block.[Lookup].embed.dim", 4);
+    anet::TensorSpec spec{.shape={1}, .dtype=torch::kUInt8, .num_classes=256};
+    auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data), {{kRfd0227Valid,spec}}, nullptr, 227, torch::kCPU);
+    auto result = net->Forward({{kRfd0227Valid,torch::full({1,1},255,torch::kUInt8)}}).At(kFeaturesOutput);
+    CHECK(result[0].equal(net->parameters().front()[255]));
+}
+
+
+// ======================================================
+// 離散入力の整形
+// ======================================================
+
 TEST_CASE("Discrete grid boundary uses the declared stack axis", "[nn][perception]")
 {
     constexpr char kGrid[] = "grid";

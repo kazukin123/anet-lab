@@ -104,6 +104,9 @@ namespace anet::nn {
 
     class NetworkForwardState;
 
+    /// block が受け取った token のマスクをどう扱うか。
+    enum class TokenMaskHandling { kUndeclared, kIgnore, kApply, kPrepend, kPool };
+
     /// 同期Forwardの期間だけ、箱と不変の呼び出し情報を参照する。
     /// 名前付きContextには一時オブジェクトのCallInfoを渡さない。
     class NetworkForwardContext {
@@ -115,6 +118,8 @@ namespace anet::nn {
             : state_(state), info_(info), capture_(capture) {}
     public:
         bool HasCapture() const { return capture_ != nullptr; }
+        const torch::Tensor& GetTokenMask() const { return token_mask_; }
+        NetworkForwardContext WithTokenMask(torch::Tensor mask) const;
         ForwardCapture* GetCapture() const { return capture_; }
         std::string_view GetCaptureBranch() const { return capture_branch_; }
         NetworkForwardContext WithCapture(ForwardCapture* capture) const;
@@ -135,6 +140,7 @@ namespace anet::nn {
         ForwardCapture* capture_ = nullptr; ///< 呼び出し側所有。同期Forward中だけ借用する。
         std::string_view capture_branch_;
         std::string_view capture_block_;
+        torch::Tensor token_mask_; ///< [B,N] の bool。真が有効。未指定なら未定義。
     };
 
 
@@ -163,6 +169,7 @@ namespace anet::nn {
     public:
         virtual bool IsConv2dVisualizable() const { return false; }
         virtual bool HandlesStackAxis() const { return false; }
+        virtual TokenMaskHandling GetTokenMaskHandling() const { return TokenMaskHandling::kUndeclared; }
         virtual anet::ConfigData GetCurrentConfigData() const { return {}; }
     public:
         virtual void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const {}

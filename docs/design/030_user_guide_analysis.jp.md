@@ -298,6 +298,9 @@ mode間の負荷は`forward_target`、`forward_munchausen_online`、`munchausen_
 
 ### 4.10 Attention エントロピーを読む
 
+> [!NOTE]
+> 各 sample の有効な token の数を n とし、空きの key を除いた分布のエントロピーを ln n で割る。n が 2 未満の sample と空き位置の query を除き、残った query を head・sample をまたいで等しい重みで平均する。残らなければ NaN になる。マスクが無ければ n は系列長になる。
+
 `48_agent_attention/01_entropy_layer0`〜`04_entropy_layer3`は、各層のattention分布のエントロピーをhead・query・sampleで平均し、0〜1へ正規化した値である。1は一様、0は1トークンへの集中を表す。層をまたいだ平均ではない。
 
 DropMerge・Atariで`run.@attention`をRunチェーンの末尾へ加えると、4層分を`learn_step`軸・interval503で記録する。測るのはその更新前のonline networkへ専用sampleをeval modeで通した値であり、学習forwardそのものの値ではない。未測定・sample不足・系列長2未満では値が成立しない。既定の到達先は`learner.final_feature_branch_key`である。

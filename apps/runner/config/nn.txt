@@ -41,6 +41,7 @@
 #   GroupNorm, LayerNorm, LayerNorm2d, BatchNorm2d, GAP1D, GAP2D, MaxPool2d
 #
 # 【Embedding / Bridge】
+#   Embedding（整数 ID の表引き。行数は入力のカテゴリ宣言から決まる）
 #   CosineEmbedding, HybridSpatialEmbedder, SpatialEmbedder, SpatialPositionalEmbedding2D
 #
 # 【Layer (Core)】
@@ -55,6 +56,7 @@
 #
 # 【ViT / Token】
 #   ClsAppend, ClsExtract
+#   net.branch.[BranchName].token_mask_key で有効な token を示す観測キーを指定する。
 
 
 
@@ -62,6 +64,11 @@
 # 1. Block Definitions (部品カタログ)
 # ------------------------------------------------------------------------------
 
+
+# --- Embedding ---
+
+net.block.[ItemEmbed].type ?= Embedding
+net.block.[ItemEmbed].embed.dim ?= 32
 
 # --- Common Utilities ---
 

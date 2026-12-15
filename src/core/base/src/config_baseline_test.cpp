@@ -436,8 +436,13 @@ static void ValidateUnusedCatalogs(const anet::ConfigData& data)
                 if (value.starts_with('@')) parameters.Set(key, "0");
             }
             const auto factory = anet::nn::NetworkModuleRepository::Instance().GetFactory(block.type);
-            (void)factory->CreateModule(parameters,
-                {.random_source = std::make_shared<anet::nn::ModuleRandomSource>(117)});
+            anet::nn::ModuleContext context{.random_source = std::make_shared<anet::nn::ModuleRandomSource>(117)};
+            // 未使用の見本には接続先がないため、行数の自動解決に必要な最小の入力宣言を渡す。
+            if (block.type == "Embedding") {
+                context.input_specs["obs"] = anet::TensorSpec{.shape = {1}, .dtype = torch::kLong, .num_classes = 1};
+            }
+            const auto module = factory->CreateModule(parameters, context);
+            (void)anet::nn::TokenMaskSource::MakeFromBlock(parameters, *module, "ValidationBranch", name);
             parameters.RequireAllKeysRead("type=" + block.type);
         }
         for (const auto& [name, profile] : config.config_profiles) ValidateCatalogProfile(name, profile);
@@ -513,6 +518,18 @@ TEST_CASE("Shipped catalog checker rejects unread fields in unused definitions",
     data.Set(unknown, 7);
     (void)data.Get(unknown);
     CHECK_THROWS_WITH(ValidateUnusedCatalogs(data), Catch::Matchers::ContainsSubstring(kind == "block" ? "out_channels" : "typo"));
+}
+
+TEST_CASE("Unused catalog validates block mask options", "[shipped_config][rfd0227]")
+{
+    anet::ConfigData data;
+    constexpr auto kType = "net.block.[pool].type";
+    constexpr auto kMask = "net.block.[pool].token_mask_key";
+    data.Set(kType, "GAP1D");
+    data.Set(kMask, "valid");
+    CHECK_NOTHROW(ValidateUnusedCatalogs(data));
+    data.Set(kType, "ClsAppend");
+    CHECK_THROWS_WITH(ValidateUnusedCatalogs(data), Catch::Matchers::ContainsSubstring("does not read"));
 }
 
 TEST_CASE("Shipped catalog checker accepts branch-only profiles and dormant forward modes", "[rfd0117][shipped_config]")

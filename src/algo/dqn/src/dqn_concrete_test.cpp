@@ -1666,6 +1666,29 @@ TEST_CASE("DefaultDQNAgent TensorDictFunction accepts CPU input on CUDA agent", 
     CHECK(out.At("q").device().type() == torch::kCUDA);
 }
 
+TEST_CASE("DQN keeps mask-only observations for primary and skip networks", "[dqn][rfd0227]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    auto env = MakeLearnerEnvSpec();
+    const std::string key = rl::ObsKeys::kActionMask;
+    auto& specs = env.state_spec.obs_spec;
+    specs[key] = anet::TensorSpec{.shape = {env.action_spec.GetNumActions()}, .dtype = torch::kBool};
+    auto primary = MakeAgentForwardNetworkConfig();
+    CHECK_FALSE(rl::MakeNetworkObservationSpecs(primary, specs).contains(key));
+    auto masked = primary;
+    masked.branches.begin()->second.token_mask_key = key;
+    CHECK(rl::MakeNetworkObservationSpecs(masked, specs).contains(key));
+
+    auto config = MakeDeviceForwardDefaultDqnConfig();
+    config.skip.enabled = true;
+    config.skip.max_length = 3;
+    config.skip_net.Set("DefaultDQNAgent.skip.net.branch.[skip_feature].bind", "features");
+    config.skip_net.Set("DefaultDQNAgent.skip.net.branch.[skip_feature].token_mask_key", key);
+    config.skip_net.Set("DefaultDQNAgent.skip.net.body.output.[features]", "skip_feature");
+    CHECK_NOTHROW(std::make_shared<dqn::DefaultDQNAgent>(config, primary,
+        rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env, torch::Device(torch::kCPU), 227));
+}
+
 TEST_CASE("DefaultDQN constructs skip networks only when enabled", "[dqn][rfd0098][rfd0098-r2-disabled]")
 {
     ScopedNoopMetricsLogger metrics_logger;

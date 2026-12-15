@@ -596,6 +596,7 @@ public:
     {
     }
 
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor forward(torch::Tensor x)
     {
         ANET_PROFILE_FUNC();
@@ -952,6 +953,7 @@ private:
 /// Flatten Module
 class FlattenModule : public NetworkModule {
 public:
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
     bool HandlesStackAxis() const override { return true; }
 
     torch::Tensor forward(torch::Tensor x)
@@ -963,7 +965,8 @@ public:
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
-        return forward(input);
+        const auto& mask = context.GetTokenMask();
+        return forward(mask.defined() ? input.masked_fill(mask.logical_not().unsqueeze(-1), 0) : input);
     }
 
     anet::ConfigData GetCurrentConfigData() const override
@@ -971,6 +974,116 @@ public:
         anet::ConfigData cd;
         cd.Set("start_dim", 1);
         return cd;
+    }
+};
+
+
+// ======================================================
+// EmbeddingModule
+// ======================================================
+
+class EmbeddingModule final : public NetworkModule {
+public:
+    EmbeddingModule(int64_t rows, int64_t dim, int64_t lower, int64_t upper, std::string key, WeightInitConfig init)
+        : rows_(rows), dim_(dim), lower_(lower), upper_(upper), key_(std::move(key)), init_(std::move(init)) {}
+
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    torch::Tensor Forward(torch::Tensor input, const NetworkForwardContext&) override
+    {
+        ANET_PROFILE_FUNC();
+        if (!c10::isIntegralType(input.scalar_type(), false) || (input.dim() != 2 && input.dim() != 3)) {
+            ANET_SYSTEM_ERROR(key_ << " expects rank 2 or 3 integer input (raw), got "
+                << input.scalar_type() << " " << input.sizes());
+        }
+        // CUDA の検査では最小・最大をまとめて一度だけ同期する。
+        if (input.numel() && (input.is_cpu() || ANET_ENABLE_ASSERT)) {
+            ANET_PROFILE_SCOPE(check_range);
+            const auto [low, high] = at::aminmax(input);
+            auto bounds = torch::stack({low, high}).to(torch::kCPU, torch::kLong);
+            const auto* values = bounds.data_ptr<int64_t>();
+            if (values[0] < lower_ || values[1] > upper_) {
+                ANET_SYSTEM_ERROR(key_ << " index=" << (values[0] < lower_ ? values[0] : values[1])
+                    << " expected [" << lower_ << ", " << upper_ << "]");
+            }
+        }
+        if (!weight_.defined()) {
+            // Linear と同じ順に乱数を使い、表引きの向きで重みだけを登録する。
+            torch::nn::Linear linear(torch::nn::LinearOptions(rows_, dim_).bias(false));
+            linear->to(input.device());
+            WeightInitializer::Initialize(linear, init_);
+            weight_ = register_parameter("weight", linear->weight.detach().t().contiguous());
+        }
+        // 空きは一時的に先頭行を引き、出力と勾配をともに遮断する。
+        // uint8 の 255 を -1 と取り違えないよう、比較前に符号付きにする。
+        auto indices = input.to(torch::kLong);
+        auto empty = indices.eq(-1);
+        return torch::embedding(weight_, indices.masked_fill(empty, 0))
+            .masked_fill(empty.unsqueeze(-1), 0);
+    }
+
+    anet::ConfigData GetCurrentConfigData() const override
+    {
+        anet::ConfigData data;
+        data.Set("embed.num_classes", rows_);
+        data.Set("embed.dim", dim_);
+        return data;
+    }
+private:
+    int64_t rows_;
+    int64_t dim_;
+    int64_t lower_;
+    int64_t upper_;
+    std::string key_;
+    WeightInitConfig init_;
+    torch::Tensor weight_;
+};
+
+class EmbeddingModuleFactory final : public NetworkModuleFactory {
+private:
+    struct Config : anet::Config {
+        struct {
+            int64_t dim = 0;
+            int64_t num_classes = 0;
+        } embed;
+        WeightInitConfig init;
+
+        explicit Config(const anet::ConfigData& config_data) : anet::Config("")
+        {
+            ANET_READ_CONFIG(config_data, embed.dim);
+            ANET_READ_CONFIG(config_data, embed.num_classes);
+            ANET_READ_CONFIG(config_data, init);
+        }
+    };
+public:
+    std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& data, const ModuleContext& context) const override
+    {
+        const Config config(data);
+        const auto dim = config.embed.dim;
+        if (dim < 1) ANET_SYSTEM_ERROR(config.GetFullKey("embed.dim") << "=" << dim << " expected a positive integer");
+        const auto key = config.GetFullKey("embed.num_classes");
+        const bool specified = data.Has("embed.num_classes");
+        auto rows = config.embed.num_classes;
+        if (specified && rows < 1) ANET_SYSTEM_ERROR(key << "=" << rows << " expected a positive integer");
+
+        // 明示した余剰行と、番号として許す範囲は別々に決める。
+        int64_t lower = context.input_specs.empty() ? -1 : 0;
+        int64_t upper = -1;
+        for (const auto& [name, spec] : context.input_specs) {
+            if (!c10::isIntegralType(spec.dtype, false)) {
+                ANET_SYSTEM_ERROR(key << " input " << name << " expected integer, got " << spec.dtype);
+            }
+            if (specified && rows < spec.num_classes) {
+                ANET_SYSTEM_ERROR(key << "=" << rows << " must cover " << name << " classes=" << spec.num_classes);
+            }
+            if (!specified && rows && rows != spec.num_classes) {
+                ANET_SYSTEM_ERROR("Specify " << key << " for inputs with different class counts");
+            }
+            if (!specified) rows = spec.num_classes;
+            if (!spec.min_values.empty() && std::ranges::min(spec.min_values) == -1) lower = -1;
+            upper = std::max<int64_t>(upper, spec.num_classes - 1);
+        }
+        if (!rows) ANET_SYSTEM_ERROR("Specify " << key << " when input declarations are unavailable");
+        return std::make_shared<EmbeddingModule>(rows, dim, lower, upper < 0 ? rows - 1 : upper, key, config.init);
     }
 };
 
@@ -1062,6 +1175,7 @@ public:
         }
     }
 
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor forward(torch::Tensor x)
     {
         if (dropout_) {
@@ -1113,6 +1227,7 @@ public:
 /// ReLU Module
 class ReLUModule : public NetworkModule {
 public:
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     bool IsConv2dVisualizable() const override { return true; }
     torch::Tensor forward(torch::Tensor x)
     {
@@ -1137,6 +1252,7 @@ public:
         impl_ = register_module("gelu", torch::nn::GELU(opts));
     }
 
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     bool IsConv2dVisualizable() const override { return true; }
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
@@ -1163,6 +1279,7 @@ public:
         impl_ = register_module("silu", torch::nn::SiLU());
     }
     bool IsConv2dVisualizable() const override { return true; }
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
@@ -1180,6 +1297,7 @@ public:
         impl_ = register_module("tanh", torch::nn::Tanh());
     }
     bool IsConv2dVisualizable() const override { return true; }
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
@@ -1196,6 +1314,7 @@ public:
         impl_ = register_module("mish", torch::nn::Mish());
     }
     bool IsConv2dVisualizable() const override { return true; }
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
@@ -1215,6 +1334,7 @@ public:
         impl_ = register_module("leaky_relu", torch::nn::LeakyReLU(opts));
     }
 
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     bool IsConv2dVisualizable() const override { return true; }
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
@@ -2075,6 +2195,8 @@ public:
         opts.eps(eps);
         ln_ = register_module("ln", torch::nn::LayerNorm(opts));
     }
+
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -2423,7 +2545,7 @@ torch::Tensor anet::nn::SdpaSelfAttention(
     const torch::nn::MultiheadAttention& mha,
     const torch::Tensor& x,
     const torch::Tensor& in_proj_weight,
-    const torch::Tensor& out_proj_weight)
+    const torch::Tensor& out_proj_weight, const torch::Tensor& token_mask)
 {
     namespace F = torch::nn::functional;
 
@@ -2463,7 +2585,8 @@ torch::Tensor anet::nn::SdpaSelfAttention(
 
     const double dropout_p = mha->is_training() ? mha->options.dropout() : 0.0;
     torch::Tensor attn = at::scaled_dot_product_attention(
-        q, k, v, /*attn_mask=*/{}, dropout_p, /*is_causal=*/false);
+        q, k, v, token_mask.defined() ? std::optional<torch::Tensor>(token_mask.unsqueeze(1).unsqueeze(1))
+            : std::nullopt, dropout_p, /*is_causal=*/false);
 
     attn = attn.transpose(1, 2).reshape({ batch_size, seq_len, embed_dim });
     return F::linear(attn, out_proj_weight, mha->out_proj->bias);
@@ -2512,7 +2635,7 @@ public:
         norm1_ = register_module("norm1", torch::nn::LayerNorm(torch::nn::LayerNormOptions({ d_model })));
         norm2_ = register_module("norm2", torch::nn::LayerNorm(torch::nn::LayerNormOptions({ d_model })));
     }
-    torch::Tensor forward(torch::Tensor src, torch::Tensor* attention_entropy = nullptr)
+    torch::Tensor forward(torch::Tensor src, torch::Tensor* attention_entropy, const torch::Tensor& token_mask)
     {
         ANET_PROFILE_FUNC();
 
@@ -2528,10 +2651,12 @@ public:
             ANET_PROFILE_SCOPE(attn_norm);
             torch::Tensor x_norm = norm1_->forward(x);
 
-            if (attention_entropy) *attention_entropy = MeasureAttentionEntropy(x_norm);
+            if (attention_entropy) *attention_entropy = MeasureAttentionEntropy(x_norm, token_mask);
             ANET_PROFILE_SCOPE_NEXT(self_attn);
             torch::Tensor attn_out;
-            if (use_sdpa_) {
+            if (token_mask.defined()) {
+                attn_out = ForwardMaskedAttention(x_norm, token_mask);
+            } else if (use_sdpa_) {
                 attn_out = ForwardAttention(x_norm);
             } else {
                 // libtorchのMHAは [SeqLen, Batch, d_model] 形式なので旧経路だけ転置する。
@@ -2563,10 +2688,12 @@ public:
             // Post-LN：オリジナルTransformer相当（最終的な性能は高いが不安定）
             // ==========================================
 
-            if (attention_entropy) *attention_entropy = MeasureAttentionEntropy(x);
+            if (attention_entropy) *attention_entropy = MeasureAttentionEntropy(x, token_mask);
             ANET_PROFILE_SCOPE(self_attn);
             torch::Tensor attn_out;
-            if (use_sdpa_) {
+            if (token_mask.defined()) {
+                attn_out = ForwardMaskedAttention(x, token_mask);
+            } else if (use_sdpa_) {
                 attn_out = ForwardAttention(x);
             } else {
                 // libtorchのMHAは [SeqLen, Batch, d_model] 形式なので旧経路だけ転置する。
@@ -2605,7 +2732,7 @@ public:
         };
     }
 private:
-    torch::Tensor MeasureAttentionEntropy(const torch::Tensor& input)
+    torch::Tensor MeasureAttentionEntropy(const torch::Tensor& input, const torch::Tensor& token_mask)
     {
         ANET_PROFILE_FUNC();
 
@@ -2620,19 +2747,38 @@ private:
                 MakeEffectiveWeight(*this, qkv[1], spectral_norm_k_) }, 0);
         }
         const auto bias = mha_->in_proj_bias.defined() ? mha_->in_proj_bias.narrow(0, 0, 2 * embed) : torch::Tensor();
-        return anet::ComputeAttentionEntropy(input, weight, bias, mha_->options.num_heads());
+        return anet::ComputeAttentionEntropy(input, weight, bias, mha_->options.num_heads(), token_mask);
     }
 
-    torch::Tensor ForwardAttention(const torch::Tensor& input)
+    torch::Tensor ForwardMaskedAttention(const torch::Tensor& input, const torch::Tensor& mask)
     {
-        if (!HasSpectralNorm()) return anet::nn::SdpaSelfAttention(mha_, input);
+        ANET_PROFILE_FUNC();
+        // 全空行だけは softmax の分母を確保し、射影の bias ごと残差に足す前に消す。
+        const auto empty = mask.any(1, true).logical_not();
+        const auto valid = mask.logical_or(empty);
+        torch::Tensor output;
+        if (use_sdpa_) {
+            output = ForwardAttention(input, valid);
+        } else {
+            // MHA の padding mask は真が除外。AMP 下でもこの呼び出しだけ FP32 にする。
+            anet::Autocast disable_amp(input.device(), false, torch::kFloat32);
+            const auto x = input.to(torch::kFloat32).transpose(0, 1);
+            output = std::get<0>(mha_->forward(x, x, x, valid.logical_not())).transpose(0, 1);
+        }
+        return output.masked_fill(empty.unsqueeze(-1), 0);
+    }
+
+    torch::Tensor ForwardAttention(const torch::Tensor& input, const torch::Tensor& token_mask = {})
+    {
+        if (!HasSpectralNorm()) return anet::nn::SdpaSelfAttention(mha_, input,
+            mha_->in_proj_weight, mha_->out_proj->weight, token_mask);
         const auto qkv = mha_->in_proj_weight.chunk(3, 0);
         const auto in_weight = torch::cat({
             MakeEffectiveWeight(*this, qkv[0], spectral_norm_q_),
             MakeEffectiveWeight(*this, qkv[1], spectral_norm_k_),
             MakeEffectiveWeight(*this, qkv[2], spectral_norm_v_) }, 0);
         const auto out_weight = MakeEffectiveWeight(*this, mha_->out_proj->weight, spectral_norm_out_);
-        return anet::nn::SdpaSelfAttention(mha_, input, in_weight, out_weight);
+        return anet::nn::SdpaSelfAttention(mha_, input, in_weight, out_weight, token_mask);
     }
 
     torch::Tensor ForwardLinear(
@@ -2711,6 +2857,7 @@ public:
         }
     }
 
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kApply; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -2741,7 +2888,7 @@ public:
                 // OFF時は既存のlayer forwardだけを通し、SN計測rangeを作らない。
                 for (auto& layer : layers_) {
                     torch::Tensor value;
-                    out = layer->forward(out, capture_entropy ? &value : nullptr);
+                    out = layer->forward(out, capture_entropy ? &value : nullptr, context.GetTokenMask());
                     if (capture_entropy) entropy.push_back(std::move(value));
                 }
             } else {
@@ -2749,7 +2896,7 @@ public:
                 ANET_PROFILE_SCOPE(spectral_norm);
                 for (auto& layer : layers_) {
                     torch::Tensor value;
-                    out = layer->forward(out, capture_entropy ? &value : nullptr);
+                    out = layer->forward(out, capture_entropy ? &value : nullptr, context.GetTokenMask());
                     if (capture_entropy) entropy.push_back(std::move(value));
                 }
             }
@@ -2845,9 +2992,15 @@ public:
 
 class GlobalAveragePooling1DModule : public NetworkModule {
 public:
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
+        const auto& mask = context.GetTokenMask();
+        if (mask.defined()) {
+            // 全空行は分母を 1 にして零ベクトルのまま返す。
+            return input.masked_fill(mask.logical_not().unsqueeze(-1), 0).sum(1) / mask.sum(1, true).clamp_min(1);
+        }
         // [Batch, SeqLen, d_model] の SeqLen (dim=1) を平均して潰す
         return input.mean(/*dim=*/1);
     }
@@ -2994,6 +3147,7 @@ public:
 
 class ClsTokenAppendModule : public NetworkModule {
 public:
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPrepend; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -3043,12 +3197,15 @@ public:
 
 class ClsTokenExtractModule : public NetworkModule {
 public:
+    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
 
         // [Batch, 1 + SeqLen, d_model] の 0番目 (先頭) を抽出する
-        return input.select(/*dim=*/1, /*index=*/0);
+        auto first = input.select(1, 0);
+        const auto& mask = context.GetTokenMask();
+        return mask.defined() ? first.masked_fill(mask.select(1, 0).logical_not().unsqueeze(-1), 0) : first;
     }
     anet::ConfigData GetCurrentConfigData() const override
     {
@@ -3397,6 +3554,7 @@ void anet::nn::InitNN()
         repo.Register("HybridSpatialEmbedder", std::make_shared<HybridSpatialEmbedderModuleFactory>());
         repo.Register("SpatialEmbedder", std::make_shared<SpatialEmbedderModuleFactory>());
         repo.Register("SpatialPositionalEmbedding2D", std::make_shared<SpatialPositionalEmbedding2DFactory>());
+        repo.Register("Embedding", std::make_shared<EmbeddingModuleFactory>());
         repo.Register("CosineEmbedding", std::make_shared<CosineEmbeddingModuleFactory>());
 
         // レイヤー系モジュール登録

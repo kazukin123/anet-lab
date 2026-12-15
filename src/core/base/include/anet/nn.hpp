@@ -45,6 +45,7 @@ namespace anet::nn {
         std::vector<std::string> raw_keys; ///< 自動整形を省略するraw入力キーの列。
         bool auto_format = true; ///< branchで入力の自動整形を使うか。
         std::string structure_str; ///< branch内の直列構造の記述。
+        std::optional<std::string> token_mask_key; ///< 有効な token を決める入力または branch の鍵。
         std::map<std::string, ConfigProfileConfig> config_profiles; ///< このbranchで上書きする補間profile。
     };
 
@@ -61,6 +62,11 @@ namespace anet::nn {
 
         anet::json ToJson() const;
     };
+
+    namespace detail {
+        // Agent と DQN の入力選別だけで使う。未使用の block 定義は含めない。
+        std::vector<std::string> GetTokenMaskKeys(const NetworkConfig& config);
+    }
 
 
     // ======================================================

@@ -14,6 +14,8 @@ anet::TensorSpecMap anet::rl::MakeNetworkObservationSpecs(const anet::nn::Networ
 {
     constexpr auto key = ObsKeys::kActionMask;
     if (!observations.contains(key)) return observations;
+    for (const auto& source : anet::nn::detail::GetTokenMaskKeys(config))
+        if (source == key) return observations;
     for (const auto& [name, branch] : config.branches)
         for (const auto& term : branch.bind_terms)
             for (const auto& input : term)

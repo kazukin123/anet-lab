@@ -104,6 +104,10 @@ NetworkModel::NetworkModel(
                 }
             }
         }
+        // マスク専用の入力も残す。action の bind 条件には数えない。
+        for (const auto& key : anet::nn::detail::GetTokenMaskKeys(skip_definition->network_config)) {
+            if (available.contains(key)) inputs[key] = available.at(key);
+        }
         // Body の素通し出力が参照する入力も spec へ含める。
         for (const auto& [key, source] : skip_definition->network_config.output_keys) {
             if (available.contains(source)) inputs[source] = available.at(source);

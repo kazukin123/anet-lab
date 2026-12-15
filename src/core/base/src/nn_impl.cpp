@@ -35,6 +35,13 @@ NetworkForwardContext NetworkForwardContext::WithCapture(ForwardCapture* capture
     return context;
 }
 
+NetworkForwardContext NetworkForwardContext::WithTokenMask(torch::Tensor mask) const
+{
+    auto copy = *this;
+    copy.token_mask_ = std::move(mask);
+    return copy;
+}
+
 NetworkForwardContext NetworkForwardContext::WithCaptureBranch(std::string_view branch) const
 {
     auto context = *this;
@@ -906,7 +913,7 @@ static std::map<std::string, NetworkBranchConfig> ReadBranchConfig(const anet::C
     std::map<std::string, NetworkBranchConfig> branches;
 
     std::string escaped_prefix = std::regex_replace(config_prefix, std::regex(R"(\.)"), R"(\.)");
-    std::regex re_branch(escaped_prefix + R"(\.branch\.\[([^\]]+)\]\.(bind|bind_concat_dim|structure|auto_format))");
+    std::regex re_branch(escaped_prefix + R"(\.branch\.\[([^\]]+)\]\.(bind|bind_concat_dim|structure|auto_format|token_mask_key))");
     std::regex re_raw(R"(\(raw\))");
 
     for (const auto& [key, value] : config_data.Map()) {
@@ -966,6 +973,8 @@ static std::map<std::string, NetworkBranchConfig> ReadBranchConfig(const anet::C
                     }
                     branches[b_name].bind_terms.push_back(std::move(factors));
                 }
+            } else if (b_prop == "token_mask_key") {
+                branches[b_name].token_mask_key = read_value;
             } else if (b_prop == "bind_concat_dim") {
                 config_data.Read(key, branches[b_name].bind_concat_dim, branches[b_name].bind_concat_dim);
             } else if (b_prop == "structure") {
@@ -1076,6 +1085,7 @@ anet::json NetworkConfig::ToJson() const
             {"structure", v.structure_str},
             {"raw_keys", v.raw_keys},
         };
+        if (v.token_mask_key) j["branches"][k][kTokenMaskKey] = *v.token_mask_key;
         if (!v.config_profiles.empty()) {
             j["branches"][k]["config_profiles"] = anet::json::object();
             for (const auto& [profile_name, profile_config] : v.config_profiles) {
@@ -1129,7 +1139,8 @@ NetworkStruct::NetworkStruct(std::vector<std::shared_ptr<NetworkBlock>> blocks)
 }
 
 torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardContext& context,
-    const std::vector<NetworkModuleExecutor*>* calls)
+    const std::vector<NetworkModuleExecutor*>* calls, torch::Tensor* mask,
+    const TokenMaskSource* source, const TensorDict* raw, const TensorDict* outputs)
 {
     ANET_PROFILE_FUNC();
 
@@ -1147,11 +1158,40 @@ torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardCo
     torch::Tensor x = input;
     int index = 1;
     const auto& execution = calls ? *calls : default_calls_;
+    int64_t prepended = 0;
     for (size_t block_index = 0; block_index < blocks_.size(); ++block_index) {
         const auto& block = blocks_[block_index];
         // captureを渡した呼び出しだけにcheckpointと同じblock位置を付ける。
         const auto block_context = context.HasCapture() ? context.WithCaptureBlock(block->GetName()) : context;
-        x = execution[block_index]->Forward(x, block_context);
+        const auto handling = block->GetModule()->GetTokenMaskHandling();
+        if (block->mask_source || (mask && mask->defined())) {
+            if (!mask || (block->mask_source ? (!raw || !outputs) : !source)) {
+                ANET_SYSTEM_ERROR("Missing token mask context for " << block->GetName());
+            }
+            // 差し替えはこの呼び出しだけ。元の並びに対する指定に先頭の追加分を反映する。
+            const auto& current = block->mask_source ? *block->mask_source : *source;
+            auto effective = block->mask_source ? current.Read(*raw, *outputs) : *mask;
+            if (block->mask_source && prepended) {
+                effective = torch::cat({torch::ones({effective.size(0), prepended}, effective.options()), effective}, 1);
+            }
+            const bool reads = handling == TokenMaskHandling::kPool || handling == TokenMaskHandling::kApply;
+            if ((reads || handling == TokenMaskHandling::kPrepend)
+                && (x.dim() != 3 || x.size(0) != effective.size(0) || x.size(1) != effective.size(1))) {
+                ANET_SYSTEM_ERROR(current.description << " block=" << block->GetName()
+                    << " mask=" << effective.sizes() << " expected input [B,N,D], got " << x.sizes());
+            }
+            x = execution[block_index]->Forward(x, reads ? block_context.WithTokenMask(effective) : block_context);
+            // 先頭に加えた token は有効。まとめた後には並びが残らない。
+            if (handling == TokenMaskHandling::kPrepend) {
+                *mask = torch::cat({torch::ones({mask->size(0), 1}, mask->options()), *mask}, 1);
+            } else if (handling == TokenMaskHandling::kPool) {
+                *mask = torch::Tensor();
+            }
+        } else {
+            x = execution[block_index]->Forward(x, block_context);
+        }
+        if (handling == TokenMaskHandling::kPrepend) ++prepended;
+        if (handling == TokenMaskHandling::kPool) prepended = 0;
         if (trace_requested && block->IsConv2dVisualizable() && x.dim() == 4 && x.size(2) >= 2 && x.size(3) >= 2 && x.is_floating_point()) {
             const auto key = trace_prefix + std::format("{:02d}_{}", index++, block->GetName());
             if (capture->Wants(key)) capture->Add(key, x);
@@ -1297,8 +1337,27 @@ NetworkBranch::NetworkBranch(
     register_module("network_struct", network_struct_);
 }
 
+torch::Tensor TokenMaskSource::Read(const TensorDict& raw, const TensorDict& outputs) const
+{
+    ANET_PROFILE_FUNC();
+    const auto& value = (dependency.empty() ? raw : outputs).At(key);
+    if (value.dim() != 2 || !c10::isIntegralType(value.scalar_type(), true)) {
+        ANET_SYSTEM_ERROR(description << " expected bool or integer [B,N], got " << value.scalar_type() << " " << value.sizes());
+    }
+    // uint8 は -1 を表せない。255 も有効な番号として残す。
+    if (value.scalar_type() == torch::kUInt8) return torch::ones_like(value, torch::kBool);
+    return value.scalar_type() == torch::kBool ? value : value.ne(-1);
+}
+
+bool NetworkBranch::CanExportTokenMask() const
+{
+    return mask_source && std::ranges::none_of(network_struct_->GetBlocks(), [](const auto& block) {
+        return block->GetModule()->GetTokenMaskHandling() == TokenMaskHandling::kPool;
+    });
+}
+
 void NetworkBranch::Execute(const anet::TensorDict& inputs, anet::TensorDict& outputs, const NetworkForwardContext& context,
-    const std::vector<NetworkModuleExecutor*>* calls)
+    const std::vector<NetworkModuleExecutor*>* calls, const TensorDict* raw)
 {
     torch::Tensor block_input;
 
@@ -1416,7 +1475,11 @@ void NetworkBranch::Execute(const anet::TensorDict& inputs, anet::TensorDict& ou
     }
 
     const auto branch_context = context.HasCapture() ? context.WithCaptureBranch(name_) : context;
-    torch::Tensor output = network_struct_->Forward(block_input, branch_context, calls);
+    const auto& original = raw ? *raw : inputs;
+    auto mask = mask_source ? mask_source->Read(original, outputs) : torch::Tensor();
+    torch::Tensor output = network_struct_->Forward(block_input, branch_context, calls, &mask,
+        mask_source ? &*mask_source : nullptr, &original, &outputs);
+    if (mask.defined()) outputs.Set(name_ + kTokenMaskSuffix, mask);
     outputs.Set(name_, output);
 }
 
@@ -1453,7 +1516,7 @@ anet::TensorDict NetworkBody::Forward(
     anet::TensorDict outputs;
     for (size_t index = 0; index < branches_.size(); ++index) {
         const auto& branch = branches_[index];
-        branch->Execute(inputs, outputs, context, calls ? &(*calls)[index] : nullptr);
+        branch->Execute(inputs, outputs, context, calls ? &(*calls)[index] : nullptr, &input);
         if (capture && capture->Wants(branch->GetName())) {
             capture->Add(branch->GetName(), outputs.At(branch->GetName()).detach());
         }
@@ -1490,7 +1553,7 @@ anet::TensorDict NetworkBody::ForwardUpTo(const anet::TensorDict& input, const N
     anet::TensorDict outputs;
     for (const auto& branch : branches_) {
         if (!required_branches.contains(branch->GetName())) continue;
-        branch->Execute(inputs, outputs, context);
+        branch->Execute(inputs, outputs, context, nullptr, &input);
         if (capture && capture->Wants(branch->GetName())) {
             capture->Add(branch->GetName(), outputs.At(branch->GetName()).detach());
         }
@@ -1525,6 +1588,11 @@ std::set<std::string> NetworkBody::ComputeDependencyClosure(const std::string& b
     std::function<void(const std::string&)> add_dependencies = [&](const std::string& name) {
         if (!required_branches.insert(name).second) return;
         const auto& branch = branches_by_name.at(name);
+        const auto include_mask = [&](const auto& source) {
+            if (source && !source->dependency.empty()) add_dependencies(source->dependency);
+        };
+        include_mask(branch->mask_source);
+        for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) include_mask(block->mask_source);
         for (const auto& term : branch->GetBindTerms()) {
             for (const auto& factor : term) {
                 if (!factor.from_input) add_dependencies(factor.key);
@@ -1672,6 +1740,36 @@ static void ValidateConfigProfileExpansionPlan(
 
 } // namespace
 
+std::vector<std::string> anet::nn::detail::GetTokenMaskKeys(const NetworkConfig& config)
+{
+    std::vector<std::string> keys;
+    // カタログの未使用定義は入力候補に加えない。
+    for (const auto& [name, branch] : config.branches) {
+        if (branch.token_mask_key) keys.push_back(*branch.token_mask_key);
+        const auto plan = MakeConfigProfileExpansionPlan(config, branch.structure_str);
+        for (const auto& instance : plan.instances) {
+            const auto& data = config.block_configs.at(instance.block_def_name).config_data;
+            if (data.Has(kTokenMaskKey)) keys.push_back(data.Get(kTokenMaskKey));
+        }
+    }
+    return keys;
+}
+
+std::optional<TokenMaskSource> TokenMaskSource::MakeFromBlock(const ConfigData& config, const NetworkModule& module,
+    const std::string& branch, const std::string& block)
+{
+    if (!config.Has(kTokenMaskKey)) return std::nullopt;
+    const auto key = config.Get(kTokenMaskKey);
+    TokenMaskSource mask{.key = key, .description = "branch=" + branch + " block=" + block + " "
+        + config.GetFullKey(kTokenMaskKey) + "='" + key + "'"};
+    const auto handling = module.GetTokenMaskHandling();
+    if (handling != TokenMaskHandling::kApply && handling != TokenMaskHandling::kPool) {
+        ANET_SYSTEM_ERROR(mask.description << " block does not read a token mask");
+    }
+    if (branch.empty() || key.empty()) ANET_SYSTEM_ERROR(mask.description << " expected a branch and mask key");
+    return mask;
+}
+
 std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
     const NetworkConfig& root_config,
     const std::string& structure_str,
@@ -1685,7 +1783,7 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
     const std::string& structure_str,
     const std::map<std::string, ConfigProfileConfig>& config_profiles,
     std::shared_ptr<ModuleRandomSource> random_source,
-    const std::string& branch_name)
+    const std::string& branch_name, const TensorSpecMap& input_specs)
 {
     if (structure_str.empty()) return std::make_shared<NetworkStruct>();
 
@@ -1705,6 +1803,17 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
         }
         auto factory = NetworkModuleRepository::Instance().GetFactory(block_cfg.type);
         ModuleContext ctx{ .random_source = random_source };
+        if (blocks.empty() && root_config.branches.contains(branch_name)) {
+            // 積や別 branch の出力には元の宣言を流用できない。
+            for (const auto& term : root_config.branches.at(branch_name).bind_terms) {
+                if (term.size() != 1 || !input_specs.contains(term.front())
+                    || !input_specs.at(term.front()).IsDiscrete()) {
+                    ctx.input_specs.clear();
+                    break;
+                }
+                ctx.input_specs.emplace(term.front(), input_specs.at(term.front()));
+            }
+        }
         auto effective_config = block_cfg.config_data.CreateReadScope();
 
         std::shared_ptr<NetworkModule> inner_module;
@@ -1721,11 +1830,13 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
             inner_module = factory->CreateModule(effective_config, ctx);
         }
 
+        auto mask = TokenMaskSource::MakeFromBlock(effective_config, *inner_module, branch_name, block_def_name);
         effective_config.RequireAllKeysRead("type=" + block_cfg.type);
         int idx = type_counters[block_def_name]++;
         std::string instance_name = block_def_name + "_" + std::to_string(idx);
 
         blocks.push_back(std::make_shared<NetworkBlock>(instance_name, inner_module));
+        blocks.back()->mask_source = std::move(mask);
     }
     return std::make_shared<NetworkStruct>(std::move(blocks));
 }
@@ -1750,10 +1861,14 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
     for (const auto& [b_name, b_cfg] : config.branches) {
         const auto effective_profiles = MergeConfigProfileConfig(config.config_profiles, b_cfg.config_profiles);
         auto engine = NetworkStructBuilder::Build(
-            config, b_cfg.structure_str, effective_profiles, random_source, b_name);
+            config, b_cfg.structure_str, effective_profiles, random_source, b_name, input_specs);
         auto bindings = ResolveNetworkBindTerms(b_cfg.bind_terms, input_specs);
         all_branches[b_name] = std::make_shared<NetworkBranch>(
             b_name, std::move(bindings), b_cfg.bind_concat_dim, engine);
+        if (b_cfg.token_mask_key) {
+            all_branches.at(b_name)->mask_source = TokenMaskSource{.key = *b_cfg.token_mask_key,
+                .description = config.config_prefix + ".branch.[" + b_name + "]." + kTokenMaskKey + "='" + *b_cfg.token_mask_key + "'"};
+        }
         in_degree[b_name] = 0;
 
         for (const auto& rk : b_cfg.raw_keys) {
@@ -1796,6 +1911,63 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
         }
     }
 
+    // bind と同じ優先順で参照元を固定し、公開マスクの依存先は生成元の branch にする。
+    std::set<std::string> mask_inputs;
+    std::set<std::string> used_masks;
+    for (const auto& [name, branch] : all_branches) {
+        const auto resolve = [&](TokenMaskSource& source) {
+            const auto& key = source.key;
+            if (key.empty()) ANET_SYSTEM_ERROR(source.description << " expected a nonempty key");
+            if (input_specs.contains(key)) {
+                mask_inputs.insert(key);
+                const auto& spec = input_specs.at(key);
+                if (!c10::isIntegralType(spec.dtype, true)) {
+                    ANET_SYSTEM_ERROR(source.description << " expected bool or integer, got " << spec.dtype);
+                }
+                if (spec.dtype != torch::kBool && (spec.min_values.empty() || std::ranges::min(spec.min_values) > -1)) {
+                    const auto lower = spec.min_values.empty() ? "unset" : std::to_string(std::ranges::min(spec.min_values));
+                    LOG::warn_once(source.description + "/" + lower)
+                        << source.description << " input does not declare -1 as a missing value, lower=" << lower;
+                }
+                return;
+            }
+            source.dependency = key;
+            if (key.ends_with(kTokenMaskSuffix)) {
+                source.dependency = key.substr(0, key.size() - std::string_view(kTokenMaskSuffix).size());
+                if (!all_branches.contains(source.dependency) || !all_branches.at(source.dependency)->CanExportTokenMask()) {
+                    ANET_SYSTEM_ERROR(source.description << " branch does not export a token mask");
+                }
+                used_masks.insert(key);
+            }
+            if (!all_branches.contains(source.dependency)) ANET_SYSTEM_ERROR(source.description << " unknown mask key");
+            if (source.dependency == name) ANET_SYSTEM_ERROR(source.description << " cyclic mask dependency");
+            adj[source.dependency].push_back(name);
+            ++in_degree[name];
+        };
+        if (branch->mask_source) resolve(*branch->mask_source);
+        for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) {
+            if (block->mask_source) resolve(*block->mask_source);
+        }
+    }
+    for (const auto& [key, value] : config.output_keys) used_masks.insert(value);
+    for (const auto& [name, branch] : all_branches) {
+        if (!branch->mask_source) continue;
+        bool consumed = false;
+        for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) {
+            const auto handling = block->GetModule()->GetTokenMaskHandling();
+            const auto definition = block->GetName().substr(0, block->GetName().rfind('_'));
+            if (handling == TokenMaskHandling::kUndeclared) {
+                LOG::warn_once(branch->mask_source->description + "/" + definition)
+                    << branch->mask_source->description << " undeclared token mask handling for " << definition;
+            }
+            if (!block->mask_source && (handling == TokenMaskHandling::kApply || handling == TokenMaskHandling::kPool)) consumed = true;
+            if (handling == TokenMaskHandling::kPool) break;
+        }
+        if (!consumed && !used_masks.contains(name + kTokenMaskSuffix)) {
+            LOG::warn_once(branch->mask_source->description) << branch->mask_source->description << " token mask is unused";
+        }
+    }
+
     // トポロジカルソート (Kahn's algorithm)
     std::queue<std::string> q;
     for (const auto& [b_name, deg] : in_degree) {
@@ -1833,6 +2005,10 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
         (void)spec;
         if (bound_input_keys.find(input_key) == bound_input_keys.end()
             && direct_output_keys.find(input_key) == direct_output_keys.end()) {
+            if (mask_inputs.contains(input_key)) {
+                all_raw_keys.push_back(input_key);
+                continue;
+            }
             LOG::warn_once(input_key) << "NetworkBodyBuilder: input key '" << input_key
                 << "' is present in input_specs but not bound by any branch and not mapped directly by net.body.output.";
         }
@@ -2259,6 +2435,12 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
     }
 
     std::unordered_map<std::string, std::string> branch_output_nodes;
+    // 通常の bind とは別に、実際にマスクを指定した branch または block に線を引く。
+    const auto connect_mask = [&](const std::optional<TokenMaskSource>& source, const std::string& target) {
+        if (!source) return;
+        const auto& nodes = source->dependency.empty() ? input_nodes : branch_output_nodes;
+        tree->AddEdge(nodes.at(source->key), target).label.SetText(std::string(kTokenMaskKey) + "=" + source->key);
+    };
     for (const auto& branch : body_->GetBranches()) {
         const std::string branch_name = branch->GetName();
         const std::string branch_id = MakeDotNodeId("branch", branch_name);
@@ -2282,6 +2464,7 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
             }
         }
 
+        connect_mask(branch->mask_source, branch_id);
         std::string prev_id = branch_id;
         int block_index = 0;
         body_->VisitBranchModules(branch, [&](const auto& block, const auto& module) {
@@ -2290,6 +2473,7 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
                 branch_name + "." + block->GetName() + "." + std::to_string(block_index++));
             auto& block_node = tree->AddNode(block_id, "block");
             block_node.label.SetTitle(block->GetName());
+            connect_mask(block->mask_source, block_id);
 
             if (viz_config.show_param_shapes) {
                 const auto current_config = module->GetCurrentConfigData();
@@ -2310,6 +2494,7 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
             prev_id = block_id;
         });
         branch_output_nodes[branch_name] = prev_id;
+        if (branch->CanExportTokenMask()) branch_output_nodes[branch_name + kTokenMaskSuffix] = prev_id;
     }
 
     std::vector<std::string> body_output_nodes;

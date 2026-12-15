@@ -106,7 +106,7 @@ namespace anet::nn {
         const torch::nn::MultiheadAttention& mha,
         const torch::Tensor& x,
         const torch::Tensor& in_proj_weight,
-        const torch::Tensor& out_proj_weight);
+        const torch::Tensor& out_proj_weight, const torch::Tensor& token_mask = {});
 
 
     // ======================================================
@@ -145,6 +145,21 @@ namespace anet::nn {
 
 
 
+    inline constexpr char kTokenMaskKey[] = "token_mask_key";
+    inline constexpr char kTokenMaskSuffix[] = "/token_mask";
+
+    /// 構築時に参照元を確定する。実行ごとの Tensor は保持しない。
+    struct TokenMaskSource {
+        static std::optional<TokenMaskSource> MakeFromBlock(const ConfigData& config, const NetworkModule& module,
+            const std::string& branch, const std::string& block);
+
+        torch::Tensor Read(const TensorDict& raw, const TensorDict& outputs) const;
+
+        std::string key;
+        std::string description;
+        std::string dependency;
+    };
+
     /// 単一のモジュールをラップし、入出力タグ情報を保持するブロック
     class NetworkBlock : public torch::nn::Module {
     public:
@@ -155,6 +170,7 @@ namespace anet::nn {
         const std::string& GetName() const { return name_; }
         std::shared_ptr<NetworkModule> GetModule() const { return module_; }
         bool IsConv2dVisualizable() const { return module_ ? module_->IsConv2dVisualizable() : false; }
+        std::optional<TokenMaskSource> mask_source;
     private:
         std::string name_;
         std::shared_ptr<NetworkModule> module_;
@@ -166,7 +182,8 @@ namespace anet::nn {
         explicit NetworkStruct(std::vector<std::shared_ptr<NetworkBlock>> blocks = {});
 
         torch::Tensor Forward(torch::Tensor input, const NetworkForwardContext& context,
-            const std::vector<NetworkModuleExecutor*>* calls = nullptr);
+            const std::vector<NetworkModuleExecutor*>* calls = nullptr, torch::Tensor* mask = nullptr,
+            const TokenMaskSource* source = nullptr, const TensorDict* raw = nullptr, const TensorDict* outputs = nullptr);
         const std::vector<std::shared_ptr<NetworkBlock>>& GetBlocks() const { return blocks_; }
     private:
         std::vector<std::shared_ptr<NetworkBlock>> blocks_;
@@ -195,11 +212,13 @@ namespace anet::nn {
 
         /// 現在のTensorDictから必要な入力(bind)を拾って結合し、処理を実行して結果をDictに書き戻す
         void Execute(const anet::TensorDict& inputs, anet::TensorDict& outputs, const NetworkForwardContext& context,
-            const std::vector<NetworkModuleExecutor*>* calls = nullptr);
+            const std::vector<NetworkModuleExecutor*>* calls = nullptr, const TensorDict* raw = nullptr);
 
         const std::string& GetName() const { return name_; }
         const NetworkBindTerms& GetBindTerms() const { return bind_terms_; }
         std::shared_ptr<NetworkStruct> GetNetworkStruct() const { return network_struct_; }
+        bool CanExportTokenMask() const;
+        std::optional<TokenMaskSource> mask_source;
     private:
         std::string name_;
         NetworkBindTerms bind_terms_;
@@ -219,7 +238,7 @@ namespace anet::nn {
             const std::string& structure_str,
             const std::map<std::string, ConfigProfileConfig>& config_profiles,
             std::shared_ptr<ModuleRandomSource> random_source,
-            const std::string& branch_name);
+            const std::string& branch_name, const TensorSpecMap& input_specs = {});
     };
 
 
@@ -293,6 +312,7 @@ namespace anet::nn {
     /// モジュール生成時のコンテキスト情報（構造情報）
     struct ModuleContext {
         std::shared_ptr<ModuleRandomSource> random_source;
+        TensorSpecMap input_specs; ///< 先頭の block に直接渡る離散入力。全項の宣言が分かる場合だけ入れる。
     };
 
     class NetworkModuleFactory {
