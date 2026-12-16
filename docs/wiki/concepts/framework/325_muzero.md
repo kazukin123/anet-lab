@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 325_muzero
 description: MuZeroAgentは登録済みAgentの試作実装である。
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 # 325 Agent個別実装 MuZero系列
 
@@ -68,7 +68,13 @@ updated: 2026-12-16
 
 ## 外の事例
 
-記述なし
+- 9 路盤で Gumbel MuZero を 1 手 2 回で学習した比較でも、評価は各方式 800 回だった。 → 詳しくは [Gumbel 探索と偶然の分岐](../methods/gumbel_search.md)（出典: [探索の芯と乱数](../../../../reports/survey/alphazero_search_chance_survey_2026-12-16.md)、§2）
+- 2048 の学習モデルで根の候補を 3 手に固定し、学習時 3 回が 16・50 回を上回った例がある。平均 394,645 点を得た評価は 1 手 50 回。 → 詳しくは [Gumbel 探索と偶然の分岐](../methods/gumbel_search.md)（出典: [探索の芯と乱数](../../../../reports/survey/alphazero_search_chance_survey_2026-12-16.md)、§3）
+- MAPLE の自己対戦は Gumbel AlphaZero の 16 回 × 5 世界。木の共有の効果は世界の引き方とゲームで変わった。 → 詳しくは [不完全情報での探索](../methods/imperfect_information_search.md)（出典: [見えない情報](../../../../reports/survey/alphazero_hidden_information_survey_2026-12-16.md)、§2）
+- 世界別 UCT に対して MO-ISMCTS は LOTR:C で時間とともに優位が広がり、Phantom では 1 手 1.5 秒を超えると相対的に弱くなった。 → 詳しくは [不完全情報での探索](../methods/imperfect_information_search.md)（出典: [見えない情報](../../../../reports/survey/alphazero_hidden_information_survey_2026-12-16.md)、§2）
+- 乱数と秘密のない小盤では、1 手 100 回、1 反復 500 局で探索の値を教師にした方が終局教師より速く学んだ例がある。 → 詳しくは [自己対戦の教師と相手選び](../methods/self_play_learning.md)（出典: [学習と自己対戦](../../../../reports/survey/alphazero_learning_survey_2026-12-16.md)、§2）
+- Hex での学習量と評価時の計算の交換は、学習中の探索サイズを 64 に固定した結果。学習時のネットの大きさ・探索量・局数の最適な配分は分からない。 → 詳しくは [自己対戦の教師と相手選び](../methods/self_play_learning.md)（出典: [学習と自己対戦](../../../../reports/survey/alphazero_learning_survey_2026-12-16.md)、§5）
+- MiniZero は Gumbel の根と内部の PUCT を組み合わせる。根の候補選択は仮の損失を数えず、候補 16 手、探索 16〜31 回では半減しない。 → 詳しくは [探索の正しさと計算費の測り方](../measurement/search_evaluation.md)（出典: [実装と検証](../../../../reports/survey/alphazero_implementation_survey_2026-12-16.md)、§4）
 
 ## 関係
 

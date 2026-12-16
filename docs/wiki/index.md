@@ -26,6 +26,10 @@
 
 ## 手法
 
+- [Gumbel 探索と偶然の分岐](concepts/methods/gumbel_search.md) — Gumbel による実行手の改善と、未訪問手を補った教師の改善は前提が違う。不偏な標本でも手を選んだ後の期待値は下がり得る。（別名: Gumbel AlphaZero, Gumbel MuZero, MCTS, PUCT, Sequential Halving, completed Q, afterstate, progressive widening, 共通乱数）。
+- [不完全情報での探索](concepts/methods/imperfect_information_search.md) — 見えない世界を正しく引き直しても、次の手をその時点の観測だけで選べなければ、同じ席の連続手でも評価を誤る。（別名: PIMC, ISMCTS, RIS-MCTS, POMCP, MAPLE, ReBeL, strategy fusion, nonlocality, public belief state, 信念状態, 粒子）。
+- [自己対戦の教師と相手選び](concepts/methods/self_play_learning.md) — 終局から一席の無割引の勝敗分布を復元できても、両者負けがあれば相手の価値は符号反転で求められない。（別名: AlphaZero, self-play, 自己対戦, Reanalyse, Reanalyze, PSRO, KataGo, 勝敗, 両者負け）。
+
 - [自己模倣による価値学習](concepts/methods/self_imitation.md) — 過去に得た高い収益を使う方法には、良い軌跡を再利用できる利点と、偶然の高収益を繰り返し学ぶ偏りがある。（別名: SIL, SAIL, self-imitation learning, 自己模倣）
 
 - [優先度付き経験再生（PER）](concepts/methods/prioritized_replay.md) — TD 誤差で遷移を選ぶと、予測できない誤差にも抽出が偏る。優先度の初期値・更新方法・重要度重みをそろえる必要がある。（別名: prioritized experience replay, PER, TD 誤差, 初期優先度）
@@ -48,6 +52,8 @@
 - [PPO の実装の選択と既定値](concepts/methods/ppo.md) — CleanRL と SB3 の PPO は GAE・比・approx KL・方策の損失の式が同じで、既定値、打ち切りの扱い、value の損失の clip と 0.5 倍、KL で止める位置と倍率が違う。（別名: PPO, Proximal Policy Optimization, CleanRL, SB3, Stable-Baselines3, GAE, approx_kl, target_kl, value clip）
 
 ## 測り方
+
+- [探索の正しさと計算費の測り方](concepts/measurement/search_evaluation.md) — 推論をまとめたときの有用な行数と、同じ相手への勝率の順は一致しなかった。評価行数と実時間を分けて比べる必要がある。（別名: Batch MCTS, Virtual Loss, Virtual Mean, OpenSpiel, 推論バッチ, 探索の検証）。
 
 - [計測の負荷と比較条件](concepts/measurement/diagnostic_cost.md) — TimeHistogram の調査では 22.37 秒中 16.26 秒を全生値の再構築が占め、出力間隔を広げても取得と再構築の量は減らなかった。 （別名: 計測負荷, overhead, TimeHistogram, Evaluation Trace）
 - [Metrics Viewerの表示粒度](concepts/measurement/metrics_resolution.md) — 調査時には Run ごとの表示粒度が混在した。現行の Viewer は同じグラフの Run を共通の Step 区間で集約し、記録が無い区間を補間しない。（別名: MetricsViewer, LOD, common Step bins, maxPoints, overview）
