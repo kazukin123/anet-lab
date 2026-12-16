@@ -13,7 +13,7 @@ aliases:
   - PerMonitorV2
   - GPU レンタル
 description: RunnerFrame・TrainPanel・EvalPanel・EvalActionPanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 # RunnerApp（110）
 
@@ -224,13 +224,13 @@ updated: 2026-12-13
 
 - [Conv2dPanel.cpp](../../../../src/apps/runner/src/Conv2dPanel.cpp) / [Conv2dPanel.hpp](../../../../src/apps/runner/src/Conv2dPanel.hpp)
 - [ErrorDialog.cpp](../../../../src/apps/runner/src/ErrorDialog.cpp) / [ErrorDialog.hpp](../../../../src/apps/runner/src/ErrorDialog.hpp)
+- [EvalActionPanel.cpp](../../../../src/apps/runner/src/EvalActionPanel.cpp) / [EvalActionPanel.hpp](../../../../src/apps/runner/src/EvalActionPanel.hpp) / [EvalActionPanel_test.cpp](../../../../src/apps/runner/src/EvalActionPanel_test.cpp)
 - [EvalPanel.cpp](../../../../src/apps/runner/src/EvalPanel.cpp) / [EvalPanel.hpp](../../../../src/apps/runner/src/EvalPanel.hpp)
 - [EvalTracePanel.cpp](../../../../src/apps/runner/src/EvalTracePanel.cpp) / [EvalTracePanel.hpp](../../../../src/apps/runner/src/EvalTracePanel.hpp) / [EvalTracePanel_test.cpp](../../../../src/apps/runner/src/EvalTracePanel_test.cpp)
 - [HeatMapPanel.cpp](../../../../src/apps/runner/src/HeatMapPanel.cpp) / [HeatMapPanel.hpp](../../../../src/apps/runner/src/HeatMapPanel.hpp)
 - [LogPanel.cpp](../../../../src/apps/runner/src/LogPanel.cpp) / [LogPanel.hpp](../../../../src/apps/runner/src/LogPanel.hpp) / [LogPanel_test.cpp](../../../../src/apps/runner/src/LogPanel_test.cpp)
 - [Panel_key_test.cpp](../../../../src/apps/runner/src/Panel_key_test.cpp)
 - [PlotPanel.cpp](../../../../src/apps/runner/src/PlotPanel.cpp) / [PlotPanel.hpp](../../../../src/apps/runner/src/PlotPanel.hpp)
-- [EvalActionPanel.cpp](../../../../src/apps/runner/src/EvalActionPanel.cpp) / [EvalActionPanel.hpp](../../../../src/apps/runner/src/EvalActionPanel.hpp) / [EvalActionPanel_test.cpp](../../../../src/apps/runner/src/EvalActionPanel_test.cpp)
 - [RunnerApp.cpp](../../../../src/apps/runner/src/RunnerApp.cpp) / [RunnerApp.hpp](../../../../src/apps/runner/src/RunnerApp.hpp) / [RunnerApp_test.cpp](../../../../src/apps/runner/src/RunnerApp_test.cpp)
 - [RunnerFrame.cpp](../../../../src/apps/runner/src/RunnerFrame.cpp) / [RunnerFrame.hpp](../../../../src/apps/runner/src/RunnerFrame.hpp) / [RunnerFrame_test.cpp](../../../../src/apps/runner/src/RunnerFrame_test.cpp)
 - [StepStatusObserver.cpp](../../../../src/apps/runner/src/StepStatusObserver.cpp) / [StepStatusObserver.hpp](../../../../src/apps/runner/src/StepStatusObserver.hpp)
@@ -311,7 +311,7 @@ updated: 2026-12-13
 - [RFD0173](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) — 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 暫定 RFD
 - [RFD0182](../../../memo/0182_source_layout_10rfd.md) — ソース配置の見直し（置き場の規則、Agent の系統ごとのライブラリ、DQN のファイル分割、テストの参照範囲）RFD
 - [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) — RFD0191: RND の設定を段階ごとに組み替え、誤差で割らない内的報酬の式と、ためてからエポックで学ぶ predictor の補助学習を足す（Burda らの形へ寄せる） RFD
-- [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md) — RFD0192: 監査で見つかった不具合 5 件をまとめて直す（Notifier の同時実行、動画の画像の大きさ、強制行動の device、重複登録、EvalActionPanel の平滑化）
+- [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md) — RFD0192: 監査で見つかった不具合 5 件をまとめて直す（Notifier の同時実行、動画の画像の大きさ、強制行動の device、重複登録、QValuePanel の平滑化）
 - [RFD0193](../../../memo/0193_variance_scaling_weight_init_10rfd.md) — RFD0193: 重みの初期化に、分散を倍率÷fan_in にする一様分布の方式を足し、初期化の設定の読み取りを 1 つの口にまとめる（Dopamine の IQN・Rainbow と同じ初期値） RFD
 - [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md) — RFD0194: エラー・WARN・INFO が示す設定キーを完全キーにする（device の二重の fatal、指標名、用語の不整合 6 件を含む）
 - [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md) — RFD0195: 文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にし、今使っている場所をすべて移す PRD
