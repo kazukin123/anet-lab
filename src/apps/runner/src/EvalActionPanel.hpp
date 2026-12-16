@@ -1,4 +1,4 @@
-﻿// QValuePanel.hpp
+﻿// EvalActionPanel.hpp
 
 #pragma once
 
@@ -98,13 +98,13 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
 
 
 // ======================================================
-// QValuePanel
+// EvalActionPanel
 // ======================================================
 
-class QValuePanel : public anet::rl::gui::Panel, public anet::rl::gui::TraceFollower {
+class EvalActionPanel : public anet::rl::gui::Panel, public anet::rl::gui::TraceFollower {
 public:
-    explicit QValuePanel(wxWindow* parent, const anet::ConfigData& config_data);
-    ~QValuePanel() noexcept override  = default;
+    explicit EvalActionPanel(wxWindow* parent, const anet::ConfigData& config_data);
+    ~EvalActionPanel() noexcept override  = default;
 public:
     // 評価Runnerとの接続と行動選択の通知
     void Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<anet::rl::EvalRunner> runner);

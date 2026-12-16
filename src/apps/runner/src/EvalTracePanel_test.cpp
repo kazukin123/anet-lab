@@ -4,7 +4,7 @@
 #include "anet/test/util.hpp"
 #include "EvalTracePanel.hpp"
 #include "LogPanel.hpp"
-#include "QValuePanel.hpp"
+#include "EvalActionPanel.hpp"
 #include "RunnerApp.hpp"
 #include <wx/app.h>
 #include <wx/modalhook.h>
@@ -1520,14 +1520,14 @@ TEST_CASE("Masked manual actions are rejected before and after the first step", 
     REQUIRE(wxTheApp->OnInit());
     REQUIRE(WaitForRunnerInitialization());
     auto* frame = wxGetApp().GetMainFrame();
-    QValuePanel* qvalue = nullptr;
+    EvalActionPanel* action_panel = nullptr;
     TrainPanel* train = nullptr;
     for (auto* child : frame->GetChildren()) {
         if (auto* candidate = dynamic_cast<TrainPanel*>(child)) train = candidate;
-        if (auto* candidate = dynamic_cast<QValuePanel*>(child)) qvalue = candidate;
+        if (auto* candidate = dynamic_cast<EvalActionPanel*>(child)) action_panel = candidate;
     }
     REQUIRE(train);
-    REQUIRE(qvalue);
+    REQUIRE(action_panel);
     auto runner = wxGetApp().GetRunManager().GetEvalRunner("EvalPanel");
     const auto key = [&](int code) {
         wxKeyEvent raw(wxEVT_KEY_DOWN);
@@ -1551,7 +1551,7 @@ TEST_CASE("Masked manual actions are rejected before and after the first step", 
     check_rejected(1);
 
     wxGrid* grid = nullptr;
-    for (auto* child : qvalue->GetChildren())
+    for (auto* child : action_panel->GetChildren())
         if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
     REQUIRE(grid);
     frame->SetStatusText("", 0);
@@ -1732,19 +1732,19 @@ TEST_CASE("Runner forwards Trace arrows without steps and reports successful for
         key(WXK_NUMPAD2);
         CHECK_FALSE(panel->IsTraceMode());
         CHECK(runner->GetScalar("forced", 0) == 1.0f);
-        // QValueのクリックも実際の行動handlerへ配送する。
-        QValuePanel* qvalue = nullptr;
+        // Evaluation Actionsのクリックも実際の行動handlerへ配送する。
+        EvalActionPanel* action_panel = nullptr;
         LogPanel* log_panel = nullptr;
         for (auto* child : frame->GetChildren()) {
-            if (auto* candidate = dynamic_cast<QValuePanel*>(child)) qvalue = candidate;
+            if (auto* candidate = dynamic_cast<EvalActionPanel*>(child)) action_panel = candidate;
             if (auto* candidate = dynamic_cast<LogPanel*>(child)) log_panel = candidate;
         }
-        REQUIRE(qvalue);
-        manager->GetPane(qvalue).Show();
+        REQUIRE(action_panel);
+        manager->GetPane(action_panel).Show();
         manager->Update();
         wxTheApp->Yield(true);
         wxGrid* qgrid = nullptr;
-        for (auto* child : qvalue->GetChildren())
+        for (auto* child : action_panel->GetChildren())
             if (auto* candidate = dynamic_cast<wxGrid*>(child)) qgrid = candidate;
         REQUIRE(qgrid);
         REQUIRE(qgrid->GetNumberRows() > 2);
@@ -1840,7 +1840,7 @@ int main(int argc, char** argv)
             || argument.find("[rfd0117_startup]") != std::string_view::npos
             || argument.find("[rfd0117_mode_") != std::string_view::npos
             || argument.find("[rfd0117_save_zero]") != std::string_view::npos
-            || argument.find("[q_value_") != std::string_view::npos
+            || argument.find("[eval_action_") != std::string_view::npos
             || argument.find("[toolbar_full_width]") != std::string_view::npos
             || argument.find("[fps_menu]") != std::string_view::npos;
     }

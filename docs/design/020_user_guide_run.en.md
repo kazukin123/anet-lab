@@ -1,4 +1,4 @@
-<!-- translated-from: 020_user_guide_run.jp.md blob:56c69565aefe4442567437b9bead2df551598528 date:2026-12-13 progress:done -->
+<!-- translated-from: 020_user_guide_run.jp.md blob:4468ca752b65cdd7d26c441f837f56b17e95e1d7 date:2026-12-17 progress:done -->
 # Run Execution User Guide
 
 > Primary perspective: workflow (configuration, startup, operation, shutdown, and artifact inspection)
@@ -430,7 +430,7 @@ When the window appears, check the startup logs in Logs. You can move and resize
 > 2. Prepare the Run directory, `metrics.jsonl`, and standard output logs.
 > 3. Initialize the libtorch backend and registered Envs.
 > 4. Show the window and Logs, then construct Env, Agent, Train Runner, and configured Evals through `RunManager` in the background.
-> 5. If construction succeeds and no shutdown has been requested, register images and connect the Train, Eval, and QValue panels on the main thread.
+> 5. If construction succeeds and no shutdown has been requested, register images and connect the Train, Eval, and Evaluation Actions panels on the main thread.
 > 6. Report unread configuration keys once if any remain, then start `RunnerThread`. With `app.train_auto_start=false`, it waits paused.
 >
 > See “Runner Startup” in [Applications and Tools](160_applications_and_tools.en.md#51-runner-startup) for details.
@@ -455,14 +455,14 @@ Four task-specific toolbars span the full window width at the top, including abo
 - `Run Control`: provides Train pause/resume and, after a separator, Eval pause/resume and single-step execution. A running tool appears pressed, and its icon changes to a pause symbol representing the next action; while stopped, it returns to a play symbol. Resuming or stepping a hidden Eval also shows `Evaluation View`. Right-click resume behaves the same way; only the keyboard paths (`Space` / `Ctrl`) operate independently of visibility.
 - `Steps`: displays Train `exp_step` and `train_step`.
 - `Run Operations`: provides checkpoint saving to an arbitrary path and opening the Run folder.
-- `Panels`: toggles `Logs`, `Train View`, `Eval View`, `Q-Values`, and `Trace`, synchronized with the corresponding `View` menu entries and pane state.
+- `Panels`: toggles `Logs`, `Train View`, `Eval View`, `Actions`, and `Trace`, synchronized with the corresponding `View` menu entries and pane state.
 
 Each pane caption has a pin button; press it to open the pane as a floating window. The last main View has neither a pin nor a close button.
 The central View's caption includes `[Centre]`.
 
 - `Train View`: use Panels > `Train View` or `View > Train View` to display Train Runner's Env-specific View. Use the same control or the pane's close button to hide it. Training continues while hidden.
 - `Evaluation View`: the only main View displayed by default. Advances an Eval Env separate from Train, manually or by timer. When both main Views are shown, one central and the other alone in a left or right column, they equally divide the width remaining after other vertical columns are excluded. When stacked vertically with the partner alone in a band as wide as the central View, their heights are divided equally. A band shared with Logs or auxiliary panes is not split. A band dropped at the window edge and extending beneath side columns is not split. Equal splitting also applies just after docking. The central View stays in place when its caption is dragged; press its caption's pin button to float it. A side View can be floated by dragging or by pressing its pin button. Floating Train expands Eval into the centre. Drop the floating Train at the left edge to keep it in that side column while Eval remains central. The last main View has neither a pin nor a close button, cannot be moved, and keeps its visibility toggle checked and disabled.
-- `Evaluation Q-Values`: displays Eval Actor output and allows manual Action selection. The table columns are Action, Mean, Max, Min, and Std. The pane cannot be narrower than its default width, which fits the table and heatmap. A floating window can shrink to the width needed to show the table and the height of one row. Reset the heatmap range with `Reset Range` at the left of the control row. When sharing a column with other panes, it takes only the height needed for all Actions; alone in a column, it fills that column. A height enlarged with the sash survives closing and reopening; `Reset Layout` restores the height needed for all Actions. When alone in a top or bottom band, the band also takes the height needed for all Actions.
+- `Evaluation Actions`: displays Eval Actor output and allows manual Action selection. The table columns are Action, Mean, Max, Min, and Std. The pane cannot be narrower than its default width, which fits the table and heatmap. A floating window can shrink to the width needed to show the table and the height of one row. Reset the heatmap range with `Reset Range` at the left of the control row. When sharing a column with other panes, it takes only the height needed for all Actions; alone in a column, it fills that column. A height enlarged with the sash survives closing and reopening; `Reset Layout` restores the height needed for all Actions. When alone in a top or bottom band, the band also takes the height needed for all Actions.
 - `Logs`: displays runtime logs with Error, Warn, Info, and Verbose levels. Set the startup level with `app.log_panel.level` and the control bar's Auto-scroll, Wrap, and Indent defaults with `app.log_panel.auto_scroll`, `app.log_panel.wrap`, and `app.log_panel.indent` (all default to `true`).
 - `HeatMap` / `Conv2d`: additional panes opened from the `View` menu.
 
@@ -493,15 +493,15 @@ Select `Train` on the Run Control toolbar to pause/resume Train. Left-clicking t
 | Numpad `0` through `9` | Select the corresponding Action and advance Eval one step |
 | `View > Train View` | Toggles the Train pane; the last main pane cannot be hidden |
 | `View > Evaluation View` | Toggles the Eval pane; the last main pane cannot be hidden |
-| `View > Evaluation QValue View` | Toggles the Q-value pane |
+| `View > Evaluation Actions` | Toggles the Evaluation Actions pane |
 | `View > Log Level` | Changes the log level displayed in the GUI |
 | `View > Reset Layout` | Restores the configured startup pane layout without changing frame size |
 | `Save Checkpoint` on the Run Operations toolbar | Pauses Train first if running, then saves the Agent to an arbitrary path, defaulting to the Run directory and `agent_<exp_step>.anet` |
 | `Open Run Folder` on the Run Operations toolbar | Opens the current Run directory in Explorer |
 
-The number of Actions varies by Env. Check the valid range in the QValue pane or the Env's ActionSpec. An out-of-range discrete Action displays the requested value and valid range in the status bar without advancing Eval or changing the selected Trace history.
+The number of Actions varies by Env. Check the valid range in the Evaluation Actions pane or the Env's ActionSpec. An out-of-range discrete Action displays the requested value and valid range in the status bar without advancing Eval or changing the selected Trace history.
 
-Executing a forced action with an arrow key, a numpad key, or a click on a QValue row displays its number and name in status field 0, for example `Forced action: 2:UP`. `Ctrl` and the toolbar's Step do not display this notification.
+Executing a forced action with an arrow key, a numpad key, or a click on an Evaluation Actions row displays its number and name in status field 0, for example `Forced action: 2:UP`. `Ctrl` and the toolbar's Step do not display this notification.
 
 If you see a message such as `Action 2 is not legal now.`, choose another action that is legal in the current state. You can continue evaluation from the same step.
 
@@ -558,7 +558,7 @@ Stepping backward from Live selects the second row from the top; with only one r
 
 Click a column header to sort that column in descending order; click it again for ascending order. Empty cells always appear at the bottom, and ties use descending step order. The current sort column shows a downward triangle for descending order or an upward triangle for ascending order. Its color follows the system selection highlight color. The default step column also shows a descending triangle. To restore newest-first order, sort step in descending order. Sorting in Trace preserves the selected row. Reopening restores the default order.
 
-In Trace, use ↑ or ↓ in the table, Env View or QValuePanel to move one row in table order. Forwarded ← and → from a View have no effect. In the table they scroll horizontally. Arrow keys in the log area and sliders operate those controls. The same applies when a maximized pane hides Trace. Use the numeric keypad or click a QValue row to force an action. A legal action returns to Live. An illegal action keeps the current Trace position.
+In Trace, use ↑ or ↓ in the table, Env View or EvalActionPanel to move one row in table order. Forwarded ← and → from a View have no effect. In the table they scroll horizontally. Arrow keys in the log area and sliders operate those controls. The same applies when a maximized pane hides Trace. Use the numeric keypad or click an Evaluation Actions row to force an action. A legal action returns to Live. An illegal action keeps the current Trace position.
 
 Double-click a row to select it and dump its notification contents to the log. One INFO line beginning `Trace dump step=... lane=...:` contains column values and a notification summary; one VERBOSE entry contains all Tensor elements, including observations and Q values. Select verbose in `View > Log Level` to inspect the details in the log pane. The same row can be dumped repeatedly.
 

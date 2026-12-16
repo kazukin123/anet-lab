@@ -404,7 +404,7 @@ TEST_CASE("Runner startup keeps panes usable and auxiliary views unavailable", "
         app.frame->GetEventHandler()->ProcessEvent(event);
     }
     CHECK(manager->GetAllPanes().GetCount() == count);
-    for (const auto* name : {"Log View", "Train View", "Evaluation View", "Evaluation QValue View", "Evaluation Trace"}) {
+    for (const auto* name : {"Log View", "Train View", "Evaluation View", "Evaluation Actions", "Evaluation Trace"}) {
         const int id = bar->FindMenuItem(kViewMenu, name);
         REQUIRE(id != wxNOT_FOUND);
         for (const bool show : {true, false}) {

@@ -429,7 +429,7 @@ apps\runner\bin\Release\AnetRLRunner.exe `
 > 2. Run directory、`metrics.jsonl`、標準出力ログを準備する。
 > 3. libtorch backendと登録済みEnvを初期化する。
 > 4. ウィンドウとLogsを表示し、そのあと背景で`RunManager`がEnv、Agent、Train Runner、configured Evalを構築する。
-> 5. 構築が正常に終わり、終了要求がなければ、メインスレッドで画像を登録し、Train、Eval、QValueの各パネルを接続する。
+> 5. 構築が正常に終わり、終了要求がなければ、メインスレッドで画像を登録し、Train、Eval、Evaluation Actionsの各パネルを接続する。
 > 6. 読まれない設定キーがあれば一覧を1回出してから、`RunnerThread`を開始する。`app.train_auto_start=false`の場合はpause状態で待機する。
 >
 > 詳細は[アプリケーションとツール](160_applications_and_tools.jp.md#51-runner起動)の「Runner起動」を参照する。
@@ -454,14 +454,14 @@ Runner画面はwxAUIのpaneで構成される。
 - `Run制御`: Trainのpause/resumeと、separatorを挟んでEvalのpause/resume、Evalの1 step実行を提供する。走行中のtoolは押下表示になり、iconは次の操作を表す一時停止記号へ変わる。停止中は再生記号へ戻る。非表示のEvalをresumeするか1 step実行すると`Evaluation View`も表示する。右クリックによるresumeも同じ扱いで、keyboard経路(`Space` / `Ctrl`)だけが表示と独立している。
 - `Step表示`: Trainの`exp_step`と`train_step`を表示する。
 - `Run操作`: 任意pathへのcheckpoint保存とRun folder表示を提供する。
-- `Panel表示`: `Logs`、`Train View`、`Eval View`、`Q-Values`、`Trace`の表示を切り替える。対応する`View` menuとpaneの状態に同期する。
+- `Panel表示`: `Logs`、`Train View`、`Eval View`、`Actions`、`Trace`の表示を切り替える。対応する`View` menuとpaneの状態に同期する。
 
 各paneのcaptionにはpinボタンがあり、押すとfloating windowになる。最後の主Viewにはpinも✕も表示されない。
 中央のViewのcaptionには`[Centre]`が付く。
 
 - `Train View`: Train RunnerのEnv固有Viewを見るときは、Panelsの`Train View`または`View > Train View`で表示する。隠すときも同じ項目かpaneの✕を使う。隠している間も学習は続く。
 - `Evaluation View`: 既定ではこのViewだけが中央に表示される。Trainとは別のEval Envを手動またはtimerで進める。両方の主Viewを表示し、一方が中央、もう一方が左右どちらかの主Viewだけの列にあるとき、ほかの縦の列を除いた幅を等分する。上下に並べ、帯の幅が中央と同じで主Viewだけの帯のときは高さを等分する。Logsや補助paneと同居する帯は等分しない。窓の縁へ落として左右の列の下まで広がる帯は等分しない。落とした直後も等分になる。中央のViewはcaptionをドラッグしても動かない。外すにはcaptionのpinボタンを押す。側面のViewはドラッグでもpinでも外せる。Trainを外すとEvalが中央に広がる。外したTrainを左の縁へ落とすと左の列に留まり、中央はEvalのまま。最後の主Viewはpinも✕も無く、移動できず、表示トグルはチェック付きで無効になる。
-- `Evaluation Q-Values`: Eval Actorの出力を表示し、Actionを手動指定できる。表はAction・Mean・Max・Min・Stdの順で、paneは表とヒートマップの入る既定の幅より狭くならない。floatした窓は、表が見える幅と1行の高さまで縮められる。ヒートマップの範囲は操作行の左端の`Reset Range`で戻す。同じ列にほかのpaneがあると行動数ぶんの高さだけを取り、ひとりの列では列いっぱいに広がる。サッシで広げた高さは閉じて開き直しても残り、`Reset Layout`で行動数ぶんに戻る。上下の帯にひとりで置いたときも、帯の高さは行動数ぶんになる。
+- `Evaluation Actions`: Eval Actorの出力を表示し、Actionを手動指定できる。表はAction・Mean・Max・Min・Stdの順で、paneは表とヒートマップの入る既定の幅より狭くならない。floatした窓は、表が見える幅と1行の高さまで縮められる。ヒートマップの範囲は操作行の左端の`Reset Range`で戻す。同じ列にほかのpaneがあると行動数ぶんの高さだけを取り、ひとりの列では列いっぱいに広がる。サッシで広げた高さは閉じて開き直しても残り、`Reset Layout`で行動数ぶんに戻る。上下の帯にひとりで置いたときも、帯の高さは行動数ぶんになる。
 - `Logs`: 実行ログを表示し、Error、Warn、Info、Verboseを切り替える。起動時の表示levelは`app.log_panel.level`、操作帯のAuto-scroll・Wrap・Indentの既定は`app.log_panel.auto_scroll`・`app.log_panel.wrap`・`app.log_panel.indent`（いずれも既定`true`）で指定する。
 - `HeatMap` / `Conv2d`: `View`メニューから追加する補助pane。
 
@@ -492,15 +492,15 @@ Run制御ツールバーの`Train`を選ぶとTrainをpause/resumeする。Train
 | テンキー`0`から`9` | 同じ番号のActionを指定してEvalを1 step進める |
 | `View > Train View` | Train paneの表示を切り替える。最後の主paneは隠せない |
 | `View > Evaluation View` | Eval paneの表示を切り替える。最後の主paneは隠せない |
-| `View > Evaluation QValue View` | Q値paneの表示を切り替える |
+| `View > Evaluation Actions` | Evaluation Actions paneの表示を切り替える |
 | `View > Log Level` | GUIへ表示するログlevelを切り替える |
 | `View > Reset Layout` | pane配置を起動時の設定へ戻す。frameの大きさは変えない |
 | Run操作ツールバーの`Save Checkpoint` | Trainが走行中ならまずpauseし、Run directoryと`agent_<exp_step>.anet`を既定に、任意pathへAgentを保存する |
 | Run操作ツールバーの`Open Run Folder` | 現在のRun directoryをExplorerで開く |
 
-Action数はEnvごとに異なる。QValue paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
+Action数はEnvごとに異なる。Evaluation Actions paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
 
-矢印・テンキー・QValueの行のクリックで強制行動を実行すると、ステータス欄0に`Forced action: 2:UP`のように番号と名前が表示される。`Ctrl`とツールバーのStepではこの通知は出ない。
+矢印・テンキー・Evaluation Actionsの行のクリックで強制行動を実行すると、ステータス欄0に`Forced action: 2:UP`のように番号と名前が表示される。`Ctrl`とツールバーのStepではこの通知は出ない。
 
 `Action 2 is not legal now.` のように表示されたときは、現在の局面で選べる別の行動を指定してください。評価はそのままの step から続けられます。
 
@@ -557,7 +557,7 @@ Liveでコマ戻しを押すと表の上から2行目を選びます。1行だ�
 
 列見出しをクリックすると、その列の降順に並びます。同じ見出しをもう一度クリックすると昇順になります。空欄は常に下端、同じ値はstepの降順です。現在のソート列の見出しには、降順で下向き、昇順で上向きの三角が出ます。三角の色はシステムの選択ハイライト色に従います。既定のstep列にも降順の三角が出ます。既定の新しい順へ戻すにはstep列を降順にしてください。Trace中に並べ替えても選択行は維持されます。開き直すと既定の並びへ戻ります。
 
-Trace中は、表やEnvのView・QValuePanelなどで↑↓を押して表の順に1行移動できます。Viewなどから転送された←→は何もしません。表の←→は横移動、ログ欄やスライダーの矢印はその部品の操作として使ってください。最大化でTraceが隠れていても同じです。テンキーとQValueの行のクリックは強制行動を指定します。合法ならLiveへ戻り、合法でないときはTraceの位置を保ちます。
+Trace中は、表やEnvのView・EvalActionPanelなどで↑↓を押して表の順に1行移動できます。Viewなどから転送された←→は何もしません。表の←→は横移動、ログ欄やスライダーの矢印はその部品の操作として使ってください。最大化でTraceが隠れていても同じです。テンキーとEvaluation Actionsの行のクリックは強制行動を指定します。合法ならLiveへ戻り、合法でないときはTraceの位置を保ちます。
 
 行をダブルクリックすると、その行を選んで通知内容をログへ出します。`Trace dump step=... lane=...:`で始まるINFOの1行に列値と通知の概要、VERBOSEの1件に観測やQ値などのTensorの全要素が出ます。ログ欄で詳細を見るには`View > Log Level`をverboseにしてください。同じ行を何度でもダンプできます。
 

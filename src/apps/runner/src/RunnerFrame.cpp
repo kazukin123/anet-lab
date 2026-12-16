@@ -36,7 +36,7 @@ namespace runner_layout {
 // ======================================================
 
 constexpr int kTrainEvalLayer = 0;
-constexpr int kQValueLayer = 10;
+constexpr int kEvalActionLayer = 10;
 constexpr int kAuxLayer = 20;
 
 // 上端のtoolbarは左右の列より外側に置き、全幅に並べる (wx の既定 10 では補助列が帯の幅を削る)
@@ -48,8 +48,8 @@ constexpr int kMinTrainWidth = 200;
 constexpr int kMinMainPaneHeight = 200;
 constexpr int kMinEvalWidth = 200;
 
-// 同じ列で Q-Values が余りを取らない伸び率 (wx の既定は 100000。0 は wx が既定へ戻す)
-constexpr int kQValueDockProportion = 1;
+// 同じ列で Evaluation Actions が余りを取らない伸び率 (wx の既定は 100000。0 は wx が既定へ戻す)
+constexpr int kEvalActionDockProportion = 1;
 
 constexpr int kMinAuxWidth = 100;
 const wxString kCentreCaptionSuffix = wxS(" [Centre]");
@@ -73,7 +73,7 @@ enum {
     ID_AlwaysOnTopWhileRunning,
     ID_TrainPanel,
     ID_EvalPanel,
-    ID_QValuePanel,
+    ID_EvalActionPanel,
     ID_EvalTracePanel,
     ID_HeatMap,
     ID_Conv2d,
@@ -329,7 +329,7 @@ void RunnerFrame::SetupMenuBar()
     // Eval View関連メニュー項目
     view_menu->AppendCheckItem(ID_TrainPanel, "&Train View");
     view_menu->AppendCheckItem(ID_EvalPanel, "&Evaluation View")->Check(false);
-    view_menu->AppendCheckItem(ID_QValuePanel, "&Evaluation QValue View")->Check(false);
+    view_menu->AppendCheckItem(ID_EvalActionPanel, "&Evaluation Actions")->Check(false);
     view_menu->AppendCheckItem(ID_EvalTracePanel, "Evaluation Trace")->Check(false);
 
     // 区切り
@@ -479,7 +479,7 @@ void RunnerFrame::SetupToolBars()
     panel_toolbar_->AddTool(ID_LogView, "Logs", wxBitmapBundle(), kLogViewHelp, wxITEM_CHECK);
     panel_toolbar_->AddTool(ID_TrainPanel, "Train View", wxBitmapBundle(), "Show/hide Train View", wxITEM_CHECK);
     panel_toolbar_->AddTool(ID_EvalPanel, "Eval View", wxBitmapBundle(), "Show/hide Eval View", wxITEM_CHECK);
-    panel_toolbar_->AddTool(ID_QValuePanel, "Q-Values", wxBitmapBundle(), "Show/hide Q-Values", wxITEM_CHECK);
+    panel_toolbar_->AddTool(ID_EvalActionPanel, "Actions", wxBitmapBundle(), "Show/hide Evaluation Actions", wxITEM_CHECK);
     panel_toolbar_->AddTool(ID_EvalTracePanel, "Trace", wxBitmapBundle(), "Show/hide Evaluation Trace", wxITEM_CHECK);
     panel_toolbar_->Realize();
 
@@ -555,18 +555,18 @@ void RunnerFrame::SetupPanes(const TrainPanelConfig& train_panel_config, const E
     eval_info.dock_size = main_pane_width;
     aui_mgr_.AddPane(eval_panel_, eval_info);
 
-    // QValuePanel
+    // EvalActionPanel
     auto config_data = wxGetApp().GetConfigData();
-    q_value_panel_ = new QValuePanel(this, config_data);
-    wxAuiPaneInfo q_value_info = wxAuiPaneInfo()
-        .Name("EvalQValuePanel").Caption("Evaluation Q-Values")
-        .Right().Layer(kQValueLayer).Row(0).Position(0)
+    eval_action_panel_ = new EvalActionPanel(this, config_data);
+    wxAuiPaneInfo eval_action_info = wxAuiPaneInfo()
+        .Name("EvalActionPanel").Caption("Evaluation Actions")
+        .Right().Layer(kEvalActionLayer).Row(0).Position(0)
         .CloseButton(true).MaximizeButton(true).MinimizeButton(false).PinButton(true)
         //.DestroyOnClose(false) // デフォルトで、✕ボタンPanelを消しても非表示になるだけ
         .Hide();
-    ApplyQValuePaneSize(q_value_info);
-    q_value_info.dock_size = q_value_info.best_size.x;
-    aui_mgr_.AddPane(q_value_panel_, q_value_info);
+    ApplyEvalActionPaneSize(eval_action_info);
+    eval_action_info.dock_size = eval_action_info.best_size.x;
+    aui_mgr_.AddPane(eval_action_panel_, eval_action_info);
 
     // 履歴は右の補助列に一枚だけ置き、起動時は生成・記録とも休止する。
     eval_trace_panel_ = new EvalTracePanel(*this, aui_mgr_, *eval_panel_, config_data);
@@ -585,30 +585,30 @@ void RunnerFrame::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, 
         kEvalPanelRunnerName, eval_config_tag);
     eval_panel_->Initialize(run_manager, eval_runner_);
 
-    // QValuePanel初期化
-    q_value_panel_->Initialize(run_manager, eval_runner_);
-    q_value_panel_->SetActionHandler([this](int64_t action) {
+    // EvalActionPanel初期化
+    eval_action_panel_->Initialize(run_manager, eval_runner_);
+    eval_action_panel_->SetActionHandler([this](int64_t action) {
         eval_panel_->DoStep(action);
         eval_panel_->Refresh();
     });
     // 行動数と行動名が決まったので、pane の大きさを表に合わせ直す
-    auto& q_value_pane = aui_mgr_.GetPane(q_value_panel_);
-    ApplyQValuePaneSize(q_value_pane);
-    q_value_pane.dock_size = q_value_pane.best_size.x;
-    if (q_value_pane.IsShown()) aui_mgr_.Update();
+    auto& eval_action_pane = aui_mgr_.GetPane(eval_action_panel_);
+    ApplyEvalActionPaneSize(eval_action_pane);
+    eval_action_pane.dock_size = eval_action_pane.best_size.x;
+    if (eval_action_pane.IsShown()) aui_mgr_.Update();
     // 長い値で表が広がったときも当て直す。panel の更新処理の中から呼ばれるので一拍置く
-    q_value_panel_->SetDockSizeHandler([this] {
+    eval_action_panel_->SetDockSizeHandler([this] {
         CallAfter([this] {
             if (aui_mgr_.GetManagedWindow() == nullptr) return;
-            auto& pane = aui_mgr_.GetPane(q_value_panel_);
-            ApplyQValuePaneSize(pane);
+            auto& pane = aui_mgr_.GetPane(eval_action_panel_);
+            ApplyEvalActionPaneSize(pane);
             if (pane.IsShown()) aui_mgr_.Update();
         });
     });
 
     eval_trace_panel_->Initialize(run_manager, eval_runner_);
     eval_trace_panel_->RegisterFollower(eval_panel_);
-    eval_trace_panel_->RegisterFollower(q_value_panel_);
+    eval_trace_panel_->RegisterFollower(eval_action_panel_);
 
     // 定期評価と EvalPanel も同じ Notifier に環境の遷移を通知する。
     AttachStepStatusObserver(run_manager, std::move(step_status));
@@ -845,7 +845,7 @@ void RunnerFrame::SetupEvents()
     RegisterPaneMenu(ID_LogView, log_panel_);
     RegisterPaneMenu(ID_TrainPanel, train_panel_);
     RegisterPaneMenu(ID_EvalPanel, eval_panel_);
-    RegisterPaneMenu(ID_QValuePanel, q_value_panel_);
+    RegisterPaneMenu(ID_EvalActionPanel, eval_action_panel_);
     RegisterPaneMenu(ID_EvalTracePanel, eval_trace_panel_);
 
     // Update UI は操作経路に依存せず、実状態から menu と toolbar を同期する。
@@ -877,7 +877,7 @@ void RunnerFrame::SetupEvents()
         {ID_LogView, log_panel_},
         {ID_TrainPanel, train_panel_},
         {ID_EvalPanel, eval_panel_},
-        {ID_QValuePanel, q_value_panel_},
+        {ID_EvalActionPanel, eval_action_panel_},
         {ID_EvalTracePanel, eval_trace_panel_},
     };
     for (const auto& [id, window] : panel_bindings) {
@@ -968,23 +968,23 @@ std::vector<wxAuiPaneInfo*> RunnerFrame::GetAuxPanes()
     return result;
 }
 
-void RunnerFrame::ApplyQValuePaneSize(wxAuiPaneInfo& pane) const
+void RunnerFrame::ApplyEvalActionPaneSize(wxAuiPaneInfo& pane) const
 {
     // 幅は表＋ヒートマップで、最小幅と既定幅を同じにする。
     // 高さは行動数ぶんで、同じ列ではほかの pane へ余りを渡す。ひとりの列では伸び率に関係なく列いっぱいになる。
     // サッシで広げた後の伸び率は wx に任せる。
-    const wxSize size(q_value_panel_->GetPreferredDockWidth(), q_value_panel_->GetPreferredDockHeight());
+    const wxSize size(eval_action_panel_->GetPreferredDockWidth(), eval_action_panel_->GetPreferredDockHeight());
     pane.BestSize(size);
-    pane.dock_proportion = kQValueDockProportion;
+    pane.dock_proportion = kEvalActionDockProportion;
     if (!pane.IsFloating()) {
         pane.MinSize(size);
         return;
     }
     // float の窓は利用者が直接大きさを決めるので、表が見える幅と見出し＋1 行の高さまで縮められるようにする。
     // wx は float にした時点の最小を窓へ写すため、panel と窓の最小もここで直す。
-    const wxSize minimum = q_value_panel_->GetFloatingMinSize();
+    const wxSize minimum = eval_action_panel_->GetFloatingMinSize();
     pane.MinSize(minimum);
-    q_value_panel_->SetMinSize(minimum);
+    eval_action_panel_->SetMinSize(minimum);
     if (pane.frame) {
         pane.frame->SetMinClientSize(minimum);
         wxSize client = pane.frame->GetClientSize();
@@ -995,14 +995,14 @@ void RunnerFrame::ApplyQValuePaneSize(wxAuiPaneInfo& pane) const
     }
 }
 
-void RunnerFrame::ApplyQValuePlacement()
+void RunnerFrame::ApplyEvalActionPlacement()
 {
     // float と dock で違う最小を当て、ひとりで入った上下の帯は行数ぶんの高さにする
-    auto& pane = aui_mgr_.GetPane(q_value_panel_);
-    ApplyQValuePaneSize(pane);
+    auto& pane = aui_mgr_.GetPane(eval_action_panel_);
+    ApplyEvalActionPaneSize(pane);
     if (!pane.IsFloating()) {
         aui_mgr_.Update();
-        ApplyQValueBandHeight();
+        ApplyEvalActionBandHeight();
         return;
     }
     // 全行の高さが画面より高いときは、画面に収まる高さにする
@@ -1014,30 +1014,30 @@ void RunnerFrame::ApplyQValuePlacement()
     }
 }
 
-bool RunnerFrame::IsQValuePlacementChanged()
+bool RunnerFrame::IsEvalActionPlacementChanged()
 {
     // 隠している間は比べない。閉じて開き直しただけでは当て直さず、サッシで変えた高さを残す。
-    const auto& pane = aui_mgr_.GetPane(q_value_panel_);
-    return pane.IsShown() && GetPanePlacement(pane) != q_value_placement_;
+    const auto& pane = aui_mgr_.GetPane(eval_action_panel_);
+    return pane.IsShown() && GetPanePlacement(pane) != eval_action_placement_;
 }
 
-void RunnerFrame::ApplyQValueBandHeight()
+void RunnerFrame::ApplyEvalActionBandHeight()
 {
     // 新しい上下の帯はpaneが覚えたdock_size（左右の列にいたときの幅）の高さで作られる。
     // ひとりで入った帯だけ行数ぶんへ当て直し、同居帯と左右の列はwxの配分を保つ。
-    const auto& q_value_pane = aui_mgr_.GetPane(q_value_panel_);
-    if (!q_value_pane.IsDocked()
-        || (q_value_pane.dock_direction != wxAUI_DOCK_TOP && q_value_pane.dock_direction != wxAUI_DOCK_BOTTOM)) return;
+    const auto& eval_action_pane = aui_mgr_.GetPane(eval_action_panel_);
+    if (!eval_action_pane.IsDocked()
+        || (eval_action_pane.dock_direction != wxAUI_DOCK_TOP && eval_action_pane.dock_direction != wxAUI_DOCK_BOTTOM)) return;
     for (const auto& pane : aui_mgr_.GetAllPanes()) {
-        if (pane.window != q_value_pane.window && pane.IsShown() && pane.IsDocked()
-            && pane.dock_direction == q_value_pane.dock_direction && pane.dock_layer == q_value_pane.dock_layer
-            && pane.dock_row == q_value_pane.dock_row) return;
+        if (pane.window != eval_action_pane.window && pane.IsShown() && pane.IsDocked()
+            && pane.dock_direction == eval_action_pane.dock_direction && pane.dock_layer == eval_action_pane.dock_layer
+            && pane.dock_row == eval_action_pane.dock_row) return;
     }
     auto snapshot = TakeLayoutSnapshot();
-    auto* band = FindPaneLayout(snapshot, q_value_pane.name);
+    auto* band = FindPaneLayout(snapshot, eval_action_pane.name);
     if (!band) return;
     // 最小の高さを渡せば、wxがcaptionと枠を足した帯の最小まで広げる。
-    band->dock_size = q_value_pane.min_size.y;
+    band->dock_size = eval_action_pane.min_size.y;
     ApplyLayoutSnapshot(std::move(snapshot));
 }
 
@@ -1210,10 +1210,10 @@ void RunnerFrame::ScheduleMainPaneUpdate(bool update_layout)
             ApplyMainPaneSizes();
             main_pane_placements_ = GetMainPanePlacements();
         }
-        // Q-Valuesも同じ集約で、置き場が変わったときだけ大きさを当て直す。
-        if (!HasMaximizedPane() && IsQValuePlacementChanged()) {
-            ApplyQValuePlacement();
-            q_value_placement_ = GetPanePlacement(aui_mgr_.GetPane(q_value_panel_));
+        // Evaluation Actionsも同じ集約で、置き場が変わったときだけ大きさを当て直す。
+        if (!HasMaximizedPane() && IsEvalActionPlacementChanged()) {
+            ApplyEvalActionPlacement();
+            eval_action_placement_ = GetPanePlacement(aui_mgr_.GetPane(eval_action_panel_));
         }
     });
 }
@@ -1268,7 +1268,7 @@ void RunnerFrame::ApplyMainPaneSizes()
         int width;
         int original_width;
         int min_width;
-        bool has_q_value;
+        bool has_eval_action;
         bool has_aux;
         bool has_main;
         std::vector<wxString> pane_names;
@@ -1298,7 +1298,7 @@ void RunnerFrame::ApplyMainPaneSizes()
                 .width = width,
                 .original_width = width,
                 .min_width = 0,
-                .has_q_value = false,
+                .has_eval_action = false,
                 .has_aux = false,
                 .has_main = false,
                 .pane_names = {},
@@ -1307,7 +1307,7 @@ void RunnerFrame::ApplyMainPaneSizes()
         }
         // 幅を融通する時も、同じ列に入る各paneの最小幅を守る。
         dock->min_width = std::max({dock->min_width, pane.min_size.x, pane.window->GetMinSize().x});
-        dock->has_q_value = dock->has_q_value || pane.window == q_value_panel_;
+        dock->has_eval_action = dock->has_eval_action || pane.window == eval_action_panel_;
         dock->has_aux = dock->has_aux || IsAuxPane(pane);
         dock->has_main = dock->has_main || pane.window == train_panel_ || pane.window == eval_panel_;
         dock->pane_names.push_back(pane.name);
@@ -1324,13 +1324,13 @@ void RunnerFrame::ApplyMainPaneSizes()
     const bool split = side_dock && side_dock->pane_names.size() == 1;
     int other_width = 0;
     for (auto& dock : docks) {
-        if ((split && &dock == side_dock) || (!dock.has_main && (dock.has_q_value || dock.has_aux))) {
+        if ((split && &dock == side_dock) || (!dock.has_main && (dock.has_eval_action || dock.has_aux))) {
             dock.width = std::max(dock.width, dock.min_width);
         }
         if (!split || &dock != side_dock) other_width += dock.width;
     }
 
-    // 幅が足りない時は補助 pane 列 → QValue 列の順で縮めて主領域の最小幅を確保する
+    // 幅が足りない時は補助 pane 列 → EvalAction 列の順で縮めて主領域の最小幅を確保する
     const int client_width = GetClientSize().GetWidth();
     const int centre_min_width = train_centre ? kMinTrainWidth : kMinEvalWidth;
     const int side_min_width = train_centre ? kMinEvalWidth : kMinTrainWidth;
@@ -1339,7 +1339,7 @@ void RunnerFrame::ApplyMainPaneSizes()
     if (shortage > 0) {
         for (auto& dock : docks) {
             if (shortage <= 0) break;
-            if (dock.has_main || dock.has_q_value || !dock.has_aux) continue;
+            if (dock.has_main || dock.has_eval_action || !dock.has_aux) continue;
             const int reducible = std::max(0, dock.width - std::max(kMinAuxWidth, dock.min_width));
             const int reduction = std::min(reducible, shortage);
             dock.width -= reduction;
@@ -1348,7 +1348,7 @@ void RunnerFrame::ApplyMainPaneSizes()
         }
         for (auto& dock : docks) {
             if (shortage <= 0) break;
-            if (dock.has_main || !dock.has_q_value) continue;
+            if (dock.has_main || !dock.has_eval_action) continue;
             const int reducible = std::max(0, dock.width - dock.min_width);
             const int reduction = std::min(reducible, shortage);
             dock.width -= reduction;
@@ -1435,11 +1435,11 @@ void RunnerFrame::RestoreDefaultPanes()
         eval_pane.dock_size = kMinEvalWidth;
     }
 
-    auto& q_value_pane = aui_mgr_.GetPane(q_value_panel_);
-    if (q_value_pane.IsOk()) {
-        q_value_pane.Show(false).Dock().Right().Layer(kQValueLayer).Row(0).Position(0);
-        ApplyQValuePaneSize(q_value_pane);
-        q_value_pane.dock_size = q_value_pane.best_size.x;
+    auto& eval_action_pane = aui_mgr_.GetPane(eval_action_panel_);
+    if (eval_action_pane.IsOk()) {
+        eval_action_pane.Show(false).Dock().Right().Layer(kEvalActionLayer).Row(0).Position(0);
+        ApplyEvalActionPaneSize(eval_action_pane);
+        eval_action_pane.dock_size = eval_action_pane.best_size.x;
     }
 
     HideAuxPanes();
@@ -1736,7 +1736,7 @@ void RunnerFrame::OnUpdateStepStatus(wxUpdateUIEvent& WXUNUSED(event))
         && ApplyMainPaneLayout(aui_mgr_.GetPane(train_panel_).IsShown(), aui_mgr_.GetPane(eval_panel_).IsShown());
     const bool controls_changed = UpdateMainPaneControls();
     const bool placement_changed = !maximized
-        && (GetMainPanePlacements() != main_pane_placements_ || IsQValuePlacementChanged());
+        && (GetMainPanePlacements() != main_pane_placements_ || IsEvalActionPlacementChanged());
     if (layout_changed || controls_changed || placement_changed)
         ScheduleMainPaneUpdate(layout_changed || controls_changed);
 }

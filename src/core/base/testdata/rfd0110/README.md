@@ -23,7 +23,7 @@ AGENTS.md の Windows/MSVC 手順で VsDevCmd.bat を経由し、Debug 全体と
 - `[rfd0110_resize_paint]`はCPU LunarLanderのEvalを1step表示して停止し、Eval単独/両表示と縦/横/両方向の6条件で、resize後と全面再描画後の画素が一致することを検査する。画像はprocessごとの一時Runの隣へ保存する。Viewを覆わないデスクトップ環境で実行する。
 - `[rfd0110_panel_repaint]`は共通Panelの既定styleと明示styleのそれぞれで、停止した描画の縦/横/両方向resizeを全面再描画後と比較する。各Viewは共通Panelからこの保証を受け、別windowのGL canvasには既存の指定を残す。
 - `[rfd0110_cartpole_resize]`は実CartPoleにもLunarLanderと同じ停止中resizeの6条件を適用する。GridMaze・ImageCls・DropMergeは共通Panelの継承とstyleを後から上書きしないことをコードで確認し、個別の学習Runは追加しない。
-- `[rfd0110_height_split]`はBottomとTop・frame高さ変更、`[rfd0110_height_columns]`は外側のQ-Values/Trace幅保持、`[rfd0110_height_shared]`はLogs同居の除外・row分離・同layer左右列の除外、`[rfd0110_height_restore]`はEval OFF/ON・手動の高さ保持・maximize/restore・最小高とLogs非縮小を確認する。AUIのdock最小高には、client最小高200にcaptionと枠の実寸が加わる。
+- `[rfd0110_height_split]`はBottomとTop・frame高さ変更、`[rfd0110_height_columns]`は外側のEvaluation Actions/Trace幅保持、`[rfd0110_height_shared]`はLogs同居の除外・row分離・同layer左右列の除外、`[rfd0110_height_restore]`はEval OFF/ON・手動の高さ保持・maximize/restore・最小高とLogs非縮小を確認する。AUIのdock最小高には、client最小高200にcaptionと枠の実寸が加わる。
 - 直接Hide・両Centreと冗長ONの保険caseでは指定WARNを発動1件要求し、通常のcaseでは両保険WARN0件を要求する。
 
 `run_validation.py fatal --output 出力先` は製品 Runner に `app.main_view=center` を渡し、非0終了と `Invalid app.main_view: value=center (expected: train, eval, both)` を確認する。Config の検証は Run directory の作成前なので、この診断は非modalの process 出力から読む。
@@ -91,15 +91,15 @@ AGENTS.md の Windows/MSVC 手順で VsDevCmd.bat を経由し、Debug 全体と
 
 人が Atari5 / qbert / online を起動し、次を確認する。自動検証では置き換えない。
 
-1. 既定でEvalだけが中央に出る。Trainをメニュー・Panelsから出すと、ほかの列を除いた主領域を等分し、隠すとEvalが主領域の全幅を使う。Q-Values / Evaluation Traceの列配置は維持される。
+1. 既定でEvalだけが中央に出る。Trainをメニュー・Panelsから出すと、ほかの列を除いた主領域を等分し、隠すとEvalが主領域の全幅を使う。Evaluation Actions / Evaluation Traceの列配置は維持される。
 2. Train Viewを出した状態でEvalをcaptionのドラッグかpinでfloatすると、Trainの✕とpinが消え、PanelsのTrain Viewが灰色になる。Evalを縁の帯へ落としてdockすると✕とpinが戻る。
 3. Train Viewを出した状態でcaptionをドラッグしても動かない。captionのpinを押すとTrainがfloatし、Evalが中央の全幅に広がる。Trainを左の縁へ落とすと左の列に入り、Evalは中央のまま。左のTrainはcaptionのドラッグでもpinでも外せる。Evalを隠すとTrainが中央へ移り、Evalを出すとEvalが中央へ戻ってTrainは左へ戻る。Trainを隠した状態のEvalはcaptionにpinも✕も無く、ドラッグしても動かない。
 4. Eval を Left に置いて Train を隠し、出すと Left に戻る。
-5. Logs・Q-Values・Evaluation Traceと、追加したHeatMap・Conv2dのcaptionにpinがあり、押すとfloatする。縁の帯へ落とすとdockに戻る。
-6. Trainをpinで外して左の縁へ落とすと、間もなくTrainとEvalが等分になる。Evalをpinで外して右の縁へ戻すと、Trainが中央、Evalが右で等分になる。Q-Valuesを開いたままTrainを右の縁へ落とすと、Eval・Q-Values・Trainの並びで主Viewが等分となり、Q-Valuesの幅はそのまま。Trainを下の縁へ落とすと幅は変わらない。
+5. Logs・Evaluation Actions・Evaluation Traceと、追加したHeatMap・Conv2dのcaptionにpinがあり、押すとfloatする。縁の帯へ落とすとdockに戻る。
+6. Trainをpinで外して左の縁へ落とすと、間もなくTrainとEvalが等分になる。Evalをpinで外して右の縁へ戻すと、Trainが中央、Evalが右で等分になる。Evaluation Actionsを開いたままTrainを右の縁へ落とすと、Eval・Evaluation Actions・Trainの並びで主Viewが等分となり、Evaluation Actionsの幅はそのまま。Trainを下の縁へ落とすと幅は変わらない。
 7. 等分のあとサッシで幅を変えても戻らず、Train Viewを隠して出すと等分へ戻る。
 8. 中央のViewのcaptionに`[Centre]`が付き、Centreの交代で付け替わる。float中のViewのwindow titleには付かない。
-9. Trainをpinで外し、Evalの下の帯（下端から40 DIPまで、Evalが200 DIPより低い場合は高さの20%まで）へ落とすと、間もなく高さが等分になり、幅はEvalと同じになる。Q-Values・Traceの列と、表示したLogsの高さは変わらない。
+9. Trainをpinで外し、Evalの下の帯（下端から40 DIPまで、Evalが200 DIPより低い場合は高さの20%まで）へ落とすと、間もなく高さが等分になり、幅はEvalと同じになる。Evaluation Actions・Traceの列と、表示したLogsの高さは変わらない。
 10. Trainをwindowの下の縁へ落とし、左右の列の下まで広がる帯にすると、高さは等分しない。
 11. 縦に並んだ状態でサッシで高さを変えても戻らず、Train Viewを隠して出すと等分へ戻る。
 12. 通常操作のRunログに保険のWARNが出ない。

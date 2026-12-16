@@ -12,7 +12,7 @@ aliases:
   - gdiScaling
   - PerMonitorV2
   - GPU レンタル
-description: RunnerFrame・TrainPanel・EvalPanel・QValuePanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
+description: RunnerFrame・TrainPanel・EvalPanel・EvalActionPanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
 updated: 2026-12-13
 ---
 # RunnerApp（110）
@@ -22,8 +22,8 @@ updated: 2026-12-13
 ## 概要・責務
 
 - RunnerAppはconfig、RunManager、RunnerThread、GUI、loggingのlifecycleを統括し、RunnerThreadが学習RunnerをUI threadから分離する（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§2.1・§5.1）。
-- RunnerFrameは画面と操作を、TrainPanelは学習表示を、EvalPanelは専用EvalRunnerとmodel同期を受け持つ。QValuePanelは行動候補を可視化する（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§2.1・§3.1）。
-- EvalTracePanelはEvaluation Traceの行・表示履歴を保持し、EvalPanel・QValuePanel・Conv2dを選択した遷移へ追従させる（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§3.4）。
+- RunnerFrameは画面と操作を、TrainPanelは学習表示を、EvalPanelは専用EvalRunnerとmodel同期を受け持つ。EvalActionPanelは行動候補を可視化する（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§2.1・§3.1）。
+- EvalTracePanelはEvaluation Traceの行・表示履歴を保持し、EvalPanel・EvalActionPanel・Conv2dを選択した遷移へ追従させる（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§3.4）。
 - EvalTracePanelは行の並べ替え・再生・通知時点のデータのダンプを、LogPanelは警告の確認・表示・検索を受け持つ。終了時は背景評価の排水の後に状態表示用observerを外す（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§3.4・§3.5・§7.1；[可観測性](../../../design/140_observability.jp.md)、§5.2）。
 - Evaluation Traceのpaneを閉じた間はstep診断を休ませ、開いたときに採点用の写しが無ければEvalPanelを通してActorを同期する。表は左端の1列を固定し、ほかの列は見出しのドラッグで表示の並びを入れ替えられ、選べる行はTraceの1行だけにする（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§3.4）。
 - TrainPanelのView dataは、timerが断面を取得した後の最初のTrain eventと、前回から200ms経ったTrain eventだけで作り、Train Viewを隠している間とFPSが0の間も作り続ける（出典: [アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§5.1）。
@@ -55,26 +55,26 @@ updated: 2026-12-13
 - 2026-10-31: Runner の主 pane は Centre を動的に占有し、Centre を空にする操作を導線に持たない（出典: [ADR 0066](../../../adr/0066-main-panes-occupy-centre-dynamically-and-no-flow-empties-centre.md)）。
 - 2026-11-02: manifestのgdiScalingを外してRunnerをPer-Monitor V2のDPI対応で動かし、画面の大きさを100%の大きさ（DIP）で書いて窓のDPIで直し、DPIの変更は画素で値を覚える部品が決め直し、Logsの字下げの幅をログ欄が描いた位置から測る案を暫定で起票した（出典: [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md)、題・§3のゴール・§4 D1〜D4）。
 - 2026-11-10: eval scheduleが既定で学習直後の評価を止めるのに合わせ、RunnerAppの閉じる手順のテスト（hiddenの`[runner_close_drain]`）を、最初の評価がlearn step 1へ移る形に合わせた（出典: [RFD0158](../../../memo/0158_eval_schedule_first_fire_10rfd.md)、§5.4）。
-- 2026-11-11: `QValuePanel::Update`を、Gridの更新、ヒートマップの加工、描画に分け、加工を画面の部品に依らない関数に切り出して単体テストを足した（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D10・D11・§5.2）。
+- 2026-11-11: `EvalActionPanel::Update`を、Gridの更新、ヒートマップの加工、描画に分け、加工を画面の部品に依らない関数に切り出して単体テストを足した（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D10・D11・§5.2）。
 - 2026-11-12: 行動選択に添える入力は、RunnerのstepとMakeActionの引数で都度渡し、coreに要求の登録を持たない（EvalPanelとRunnerAppがnn_traceの要求を渡す形を決めた。出典: [ADR 0072](../../../adr/0072-make-action-inputs-are-passed-per-call-through-runner-step-not-registered.md)、本文）。
 - 2026-11-12: RunnerAppがアプリの側の構築（画像のmetricsの登録とRunnerFrameのpanelの初期化）を終えてTrainを始める直前に、読まれない設定キーの一覧を1回出すようにし、Viewのmenuで開くpanel（Conv2dPanel）の設定をRunの構築時に読んで検証するようにした（出典: [RFD0117](../../../memo/0117_warn_policy_and_unread_config_10rfd.md)、§4 D5・§5.4）。
 - 2026-11-15: RNDを選んだRun（`run.@rnd`）のEvaluation Traceに、内的報酬の3列を足した。`rnd_bonus`は235番（230 `reward`の直後）、誤差2列の`rnd_err`・`rnd_norm`は600・610番に置く（出典: [RFD0127](../../../memo/0127_eval_trace_intrinsic_reward_columns_10rfd.md)、§4 D12・§5.5）。
 - 2026-11-15: Evaluation Traceのpaneを閉じている間はstep診断の部品を休ませ、開いたときに写しが無ければEvalPanelがその場でActorを同期するようにした（出典: [RFD0127](../../../memo/0127_eval_trace_intrinsic_reward_columns_10rfd.md)、§4 D20・§5.4）。
 - 2026-11-17: EvalPanelがConv2dのpaneが開いている間だけstepにnn_traceの要求を渡し、RunnerAppが録画する設定（intervalが1以上）のConv2dの画像記録を登録したRunで学習側のstepに渡すようにした。Traceのダンプは要求しない（出典: [RFD0170](../../../memo/0170_nn_trace_capture_unification_10rfd.md)、§4 D1・D13・D14・§5.4）。
 - 2026-11-19: Runnerのソースをsrc/apps/runnerへ移し、workspacesとappdataをトップのdata/へ移した。実行体の出力先とbatの作業ディレクトリは変えていない（出典: [RFD0182](../../../memo/0182_source_layout_10rfd.md)、§4.1 D11・D17・D18）。
-- 2026-11-20: `QValuePanel.smooth_radius`を1以上の整数として設定の読み込みで検証し、ヒートマップの加工への入力が平滑化の指定を重み1組で持つようにした（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§5 D12・D13）。
+- 2026-11-20: `EvalActionPanel.smooth_radius`を1以上の整数として設定の読み込みで検証し、ヒートマップの加工への入力が平滑化の指定を重み1組で持つようにした（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§5 D12・D13）。
 - 2026-11-20: NotifierのDetachは進行中の通知を待たず、Observerはロックの外で呼ぶ（PanelとRunnerFrameのObserverの寿命と終了の順序の前提。出典: [ADR 0082](../../../adr/0082-notifier-detach-does-not-wait-for-in-flight-notifications.md)、本文）。
 - 2026-11-20: RunnerのPanelとRunnerFrameがObserverを付ける8か所に、そのObserverが動くスレッドと、PanelやFrameが先に壊れない理由をコメントで書いた（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§1.2・§5 D7）。
 - 2026-11-21: RunnerAppの設定の読み口から作った動画の記録で、codecのエラーが利用者の書く完全キー`app.metrics_logger.video_codec`を示すようにした（出典: [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md)、§1.2のeeb2c3の行・§7のA3）。
 - 2026-11-23: 文書の呼び名をRFDに改めるのに合わせ、Runnerのテストのタグを`[prdNNN…]`から`[rfdNNNN…]`へ改めた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§5.2・§6 D1・D9）。
-- 2026-11-23: EvalPanelとQValuePanelの手動の行動を、`MakeActionOptions`の欄（`ForcedActions`）に入れてEvalRunnerへ渡す形にした。範囲外の入力は、これまでどおりステータスバーに出して何もしない（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§1.4・§6.2 D8・D16・§7.8）。
+- 2026-11-23: EvalPanelとEvalActionPanelの手動の行動を、`MakeActionOptions`の欄（`ForcedActions`）に入れてEvalRunnerへ渡す形にした。範囲外の入力は、これまでどおりステータスバーに出して何もしない（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§1.4・§6.2 D8・D16・§7.8）。
 - 2026-11-25: Runnerに`anet-algo-ppo`をリンクし、起動時にPPO系の初期化関数`InitPpo()`を呼んで`PPOAgent`を登録するようにした（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§8 のビルドと Runner の行）。
 
-- 2026-11-28 — QValuePanel の `hist_bins` を構築時に検証し、Runner が予約 Env 名を RunManager に渡すようにした。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§5.1・§5.3）
+- 2026-11-28 — EvalActionPanel の `hist_bins` を構築時に検証し、Runner が予約 Env 名を RunManager に渡すようにした。（出典: [RFD0206](../../../memo/0206_core_and_app_small_fixes_10rfd.md)、§5.1・§5.3）
 - 2026-11-29 Env の終端行と Learner の採用行を、学習 lane と episode_count で照合できる（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§11）。
 - 2026-12-01 Run の構築・評価・通知の処理を分け、episode group と lane の対応を BatchEnvSpec に集めた（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
 - 2026-12-05: Evaluation Trace のダンプに Env の仕様を渡し、`aux_spec` で宣言した補助データをラベルつきで出すようにした（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
-- 2026-12-13 キー操作と QValuePanel のクリックで、最初の操作から Env の `action_mask` を調べ、合法でない行動はステータス欄に知らせて評価を進めない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§7.7）。
+- 2026-12-13 キー操作と EvalActionPanel のクリックで、最初の操作から Env の `action_mask` を調べ、合法でない行動はステータス欄に知らせて評価を進めない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§7.7）。
 
 ## 選ばなかった形
 
@@ -121,7 +121,7 @@ updated: 2026-12-13
 - 起動の進み具合の表示（進捗バー・スプラッシュ画面） — 範囲外: 構築中のログが見えればゴールに足りる。再開条件: ログだけでは起動の進みが読めないと分かったとき（出典: [RFD0109](../../../memo/done/0109_runner_startup_background_init_10rfd.md)、§2のNG3・§8）。
 - Train ViewとEvaluation Viewを1つのCentre paneにまとめwxSplitterWindowで分ける — 不採用: Evalのfloat・単独maximize・✕を失い、表示切替がpane系とsplitter系の2系統になる（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§2のNG1・§4.1）。
 - TrainとEvalの両方をCentre dockに置く — 不採用: 別のrowでは横に並ぶがsashが無く（今の50:50も遷移で比率を戻すので損は小さい）、floatから戻したEvalは側面のdockにしか落ちないので結局昇格が要り、幅の縮小・記憶・テストを組み替える割に単純にならない（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§1.1の3・6・§4.1）。
-- Evalのmaximizeで足りるとする — 不採用: Logs・Q-Values・Evaluation Traceも消え、起動時に選べず、Trainの描画timerは回り続ける（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§1.1の23・§4.1）。
+- Evalのmaximizeで足りるとする — 不採用: Logs・Evaluation Actions・Evaluation Traceも消え、起動時に選べず、Trainの描画timerは回り続ける（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§1.1の23・§4.1）。
 - Train Viewを細い帯に畳む見かけの非表示 — 不採用: 右dockは85%までで、帯が空白のまま残る（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1）。
 - 最後の主paneの✕を描いたまま残し、closeのVetoだけで守る — 不採用: 押しても何も起きないボタンが常に残る。✕は状態から描き分け、Vetoは見え方が追いつく前の最大200msの守りに限る（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D3）。
 - ✕とFloatableをポリシーの適用の時機だけで付け外す — 不採用: ドラッグのfloat・dockはwxAUIがイベントを出さず、EvalをfloatしたあともTrainの✕が残って押せる（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§1.1の7・§4.1）。
@@ -136,10 +136,10 @@ updated: 2026-12-13
 - TrainとEvalの表示を別々の真偽値の設定にする — 不採用: 「両方非表示」の不正な組を検証で弾く必要が出る（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D7）。
 - Train Viewを隠している間にTrain側のobserverも外す — 範囲外: FPS 0でも残る既存の挙動で、AttachScopedのDetachバグの修復が先。再開条件: その修復が入り、Trainスレッド側のView更新のコストを消したい要求が出たとき（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§2のNG2・§8）。
 - Eval paneを隠したときにEvalのtimerを止める — 範囲外: Trainの定期停止の増幅要因としての対策と一緒に決める。再開条件: 定期停止の対策のRFDを起こすとき（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§2のNG3・§8）。
-- 等分の対象をCentreに隣接する側面のdockに限る／自動の等分をやめて明示の操作とReset Layoutだけにする／側面に落とした主paneを定位置へ引き戻す — 不採用: 隣接に限ると間にQ-Values列があると効かず判定も増える。明示の操作はTrain Viewを出したとき必ず等分になる既定の見え方とADR 0016の50:50の意味を変える。引き戻しはD1の「落とした場所に留まる」を覆す。等分は一方がCentre、他方がLeftかRightのdockのときに当てる（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D15。2026-11-01）。
+- 等分の対象をCentreに隣接する側面のdockに限る／自動の等分をやめて明示の操作とReset Layoutだけにする／側面に落とした主paneを定位置へ引き戻す — 不採用: 隣接に限ると間にEvaluation Actions列があると効かず判定も増える。明示の操作はTrain Viewを出したとき必ず等分になる既定の見え方とADR 0016の50:50の意味を変える。引き戻しはD1の「落とした場所に留まる」を覆す。等分は一方がCentre、他方がLeftかRightのdockのときに当てる（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D15。2026-11-01）。
 - 縁へ落とした直後の等分を次の遷移まで待つ — 不採用: ドラッグで落とす操作は遷移に当たらず、落とした直後に「効かない」と見える場面が残る。主paneの置き場が変わったときだけ200msのUPDATE_UIで当て、サッシの操作は覆さない（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D15・§1.1の27。2026-11-01）。
 - Centreの印をステータスバー・Panelsのボタン・captionの色で出す／文言を`(Centre)`・記号・中点にする — 不採用: ステータスバーは離れた配置で目線が合わず実行状態の欄に配置が混ざる。ボタンは押下表示と印の2状態が乗る。色はdock artの派生とテーマ切替が絡む。文言は見た目の差で角括弧を選んだ（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D16。2026-11-01）。
-- 縦に並んだときの高さ不足でLogsの帯を縮めて確保する／帯の幅がCentreより広いTop・Bottom（windowの縁に落とした最外層）も等分の対象にする／縦の等分の予算にLogsの帯を含める — 不採用: Logsを縮める挙動は既存に無く小さい窓でLogsが勝手に縮む。左右の列の下まで広がる帯はCentreと組になっていない。横でQ-Valuesの列を予算から除くのと同じく組になる2枚だけを等分する（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D15。2026-11-01）。
+- 縦に並んだときの高さ不足でLogsの帯を縮めて確保する／帯の幅がCentreより広いTop・Bottom（windowの縁に落とした最外層）も等分の対象にする／縦の等分の予算にLogsの帯を含める — 不採用: Logsを縮める挙動は既存に無く小さい窓でLogsが勝手に縮む。左右の列の下まで広がる帯はCentreと組になっていない。横でEvaluation Actionsの列を予算から除くのと同じく組になる2枚だけを等分する（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§4.1・D15。2026-11-01）。
 - サッシで変えた主paneの幅の比率の記憶 — 範囲外: 別の関心。再開条件: 遷移で等分に戻る動きが邪魔だという要求が出たとき（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§2のNG7・§8）。
 - TrainとEvalの左右の入れ替え（設定で定位置を選ぶ形） — 範囲外: 要求が無い。Trainをpinで外して側面へ落としEvalをCentreにすることはできる。再開条件: Evalを左に置きたい要求が出たとき（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§8・D1）。
 - manifestのgdiScalingを残す（今のまま） — 不採用: DPIの宣言が上書きされてDPI非対応で動き、字幅の食い違いとぼやけが残り、manifestと実際の動きが違う（出典: [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md)、§2の2〜4・§8）。
@@ -148,10 +148,10 @@ updated: 2026-12-13
 - DPIの変更をテーマの切替と同じ入口（RunnerFrameの1か所）で受ける — 範囲外: 0186_runner_theme_switchが分けると決めた。再開条件: 両方を実装したあとで、DPIの変更の反映が半端になる例が出たとき（出典: [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md)、§2の8・§8）。
 - アイコン・Viewの絵を高い解像度向けに描き直す — 範囲外: 別の関心。再開条件: PMv2にしたあとで、ぼやけて見える絵が見つかったとき（出典: [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md)、§3の非ゴール・§8）。
 - px直書きの型（大きさ・枠と間隔・余白と線の太さの6つの型）に当たらない、Viewの絵の中の長さと位置（矢印の長さ、Atariの待ちの表示の文字の位置など）をDIPにする — 範囲外: 画面の大きさのゴールは6つの型の大きさまでとした。再開条件: PMv2にしたあとで、小さく見える絵の部品が見つかったとき（出典: [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md)、§2の5・§8）。
-- `QValuePanel::Update`を、メンバを直接読む関数に分けるだけにする — 不採用: ヒートマップの加工を壊したときに気づく手段が人の目のままになる（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D10・§7）。
-- Runnerを起動してQ-ValuesのGridのセルとハイライトを読むGUIのテスト — 不採用: Gridの更新は中身を変えずに関数へ移すだけで、Runnerを起動するテストの保守に見合わない（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D11・§7）。
-- Q-Valuesのヒートマップの加工をcoreのGUI共通へ移し、既定のテストスイートで流す — 不採用: 加工を使うのはRunnerのQ-Valuesの表示だけで、テストを既定のスイートに入れるためにアプリケーションの部品をcoreへ置くことになる（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D11・§7）。
-- QValuePanelのGridの死にコード（無効化されたAdvantageの引き算、コメントアウト）を消す — 範囲外: もとからある死にコードは消さずに報告する決まり。再開条件: 片づけを別の課題として起こすとき（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§7）。
+- `EvalActionPanel::Update`を、メンバを直接読む関数に分けるだけにする — 不採用: ヒートマップの加工を壊したときに気づく手段が人の目のままになる（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D10・§7）。
+- Runnerを起動してEvaluation ActionsのGridのセルとハイライトを読むGUIのテスト — 不採用: Gridの更新は中身を変えずに関数へ移すだけで、Runnerを起動するテストの保守に見合わない（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D11・§7）。
+- Evaluation Actionsのヒートマップの加工をcoreのGUI共通へ移し、既定のテストスイートで流す — 不採用: 加工を使うのはRunnerのEvaluation Actionsの表示だけで、テストを既定のスイートに入れるためにアプリケーションの部品をcoreへ置くことになる（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D11・§7）。
+- EvalActionPanelのGridの死にコード（無効化されたAdvantageの引き算、コメントアウト）を消す — 範囲外: もとからある死にコードは消さずに報告する決まり。再開条件: 片づけを別の課題として起こすとき（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§7）。
 - Traceの記録中はTraceのpaneもnn_traceを要求する形 — 不採用: 1行のダンプに出るnn_traceの項目は形・型・置き場所だけで、EvalPanelの費用が今と変わらなくなる（出典: [RFD0170](../../../memo/0170_nn_trace_capture_unification_10rfd.md)、§4 D1・§4.1）。
 - 録画するエピソードの間だけ学習側のstepにnn_traceを要求する形 — 範囲外: 要求したときの費用を下げる話で関心が別（出典: [RFD0170](../../../memo/0170_nn_trace_capture_unification_10rfd.md)、§3.2・§4 D14）。
 - アプリのソースをappsに残す形 — 不採用: 置き場の規則が2つになる（出典: [RFD0182](../../../memo/0182_source_layout_10rfd.md)、§4.3）。
@@ -179,7 +179,7 @@ updated: 2026-12-13
 - メトリクス配線の整理前後で、同seed・決定的モードの短いRunのmetrics checksum、scalar/traceの定義、WARN行を一致させる（出典: [RFD0094](../../../memo/done/0094_evalpanel_step_history_10rfd.md)、D3・§8の受入1）。
 - ActorのQヒントのヘルパー切り出し前後で、actor_approxの同seed・決定的モードの短いRunのmetrics checksumを一致させる（出典: [RFD0094](../../../memo/done/0094_evalpanel_step_history_10rfd.md)、§8の受入3）。
 - EvalRunnerと学習側のカウンタを数える時機はそろえず、既存のmetricsのstepをずらさない（出典: [RFD0094](../../../memo/done/0094_evalpanel_step_history_10rfd.md)、D9）。
-- Traceモードでないとき（Liveモードの間とEvaluation Traceを閉じているとき）の矢印キーと、テンキー・QValuePanelのクリック・Ctrl・Spaceの、行動の割り当てとstepの進み方を変えない（出典: [RFD0105](../../../memo/done/0105_eval_trace_arrow_key_forced_action_10rfd.md)、§2のNG5）。
+- Traceモードでないとき（Liveモードの間とEvaluation Traceを閉じているとき）の矢印キーと、テンキー・EvalActionPanelのクリック・Ctrl・Spaceの、行動の割り当てとstepの進み方を変えない（出典: [RFD0105](../../../memo/done/0105_eval_trace_arrow_key_forced_action_10rfd.md)、§2のNG5）。
 - Evaluation Traceの既定の並び（stepの降順）では、再生・コマ送り・スライダー・端の通知を今と同じにする（出典: [RFD0105](../../../memo/done/0105_eval_trace_arrow_key_forced_action_10rfd.md)、D7・§7の受入8）。
 - 表に残す行の範囲（stepの新しい順にmax_rows件）を、並べ替えで変えない（出典: [RFD0105](../../../memo/done/0105_eval_trace_arrow_key_forced_action_10rfd.md)、D8）。
 - EvalRunnerに強制の値を足す前後で、RFD0098の検証資材の段0の短縮条件のmetrics checksumを4環境とも一致させる（出典: [RFD0105](../../../memo/done/0105_eval_trace_arrow_key_forced_action_10rfd.md)、§7の受入6）。
@@ -187,14 +187,14 @@ updated: 2026-12-13
 - wxMSWは作ったあとのウィンドウの外観をSetAppearanceで変えられないので、テーマごとの確かめは別processで行う。RunnerAppを起動するテストのライトのprocessは、OSのアプリのモードがライトの機械でだけ作れる。開いたままのOSのテーマの切替は人が設定で切り替え、同じテーマで起動し直したスクリーンショットと領域ごとに比べる（出典: [0186_runner_theme_switch](../../../memo/0186_runner_theme_switch_10rfd.md)、§2の4・§7の受入の前の段落・受入1・4）。
 - RunManagerの構築を別スレッドへ移す前後で、RFD0098の段0の短縮条件（4環境、seed=1、決定的backend）の90_perf/・91_resource/・92_resource/を除く全scalarの点を、tag・step・値とも一致させる（出典: [RFD0109](../../../memo/done/0109_runner_startup_background_init_10rfd.md)、§7の受入7）。
 - 表示より前の起動の段（workspaceの確定から設定の解決、MetricsLogger、InitRL、Env登録、Frameの生成と表示まで）の順序と、RunManagerがRUNNINGでないときにウィンドウを残して学習を始めない振る舞いを変えない（出典: [RFD0109](../../../memo/done/0109_runner_startup_background_init_10rfd.md)、§2のNG4・D4）。
-- Train Viewが表示中の既存の振る舞い（Evalのfloat・maximize・✕、Train:Eval=50:50、幅の記憶、Evalのstep・resumeでEvalを出す動き、Logs・Q-Values・補助paneの配置）を変えず、既存のGUIテスト（`[eval_steps_menu]`・`[rfd0105_ui_keys]`・`[rfd0109_ui]`）が通ることを確かめる。意図して変えるのはTrain ViewもEval Viewと同じ条件でfloatできること（Centreのpaneはcaptionのpinボタンで）、floatしたpaneは縁の帯へ落とした場所に留まること、maximize中のpaneをメニューで隠すと先に解けること、起動直後の配置がEvalだけになること、Logs以外のpaneのcaptionにもpinボタンが付くこと、等分の条件を「一方がCentre、他方がLeftかRightのdock」に広げて主paneの置き場が変わったときは200ms以内に当てることの6つ（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§2のG5・§7の受入1）。
+- Train Viewが表示中の既存の振る舞い（Evalのfloat・maximize・✕、Train:Eval=50:50、幅の記憶、Evalのstep・resumeでEvalを出す動き、Logs・Evaluation Actions・補助paneの配置）を変えず、既存のGUIテスト（`[eval_steps_menu]`・`[rfd0105_ui_keys]`・`[rfd0109_ui]`）が通ることを確かめる。意図して変えるのはTrain ViewもEval Viewと同じ条件でfloatできること（Centreのpaneはcaptionのpinボタンで）、floatしたpaneは縁の帯へ落とした場所に留まること、maximize中のpaneをメニューで隠すと先に解けること、起動直後の配置がEvalだけになること、Logs以外のpaneのcaptionにもpinボタンが付くこと、等分の条件を「一方がCentre、他方がLeftかRightのdock」に広げて主paneの置き場が変わったときは200ms以内に当てることの6つ（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、§2のG5・§7の受入1）。
 - 等分は、両主paneが表示中でdocked、一方がCentre、他方がLeftかRightのdock（幅）か、Centreと同じ幅のTopかBottomの帯（高さ。表示中のLeft・Rightのdockがすべてその帯より外側のlayer）のときだけ当て、帯がCentreより広いときと補助paneやLogsが同居する列・帯はwxの配分に任せる。縦の予算はCentreの高さと主paneの帯の高さの和で、Logs・toolbarは入れず縮めない。当てる時機は既存の遷移と、主paneの置き場（方向・layer・row・位置・float・表示）が変わった200msの宣言で、サッシで変えた幅は置き場が変わらないので次の遷移まで保つ。Centreを占める主paneのcaptionには`[Centre]`が付き、float中・側面・非表示の主paneとほかのpaneには付かない（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、D15・D16・§7の受入2のo〜r）。
 - paneの表示切替のチェックと有効・無効の同期、✕・pin・Floatableの宣言、ドラッグやpinでfloatした直後の占有の規則の当て直しは、既存のwxUpdateUIEventの束だけで行い、専用のtimerやイベントを足さない（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、D3）。
 - 最後の主paneのcaptionにはpinも✕も無く、宣言が追いつく前（最大200ms）の✕・pin・トグルは判定で止める。pinの押下はframeが先に受け取り、判定が否ならwxAUIへ渡さない（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、D3・§5.4・§6の21）。
 - Train Viewを隠している間も学習とTrain側のobserverは止めず、止めるのは描画のtimerだけである（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、D6・§2のNG2）。
 - 導線の操作ではRunログに保険のWARN（`No main pane occupies the centre.`と`Both main panes occupy the centre.`）が出ないことを確かめる（出典: [RFD0110](../../../memo/done/0110_runner_main_pane_dynamic_centre_10rfd.md)、D13・§7の受入6・8）。
 - DPI対応の見直しで、100%の表示の寸法（すべて今と同じ画素のまま）・配置・振る舞い、RFD0110の主paneの規則とそのGUIテストの判定（テストの中の固定の寸法をFromDIPで直すことは判定を変えないので行ってよい）、Closeの順序、設定のキー、学習と評価を変えない（出典: [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md)、§5.5）。
-- `QValuePanel::Update`を分けるときは、Gridの差分更新の2つの条件（選択が変わった行だけを塗り直す、値が広がった列だけ幅を当て直す）を残し、加工の前に値を写す回数を増やさない。切り出す前のコードで控えた加工後の値と、切り出したあとの単体テストの期待値が一致することを確かめる。加工の単体テストは`AnetRLRunner-gui-test`に置き、既定のテストスイートに入らないので、加工を変えたら流す（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D10〜D12・§6 A8）。
+- `EvalActionPanel::Update`を分けるときは、Gridの差分更新の2つの条件（選択が変わった行だけを塗り直す、値が広がった列だけ幅を当て直す）を残し、加工の前に値を写す回数を増やさない。切り出す前のコードで控えた加工後の値と、切り出したあとの単体テストの期待値が一致することを確かめる。加工の単体テストは`AnetRLRunner-gui-test`に置き、既定のテストスイートに入らないので、加工を変えたら流す（出典: [RFD0122](../../../memo/0122_small_refactor_and_test_gap_fixes_10rfd.md)、§4 D10〜D12・§6 A8）。
 - Conv2dのpaneが「開いている」の判定は、Traceが追従するpaneの判定と同じにする。別にすると、控えを取る行にnn_traceが無いという食い違いが起きる（出典: [RFD0170](../../../memo/0170_nn_trace_capture_unification_10rfd.md)、§4 D13）。
 - workspace と portable appdata は配布位置を基準に `data/` に置く。指定した workspace の解決と相対 Run の配置は同じ根を使う（出典: [RFD0182](../../../memo/0182_source_layout_10rfd.md)、§4.1 D22・§6 のS4-2・C3）。
 - `smooth_radius`の読み方を変えても、半径が1以上の設定では、平滑化あり・なしの加工の結果を今と同じ値に保ち、加工の今の単体テストが期待値を変えずに通ることを確かめる（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§6.6・§7のA11）。
@@ -230,7 +230,7 @@ updated: 2026-12-13
 - [LogPanel.cpp](../../../../src/apps/runner/src/LogPanel.cpp) / [LogPanel.hpp](../../../../src/apps/runner/src/LogPanel.hpp) / [LogPanel_test.cpp](../../../../src/apps/runner/src/LogPanel_test.cpp)
 - [Panel_key_test.cpp](../../../../src/apps/runner/src/Panel_key_test.cpp)
 - [PlotPanel.cpp](../../../../src/apps/runner/src/PlotPanel.cpp) / [PlotPanel.hpp](../../../../src/apps/runner/src/PlotPanel.hpp)
-- [QValuePanel.cpp](../../../../src/apps/runner/src/QValuePanel.cpp) / [QValuePanel.hpp](../../../../src/apps/runner/src/QValuePanel.hpp) / [QValuePanel_test.cpp](../../../../src/apps/runner/src/QValuePanel_test.cpp)
+- [EvalActionPanel.cpp](../../../../src/apps/runner/src/EvalActionPanel.cpp) / [EvalActionPanel.hpp](../../../../src/apps/runner/src/EvalActionPanel.hpp) / [EvalActionPanel_test.cpp](../../../../src/apps/runner/src/EvalActionPanel_test.cpp)
 - [RunnerApp.cpp](../../../../src/apps/runner/src/RunnerApp.cpp) / [RunnerApp.hpp](../../../../src/apps/runner/src/RunnerApp.hpp) / [RunnerApp_test.cpp](../../../../src/apps/runner/src/RunnerApp_test.cpp)
 - [RunnerFrame.cpp](../../../../src/apps/runner/src/RunnerFrame.cpp) / [RunnerFrame.hpp](../../../../src/apps/runner/src/RunnerFrame.hpp) / [RunnerFrame_test.cpp](../../../../src/apps/runner/src/RunnerFrame_test.cpp)
 - [StepStatusObserver.cpp](../../../../src/apps/runner/src/StepStatusObserver.cpp) / [StepStatusObserver.hpp](../../../../src/apps/runner/src/StepStatusObserver.hpp)
@@ -311,7 +311,7 @@ updated: 2026-12-13
 - [RFD0173](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) — 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 暫定 RFD
 - [RFD0182](../../../memo/0182_source_layout_10rfd.md) — ソース配置の見直し（置き場の規則、Agent の系統ごとのライブラリ、DQN のファイル分割、テストの参照範囲）RFD
 - [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) — RFD0191: RND の設定を段階ごとに組み替え、誤差で割らない内的報酬の式と、ためてからエポックで学ぶ predictor の補助学習を足す（Burda らの形へ寄せる） RFD
-- [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md) — RFD0192: 監査で見つかった不具合 5 件をまとめて直す（Notifier の同時実行、動画の画像の大きさ、強制行動の device、重複登録、QValuePanel の平滑化）
+- [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md) — RFD0192: 監査で見つかった不具合 5 件をまとめて直す（Notifier の同時実行、動画の画像の大きさ、強制行動の device、重複登録、EvalActionPanel の平滑化）
 - [RFD0193](../../../memo/0193_variance_scaling_weight_init_10rfd.md) — RFD0193: 重みの初期化に、分散を倍率÷fan_in にする一様分布の方式を足し、初期化の設定の読み取りを 1 つの口にまとめる（Dopamine の IQN・Rainbow と同じ初期値） RFD
 - [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md) — RFD0194: エラー・WARN・INFO が示す設定キーを完全キーにする（device の二重の fatal、指標名、用語の不整合 6 件を含む）
 - [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md) — RFD0195: 文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にし、今使っている場所をすべて移す PRD
@@ -358,7 +358,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-5addea](../../../management/issues/issue-20261103-5addea.md) | 未着手 | 2.2 | — | コード | RFD | 311_dev_tools, 318_rl_core, 315_nn, 312_util, 317_metrics, 321_agent_core, 319_gui, 316_config, 322_env_individual, 324_dqn, 110_runner_app, 325_muzero, 313_profiling | 開発 | リファクタリング | [RFD0079](../../../memo/0079_cpp_internal_linkage_convention_10rfd.md) | 残件有り | RFD0079: .cpp の内部リンケージと namespace インデント規約 |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261111-54c7e1](../../../management/issues/issue-20261111-54c7e1.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 321_agent_core, 315_nn, 319_gui, 110_runner_app | 基盤 | リファクタリング | — | 残件有り | 呼ばれない関数・型・マクロと読まれないメンバ・届かない分岐が、core と Runner に合わせて 1,100 行以上残っている |
-| [issue-20261111-90fa5c](../../../management/issues/issue-20261111-90fa5c.md) | 未着手 | 2.0 | — | コード | 監査 | 110_runner_app | UI | リファクタリング | — | 残件有り | QValuePanel の ComputeQValueHeatMap が 218 行で値の変換・範囲の更新・投票・色の正規化を並べ、データの受け渡しにスレッド越し用の部品と保護の無いメンバが混ざっている |
+| [issue-20261111-90fa5c](../../../management/issues/issue-20261111-90fa5c.md) | 未着手 | 2.0 | — | コード | 監査 | 110_runner_app | UI | リファクタリング | — | 残件有り | EvalActionPanel の ComputeQValueHeatMap が 218 行で値の変換・範囲の更新・投票・色の正規化を並べ、データの受け渡しにスレッド越し用の部品と保護の無いメンバが混ざっている |
 | [issue-20261114-9468cb](../../../management/issues/issue-20261114-9468cb.md) | 未着手 | 2.0 | — | コード | 実装 | 324_dqn, 110_runner_app | 学習基盤 | 性能改善 | — | 残件有り | Evaluation Traceを開いている間のActor同期で、RNDの推定器の写しが1回約170 msかかる |
 | [issue-20261123-22d9bf](../../../management/issues/issue-20261123-22d9bf.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 110_runner_app, 322_env_individual | 学習基盤 | リファクタリング | — | 残件有り | TrainEvent の action_info が experience.action と同じ実体を重ねて持ち、読む側（Observer・パネル・View）が 2 通りに分かれている |
 | [issue-20261123-cbe34a](../../../management/issues/issue-20261123-cbe34a.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 317_metrics, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | 共通の Runner が 1 フレームごとに MetricsLogger を flush し（学習スレッドでは毎 step）、設計 140 とアプリが書く「境界でだけ flush」と食い違う |
@@ -371,11 +371,11 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261115-c89660](../../../management/issues/issue-20261115-c89660.md) | 未着手 | 1.4 | — | コード | その他 | 110_runner_app, 321_agent_core, 318_rl_core | UI | 機能追加 | — | 残件有り | Runner の Conv2dPanel と metrics.image の conv2d に、RND の target と predictor の畳み込みの出力が出ない |
 | [issue-20261103-b4e5c9](../../../management/issues/issue-20261103-b4e5c9.md) | 未着手 | 1.3（引継ぎ） | — | コード | RFD | 316_config, 110_runner_app | 基盤 | リファクタリング | [RFD0155](../../../memo/0155_config_root_ownership_alignment_10rfd.md) | 残件有り | 設定 root の所有整合(`train.` / `app.run_name` 等の階層ずれ棚卸し) |
 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | 未着手 | 1.3 | — | コード | RFD | 110_runner_app, 318_rl_core, 322_env_individual | UI | 機能追加 | [RFD0159](../../../memo/0159_input_mapping_joystick_10rfd.md) | 残件有り | 操作入力の Joystick 対応と操作マッピングの設定化（EvalPanel） |
-| [issue-20261103-07629c](../../../management/issues/issue-20261103-07629c.md) | 未着手 | 1.2 | — | コード | RFD | 110_runner_app, 318_rl_core, 319_gui | UI | 不具合 | [RFD0176](../../../memo/0176_qvaluepanel_manual_action_state_alignment_10rfd.md) | 残件有り | QValuePanel の Q の表示と、手動で選んだ行動が当たる状態のずれ |
+| [issue-20261103-07629c](../../../management/issues/issue-20261103-07629c.md) | 未着手 | 1.2 | — | コード | RFD | 110_runner_app, 318_rl_core, 319_gui | UI | 不具合 | [RFD0176](../../../memo/0176_qvaluepanel_manual_action_state_alignment_10rfd.md) | 残件有り | EvalActionPanel の Q の表示と、手動で選んだ行動が当たる状態のずれ |
 | [issue-20261103-15f115](../../../management/issues/issue-20261103-15f115.md) | 未着手 | 1.1 | — | コード | RFD | 110_runner_app, 319_gui | UI | 機能改善 | [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md) | 残件有り | Runner を Per-Monitor V2 の DPI 対応で動かす RFD（manifest の gdiScaling を外す） |
 | [issue-20261103-206933](../../../management/issues/issue-20261103-206933.md) | 未着手 | 1.1 | — | コード | RFD | 110_runner_app | 学習基盤 | 機能追加 | [RFD0175](../../../memo/0175_seed_population_early_stop_10rfd.md) | 残件有り | 多数の seed で打席を稼ぐ（条件付きの打ち切りで、火が付かなかった Run を早く止める） |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
-| [issue-20261212-6f14c1](../../../management/issues/issue-20261212-6f14c1.md) | 未着手 | 1.0 | — | コード | RFD | 110_runner_app, 324_dqn | UI | 機能改善 | — | 残件有り | Q の表示（QValuePanel・Evaluation Trace）が、観測の action_mask で合法でない行動を区別しない |
+| [issue-20261212-6f14c1](../../../management/issues/issue-20261212-6f14c1.md) | 未着手 | 1.0 | — | コード | RFD | 110_runner_app, 324_dqn | UI | 機能改善 | — | 残件有り | Q の表示（EvalActionPanel・Evaluation Trace）が、観測の action_mask で合法でない行動を区別しない |
 | [issue-20261203-78c85a](../../../management/issues/issue-20261203-78c85a.md) | 未着手 | 0.9 | — | コード | その他 | 110_runner_app, 318_rl_core | 学習基盤 | 機能追加 | — | 残件有り | 走行中の Run に外から checkpoint の保存や評価を頼む口（REST などの API）が無く、Runner の画面の操作でしか頼めない |
 | [issue-20261103-53ed7a](../../../management/issues/issue-20261103-53ed7a.md) | 未着手 | 0.8 | — | コード | RFD | 110_runner_app, 319_gui | UI | 機能追加 | [RFD0186](../../../memo/0186_runner_theme_switch_10rfd.md) | 残件有り | 起動中の Runner を OS のテーマ（ライト／ダーク）の切替に追従させる |
 | [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | 未着手 | 1.4 | [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md), [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) | コード | RFD | 324_dqn, 321_agent_core, 318_rl_core, 322_env_individual, 110_runner_app | アルゴリズム | 機能追加 | [RFD0173](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) | 残件有り | 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 |

@@ -1428,7 +1428,7 @@ std::shared_ptr<DQNActionInfo> UQEActionPolicy::MakeUQEActionInfo(float tau, con
     const auto actions = ApplyEpsilonExploration(uqe_action_values, q_values, greedy_only, rnd, legal);
 
     // q_quantilesは行動選択に使ったrisk分布、full_q_quantilesは独立した観測用分布として公開する。
-    // どちらも同一forward由来なので、QValuePanelやmetricのための追加forwardは発生しない。
+    // どちらも同一forward由来なので、EvalActionPanelやmetricのための追加forwardは発生しない。
     auto action_info = MakeActionInfo(actions, q_values, q_quantiles, legal);
     action_info->forward_output = std::move(out);
     action_info->risk_num_taus = risk_num_taus;

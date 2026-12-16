@@ -59,15 +59,15 @@ env.worker_type ?= 0     # 0=AUTO 1=SINGLE_THEAD 2=THREAD_POOL
 
 # --- gui
 
-#QValuePanel.row_height ?= 16
-QValuePanel.row_height ?= 24
-#QValuePanel.row_height ?= 48
-QValuePanel.use_hist_smooth ?= true
-QValuePanel.smooth_radius ?= 5 # 4 1個の分位の描画幅（実際は幅無しだが可視化の都合）
-QValuePanel.hist_bins ?= 510
-QValuePanel.hist_range_k ?= 5    # 1.0 2.5	描画範囲
-#QValuePanel.hist_range_k ?= 10    # 1.0 2.5
-#QValuePanel.hist_range_k ?= 20.5    # 1.0 2.5
+#EvalActionPanel.row_height ?= 16
+EvalActionPanel.row_height ?= 24
+#EvalActionPanel.row_height ?= 48
+EvalActionPanel.use_hist_smooth ?= true
+EvalActionPanel.smooth_radius ?= 5 # 4 1個の分位の描画幅（実際は幅無しだが可視化の都合）
+EvalActionPanel.hist_bins ?= 510
+EvalActionPanel.hist_range_k ?= 5    # 1.0 2.5	描画範囲
+#EvalActionPanel.hist_range_k ?= 10    # 1.0 2.5
+#EvalActionPanel.hist_range_k ?= 20.5    # 1.0 2.5
 
 Conv2dPanel.conv2d.channels_per_row ?= 17
 Conv2dPanel.conv2d.network_key ?= policy-net.conv2d

@@ -527,7 +527,7 @@ Runner 画面中央で Train pane・Eval pane が占める領域。Centre を占
 _Avoid_: main area, センター領域
 
 **補助 pane**:
-HeatMap・Conv2d のように View メニューから動的追加される右端の可視化 pane 群。名前は生成時刻で一意化され、追加時に既存の補助 pane 列（最外周の右列）へ同じ幅で縦積みされる。Train/Eval/QValue/Log の常設 pane とは寿命も配置規約も異なる。
+HeatMap・Conv2d のように View メニューから動的追加される右端の可視化 pane 群。名前は生成時刻で一意化され、追加時に既存の補助 pane 列（最外周の右列）へ同じ幅で縦積みされる。Train/Eval/Evaluation Actions/Log の常設 pane とは寿命も配置規約も異なる。
 _Avoid_: aux panel, ツールパネル, サブパネル
 
 **ツールバー pane**:
@@ -547,7 +547,7 @@ Runner の遷移 1 つを 1 件とし、行動を選ぶ時点の値（行動・Q
 _Avoid_: step 行, 履歴行, step log, ステップ履歴
 
 **追従 pane**:
-鏡写しインスタンス（EvalPanel）の step から描き、Live モード／Trace モードを持つ pane（EvalPanel・QValuePanel・Conv2d）。学習側の更新で描く HeatMap は含まない。
+鏡写しインスタンス（EvalPanel）の step から描き、Live モード／Trace モードを持つ pane（EvalPanel・EvalActionPanel・Conv2d）。学習側の更新で描く HeatMap は含まない。
 _Avoid_: 連動パネル, 同期パネル
 
 **Live モード／Trace モード**:

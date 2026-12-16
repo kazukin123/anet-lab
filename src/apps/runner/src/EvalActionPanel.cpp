@@ -1,5 +1,5 @@
-﻿// QValuePanel.cpp
-#include "QValuePanel.hpp"
+﻿// EvalActionPanel.cpp
+#include "EvalActionPanel.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,17 +24,17 @@ static constexpr bool kAutoRangeDefaultCheck = true;
 
 
 // ======================================================
-// QValuePanel::Config
+// EvalActionPanel::Config
 // ======================================================
 
-struct QValuePanel::Config : public anet::Config {
+struct EvalActionPanel::Config : public anet::Config {
     int row_height = 24;
     bool use_hist_smooth = true;
     int smooth_radius = 4;
     int hist_bins = 510;
     float hist_range_k = 1.0;
 
-    Config(const anet::ConfigData& config_data) : anet::Config("QValuePanel")
+    Config(const anet::ConfigData& config_data) : anet::Config("EvalActionPanel")
     {
         constexpr int kMinHistBins = 1;
         constexpr int kMinSmoothRadius = 1;
@@ -139,14 +139,14 @@ void QValueHeatMapPanel::OnPaint(wxPaintEvent& event)
 
 
 // ======================================================
-// QValuePanel Implementation
+// EvalActionPanel Implementation
 // ======================================================
 
-QValuePanel::QValuePanel(wxWindow* parent, const anet::ConfigData& config_data)
+EvalActionPanel::EvalActionPanel(wxWindow* parent, const anet::ConfigData& config_data)
     : anet::rl::gui::Panel(parent, wxID_ANY)
 {
     // Config
-    config_ = std::make_unique<QValuePanel::Config>(config_data);
+    config_ = std::make_unique<EvalActionPanel::Config>(config_data);
 
     // ガウス分布風の重みテーブルを事前に作っておく（高速化）
     if (config_->use_hist_smooth) {
@@ -164,11 +164,11 @@ QValuePanel::QValuePanel(wxWindow* parent, const anet::ConfigData& config_data)
     InitLayout();
 
     // 必要に応じてパネル全体のリサイズイベントもBind可能
-    Bind(wxEVT_SIZE, &QValuePanel::OnSize, this);
-    Bind(wxEVT_CLOSE_WINDOW, &QValuePanel::OnCloseWindow, this);
+    Bind(wxEVT_SIZE, &EvalActionPanel::OnSize, this);
+    Bind(wxEVT_CLOSE_WINDOW, &EvalActionPanel::OnCloseWindow, this);
 }
 
-void QValuePanel::InitLayout()
+void EvalActionPanel::InitLayout()
 {
     auto* main_sizer = new wxBoxSizer(wxHORIZONTAL);
 
@@ -193,31 +193,31 @@ void QValuePanel::InitLayout()
 
     // Reset Range Button (いちばん使うので、ヒートマップが狭くても見える左端に置く)
     reset_range_button_ = new wxButton(header_panel_, wxID_ANY, "Reset Range", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-    reset_range_button_->Bind(wxEVT_BUTTON, &QValuePanel::OnResetRangeClick, this);
+    reset_range_button_->Bind(wxEVT_BUTTON, &EvalActionPanel::OnResetRangeClick, this);
     header_sizer->Add(reset_range_button_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 0);
 
     // Hist CheckBox
     hist_check_ = new wxCheckBox(header_panel_, wxID_ANY, "Hist");
     hist_check_->SetValue(kHistDefaultCheck);
-    hist_check_->Bind(wxEVT_CHECKBOX, &QValuePanel::OnCheck, this);
+    hist_check_->Bind(wxEVT_CHECKBOX, &EvalActionPanel::OnCheck, this);
     header_sizer->Add(hist_check_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 0);
 
     // Advantage CheckBox
     adv_check_ = new wxCheckBox(header_panel_, wxID_ANY, "Advantage");
     adv_check_->SetValue(kAdvDefaultCheck);
-    adv_check_->Bind(wxEVT_CHECKBOX, &QValuePanel::OnCheck, this);
+    adv_check_->Bind(wxEVT_CHECKBOX, &EvalActionPanel::OnCheck, this);
     header_sizer->Add(adv_check_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 0);
 
     // Log Scale CheckBox
     log_scale_check_ = new wxCheckBox(header_panel_, wxID_ANY, "Log Scale");
     log_scale_check_->SetValue(kLogScaleDefaultCheck);
-    log_scale_check_->Bind(wxEVT_CHECKBOX, &QValuePanel::OnCheck, this);
+    log_scale_check_->Bind(wxEVT_CHECKBOX, &EvalActionPanel::OnCheck, this);
     header_sizer->Add(log_scale_check_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 0);
 
     // Auto Range CheckBox
     auto_range_check_ = new wxCheckBox(header_panel_, wxID_ANY, "Auto Range");
     auto_range_check_->SetValue(kAutoRangeDefaultCheck);
-    auto_range_check_->Bind(wxEVT_CHECKBOX, &QValuePanel::OnCheck, this);
+    auto_range_check_->Bind(wxEVT_CHECKBOX, &EvalActionPanel::OnCheck, this);
     header_sizer->Add(auto_range_check_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 0);
 
     // ヘッダパネルを追加
@@ -241,7 +241,7 @@ void QValuePanel::InitLayout()
     RefreshLayoutChildren();
 }
 
-void QValuePanel::SetupGrid()
+void EvalActionPanel::SetupGrid()
 {
     grid_->CreateGrid(0, kColumnCount);
     grid_->SetColLabelValue(kActionCol, "Action");
@@ -275,27 +275,27 @@ void QValuePanel::SetupGrid()
             e.Veto();              // 現在セルにしない（枠も動かない）
             grid_->ClearSelection();
         });
-    grid_->Bind(wxEVT_GRID_CELL_LEFT_CLICK, &QValuePanel::OnGridActionClick, this);
-    grid_->Bind(wxEVT_GRID_LABEL_LEFT_CLICK, &QValuePanel::OnGridActionClick, this);
+    grid_->Bind(wxEVT_GRID_CELL_LEFT_CLICK, &EvalActionPanel::OnGridActionClick, this);
+    grid_->Bind(wxEVT_GRID_LABEL_LEFT_CLICK, &EvalActionPanel::OnGridActionClick, this);
 
-    grid_->Bind(wxEVT_SCROLLWIN_TOP, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_SCROLLWIN_BOTTOM, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_SCROLLWIN_LINEUP, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_SCROLLWIN_LINEDOWN, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_SCROLLWIN_PAGEUP, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_SCROLLWIN_PAGEDOWN, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_SCROLLWIN_THUMBTRACK, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_SCROLLWIN_THUMBRELEASE, &QValuePanel::OnGridScroll, this);
-    grid_->Bind(wxEVT_MOUSEWHEEL, &QValuePanel::OnGridMouseWheel, this);
-    grid_->Bind(wxEVT_KEY_UP, &QValuePanel::OnGridKeyUp, this);
+    grid_->Bind(wxEVT_SCROLLWIN_TOP, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_SCROLLWIN_BOTTOM, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_SCROLLWIN_LINEUP, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_SCROLLWIN_LINEDOWN, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_SCROLLWIN_PAGEUP, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_SCROLLWIN_PAGEDOWN, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_SCROLLWIN_THUMBTRACK, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_SCROLLWIN_THUMBRELEASE, &EvalActionPanel::OnGridScroll, this);
+    grid_->Bind(wxEVT_MOUSEWHEEL, &EvalActionPanel::OnGridMouseWheel, this);
+    grid_->Bind(wxEVT_KEY_UP, &EvalActionPanel::OnGridKeyUp, this);
 
     if (auto* grid_window = grid_->GetGridWindow()) {
-        grid_window->Bind(wxEVT_MOUSEWHEEL, &QValuePanel::OnGridMouseWheel, this);
-        grid_window->Bind(wxEVT_KEY_UP, &QValuePanel::OnGridKeyUp, this);
+        grid_window->Bind(wxEVT_MOUSEWHEEL, &EvalActionPanel::OnGridMouseWheel, this);
+        grid_window->Bind(wxEVT_KEY_UP, &EvalActionPanel::OnGridKeyUp, this);
     }
 }
 
-void QValuePanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<anet::rl::EvalRunner> runner)
+void EvalActionPanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, std::shared_ptr<anet::rl::EvalRunner> runner)
 {
     runner_ = runner;
 
@@ -309,14 +309,14 @@ void QValuePanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, 
     // この Eval Runner の通知も Panel の破棄も GUI スレッドで行う。通知時に弱い参照を確認する。
     this->observer_ = notifier->AttachScoped<anet::rl::FunctionTrainObserver>(
         runner,
-        [weak = wxWeakRef<QValuePanel>(this)](const anet::rl::TrainEvent& event) {
+        [weak = wxWeakRef<EvalActionPanel>(this)](const anet::rl::TrainEvent& event) {
             if (!weak) return;
             weak->latest_step_ = event.counts.exp_step;
             weak->latest_data_.reset();
             auto data = weak->CreateData(event);
             if (data) weak->ApplyData(std::move(*data));
         },
-        "QValuePanel");
+        "EvalActionPanel");
 
     // Detach用にNotifierを保持
     notifier_ = notifier;
@@ -325,12 +325,12 @@ void QValuePanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manager, 
     no_data_label_->Hide();
 }
 
-void QValuePanel::SetActionHandler(std::function<void(int64_t)> action_handler)
+void EvalActionPanel::SetActionHandler(std::function<void(int64_t)> action_handler)
 {
     action_handler_ = std::move(action_handler);
 }
 
-std::optional<QValueData> QValuePanel::CreateData(const anet::rl::TrainEvent& event)
+std::optional<QValueData> EvalActionPanel::CreateData(const anet::rl::TrainEvent& event)
 {
     ANET_PROFILE_FUNC();
 
@@ -414,7 +414,7 @@ std::optional<QValueData> QValuePanel::CreateData(const anet::rl::TrainEvent& ev
     return data;
 }
 
-void QValuePanel::ApplyData(QValueData data)
+void EvalActionPanel::ApplyData(QValueData data)
 {
     ANET_PROFILE_FUNC();
 
@@ -425,7 +425,7 @@ void QValuePanel::ApplyData(QValueData data)
     // 画面更新はイベントループへ1回だけ予約する
     // (タイマーハンドラ内で毎Step呼ばれても、Update()の実行はフレームあたり1回に集約される)
     if (!update_pending_.exchange(true)) {
-        CallAfter([weak = wxWeakRef<QValuePanel>(this)] {
+        CallAfter([weak = wxWeakRef<EvalActionPanel>(this)] {
             if (!weak) return;
             weak->update_pending_.store(false);
             weak->Update();
@@ -659,7 +659,7 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     return data;
 }
 
-void QValuePanel::Update()
+void EvalActionPanel::Update()
 {
     ANET_PROFILE_FUNC();
     const auto data_opt = data_store_.Get();
@@ -676,7 +676,7 @@ void QValuePanel::Update()
     RenderHeatMap(result);
 }
 
-void QValuePanel::UpdateGrid(const QValueData& data)
+void EvalActionPanel::UpdateGrid(const QValueData& data)
 {
     ANET_PROFILE_FUNC();
     // --------------------------------------------------------
@@ -754,7 +754,7 @@ void QValuePanel::UpdateGrid(const QValueData& data)
 
 }
 
-void QValuePanel::RenderHeatMap(const QValueHeatMapResult& data)
+void EvalActionPanel::RenderHeatMap(const QValueHeatMapResult& data)
 {
     ANET_PROFILE_FUNC();
     // 描画 (vvは行優先格子なのでSetGridValuesの一括設定パスを使う)
@@ -770,18 +770,18 @@ void QValuePanel::RenderHeatMap(const QValueHeatMapResult& data)
 }
 
 
-void QValuePanel::ResetRange() {
+void EvalActionPanel::ResetRange() {
     heatmap_range_ = {};
 }
 
-int QValuePanel::GetPreferredDockWidth() const
+int EvalActionPanel::GetPreferredDockWidth() const
 {
     // 表の幅にヒートマップの幅を足す。pane の最小幅と既定幅の両方に使う
     static constexpr int kPreferredHeatMapWidth = 180;
     return grid_width_ + kPreferredHeatMapWidth;
 }
 
-int QValuePanel::GetPreferredDockHeight() const
+int EvalActionPanel::GetPreferredDockHeight() const
 {
     // 見出しと行動数ぶんの行がちょうど収まる高さ。行動数が決まる前は既定の下限を返す
     static constexpr int kDefaultDockHeight = 150;
@@ -794,18 +794,18 @@ int QValuePanel::GetPreferredDockHeight() const
     return grid_->GetColLabelSize() + rows * grid_->GetDefaultRowSize() + grid_->GetWindowBorderSize().GetHeight();
 }
 
-wxSize QValuePanel::GetFloatingMinSize() const
+wxSize EvalActionPanel::GetFloatingMinSize() const
 {
     // float の窓は表が全部見える幅と、見出し＋1 行の高さまで縮められる。残りの行は縦スクロールで見る
     return {grid_width_, grid_->GetColLabelSize() + grid_->GetDefaultRowSize() + grid_->GetWindowBorderSize().GetHeight()};
 }
 
-void QValuePanel::SetDockSizeHandler(std::function<void()> handler)
+void EvalActionPanel::SetDockSizeHandler(std::function<void()> handler)
 {
     dock_size_handler_ = std::move(handler);
 }
 
-void QValuePanel::BuildRows()
+void EvalActionPanel::BuildRows()
 {
     // 行動名は Initialize 後に変わらないので、行と行番号・行動名はここで一度だけ作る
     const int rows = static_cast<int>(action_names_.size());
@@ -826,7 +826,7 @@ void QValuePanel::BuildRows()
     ApplyGridWidth();
 }
 
-int QValuePanel::MeasureTextWidth(const wxString& text, const wxFont& font) const
+int EvalActionPanel::MeasureTextWidth(const wxString& text, const wxFont& font) const
 {
     int width = 0;
     int height = 0;
@@ -834,7 +834,7 @@ int QValuePanel::MeasureTextWidth(const wxString& text, const wxFont& font) cons
     return width;
 }
 
-int QValuePanel::MeasureColumnWidth(const wxString& label, size_t chars) const
+int EvalActionPanel::MeasureColumnWidth(const wxString& label, size_t chars) const
 {
     // wx の自動幅と同じく、見出しと値の文字幅の大きいほうに余白 10 DIP を足す。
     // 値は "-" や "." より幅のある "0" を同じ文字数だけ並べて測り、上限とする
@@ -842,7 +842,7 @@ int QValuePanel::MeasureColumnWidth(const wxString& label, size_t chars) const
         MeasureTextWidth(wxString('0', chars), grid_->GetDefaultCellFont())) + grid_->FromDIP(10);
 }
 
-bool QValuePanel::FitValueColumn(int col, const wxString& text)
+bool EvalActionPanel::FitValueColumn(int col, const wxString& text)
 {
     // 文字数が増えたときだけ測り、列は広げるだけで縮めない
     if (text.length() <= fitted_value_chars_[col]) return false;
@@ -853,13 +853,13 @@ bool QValuePanel::FitValueColumn(int col, const wxString& text)
     return true;
 }
 
-bool QValuePanel::NeedsVerticalScroll() const
+bool EvalActionPanel::NeedsVerticalScroll() const
 {
     // 隠れている間の大きさは当てにならない。pane の最小の高さは全行が入る高さなので、収まる前提にする
     return grid_->IsShownOnScreen() && GetPreferredDockHeight() > grid_->GetSize().y;
 }
 
-bool QValuePanel::UpdateGridWidth()
+bool EvalActionPanel::UpdateGridWidth()
 {
     // 行番号と各列の幅に、行が収まらないときだけ縦スクロールの幅を足して表の幅を固定する
     int width = grid_->GetRowLabelSize() + grid_->GetWindowBorderSize().x;
@@ -872,7 +872,7 @@ bool QValuePanel::UpdateGridWidth()
     return true;
 }
 
-void QValuePanel::ApplyGridWidth()
+void EvalActionPanel::ApplyGridWidth()
 {
     if (!UpdateGridWidth()) return;
     Layout();
@@ -880,7 +880,7 @@ void QValuePanel::ApplyGridWidth()
     if (dock_size_handler_) dock_size_handler_();
 }
 
-void QValuePanel::SyncHeatMapScroll(bool refresh_grid)
+void EvalActionPanel::SyncHeatMapScroll(bool refresh_grid)
 {
     if (!grid_ || !heatmap_panel_) return;
 
@@ -899,10 +899,10 @@ void QValuePanel::SyncHeatMapScroll(bool refresh_grid)
     }
 }
 
-void QValuePanel::RefreshLayoutChildren()
+void EvalActionPanel::RefreshLayoutChildren()
 {
     // wxGrid とネイティブコントロールはレイアウト直後に古い描画が残ることがあるため、
-    // QValuePanel 内の子ウィンドウへ背景消去付きの再描画を明示的に要求する。
+    // EvalActionPanel 内の子ウィンドウへ背景消去付きの再描画を明示的に要求する。
     Refresh(true);
     if (header_panel_) header_panel_->Refresh(true);
     if (hist_check_) hist_check_->Refresh(true);
@@ -935,22 +935,22 @@ void QValuePanel::RefreshLayoutChildren()
     if (heatmap_panel_) heatmap_panel_->Update();
 }
 
-bool QValuePanel::IsHistogram() const
+bool EvalActionPanel::IsHistogram() const
 {
     return hist_check_->GetValue();
 }
 
-bool QValuePanel::IsAdvantage() const
+bool EvalActionPanel::IsAdvantage() const
 {
     return adv_check_->GetValue();
 }
 
-bool QValuePanel::IsLogScale() const
+bool EvalActionPanel::IsLogScale() const
 {
     return log_scale_check_->GetValue();
 }
 
-void QValuePanel::OnCheck(wxCommandEvent& event)
+void EvalActionPanel::OnCheck(wxCommandEvent& event)
 {
     // モードが変わったら範囲をリセットしないと、
     // Advantage(-5~+5) と Raw(-100~+1000) が混ざって見えなくなる
@@ -967,7 +967,7 @@ void QValuePanel::OnCheck(wxCommandEvent& event)
     Update();
 }
 
-void QValuePanel::OnResetRangeClick(wxCommandEvent& event)
+void EvalActionPanel::OnResetRangeClick(wxCommandEvent& event)
 {
     // 蓄積された最大・最小範囲をクリア（無限大/無限小に戻す）
     ResetRange();
@@ -976,7 +976,7 @@ void QValuePanel::OnResetRangeClick(wxCommandEvent& event)
     Update();
 }
 
-void QValuePanel::OnGridActionClick(wxGridEvent& event)
+void EvalActionPanel::OnGridActionClick(wxGridEvent& event)
 {
     int row = event.GetRow();
     if (!runner_ || row < 0 || row >= static_cast<int>(action_names_.size())) return;
@@ -996,25 +996,25 @@ void QValuePanel::OnGridActionClick(wxGridEvent& event)
     grid_->ClearSelection();
 }
 
-void QValuePanel::OnGridScroll(wxScrollWinEvent& event)
+void EvalActionPanel::OnGridScroll(wxScrollWinEvent& event)
 {
     event.Skip();
-    CallAfter(&QValuePanel::SyncHeatMapScroll, true);
+    CallAfter(&EvalActionPanel::SyncHeatMapScroll, true);
 }
 
-void QValuePanel::OnGridMouseWheel(wxMouseEvent& event)
+void EvalActionPanel::OnGridMouseWheel(wxMouseEvent& event)
 {
     event.Skip();
-    CallAfter(&QValuePanel::SyncHeatMapScroll, true);
+    CallAfter(&EvalActionPanel::SyncHeatMapScroll, true);
 }
 
-void QValuePanel::OnGridKeyUp(wxKeyEvent& event)
+void EvalActionPanel::OnGridKeyUp(wxKeyEvent& event)
 {
     event.Skip();
-    CallAfter(&QValuePanel::SyncHeatMapScroll, true);
+    CallAfter(&EvalActionPanel::SyncHeatMapScroll, true);
 }
 
-void QValuePanel::OnSize(wxSizeEvent& event)
+void EvalActionPanel::OnSize(wxSizeEvent& event)
 {
     Layout();
     // 高さが変わって縦スクロールの要否が変わったら、表の幅を当て直して pane へ知らせる
@@ -1023,18 +1023,18 @@ void QValuePanel::OnSize(wxSizeEvent& event)
         if (dock_size_handler_) dock_size_handler_();
     }
     RefreshLayoutChildren();
-    CallAfter(&QValuePanel::SyncHeatMapScroll, true);
+    CallAfter(&EvalActionPanel::SyncHeatMapScroll, true);
     event.Skip();
 }
 
-void QValuePanel::OnCloseWindow(wxCloseEvent& event)
+void EvalActionPanel::OnCloseWindow(wxCloseEvent& event)
 {
     if (notifier_ && observer_) {
         notifier_->Detach(observer_);
     }
 }
 
-std::shared_ptr<const anet::rl::gui::TraceSnapshot> QValuePanel::CreateTraceSnapshot(const anet::rl::TrainEvent& event)
+std::shared_ptr<const anet::rl::gui::TraceSnapshot> EvalActionPanel::CreateTraceSnapshot(const anet::rl::TrainEvent& event)
 {
     ANET_PROFILE_FUNC();
     // 通常Observerが作った同じstepの値を共有し、計算を重複させない。
@@ -1054,14 +1054,14 @@ std::shared_ptr<const anet::rl::gui::TraceSnapshot> QValuePanel::CreateTraceSnap
     const auto* q_values = q.data_ptr<float>();
     for (size_t i = 0; i < trace_data->stats.size(); ++i) trace_data->stats[i].mean = q_values[i];
     return std::make_shared<const anet::rl::gui::TraceSnapshot>(anet::rl::gui::TraceSnapshot{
-        .show = [weak = wxWeakRef<QValuePanel>(this), data = std::shared_ptr<const QValueData>(std::move(trace_data))] {
+        .show = [weak = wxWeakRef<EvalActionPanel>(this), data = std::shared_ptr<const QValueData>(std::move(trace_data))] {
             if (!weak) return;
             weak->trace_data_ = data;
             weak->Update();
         } });
 }
 
-void QValuePanel::ShowTraceSnapshot(std::shared_ptr<const anet::rl::gui::TraceSnapshot> snapshot)
+void EvalActionPanel::ShowTraceSnapshot(std::shared_ptr<const anet::rl::gui::TraceSnapshot> snapshot)
 {
     trace_mode_ = true;
     trace_data_.reset();
@@ -1072,7 +1072,7 @@ void QValuePanel::ShowTraceSnapshot(std::shared_ptr<const anet::rl::gui::TraceSn
     Layout();
 }
 
-void QValuePanel::ReturnToLive()
+void EvalActionPanel::ReturnToLive()
 {
     trace_mode_ = false;
     trace_data_.reset();

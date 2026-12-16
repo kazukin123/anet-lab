@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 #include <wx/frame.h>
-#include "QValuePanel.hpp"
+#include "EvalActionPanel.hpp"
 
 // 入力8値の平均は-11/8、分散は527/64。Histogramの左端は平均-標準偏差となる。
 const float kRawHistogramMinimum = static_cast<float>(-11.0 / 8.0 - std::sqrt(527.0 / 64.0));
@@ -40,17 +40,17 @@ static void RequireHeatMapResult(const QValueHeatMapResult& actual, int width,
     }
 }
 
-TEST_CASE("QValuePanel accepts only positive integer smoothing radii", "[q_value_smooth]")
+TEST_CASE("EvalActionPanel accepts only positive integer smoothing radii", "[eval_action_smooth]")
 {
-    constexpr char kRadiusKey[] = "QValuePanel.smooth_radius";
+    constexpr char kRadiusKey[] = "EvalActionPanel.smooth_radius";
     const std::string radius = GENERATE("0", "-1", "1.5", "1", "5");
     const bool smoothing = GENERATE(false, true);
     CAPTURE(radius, smoothing);
     anet::ConfigData config;
     config.Set(kRadiusKey, radius);
-    config.Set("QValuePanel.use_hist_smooth", smoothing ? "true" : "false");
-    wxFrame frame(nullptr, wxID_ANY, "QValuePanel smoothing");
-    const auto construct = [&] { new QValuePanel(&frame, config); };
+    config.Set("EvalActionPanel.use_hist_smooth", smoothing ? "true" : "false");
+    wxFrame frame(nullptr, wxID_ANY, "EvalActionPanel smoothing");
+    const auto construct = [&] { new EvalActionPanel(&frame, config); };
 
     const auto key_in_message = Catch::Matchers::ContainsSubstring(kRadiusKey);
     if (radius == "0" || radius == "-1") {
@@ -62,15 +62,15 @@ TEST_CASE("QValuePanel accepts only positive integer smoothing radii", "[q_value
     }
 }
 
-TEST_CASE("QValuePanel accepts only positive histogram bin counts", "[rfd0206][qvalue_hist_bins]")
+TEST_CASE("EvalActionPanel accepts only positive histogram bin counts", "[rfd0206][qvalue_hist_bins]")
 {
-    constexpr char kBinsKey[] = "QValuePanel.hist_bins";
+    constexpr char kBinsKey[] = "EvalActionPanel.hist_bins";
     const int bins = GENERATE(-1, 0, 1, 510);
     CAPTURE(bins);
     anet::ConfigData config;
     config.Set(kBinsKey, std::to_string(bins));
-    wxFrame frame(nullptr, wxID_ANY, "QValuePanel histogram");
-    const auto construct = [&] { new QValuePanel(&frame, config); };
+    wxFrame frame(nullptr, wxID_ANY, "EvalActionPanel histogram");
+    const auto construct = [&] { new EvalActionPanel(&frame, config); };
 
     if (bins < 1) {
         CHECK_THROWS_WITH(construct(), Catch::Matchers::ContainsSubstring(
@@ -80,7 +80,7 @@ TEST_CASE("QValuePanel accepts only positive histogram bin counts", "[rfd0206][q
     }
 }
 
-TEST_CASE("Q heat map rejects an even number of smoothing weights", "[q_value_smooth]")
+TEST_CASE("Q heat map rejects an even number of smoothing weights", "[eval_action_smooth]")
 {
     const auto input = UnitQValueData({2.0f, 2.0f, 2.0f, 2.0f});
     QValueHeatMapRangeState range;
