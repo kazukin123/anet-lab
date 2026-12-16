@@ -27,6 +27,7 @@
 | [issue-20261213-ca9b61](issue-20261213-ca9b61.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor | 基盤 | 不整合 | — | 残件有り | 設計155の GetAll の説明から空のときの例外と保存領域を再利用した後の扱いが抜けている |
 | [issue-20261123-abb245](issue-20261123-abb245.md) | 未着手 | 5.0 | — | ハーネス | 監査 | — | 開発 | 機能改善 | — | 判定不能 | docs/StampFly.md（約 100 KB）が 2026-08-23 から 3 か月、Git に追跡されないまま作業ツリーで書き足されている |
 | [issue-20261213-073c53](issue-20261213-073c53.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 残件有り | View を登録していない Env で Runner を起動すると、TrainPanel と EvalPanel が nullptr の View を触って落ちる（View が無ければ WARN を出して続けたい） |
+| [issue-20261217-5ea80a](issue-20261217-5ea80a.md) | 未着手 | 4.7 | — | コード | その他 | 315_nn | 基盤 | 機能改善 | — | 未確認 | ネットの設定で、出力につながらない branch があっても知らせが出ない |
 | [issue-20261202-580f5d](issue-20261202-580f5d.md) | 未着手 | 4.3 | — | コード | 実装 | 311_dev_tools, 316_config | 開発 | 不具合 | — | 残件有り | 既定キー監査が Metrics Viewer の Python 代入 4 行を設定として誤検出する |
 | [issue-20261123-6b991d](issue-20261123-6b991d.md) | 未着手 | 4.0 | — | 文書 | 監査 | 311_dev_tools, 321_agent_core | 開発 | 調査 | — | 残件有り | 状態が中身と合わない課題が 3 件ある（対応中なのに実装計画も最近の作業も無い 23d185・52ffba、RFD が着手しないと書くのに未着手の 6f6c73） |
 | [issue-20261125-fe014b](issue-20261125-fe014b.md) | 未着手 | 4.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の行動選択の診断（extrinsic_q_gap など）が、IQN の UQE では平均の Q ではなく risk の τ（全分布の問い合わせがあれば risk と全範囲を混ぜた τ）の平均で作られる |
@@ -70,6 +71,7 @@
 | [issue-20261216-93602f](issue-20261216-93602f.md) | 未着手 | 2.7 | — | コード | 監査 | 324_dqn | 学習基盤 | リファクタリング | — | 未確認 | 偽の行がある経験で、DefaultDQN が、観測だけ有効な行に詰め、報酬や開始の印は全行のままの BatchExperience を作り、内的報酬の処理へ渡している |
 | [issue-20261108-06a3f0](issue-20261108-06a3f0.md) | 未着手 | 2.6 | — | コード | その他 | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari.txt の本流（サンプル効率優先・実時間優先）が Run プロファイル 11〜14 個の連結と本体の A2 の行と bat の引数の重ね合わせで定義され、人が読んで構成を理解できない |
 | [issue-20261108-f0f243](issue-20261108-f0f243.md) | 未着手 | 2.6 | — | コード | RFD | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari の Run プロファイルの整理（本流を 1 つの平らなプロファイルにする） |
+| [issue-20261217-834b10](issue-20261217-834b10.md) | 未着手 | 2.6 | — | コード | その他 | 318_rl_core, 314_tensor | 学習基盤 | 性能改善 | — | 未確認 | Replay に積む処理が、有効な lane ごと・鍵ごとに 1 行ずつ書くので、観測の鍵が多いと 1 step が長い |
 | [issue-20261103-b2a0b1](issue-20261103-b2a0b1.md) | 未着手 | 2.5 | — | コード | 監査 | 318_rl_core | 学習基盤 | 不具合 | — | 残件有り | ActionSpec::GetShapeが連続行動で次元数ぶんの1を並べた形を返す |
 | [issue-20261103-7c9a70](issue-20261103-7c9a70.md) | 未着手 | 2.5 | — | コード | 監査 | 316_config | 基盤 | 不整合 | [RFD0181](../../memo/0181_config_file_layout_10rfd.md) | 残件有り | Agentの切替プロファイル@fast/@balance/@heavyがcommon.txtにあり、020 §3.6の表（agent.txtの役割）と食い違う |
 | [issue-20261123-6bb71d](issue-20261123-6bb71d.md) | 未着手 | 2.5 | — | コード | 監査 | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 不整合 | — | 残件有り | コードの名前・エラー文・メトリクスの tag に CONTEXT.md の避ける語（feature key・mean Q・action churn）が残り、エラー文は実在しない設定キー名 feature_key を示す |
@@ -89,6 +91,7 @@
 | [issue-20261212-371793](issue-20261212-371793.md) | 未着手 | 2.3 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | — | 残件有り | クラス構成の指針（9 行と、口の切れ目を確かめる 5 つの問い）が RFD0142 の材料の節にしか無く、実装のレビュー観点と RFD のグリルの決まりに置かれていない |
 | [issue-20261213-9798ca](issue-20261213-9798ca.md) | 未着手 | 2.3 | — | コード | 実装 | 311_dev_tools, 324_dqn | 開発 | 調査 | — | 残件有り | DQN の actor_beta テストで外的報酬だけの行動と内的報酬を含む行動が全 64 行で一致し、検査が失敗することがある |
 | [issue-20261213-e51fdd](issue-20261213-e51fdd.md) | 未着手 | 2.3 | — | ハーネス | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | 定点統計で課題数と RFD の状態を別々に単票から読み直している |
+| [issue-20261217-d0a575](issue-20261217-d0a575.md) | 未着手 | 2.3 | — | コード | その他 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 観測の正規化の running が 32 ビットの入力を前提にし、16 ビットの観測では Release で結果がずれ、Debug では止まる |
 | [issue-20261103-2d66d2](issue-20261103-2d66d2.md) | 未着手 | 2.2 | — | コード | RFD | 324_dqn, 321_agent_core, 325_muzero, 315_nn | 学習基盤 | 調査 | [RFD0134](../../memo/0134_network_lock_audit_10rfd.md) | 残件有り | 999: train/eval mode 整理後の排他精査 RFD（草案） |
 | [issue-20261103-5addea](issue-20261103-5addea.md) | 未着手 | 2.2 | — | コード | RFD | 311_dev_tools, 318_rl_core, 315_nn, 312_util, 317_metrics, 321_agent_core, 319_gui, 316_config, 322_env_individual, 324_dqn, 110_runner_app, 325_muzero, 313_profiling | 開発 | リファクタリング | [RFD0079](../../memo/0079_cpp_internal_linkage_convention_10rfd.md) | 残件有り | RFD0079: .cpp の内部リンケージと namespace インデント規約 |
 | [issue-20261103-cdac7c](issue-20261103-cdac7c.md) | 未着手 | 2.2 | — | コード | RFD | 321_agent_core | アルゴリズム | 機能改善 | [RFD0148](../../memo/0148_target_update_step_axis_10rfd.md) | 残件有り | target network 更新の step 軸正規化（`soft_update_tau` / `hard_update_interval`） |
@@ -110,6 +113,7 @@
 | [issue-20261123-cbe34a](issue-20261123-cbe34a.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 317_metrics, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | 共通の Runner が 1 フレームごとに MetricsLogger を flush し（学習スレッドでは毎 step）、設計 140 とアプリが書く「境界でだけ flush」と食い違う |
 | [issue-20261127-692b3e](issue-20261127-692b3e.md) | 未着手 | 2.0 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | RFD・ADR の採番が、ほかのワークツリーと main に無いブランチの番号を見ないので、並行の作業で同じ番号が重なる |
 | [issue-20261211-908590](issue-20261211-908590.md) | 未着手 | 2.0 | — | コード | 実装 | 318_rl_core | 開発 | リファクタリング | — | 残件有り | observers_test.cpp のエピソード長の出荷設定テストが ema_alpha などの文字列を直書きで繰り返している |
+| [issue-20261217-865419](issue-20261217-865419.md) | 未着手 | 2.0 | — | コード | その他 | 314_tensor, 320_env_core | 基盤 | 性能改善 | — | 未確認 | TensorDict::CopyBatchItem が鍵ごとに 1 行を取り出して copy_ するので、観測の鍵が多いと Env の worker の 1 step が長い |
 | [issue-20261103-58696c](issue-20261103-58696c.md) | 未着手 | 1.9 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0112](../../memo/0112_claude_memory_tidy_10rfd.md) | 残件有り | Claude Code の memory の定期整備（`anet-tidy-memory` と housekeeping の候補 `memory-tidy`） |
 | [issue-20261123-98baff](issue-20261123-98baff.md) | 未着手 | 1.8 | — | 文書 | 実装 | 311_dev_tools | 開発 | 不整合 | — | 残件有り | docs のリンク切れが実装の前から 258 件あり、memo README のリンク切れ検査が空にならないので、新しく切れたリンクを見分けられない |
 | [issue-20261119-9afcf4](issue-20261119-9afcf4.md) | 未着手 | 1.7 | — | コード | RFD | 311_dev_tools, 321_agent_core | 開発 | リファクタリング | — | 残件有り | テストごとに書かれている代役の Agent 8 個を、基盤のテスト用の口の代役へ寄せる |
@@ -164,6 +168,7 @@
 | [issue-20261116-cc5942](issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
 | [issue-20261201-582789](issue-20261201-582789.md) | 未着手 | 1.1 | — | 文書 | 監査 | 326_ppo, 318_rl_core | アルゴリズム | 調査 | [RFD0209](../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md) | 残件有り | PPO 系の暫定仕様を実装結果と照らして再グリルする |
 | [issue-20261215-6da261](issue-20261215-6da261.md) | 未着手 | 1.1 | — | コード | RFD | 315_nn | アルゴリズム | 調査 | — | 残件有り | 空きの token を注意とまとめから外すことの、成績への効き目を測っていない |
+| [issue-20261217-8c0e5c](issue-20261217-8c0e5c.md) | 未着手 | 1.1 | — | コード | その他 | 315_nn | 基盤 | 機能追加 | — | 未確認 | 同じ block の定義を 2 つの branch で使うと重みが別々になり、branch をまたいで重みを共有できない |
 | [issue-20261103-6f6c73](issue-20261103-6f6c73.md) | 未着手 | 1.0 | — | コード | RFD | 321_agent_core | アルゴリズム | 機能追加 | [RFD0183](../../memo/0183_temporl_skip_followups_10rfd.md) | 残件有り | TempoRL の後続（長い j の不確かさ・閉ループの割り込み・全 k の一括学習） |
 | [issue-20261103-c16aab](issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 | [issue-20261105-f4b870](issue-20261105-f4b870.md) | 未着手 | 1.0 | — | コード | その他 | 311_dev_tools, 315_nn | アルゴリズム | 調査 | — | 判定不能 | LLM が NN の重みを直接読み書きする試み（Weight-Space Programming）を anet で試す |
@@ -213,7 +218,7 @@
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 | [issue-20261215-bcc177](issue-20261215-bcc177.md) | 未着手 | 0.6 | [issue-20261215-6da261](issue-20261215-6da261.md) | コード | RFD | 315_nn | 基盤 | 機能追加 | — | 残件有り | token の並びのまとめ方が平均と先頭の token に限られ、学習するまとめと、先頭の token を除いた平均が無い |
 
-着手できる 196 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
+着手できる 201 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 
