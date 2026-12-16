@@ -316,6 +316,7 @@ sectionの見出し行には、ラベルに続けてそのリストへの操作�
 入りきらない分だけを次の行へ送る（Runsの`Recolor` / `Auto Recolor`）。
 サイドパネルのbuttonは、見出し行・ボタン行・globalのどこにあっても同じ寸法にする。
 一括操作を押すと `Selected Only` は解除する。文字の絞り込みは保ち、一致する行だけを一括操作の対象にする。Run名・tagキー・設定キーの絞り込みは、入力をJSの `\s` で区切り、全ての語が大文字小文字を区別せず部分一致する行を残す。Runsの `Select All` は一致するRunを選択へ足し、`Select Latest` は一致する最新Runだけを選ぶ。Tagsの `Select All` と `Clear All` は一致するtagを足すか外す。Runsの検索欄はRecolorの下に、Tagsの検索欄はタグセットの下に置く。どちらもリストの直上に置く。RunsとTagsの文字はworkspace切り替え後も残る。
+手動Reloadは、`Reload`のほかに、graphのdouble clickと、side panelの余白・見出しを続けて2回押す操作でも実行する。side panelのbutton・入力欄・`Workspace`と、Run行・tag行は、それぞれの操作を持つので対象から外す。Run行の連続clickはsolo選択になる。マウスとタッチを同じに扱うため、side panelではclickの間隔で数える。
 前提の無い即時実行は disabled にする。タグセットの `Save`・`Revert` は選択中のセットと現在の選択に差があるときだけ押せ、文字と枠を `--control-border` より弱く表示する。
 
 on/offはラベル文字へ書かず、押下色だけで示す。状態の反映は`setToggleState()`へ集約し、
@@ -662,6 +663,7 @@ serverから配布しないclient定数は[metrics-viewer.js](../../src/apps/met
 | `INGEST_POLL_INTERVAL_MS` | 4,000 | 取り込み中Runがある間の進捗poll間隔 |
 | `VIEWPORT_DEBOUNCE_MS` | 150 | zoom/pan後にrange requestを出すまでのdebounce |
 | `RUN_SOLO_INTERVAL_MS` | 350 | 同じRun行の連続clickをsolo選択とみなす閾値 |
+| `SIDE_PANEL_RELOAD_INTERVAL_MS` | 350 | side panelの余白・見出しの連続clickをReloadとみなす閾値 |
 | `HOVER_SCROLL_DELAY_MS` | 300 | Tag list hoverから該当graphへscrollするまでの待ち |
 | `GRAPH_SCROLL_LOCK_DRAG_THRESHOLD_PX` | 1 | scroll lock中にgraph上のmouse dragを縦scrollへ切り替える移動量。touchのswipeはJSで扱わず、指を離したあとの慣性が付くbrowser標準のscrollに任せる |
 | `RUN_INFO_SHOW_DELAY_MS` | 300 | Run行へhoverしてから情報パネルを出すまでの待ち。パネルが出ている間に別の行へ移ったときは待たない |

@@ -8,6 +8,7 @@ const RANGE_STATS_DEBOUNCE_MS = 200;
 const DETAIL_CACHE_BYTES = 64 * 1024 * 1024;
 const PREVIEW_BINS = 64;
 const RUN_SOLO_INTERVAL_MS = 350;
+const SIDE_PANEL_RELOAD_INTERVAL_MS = 350;
 const GRAPH_SCROLL_LOCK_DRAG_THRESHOLD_PX = 1;
 const HOVER_SCROLL_DELAY_MS = 300;
 const RUN_INFO_SHOW_DELAY_MS = 300;
@@ -2959,7 +2960,25 @@ class UIController {
 		};
 		mainArea.addEventListener("click", graphDblClickReloadHandler);
 		mainArea.__mvGraphDblClickReloadHandler = graphDblClickReloadHandler;
+		this.bindSidePanelReload();
 		this.bindGraphScrollLockDrag(mainArea);
+	}
+
+	// 左パネルの余白と見出しを続けて2回押すとReloadする。マウスとタッチを同じに扱うため、clickの間隔で数える。
+	bindSidePanelReload() {
+		let lastClickAt = -Infinity;
+		document.getElementById("side-panel").addEventListener("click", event => {
+			// 自分の操作を持つ部品とRun行・tag行は除く。行は押すと一覧ごと作り直されて親から外れるので、行だけで見分ける。
+			if (event.target.closest("button,input,select,label[for],.run-row,li")) {
+				lastClickAt = -Infinity;
+				return;
+			}
+			// 3回目を次の1回目として数え、続けて押してもReloadを重ねない。
+			const now = performance.now();
+			const reload = now - lastClickAt <= SIDE_PANEL_RELOAD_INTERVAL_MS;
+			lastClickAt = reload ? -Infinity : now;
+			if (reload) this.app.onReload();
+		});
 	}
 
 	// Scroll Lock 中、グラフ上のマウスの drag を縦 scroll へ回す。

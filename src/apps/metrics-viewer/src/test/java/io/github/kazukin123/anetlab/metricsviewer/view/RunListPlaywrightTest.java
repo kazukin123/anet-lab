@@ -25,8 +25,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Route;
+import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.MouseButton;
 import com.microsoft.playwright.options.WaitUntilState;
 
@@ -919,6 +921,90 @@ class RunListPlaywrightTest extends MetricsViewerPlaywrightTestSupport {
 		assertEquals("invalid_json: line 12\ntag/bad: step_regression: step went back", page.evaluate("""
 				() => document.querySelector('#run-info-panel .run-info-issues').textContent
 				"""));
+	}
+
+	/** 左パネルの余白と見出しは、マウスで続けて2回押すたびに1回だけReloadし、見出しの文字を選択しない。 */
+	@Test
+	void doubleClickingTheSidePanelBackgroundReloadsOnce() {
+		openColorFixture("sidePanelDoubleClickTest", 3);
+		final AtomicInteger runsRequests = countRunsRequests(3);
+
+		page.dblclick("#side-header h2");
+		waitForRunsRequests(runsRequests, 1);
+		page.dblclick("#tag-section .section-header label");
+		waitForRunsRequests(runsRequests, 2);
+		assertEquals("", page.evaluate("() => getSelection().toString()"));
+
+		// リストより下の、何も置いていない余白。
+		final BoundingBox panel = page.locator("#side-panel").boundingBox();
+		final double x = panel.x + panel.width / 2;
+		final double y = panel.y + panel.height - 10;
+		assertEquals("side-panel", page.evaluate(
+				"([x, y]) => document.elementFromPoint(x, y).id", List.of(x, y)));
+		page.mouse().dblclick(x, y);
+		waitForRunsRequests(runsRequests, 3);
+	}
+
+	/** タッチでは続けて2回のタップでReloadする。間を空けた2回のタップではReloadしない。 */
+	@Test
+	void doubleTappingTheSidePanelBackgroundReloadsOnlyWhenTheTapsAreClose() {
+		reopenPage(new Browser.NewContextOptions().setViewportSize(1280, 720).setHasTouch(true));
+		openColorFixture("sidePanelDoubleTapTest", 3);
+		final AtomicInteger runsRequests = countRunsRequests(3);
+
+		page.tap("#side-header h2");
+		page.waitForTimeout(600);
+		page.tap("#side-header h2");
+		page.waitForTimeout(600);
+		assertEquals(0, runsRequests.get());
+
+		page.tap("#side-header h2");
+		page.tap("#side-header h2");
+		waitForRunsRequests(runsRequests, 1);
+	}
+
+	/** 自分の操作を持つ部品とRun行・tag行は、続けて2回押してもReloadしない。Run行のsolo選択も変わらない。 */
+	@Test
+	void doubleClickingSidePanelControlsAndRowsDoesNotReload() {
+		openColorFixture("sidePanelControlsDoubleClickTest", 3);
+		final AtomicInteger runsRequests = countRunsRequests(3);
+
+		page.dblclick("#run-list .run-row[data-run-id='run_02']");
+		page.dblclick("#tag-list li");
+		page.dblclick("#btn-auto-recolor");
+		// 左パネルの文字選択を抑えても、入力欄の文字はダブルクリックで選べる。
+		page.fill("#run-filter", "run");
+		page.dblclick("#run-filter", new Page.DblclickOptions().setPosition(12, 10));
+		assertEquals("run", page.evaluate("""
+				() => {
+					const input = document.getElementById('run-filter');
+					return input.value.slice(input.selectionStart, input.selectionEnd);
+				}
+				"""));
+		page.dblclick(".workspace-control span");
+		page.waitForTimeout(600);
+
+		assertEquals(0, runsRequests.get());
+		assertEquals(List.of("run_02"), readActiveRunIds(page));
+		assertEquals("run:3/3|tag:1/1", readVisibleListCounts(page));
+		assertTrue(isToggleOn(page, "#btn-auto-recolor"));
+	}
+
+	/** 表示が済んだあとのruns.jsonの要求を数える。手動のReload 1回につき1件になる。 */
+	private AtomicInteger countRunsRequests(int runCount) {
+		final AtomicInteger requests = new AtomicInteger();
+		page.route("**/api/runs.json", route -> {
+			requests.incrementAndGet();
+			fulfillJson(route, colorRunsJson(runCount));
+		});
+		return requests;
+	}
+
+	/** 要求が届くのを待ち、余分なReloadが続かないことも確かめる。 */
+	private void waitForRunsRequests(AtomicInteger requests, int count) {
+		page.waitForCondition(() -> requests.get() >= count);
+		page.waitForTimeout(600);
+		assertEquals(count, requests.get());
 	}
 
 	private void reloadColorFixture(int runCount) {
