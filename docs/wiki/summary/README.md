@@ -155,7 +155,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## RFD
 
-223 本。
+224 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -382,6 +382,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [BatchState に行ごとのフラグを足し、DefaultDQN を、手を決めない行の混ざった観測と経験に対応させる](rfd/0225_active_rows_in_batch_state_and_default_dqn_10rfd_summary.md) | [0225_active_rows_in_batch_state_and_default_dqn_10rfd](../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) | 2026-12-16 |
 | [DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない](rfd/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd_summary.md) | [0226_dropkeys_drops_keys_from_frame_at_intake_10rfd](../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) | 2026-12-16 |
 | [整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す](rfd/0227_embedding_lookup_and_token_mask_10rfd_summary.md) | [0227_embedding_lookup_and_token_mask_10rfd](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 2026-12-16 |
+| [観測キーが多いときに遅い Replay の Push と Env の結果の書き込みを、キーごとにまとめて書く形に変える](rfd/0228_batched_row_writes_for_many_observation_keys_10rfd_summary.md) | [0228_batched_row_writes_for_many_observation_keys_10rfd](../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 2026-12-17 |
 
 ## 設計文書
 

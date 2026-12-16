@@ -11,7 +11,7 @@ aliases:
   - 有効な行
   - BatchState::active
 description: ReplayBufferのExperience、N-step、PER、stack履歴、転送とprefetchの共通契約を引く。RunnerとObserverの実行・通知の所在もまとめる。
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 # 318 強化学習 共通基盤
 
@@ -128,6 +128,7 @@ updated: 2026-12-16
   - `ReadActionMask` は Env が出す形 [B, A] の bool か整数だけを読み、浮動小数や形の違いでは止める。重なった Perception の最新の行は Agent の側が取り出す。`IsActionLegal` は範囲外の lane・action で止める（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D29）。画面は、Env の Reset が遅れても最初の 1 手を調べられるよう、`EvalRunner::EnsureEnvReset` を呼んでから聞く。done でない観測は合法な行動を 1 つ以上持つことを、Env の契約にする（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D19・D20、§7.1）。
   - 評価と学習の Runner は、行動選択と経験の受け渡し（非同期の学習では、結果を受け取る次の step と `Shutdown`）で出た例外を、Runner の名前・Env の名前・`actor_key` を添えて投げ直す。Actor の作成の例外と同じ形で、Actor と Agent は Env の名前を持たないため（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D27）。
 - 2026-12-13: `BatchState` に行ごとの有効のフラグ `active` と、それを読む `ReadActiveRows`・`RequireAllRowsActive` を足し、共通の ReplayBuffer と上位エピソード記憶が無効な行を飛ばすようにした（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D1・D12・D28；[ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、本文）。
+- 2026-12-17: ReplayBuffer の Push が、有効な lane の観測・行動・info と、打ち切りの終端の行を、lane ごとではなくキーごとにまとめて書く仕様を決めた。試作（1,024 lane、キー 42 個）では、Push の形を変えただけで 1 step の平均が 286〜290 ms から 181 ms に縮んだ（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§1.1・§4 D5・D12）。
 
 ## 選ばなかった形
 
@@ -231,6 +232,8 @@ updated: 2026-12-16
 - 基底の Actor・Learner の口が検査してから実装を呼ぶ形 — 不採用（却下）: 呼び忘れは起きないが、全部の Agent が通る口の形が変わる（出典: [ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、Considered Options；[RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§10 の 2）。
 - Agent が「無効な行を受け取れる」と答える口を持ち、束ねる側が組むときに確かめる形 — 不採用（退けた）: 確かめる側が範囲の外にある（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§10 の 2）。
 - 複数の Agent を束ねる Agent と、2 人対戦・手番・役を表す仕組み — 範囲外: 別の関心で、束ねる側が守る前提だけを定めた。再開条件: 席ごとに別の Agent を束ねる構成を組むとき（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§1.3・§6.9）。
+- Push が、置き場の今ある `Write` で行を書く形 — 不採用（退けた）: `Write` は、すでに書いた位置しか直せない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§10 の 2）。
+- キーの数によらず lane ごとに残る小さな操作（報酬・終端の読みと、収益・終端・step 数の書き）を残す形 — 不採用（退けた）: キーが少ないときに残る時間の大半が、この分の見込みである（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D2・§10 の 2）。
 
 ## 変えるときの条件
 
@@ -279,6 +282,8 @@ updated: 2026-12-16
 - フラグの未定義と「全部真」は同じ意味として扱い、どの部品でも同じ結果に保つ（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D8・D34）。
 - `Push` の継ぎ目の検査（ADR 0044）は、無効な行を飛ばした有効な行の並びに、そのまま当てる（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D12・§6.10）。
 - 先読みは経験を浅く写してあとで積むので、渡した経験の Tensor（`active` を含む）を書き換えない（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§6.9）。
+- Push で行を書く順を変えるときは、どの lane でも、エピソードの割引収益を書いたあとに打ち切りの終端の行を書く。先に書くと、その lane の最新の時刻が進み、開始の印を見る位置がずれる。終端の行の位置の割引収益と既知の印を戻すのも、そのあとにする（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§2 の P22・P28、§4 D12）。
+- Push のキー・形・型の検査は、有効な lane について、終端の観測も含めて、最初の 1 行を書く前に済ませ、合わなければどの lane にも書かない。有効な lane が 1 本も無ければ、検査も info の列の追加もしない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D6；[ADR 0044](../../../adr/0044-replay-frame-history-start-from-episode-start-at-push.md)）。
 
 ## 外の事例
 
@@ -386,6 +391,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261217-834b10](../../../management/issues/issue-20261217-834b10.md) | 調査中 | 2.6 | — | コード | その他 | 318_rl_core, 314_tensor | 学習基盤 | 性能改善 | [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 未確認 | Replay に積む処理が、有効な lane ごと・鍵ごとに 1 行ずつ書くので、観測の鍵が多いと 1 step が長い |
 | [issue-20261130-eb5240](../../../management/issues/issue-20261130-eb5240.md) | 対応中 | 1.5 | — | コード | その他 | 318_rl_core, 324_dqn | アルゴリズム | 機能改善 | [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) | 残件有り | 上位エピソード記憶の採用と入れ替えが報酬の回数と新しさだけで決まり、Montezuma で部屋 22 まで行ったゲームが骸骨の経路のゲームと同点で押し出され得て、下位の枠は最新の長いゲームで埋まる |
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261123-ad7829](../../../management/issues/issue-20261123-ad7829.md) | 未着手 | 3.5 | — | コード | 監査 | 318_rl_core, 317_metrics | 学習基盤 | リファクタリング | — | 残件有り | Runner の counts と scalar の鍵に、一度も進まない sim_step と、reward・reward_ema と同じ値を返す別名 train_reward・train_reward_ema が残る |
@@ -397,7 +403,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261123-6ffe02](../../../management/issues/issue-20261123-6ffe02.md) | 未着手 | 3.0 | — | 文書 | 監査 | 318_rl_core, 317_metrics | 学習基盤 | 調査 | — | 残件有り | scalar メトリクスの Observer の 8 引数のコンストラクタと Parsed の struct を、cfe994 と ea3483 の 2 件が別々の直し方で扱っている |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
 | [issue-20261107-16ffd8](../../../management/issues/issue-20261107-16ffd8.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 322_env_individual, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | ERROR のログを出したあとも Run を止めずに続ける箇所（Env・Agent の作成失敗、DropMerge の果物の範囲外）が Fail-Fast 原則と合わない |
-| [issue-20261217-834b10](../../../management/issues/issue-20261217-834b10.md) | 未着手 | 2.6 | — | コード | その他 | 318_rl_core, 314_tensor | 学習基盤 | 性能改善 | — | 未確認 | Replay に積む処理が、有効な lane ごと・鍵ごとに 1 行ずつ書くので、観測の鍵が多いと 1 step が長い |
 | [issue-20261103-b2a0b1](../../../management/issues/issue-20261103-b2a0b1.md) | 未着手 | 2.5 | — | コード | 監査 | 318_rl_core | 学習基盤 | 不具合 | — | 残件有り | ActionSpec::GetShapeが連続行動で次元数ぶんの1を並べた形を返す |
 | [issue-20261103-34d35d](../../../management/issues/issue-20261103-34d35d.md) | 未着手 | 2.3 | — | コード | RFD | 318_rl_core | 学習基盤 | 不具合 | [RFD0177](../../../memo/0177_episode_end_read_semantics_10rfd.md) | 残件有り | `@episode_end` で読む値を、どの target でもそのエピソードの値にそろえる |
 | [issue-20261201-06f84b](../../../management/issues/issue-20261201-06f84b.md) | 未着手 | 2.3 | — | コード | 監査 | 318_rl_core, 324_dqn | 学習基盤 | リファクタリング | — | 残件有り | 上位エピソード記憶でコピーできる末尾の長さを Replay と呼び出し側が別々に決める |

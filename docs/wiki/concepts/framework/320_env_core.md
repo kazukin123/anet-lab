@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 320_env_core
 description: SingleDiscreteEnvとBatchEnv、spec・state・Reset・Step、factoryとBuilderの共通契約を扱う。
-updated: 2026-12-09
+updated: 2026-12-17
 ---
 # 320 Env 共通基盤
 
@@ -44,6 +44,7 @@ updated: 2026-12-09
 - 2026-12-01 Run の構築・評価・通知の処理を分け、episode group と lane の対応を BatchEnvSpec に集めた（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
 - 2026-12-05: Env の仕様に、補助データの鍵ごとの形と要素のラベルを宣言する `aux_spec` を足した（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
 - 2026-12-05: 補助データの要素のラベルは、Env の仕様で宣言する（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、本文）。
+- 2026-12-17: 1 本の Env が返した観測のキー・形・型が、BatchEnv の宣言（lane 0 の Env の宣言）と違えば、最初の Reset か Step で止める仕様を決めた。観測と 3 つの印を BatchEnv の結果の 1 行へ書く処理は、関数 1 つにまとめる（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D3・D14・§6.4）。
 
 ## 選ばなかった形
 
@@ -60,6 +61,8 @@ updated: 2026-12-09
 - ラベルを `EnvSpec.info` に入れる — 不採用: この欄は仕組みがよりどころにしないと決めてある（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
 - 画面が設定からラベルを読む — 不採用: 画面が Env の設定キーの書式を知り、Env が読んだ結果と食い違いうる（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、Considered Options）。
 - 補助データを、値の tensor と「出す」の印の tensor の 2 本に分ける — 不採用: 値を読む口は Step の結果の鍵にあり、補助データは表示のための出口である（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.2）。
+- Env の観測が BatchEnv の宣言と違っても黙って写す形、キーの過不足だけを止めて形と型は変換する形 — 不採用（退けた）: Step の結果は初期化せずに作るので、足りないキーの行に不定の値が残る。変換する形は、型の違いが黙って通る（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§2 の P17・§10 の 2）。
+- 1 本の Env が、BatchEnv の結果のメモリへ直接観測を書く形 — 範囲外: Env の拡張点の契約を作り替えることになり、写す回数を減らす別の関心である（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§1.3 の NG4）。
 
 ## 変えるときの条件
 
@@ -78,6 +81,7 @@ updated: 2026-12-09
 - env.device を省略した既存 Run が CPU の Env を使うことと、その動作を維持する（出典: [RFD0070](../../../memo/done/0070_device_spec_auto_10rfd.md)、受入基準）。
 - テストのタグを改名する場合は、タグを指定する手順も追随させ、既定のテストを途中の変更でも実行できることを確かめる（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D4・§9.6）
 - `aux_spec` は仕様どうしの比較（観測と行動の一致の検査）に入れない（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、Consequences）。
+- `ThreadPoolDiscreteEnv` の worker は、BatchEnv の結果のうち自分の lane の行だけに書く。BatchEnv の結果に、worker どうしで共有する状態を足さない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D9）。
 
 ## 外の事例
 
@@ -130,10 +134,10 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261217-865419](../../../management/issues/issue-20261217-865419.md) | 調査中 | 2.0 | — | コード | その他 | 314_tensor, 320_env_core | 基盤 | 性能改善 | [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 未確認 | TensorDict::CopyBatchItem が鍵ごとに 1 行を取り出して copy_ するので、観測の鍵が多いと Env の worker の 1 step が長い |
 | [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 残件有り | Env 別の設定記録で浮動小数点数の有効桁が失われる |
 | [issue-20261111-006d9a](../../../management/issues/issue-20261111-006d9a.md) | 未着手 | 3.0 | — | コード | 監査 | 320_env_core | 学習基盤 | リファクタリング | — | 残件有り | env.cpp で lane 1 本分の Reset・Step の結果を書き込む処理が 4 か所に写され、GetAuxDataList も 3 つあり、数え方と範囲の外の扱いが食い違っている |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
-| [issue-20261217-865419](../../../management/issues/issue-20261217-865419.md) | 未着手 | 2.0 | — | コード | その他 | 314_tensor, 320_env_core | 基盤 | 性能改善 | — | 未確認 | TensorDict::CopyBatchItem が鍵ごとに 1 行を取り出して copy_ するので、観測の鍵が多いと Env の worker の 1 step が長い |
 | [issue-20261212-9fa9f8](../../../management/issues/issue-20261212-9fa9f8.md) | 未着手 | 1.5 | — | コード | その他 | 110_runner_app, 320_env_core, 321_agent_core, 319_gui, 311_dev_tools | 基盤 | 機能追加 | — | 残件有り | Runner が Env・Agent を共有ライブラリ（DLL）から実行時に読み込めず、足すには anet-lab のビルドと Runner の初期化の一覧を書き換える必要がある |
 | [issue-20261103-e29c92](../../../management/issues/issue-20261103-e29c92.md) | 未着手 | 1.4 | — | コード | 監査 | 321_agent_core, 320_env_core, 319_gui, 315_nn | 基盤 | リファクタリング | — | 残件有り | 名前→factoryのRepositoryと自動登録マクロを4か所で別々に実装し、重複登録の扱いが食い違う |
 | [issue-20261103-182ca1](../../../management/issues/issue-20261103-182ca1.md) | 未着手 | 1.4 | — | コード | RFD | 318_rl_core, 324_dqn, 315_nn, 320_env_core | 学習基盤 | 性能改善 | [RFD0180](../../../memo/0180_core_perf_candidates_202607_10rfd.md) | 残件有り | 2026-07 のコアの詳細レビューで挙がった性能の改善候補 5 件 |

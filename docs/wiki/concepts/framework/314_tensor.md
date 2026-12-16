@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 # 314 テンソル処理
 
@@ -71,6 +71,7 @@ updated: 2026-12-16
   - `MakeSeriesSpecs` と `Take` は束での名前を返す。`AddKey` はすでに書いた行をゼロで初期化する。（出典: [設計文書](../../../design/155_lane_time_tensor_store.jp.md)）
 - 2026-12-13: 報酬スケーラの `Scale` に省略できる有効な行の引数を足し、統計・lane ごとの割引和・clip 率を有効な行だけで進められるようにした（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23・§6.7）。
 - 2026-12-15: `DropKeys` が経験の受入れでもキーを落とし、Frame を Env の観測のキーの一部にする形を実装した。`DropKeys` で外すキーを Replay と Sample の束に積まず、Actor も device へ送らない（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.1・§4 D1・D5；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、本文）。
+- 2026-12-17: 置き場に、行ごとに行き先の lane を指定して、キーごとにまとめて足す口（`AppendRows`）を足し、1 行ずつ足す `AppendLane` を消す仕様を決めた。`TensorDict::CopyBatchItem` は、キー・形・型が写す先と違えば止める形にする。観測キーが数十個あると、lane の数 × キーの数だけ小さな tensor 操作を呼ぶのが遅いためである（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§1.1・§4 D1・D3・D20）。
 
 ## 選ばなかった形
 
@@ -117,6 +118,8 @@ updated: 2026-12-16
 - Frame の spec を、受入れの Forwarder の出力の spec そのものにする形 — 不採用（退けた）: `SetSpec` が受入れで `scale` の宣言を変えると、Perception の正規化が変わる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D2・§10 の 2）。
 - 観測キーを外す場所を、Env の側、lane を振り分ける側、Network が bind しないキーを自動で外す形にする — 不採用（退けた）: Env の側はほかの Agent がそのキーを読み、振り分ける側は子ごとに spec を作り替える仕組みが要り、自動で外す形は暗黙の動きで並びの部品が読むキーも数えることになる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.3 NG2・§10 の 2；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、Considered Options）。
 - 有効な行だけを抜き出して報酬スケーラに渡す形 — 不採用: `return_std` が lane ごとの割引和を持ち、行の数が lane の数であることを求める（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23）。
+- 全 lane の行を受け取る `Append` に、有効な lane の印を足す形 — 不採用（退けた）: 内的報酬の rollout の端数の行は、足す行の番号と lane の番号が合わないので載らず、`AppendLane` を消せない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D1・§10 の 2）。
+- まとめて足す口に、渡した行のうちどれを使うかの番号も渡す形 — 不採用（退けた）: 行を抜き出さずに済むが、抜き出しが要るのは一部の lane が無効なときと打ち切りの行だけで、無効な行を作る側はまだいない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§10 の 2）。
 
 ## 変えるときの条件
 
@@ -140,6 +143,7 @@ updated: 2026-12-16
 - 経験の受入れ（`FrameWithStatsUpdate`）の部品は、キーを落とすだけで値を変えない。Actor・可視化・行ごとのフラグがある経験が受入れの出力のキーで観測を絞る形がこれに頼る。構築で spec を、組み込みの部品の値をテストで確かめる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D5・D16）。
 - 受入れの出力に Env の観測の全キーが残る構成（組み込みの部品で組むなら `DropKeys` を書かない構成）では、Frame の spec を Env の観測の spec と同じに保ち、出荷の 4 環境・同じ seed・決定的なバックエンドの Run で scalar と trace の全レコードの一致を確かめる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§8 A10）。
 - 報酬スケーラの有効な行の引数を省略したときは、今と同じ計算に保つ（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23）。
+- 置き場への書き込みは、書いた lane だけの時刻を進め、後から足した列を省いた行はゼロにし、ERROR のときは行も時刻も変えない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D8・§6.1・§6.6）。
 
 ## 外の事例
 
@@ -211,14 +215,14 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261217-834b10](../../../management/issues/issue-20261217-834b10.md) | 調査中 | 2.6 | — | コード | その他 | 318_rl_core, 314_tensor | 学習基盤 | 性能改善 | [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 未確認 | Replay に積む処理が、有効な lane ごと・鍵ごとに 1 行ずつ書くので、観測の鍵が多いと 1 step が長い |
+| [issue-20261217-865419](../../../management/issues/issue-20261217-865419.md) | 調査中 | 2.0 | — | コード | その他 | 314_tensor, 320_env_core | 基盤 | 性能改善 | [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 未確認 | TensorDict::CopyBatchItem が鍵ごとに 1 行を取り出して copy_ するので、観測の鍵が多いと Env の worker の 1 step が長い |
 | [issue-20261213-ca9b61](../../../management/issues/issue-20261213-ca9b61.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor | 基盤 | 不整合 | — | 残件有り | 設計155の GetAll の説明から空のときの例外と保存領域を再利用した後の扱いが抜けている |
 | [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 残件有り | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
-| [issue-20261217-834b10](../../../management/issues/issue-20261217-834b10.md) | 未着手 | 2.6 | — | コード | その他 | 318_rl_core, 314_tensor | 学習基盤 | 性能改善 | — | 未確認 | Replay に積む処理が、有効な lane ごと・鍵ごとに 1 行ずつ書くので、観測の鍵が多いと 1 step が長い |
 | [issue-20261113-b96b2c](../../../management/issues/issue-20261113-b96b2c.md) | 未着手 | 2.3 | — | コード | RFD | 324_dqn, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | 観測の正規化の統計が checkpoint に保存されず、統計を使う構成では checkpoint 引き継ぎのたびに 0 から始まる |
 | [issue-20261217-d0a575](../../../management/issues/issue-20261217-d0a575.md) | 未着手 | 2.3 | — | コード | その他 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 観測の正規化の running が 32 ビットの入力を前提にし、16 ビットの観測では Release で結果がずれ、Debug では止まる |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
-| [issue-20261217-865419](../../../management/issues/issue-20261217-865419.md) | 未着手 | 2.0 | — | コード | その他 | 314_tensor, 320_env_core | 基盤 | 性能改善 | — | 未確認 | TensorDict::CopyBatchItem が鍵ごとに 1 行を取り出して copy_ するので、観測の鍵が多いと Env の worker の 1 step が長い |
 | [issue-20261122-258ef8](../../../management/issues/issue-20261122-258ef8.md) | 未着手 | 1.2 | — | コード | RFD | 321_agent_core, 324_dqn, 314_tensor | 学習基盤 | 不具合 | — | 残件有り | 統計つきの観測の正規化で、Actor が Agent の排他の外で統計を読み、学習と並んで走る評価の Actor で読み書きが競合する |
 | [issue-20261116-cc5942](../../../management/issues/issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
