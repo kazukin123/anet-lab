@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 # ANET フレームワーク全体概要
 
@@ -19,7 +19,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:bf1ad907fa23b9cfde9289ce894ea9554ae3c6cc
+[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:b6abb285c4ec79420720805ed30fe4a2b9c924f4
 
 ## 要点
 
@@ -76,6 +76,7 @@ updated: 2026-12-13
 ### その後の変更
 
 - 拡張点の表の ReplayBuffer の行に `ReplayBufferConfig::episode_discounted_return` が加わった。
+- §3 の State の説明に `BatchState::active` が加わった。受け取った Agent が扱う行を示し、未定義なら全行が有効である。
 
 ## 主要な概念
 

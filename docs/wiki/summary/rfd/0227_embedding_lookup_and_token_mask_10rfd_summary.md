@@ -5,7 +5,7 @@ material: "[[docs/memo/0227_embedding_lookup_and_token_mask_10rfd.md|0227_embedd
 material_kind: RFD
 concepts:
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 # 整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す
 
@@ -64,6 +64,11 @@ libtorch だけの試作（CPU と CUDA）で、次を確かめた。行の key 
 ### 未決
 
 題材の構成での速さとメモリ（U25）。Run で問題になったら、`Embedding` と one-hot の組、マスクの有無の時間とメモリを測る。
+
+### その後の変更
+
+- 2026-12-16 のコミットで実装した。出荷の 4 環境で、変更前後の全レコード（226,564 点）が一致した。速さは測っていない（[実装の記録](../../../memo/0227_embedding_lookup_and_token_mask_20impl.md)、「変更後の実行と照合」「完了報告」）。
+- 出荷設定の検証は、未使用のカタログの `Embedding` にだけ仮の入力の宣言を渡し、宣言から行数を決める設定も全キーを読んだかを確かめる。
 
 ## 主要な概念
 

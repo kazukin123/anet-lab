@@ -7,7 +7,7 @@ aliases:
   - 範囲統計
   - Run比較
 description: MetricsマスタをRunごとのSQLiteキャッシュへ取り込み、range queryとブラウザ描画を通して長いRunを比較する。
-updated: 2026-12-10
+updated: 2026-12-16
 ---
 # Metrics Viewer
 
@@ -22,6 +22,7 @@ updated: 2026-12-10
 - Runを比べるために、serverではRunConfigServiceとConfigTextReaderがRunの設定TXTをフレームワークの行規則で読み、RangeStatsQueryが表示範囲の統計をL0から計算する。browserではMainTabBarがGraphsとConfigを切り替え、ConfigTableViewが選んだRunの設定の差分を、KeywordMatcherがRun名・tagキー・設定キーの文字の絞り込みを、TagInfoPanelがtagの全期間と表示範囲の統計を受け持つ（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§3.1・§3.2・§9.7・§9.8）。
 - PlotlyはjarのWebJarから配信し、ブラウザが外部へ接続できない環境でもグラフを描ける（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§11.5；[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§6）。
 - ソースとMavenのビルド入力は`src/apps/metrics-viewer/`に置き、jarは`apps/metrics-viewer/bin/`に出る（出典: [ソース配置とライブラリの境界](../../../design/011_source_layout.jp.md)、「ライブラリとアプリ」「出力の置き場」）。
+- 手動の Reload は、`Reload` と graph の double click のほか、side panel の余白か見出しを続けて 2 回押す操作でも実行する。button・入力欄・`Workspace`・Run 行・tag 行は対象外である（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§3.3）。
 
 ## 成立の経緯
 

@@ -8,8 +8,10 @@ aliases:
   - 強制行動
   - ForcedActions
   - MakeActionOptions
+  - 有効な行
+  - BatchState::active
 description: ReplayBufferのExperience、N-step、PER、stack履歴、転送とprefetchの共通契約を引く。RunnerとObserverの実行・通知の所在もまとめる。
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 # 318 強化学習 共通基盤
 
@@ -33,6 +35,8 @@ updated: 2026-12-13
 - `ComputeGae`は、時刻×laneの報酬・value・次の観測のvalue・終端（`terminated`）とepisodeの終わり（`episode_end`）の印と、`[0, 1]`のγ・λから、GAEでadvantageとvalueの目標を作る。結果は入力と同じ形とdeviceで返し、勾配を作らない（出典: [方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md)、§1.2・§3.1）。
 - `ComputeGae`が終端とepisodeの終わりの印を分けて受けるのは、打ち切りで終わったepisodeでは次の観測のvalueで先を見積もり、advantageはあとの時刻（別のepisode）から引き継がないためである。次の観測のvalueをどこから取るか（次の時刻のvalue、Resetの前の観測、まとまりの最後の次の観測）は使う側が決めて`next_values`に入れ、`ComputeGae`はEnvの印の意味を知らない（出典: [方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md)、§3.2）。
 - `ReplayBufferConfig::episode_discounted_return.enabled` を有効にすると、Replay の各件がエピソード終端までの割引収益と既知フラグを持ち、サンプルの info に載せる。抽選の分布、キー、優先度の準備は変えない（出典: [ReplayBuffer](../../../design/150_replay_buffer.jp.md)、§6.1.2）
+- `BatchState::active` は、受け取った Agent が扱う「有効な行」を lane ごとの bool で示し、未定義なら全行が有効である。Env と Runner は設定しない。`ReadActiveRows()` が型と行数を検査して CPU の値を返し、無効な行を扱わない Actor・Learner は入口で `RequireAllRowsActive()` を呼んで止める。経験の next_state の印は参照しない（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.1「有効な行」）。
+- ReplayBuffer は、無効な行をその lane の遷移に数えない。打ち切りの次の観測も書かず、n-step の割引も進めない。`Push` は有効な行の `episode_start` だけを検査し、有効な行を全部検査してから書き込む（出典: [ReplayBuffer](../../../design/150_replay_buffer.jp.md)、§2.1・§2.2・§7.3）。
 
 ## 成立の経緯
 
@@ -123,6 +127,7 @@ updated: 2026-12-13
 - 2026-12-13: 標準の観測キー `action_mask` の形（Env の spec で [A]、`num_classes` は 0）と値（bool か整数で、0 でない値を合法）を決め、読む口 `ReadActionMask` を `rl.hpp` に追加した。合法でない強制行動は、範囲外と同じく、画面が `EvalRunner::IsActionLegal` で先に調べ、評価の Runner が Reset のあと Actor・Env の前に `ForcedActions::ValidateLegal` で止める（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D3・D4・D12・D13、§7.7）。
   - `ReadActionMask` は Env が出す形 [B, A] の bool か整数だけを読み、浮動小数や形の違いでは止める。重なった Perception の最新の行は Agent の側が取り出す。`IsActionLegal` は範囲外の lane・action で止める（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D29）。画面は、Env の Reset が遅れても最初の 1 手を調べられるよう、`EvalRunner::EnsureEnvReset` を呼んでから聞く。done でない観測は合法な行動を 1 つ以上持つことを、Env の契約にする（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D19・D20、§7.1）。
   - 評価と学習の Runner は、行動選択と経験の受け渡し（非同期の学習では、結果を受け取る次の step と `Shutdown`）で出た例外を、Runner の名前・Env の名前・`actor_key` を添えて投げ直す。Actor の作成の例外と同じ形で、Actor と Agent は Env の名前を持たないため（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D27）。
+- 2026-12-13: `BatchState` に行ごとの有効のフラグ `active` と、それを読む `ReadActiveRows`・`RequireAllRowsActive` を足し、共通の ReplayBuffer と上位エピソード記憶が無効な行を飛ばすようにした（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D1・D12・D28；[ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、本文）。
 
 ## 選ばなかった形
 
@@ -219,6 +224,13 @@ updated: 2026-12-13
 - 合法な行動が無い局面のエラーに、Actor が自分の `actor_key` だけを添える形、lane だけの形 — 不採用: 前者は Env の名前を出せず、経験の受入れの検査は `actor_key` を持たない。後者は評価の Runner が複数あるとどれの誤りか分からない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.6）。
 - `IsActionLegal` が Reset の前なら Reset してから答える形、最初の 1 手だけは Runner で止まることを許す形 — 不採用: 前者は問い合わせが Env の状態を変え、後者は画面の操作の誤りで実行体が落ちる（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.6）。
 - 合法でない強制行動を評価の Runner でだけ止める形、そのまま実行する形、強制を捨てて方策の行動を実行する形 — 不採用: 利用者の操作の誤りで Run が止まるか、合法でない行動が Env へ渡るか、操作が黙って無視される（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12.3）。
+- 有効な行のフラグを、行動選択に渡す要求（`MakeActionOptions`）の欄にする形 — 不採用（却下）: Learner に渡らず、経験の側に別の道が要る（出典: [ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、Considered Options）。
+- 有効な行のフラグを、観測の新しい鍵にする形 — 不採用（却下）: 局面の性質でなく子ごとに値が違い、観測を重ねる処理と Replay が観測として扱う（出典: [ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、Considered Options）。
+- 束ねる側が行を抜き出し、lane の番号を添えて渡す形 — 不採用（却下）: lane ごとの状態を番号で引く直しが子に残り、扱いを Agent に任せられない（出典: [ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、Considered Options）。
+- 有効な行のフラグを、行動の info の `decision` に載せる形 — 不採用（却下）: スキップで同じ行動を続けている行の印で、意味が違う（出典: [ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、Considered Options）。
+- 基底の Actor・Learner の口が検査してから実装を呼ぶ形 — 不採用（却下）: 呼び忘れは起きないが、全部の Agent が通る口の形が変わる（出典: [ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、Considered Options；[RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§10 の 2）。
+- Agent が「無効な行を受け取れる」と答える口を持ち、束ねる側が組むときに確かめる形 — 不採用（退けた）: 確かめる側が範囲の外にある（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§10 の 2）。
+- 複数の Agent を束ねる Agent と、2 人対戦・手番・役を表す仕組み — 範囲外: 別の関心で、束ねる側が守る前提だけを定めた。再開条件: 席ごとに別の Agent を束ねる構成を組むとき（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§1.3・§6.9）。
 
 ## 変えるときの条件
 
@@ -263,6 +275,10 @@ updated: 2026-12-13
 - 方策ベースのAgentを足すときも、Runner・Observer・`rl.hpp`の今ある口は変えない（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§3.2 NG2・§8）。
 - Replay の件に記録を足しても、抽選の分布、件のキー、優先度の準備の基準、入れる側と引く側の排他、番号の昇順を変えない（出典: [RFD0217](../../../memo/0217_sail_term_on_all_replay_rows_10rfd.md)、§4 の P21）。
 - 強制行動の合法の検査は、観測に `action_mask` が無ければ行わず、Agent によらない（PPO の評価にも効く）。範囲外の検査を先に行う順は変えない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§5 D3、§7.7）。
+- 有効な行のフラグを立てない構成では、行動・乱数を引く順・Replay の中身・統計・更新の回数・メトリクス・ログの文を変えない。出荷の 4 環境で全レコードの一致を確かめる（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§7.2・§8）。
+- フラグの未定義と「全部真」は同じ意味として扱い、どの部品でも同じ結果に保つ（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D8・D34）。
+- `Push` の継ぎ目の検査（ADR 0044）は、無効な行を飛ばした有効な行の並びに、そのまま当てる（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D12・§6.10）。
+- 先読みは経験を浅く写してあとで積むので、渡した経験の Tensor（`active` を含む）を書き換えない（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§6.9）。
 
 ## 外の事例
 
@@ -273,6 +289,7 @@ updated: 2026-12-13
 - Dopamine の Replay は、n-step の和を窓の中の最初の終端で止め（その step までの報酬だけを割り引いて足す）、終端の印なしにエピソードが終わる窓を抽選の対象から外す（出典: [value_decomposition_head_nstep_survey_2026-11-27.md](../../../../reports/survey/value_decomposition_head_nstep_survey_2026-11-27.md)、§3.2）。
 - 再帰を使う公開実装は、on-policy で rollout の先頭の状態だけを保存する型（CleanRL など）、境で系列を切って 0 詰めと mask をかける型（SB3 contrib、RLlib など）、replay に重なり付きの固定長の系列と先頭の状態を保存して burn-in する型（Acme・SEED RL の R2D2）に分かれる（出典: [RNN 系のサーベイ](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§1.1・§5）
 - PyTorch の DataLoader は抽選と取り出しとまとめ方を分け、反復子の後ろで順に呼ぶ。（出典: [バッチを作る手順を束ねる役](../../../../reports/notes/batch_assembly_ownership.md)、§1）
+- 交代で行動する agent の渡し方は分かれる。全員が同時に行動する形ではダミーの行動を渡し続けることになると PettingZoo の論文が書き、RLlib は観測の辞書に次に行動する agent の分だけを、EnvPool の非同期の形は step を終えた Env の分だけを番号付きで渡す。Tianshou は行を agent の番号で分けて各方策に渡す（出典: [交代で行動する複数 agent の Env の口の事例](../../../../reports/notes/turn_based_multi_agent_api.md)、§1〜§3・§6）。
 
 ## 関係
 
@@ -403,7 +420,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-aa8701](../../../management/issues/issue-20261103-aa8701.md) | 未着手 | 1.4 | — | コード | RFD | 318_rl_core, 321_agent_core, 324_dqn, 320_env_core | 学習基盤 | 機能追加 | [RFD0143](../../../memo/0143_serialize_10rfd.md) | 残件有り | Run Serialization（Run 全体 Save / Load） |
 | [issue-20261115-c89660](../../../management/issues/issue-20261115-c89660.md) | 未着手 | 1.4 | — | コード | その他 | 110_runner_app, 321_agent_core, 318_rl_core | UI | 機能追加 | — | 残件有り | Runner の Conv2dPanel と metrics.image の conv2d に、RND の target と predictor の畳み込みの出力が出ない |
 | [issue-20261123-eac719](../../../management/issues/issue-20261123-eac719.md) | 未着手 | 1.4 | — | コード | 監査 | 318_rl_core, 317_metrics | 学習基盤 | リファクタリング | — | 残件有り | 画像の Observer 4 種は observers（318）にあり、それを作って Notifier へ付けるのは image（317）の ImageProviderFactory で、observers と image が互いを読んでいる |
-| [issue-20261211-a698e1](../../../management/issues/issue-20261211-a698e1.md) | 未着手 | 1.4 | — | コード | RFD | 315_nn, 324_dqn, 318_rl_core, 321_agent_core, 326_ppo | アルゴリズム | 機能追加 | — | 未確認 | 再帰（LSTM などの RNN 系）のネットワークで学ぶ仕組みが無く、frame stack より長い履歴に依る判断（エピソード内の新しさのボーナス、周期の長い仕掛け）を価値に反映できない |
+| [issue-20261211-a698e1](../../../management/issues/issue-20261211-a698e1.md) | 未着手 | 1.4 | — | コード | RFD | 315_nn, 324_dqn, 318_rl_core, 321_agent_core, 326_ppo | アルゴリズム | 機能追加 | — | 残件有り | 再帰（LSTM などの RNN 系）のネットワークで学ぶ仕組みが無く、frame stack より長い履歴に依る判断（エピソード内の新しさのボーナス、周期の長い仕掛け）を価値に反映できない |
 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | 未着手 | 1.3 | — | コード | RFD | 110_runner_app, 318_rl_core, 322_env_individual | UI | 機能追加 | [RFD0159](../../../memo/0159_input_mapping_joystick_10rfd.md) | 残件有り | 操作入力の Joystick 対応と操作マッピングの設定化（EvalPanel） |
 | [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md) | 未着手 | 1.3 | — | コード | RFD | 318_rl_core, 324_dqn | 学習基盤 | 不具合 | [RFD0141](../../../memo/0141_background_eval_snapshot_ordering_10rfd.md) | 残件有り | Background eval の network snapshot 順序保証 |
 | [issue-20261103-07629c](../../../management/issues/issue-20261103-07629c.md) | 未着手 | 1.2 | — | コード | RFD | 110_runner_app, 318_rl_core, 319_gui | UI | 不具合 | [RFD0176](../../../memo/0176_qvaluepanel_manual_action_state_alignment_10rfd.md) | 残件有り | QValuePanel の Q の表示と、手動で選んだ行動が当たる状態のずれ |

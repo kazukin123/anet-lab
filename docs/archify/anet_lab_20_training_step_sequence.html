@@ -5130,11 +5130,11 @@
         </g>
         </g>
 
-        <g data-edge-from="learner" data-edge-to="forwarder" data-edge-label="取り込み（統計の更新）" data-edge-key="9">
+        <g data-edge-from="learner" data-edge-to="forwarder" data-edge-label="Frame を作り統計を更新" data-edge-key="9">
           <path data-composition-edge-from="learner" data-composition-edge-to="forwarder" data-composition-points="767,406;446.5,406" d="M 767 406 L 446.5 406" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g data-detail="context">
           <rect x="543.55" y="386" width="126.4" height="16" rx="3" class="c-mask"/>
-          <text x="606.75" y="396" class="t-backend" font-size="9" text-anchor="middle">取り込み（統計の更新）</text>
+          <text x="606.75" y="396" class="t-backend" font-size="9" text-anchor="middle">Frame を作り統計を更新</text>
         </g>
         </g>
 
@@ -5529,6 +5529,7 @@
         </div>
         <ul>
           <li>&bull; DefaultDQN の直列更新。Actor は履歴から観測や直前の行動を取り出す。Pipeline は学習を別スレッドに渡す。</li>
+          <li>&bull; Env と Runner は BatchState::active を設定せず、全行が有効になる。</li>
         </ul>
       </div>
 
@@ -5539,6 +5540,7 @@
         </div>
         <ul>
           <li>&bull; Sample は更新可能で credit がある時だけ。次状態に合法手がなければ次の価値を 0 とする。PPO は rollout から GAE を計算する。</li>
+          <li>&bull; 無効な行は学習に使わず、履歴を読む Actor やほかの Agent では停止する。</li>
         </ul>
       </div>
 

@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/subjects/montezuma_revenge.md|Montezuma's Revenge]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 # 上位エピソード記憶の TD・下限・margin 損失
 
@@ -16,7 +16,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md) blob:81a6ebe5a46b46c2e09d337b23647cd10602320a
+[216 上位エピソード記憶の TD・下限・margin 損失](../../../design/216_top_episode_memory.jp.md) blob:d2fc16bb21d2e774b33f764c71f46e643d2e1c42
 
 ## 要点
 
@@ -49,6 +49,7 @@ Atari・DropMerge の各 Env と採用側は同じ学習 lane の終端・打ち
 - 写せる長さは `max_episode_length` と通常の Replay の lane の容量の小さいほうで、打ち切りでは 1 枠を引く。和は有効数字 6 桁に丸めて比べる。
 - `tie.mode`（`newer`・`shorter`・`fresh_shorter`）と `tie.fresh_shorter.lifetime_steps` を足した。`shorter` は同点ならエピソード全体が短いほうを残し、`fresh_shorter` は期限内を期限切れより上に置く（RFD0218）。
 - 採用・入れ替えのログ行に全体の長さと外れた枠の情報が加わり、状態の指標に長さ（17〜19）、長さで入らなかった数（20）、期限切れ（25・26）が加わった。
+- 長さ・報酬・終了の判定は、有効な行の遷移だけで数える。Replay へ積む遷移の数は有効な行の数だけ増え、フラグが未定義なら全 lane になる（§1）。
 
 ## 主要な概念
 

@@ -1,4 +1,4 @@
-<!-- translated-from: 216_top_episode_memory.jp.md blob:81a6ebe5a46b46c2e09d337b23647cd10602320a date:2026-12-13 progress:done -->
+<!-- translated-from: 216_top_episode_memory.jp.md blob:d2fc16bb21d2e774b33f764c71f46e643d2e1c42 date:2026-12-16 progress:done -->
 # TD, Lower-Bound and Margin Losses for Top Episode Memory
 
 Top episode memory keeps rare, high-return experiences available for training after ordinary replay overwrites them. RND encourages exploration of unfamiliar states. Top episode memory reuses experience the agent has already collected. DQN enables it with `learner.top_episode.enabled`. [RFD0201](../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md) / [RFD0216](../memo/0216_top_episode_sail_form_10rfd.md) / [RND](212_rnd_lifelong_novelty.en.md)
@@ -13,7 +13,7 @@ Top episode memory keeps rare, high-return experiences available for training af
 - `tie.mode = shorter` keeps the shorter full episode when scores tie. If lengths also tie, it keeps the newer episode.
 - `tie.mode = fresh_shorter` ranks unexpired entries above expired entries with the same score. Two unexpired entries follow the `shorter` order, and the oldest expired entry ranks lowest among expired entries with the same score. Expired entries stay in memory and remain available to sample until a candidate replaces them.
 
-An episode's length is the number of transitions its lane receives from the previous boundary to the current termination or truncation. The lifetime is measured in exp steps from admission to the current admission decision. An entry expires once that difference reaches the configured lifetime. The number of transitions pushed to ordinary replay increases by the lane count on each `Push`. Episodes ending in the same `Push` have the same timestamp and are considered in ascending lane order. Admission order determines which entry is newer.
+An episode's length is the number of active transitions its lane receives from the previous boundary to the current termination or truncation. Rows whose `BatchState::active` is false in an Experience's state are not used for rewards, length, or end-of-episode checks. The lifetime is measured in exp steps from admission to the current admission decision. An entry expires once that difference reaches the configured lifetime. The number of transitions pushed to ordinary replay increases by the number of active rows on each `Push` (all lanes if the field is undefined). Episodes ending in the same `Push` have the same timestamp and are considered in ascending lane order. Admission order determines which entry is newer.
 
 Only after admission does the capture wrapper read the suffix and copy it into the second replay. Transitions at the start of a copy are ineligible for sampling if they lack the history needed for frame stacking. [RFD0218](../memo/0218_top_episode_shorter_on_tie_10rfd.md)
 

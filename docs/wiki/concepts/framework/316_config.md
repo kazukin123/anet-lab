@@ -7,7 +7,7 @@ aliases:
   - 在庫
   - 完全キー
 description: ConfigDataに設定を集約し、ConfigResolverがinclude・selection・Run・CLI・継承とprofileを解決する。
-updated: 2026-12-09
+updated: 2026-12-16
 ---
 # 316 設定管理
 
@@ -55,6 +55,7 @@ updated: 2026-12-09
 - 2026-11-23: テストのタグで使う文書の呼び名を RFD に改め、番号を 0 埋めの 4 桁にそろえた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§6 D12・§9.6）
 - 2026-11-23: 観測加工の出荷設定を移行し、設定の固定入力と未読キー検査を新しい配置にそろえた（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§7.5・§7.8）
 - 2026-12-01 ProfiledValue の存在判定と scaler の変換・clip の共通部分を整理した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
+- 2026-12-16: 出荷設定の検証が、未使用のカタログの `Embedding` にだけ仮の入力の宣言を渡し、宣言から行数を決める設定も全キーを読んだかを確かめるようにした（出典: [実装の記録](../../../memo/0227_embedding_lookup_and_token_mask_20impl.md)、主な変更・設定と文書）。
 
 ## 選ばなかった形
 
@@ -110,6 +111,7 @@ updated: 2026-12-09
 - 価値分解の出荷設定を変えるときは、設定ファイルを解決して受入対象の組み合わせを確かめる（出典: [RFD0121](../../../memo/0121_extrinsic_intrinsic_value_decomposition_10rfd.md)、§9.2 の出荷設定の検証）
 - 評価スケジュールの既定を変えるときは、Atari の通常構成と評価専用、LunarLander・GridMaze・DropMerge のスキップ構成で解決結果を確かめる（出典: [RFD0158](../../../memo/0158_eval_schedule_first_fire_10rfd.md)、§7）
 - 観測加工の設定を移すときは、旧キーが製品コードと出荷設定に残っていないことと、未読キーの検証が旧キーを検出することを確かめる（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§7.8・§9）
+- 接続先の入力の宣言が無いカタログの `Embedding` に行数を求める本体の仕様は変えず、出荷設定の検証の側で宣言を渡す（出典: [実装の記録](../../../memo/0227_embedding_lookup_and_token_mask_20impl.md)、設定と文書）。
 
 ## 外の事例
 

@@ -1,4 +1,4 @@
-<!-- translated-from: 030_user_guide_analysis.jp.md blob:98b7d930c293bfe586dddf9a1bf40a0f96f9ac6b date:2026-12-13 progress:done -->
+<!-- translated-from: 030_user_guide_analysis.jp.md blob:bf898ae512c492ebd4ea16b73272fe0503bd37d2 date:2026-12-16 progress:done -->
 # Run Analysis User Guide
 
 > Primary perspective: workflow (artifact inspection, visualization, comparison, and interpretation)
@@ -85,7 +85,7 @@ When launched without a workspace argument, the launcher pauses after displaying
 | `Graphs` / `Config` | Switches between graphs and the configuration table. Opening Config shows the selected Runs as columns. The graph controls at the upper right are used in Graphs |
 | `Filter keys` / `Diff Only` | Finds rows by configuration key, or shows only the rows whose values or key presence differ between Runs. Both can be used at the same time. The search box and buttons stay visible when you scroll the table horizontally |
 | Hover over, click, or right-click a graph's tag name (tap on a touchscreen) | Shows per-Run statistics and `All runs`. Read the whole-period statistics under `All`. While the horizontal axis shows only part of the whole period, read the statistics for the visible range under `Viewing (start-end)`. `Copy Name` copies the tag name |
-| `Reload` | Rereads the Run list, tags, graph data, and the configuration table's settings |
+| `Reload` | Rereads the Run list, tags, graph data, and the configuration table's settings. Double-clicking (double-tapping on a touchscreen) the side panel's blank space or a heading does the same |
 | `Auto Reload` | Refreshes metadata every 30 seconds and updates only graphs currently displaying the latest data |
 | `Height` | Use the upper-right slider to set the height of all graphs from 150 to 800 px in 50 px increments. The graphs redraw when you release the slider. Screens up to 900 px wide and screenshot mode use the saved height and hide the slider |
 | `LOD: MinMax / Mean / Band` | Selects the aggregated display for all graphs. `MinMax` connects each interval's minimum, maximum, and last values in order of occurrence. `Mean` connects interval means. `Band` overlays the mean line on a band from minimum to maximum. Changing it requires no refetch |
@@ -285,6 +285,9 @@ Compare overhead between modes using `forward_target`, `forward_munchausen_onlin
 > - Signal estimates become less precise as noise dominates. Increasing k mainly helps variance estimation and has little effect on signal precision.
 
 ### 4.10 Reading Attention Entropy
+
+> [!NOTE]
+> Let n be the number of active tokens in each sample. The entropy of the distribution, excluding empty keys, is divided by ln n. Samples with n below 2 and queries at empty positions are excluded, and the remaining queries are averaged with equal weight across heads and samples. If none remain, the value is NaN. Without a mask, n is the sequence length.
 
 `48_agent_attention/01_entropy_layer0` through `04_entropy_layer3` average each layer's attention-distribution entropy over heads, queries, and samples, normalized to 0–1. A value of 1 means uniform attention, and 0 means concentration on one token. This is not an average across layers.
 

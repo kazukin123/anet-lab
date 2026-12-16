@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 # RND による新しさの評価と内的報酬
 
@@ -16,7 +16,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md) blob:b51b76b2773be1c87f3c3c15e66dda5240021334
+[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md) blob:b20468b953a03cc44a91ac5d51b79bba97d958cb
 
 ## 要点
 
@@ -48,7 +48,7 @@ updated: 2026-12-13
 
 ### 5. predictor の補助学習
 
-- `intake` は受け取った lane の中から引く。lane 数 $N$、比率 $r$、1 step の件数 $k$ として、intake ごとに credit に $Nr/k$ を足す。整数の credit があり、今の intake に未使用の組が残っている間、重複なしで $k$ 件ずつ引く。学習が有効なときは $k$ を lane 数以下にする。
+- `intake` は受け取った経験の有効な行の中から引く。有効な行の数 $M$、比率 $r$、1 step の件数 $k$ として、intake ごとに credit に $Mr/k$ を足す。整数の credit があり、今の intake に未使用の組が残っている間、重複なしで $k$ 件ずつ引く。$k$ は毎回の有効な行の数以下にする。$M<k$ の intake では学習せずに credit を持ち越し、初めて当たったときだけ Agent ごとに WARN を出す。
 - `LaneTimeTensorStore` が観測の型と device を保ち、lane と時間で必要な tensor を読み出す。学習はその時点の観測統計で正規化した全 $k$ 件を使う。待ちにより `Learn` が偽を返した step は消費し、成功回数 `intrinsic.learn_count` は増やさない。学習を無効にした Run では採点、蓄積、補助学習を休止する。
 
 ### 6. 名前のある組み合わせ
@@ -75,6 +75,8 @@ updated: 2026-12-13
 
 checkpoint は新しい Run に引き継ぐためのモデルや学習状態を含む。RND predictor と累積統計にある新しさの履歴も引き継ぐ。保存するのは統計と補助学習の credit・乱数・成功回数、内的報酬スケーラなどで、rollout は空からため直す。誤差の式と待ち、および optimizer の options は引き継ぎ先の設定に従う。
 - `observation`、`rnd.statistics.mode`、`rnd.error_norm.*`、`learn.*` の説明を、値ごとに何が起きるかの書き方へ改めた。
+- 経験の `BatchState::active` が偽の行を除く扱いを加えた（§5）。推定器の採点、終端の処理、スケーラ、ボーナスの診断、補助学習は有効な行だけで進め、全行が無効なら何もしない。未定義なら全行が有効である。
+- `rollout` は有効な観測を到着順に lane 数 × 長さの件数までためる。越えた行は次の rollout の先頭へ回す。学習を分けて進める指定（`use_spread`）では、ためた件数に比例して step を配る。
 
 ## 主要な概念
 

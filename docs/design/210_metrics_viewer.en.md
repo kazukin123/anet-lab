@@ -1,4 +1,4 @@
-<!-- translated-from: 210_metrics_viewer.jp.md blob:219c7eaf9f040b085967ff020b5bccae263a1777 date:2026-12-13 progress:done -->
+<!-- translated-from: 210_metrics_viewer.jp.md blob:8d254c8ac265ee6ce82529223396858d9338113e date:2026-12-16 progress:done -->
 # Metrics Viewer
 
 > Primary perspective: concrete application (ingestion, cache DB, range queries, and browser rendering in processing order)
@@ -317,6 +317,7 @@ In each section heading row, place list operations left-aligned after the label.
 Only overflowing controls move to the next row (Runs' `Recolor` / `Auto Recolor`).
 Sidebar buttons have the same dimensions whether in heading rows, button rows, or global controls.
 Pressing a bulk action clears `Selected Only`. Text filters remain, and bulk actions apply only to matching rows. Filters for Run names, tag keys, and config keys split the input on JavaScript `\s` and keep rows in which every word matches as a case-insensitive substring. Runs' `Select All` adds matching Runs to the selection, and `Select Latest` selects only the latest matching Run. Tags' `Select All` and `Clear All` add or remove matching tags. The Runs search box sits below Recolor, and the Tags search box below the tag set; both sit directly above their lists. Runs and Tags filter text persists across workspace switches.
+Besides `Reload`, a manual Reload also runs on double-clicking a graph or on two consecutive clicks on the side panel's blank space or a heading. Side panel buttons, input fields, and `Workspace`, as well as Run rows and tag rows, have their own actions and are excluded. Repeated clicks on a Run row trigger solo selection. To treat mouse and touch alike, the side panel detects consecutive clicks by the interval between them.
 Disable immediate actions whose prerequisites are absent. Tag set `Save` and `Revert` require a selected set with changes. Disabled text and borders are weaker than `--control-border`.
 
 Indicate on/off only through pressed colors, not label text. Centralize state updates in `setToggleState()`
@@ -664,6 +665,7 @@ Client constants not supplied by the server are defined at the beginning of [met
 | `INGEST_POLL_INTERVAL_MS` | 4,000 | Progress polling interval while any Run is being ingested |
 | `VIEWPORT_DEBOUNCE_MS` | 150 | Debounce before a range request after zoom/pan |
 | `RUN_SOLO_INTERVAL_MS` | 350 | Threshold treating repeated clicks on the same Run row as solo selection |
+| `SIDE_PANEL_RELOAD_INTERVAL_MS` | 350 | Threshold treating repeated clicks on the side panel's blank space or headings as Reload |
 | `HOVER_SCROLL_DELAY_MS` | 300 | Delay from hovering a Tag list entry to scrolling to its graph |
 | `GRAPH_SCROLL_LOCK_DRAG_THRESHOLD_PX` | 1 | Movement threshold for turning a mouse drag on a graph into vertical scrolling under scroll lock. Touch swipes are not handled in JS and are left to the browser's standard scrolling, with inertia after the finger lifts |
 | `RUN_INFO_SHOW_DELAY_MS` | 300 | Delay after hovering over a Run row. Moving to another row while the panel is open has no delay |

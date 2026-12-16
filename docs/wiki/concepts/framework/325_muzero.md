@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 325_muzero
 description: MuZeroAgentは登録済みAgentの試作実装である。
-updated: 2026-12-02
+updated: 2026-12-16
 ---
 # 325 Agent個別実装 MuZero系列
 
@@ -14,6 +14,7 @@ updated: 2026-12-02
 
 - MuZeroAgentは登録済みAgentの試作実装である。（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.4）。
 - MuZeroAgentも、Runnerが系統の公開初期化関数を呼んで登録し、同じ関数を何度呼んでも登録は1回である（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.4）。
+- MuZeroAgent の Actor と Learner は、無効な行（`BatchState::active` が偽）を受け取ると入口で止まり、最初の lane を報告する（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.1「有効な行」）。
 
 ## 成立の経緯
 
@@ -32,6 +33,7 @@ updated: 2026-12-02
 - 2026-11-23: 文書の呼び名をRFDへ改めるのに合わせて、MuZeroのテストのファイル名の番号の形も改めた（出典: [RFD0195](../../../memo/0195_document_term_rfd_and_4digit_numbers_10rfd.md)、§5.2・§9.6）。
 - 2026-11-23: MuZeroのActorも、強制行動を`MakeActionOptions`の欄で受け、行動の差し替えだけを行い、探索木と行動の情報は探索の結果のままにした（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.2 D12・D14）。
 - 2026-12-02: MuZero試作の監査の課題5件を直した。展開数と探索回数を構築時に1以上か検査し、低温で訪問回数の重みが溢れる場面だけ最大訪問回数で割って作り直し、学習の診断値4つを有効な標本を持つ時点の数で割り、探索の逆伝播を手計算と突き合わせるテストを足した（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、題・§1.1・§1.4）。
+- 2026-12-13: Actor の `MakeAction` と Learner の `UpdateFromBatch` の入口に、全行が有効かの検査を足した（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D2・§6.3）。
 
 ## 選ばなかった形
 
@@ -48,6 +50,7 @@ updated: 2026-12-02
 - 展開数と探索回数のほかの整数の設定キー（`n_step`・`batch_size`・`capacity`など）の範囲検証 — 範囲外: 題材の課題が挙げておらず、0以下で何が起きるかを確かめていない。新しい課題の候補にした（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3・§4 U8）。
 - MuZeroのReplayのtruncatedの補い値をRFD0215で直す形 — 範囲外: 直し方の判断が残る別の課題で、今のテストが今の値を断定している（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3）。
 - NN構造図の8設定の読み取りの写し（`muzero_proto_agent.hpp`の8行を含む）をRFD0215で直す形 — 範囲外: DQN・ImageCls・PPOにもまたがる別の関心である（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.3）。
+- MuZero を無効な行に対応させる形 — 範囲外: Agent ごとの学習の作りの別の関心である。再開条件: 束ねる構成の子にする需要が出たとき（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§1.3）。
 
 ## 変えるときの条件
 
@@ -61,6 +64,7 @@ updated: 2026-12-02
 - 前後比較は、GridMazeのMuZeroの短いRunをRunと盤面のseedを1にして流し、性能の系列・4つの診断・基準間で揺れた背景評価の系列だけを除いて、scalarの全点、設定の記録、WARN・ERRORの一致を見る。先に基準の実行体どうしを比べて背景評価の揺れを切り分ける。固定入力のActor・Learnerのテストで、laneごとの行動、勾配と更新後の全パラメータの同一性も確かめる（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§1.5・§4 U9・§7 A7）。
 - 実時間は、Releaseで基準と変更後を交互に3巡以上流し、変更後の中央値が基準の最大値以下かで見る（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§7 A8）。
 - 探索の逆伝播（根と辺・子の訪問回数と辺のQ）は、出力が定数の小さなNetworkで回した探索の値を手計算と突き合わせるテスト（`[rfd0215][muzero][mcts_backprop]`）が断定している（出典: [RFD0215](../../../memo/0215_muzero_audit_fixes_10rfd.md)、§4 U5・U6）。
+- 有効な行のフラグが未定義か全部真なら、入口の検査で止まらない（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§6.3・§8）。
 
 ## 外の事例
 

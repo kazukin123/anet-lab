@@ -6,7 +6,7 @@ material_kind: RFD
 concepts:
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 # DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない
 
@@ -26,6 +26,7 @@ updated: 2026-12-15
 - RND・合法手の検査・評価 Runner は、今までどおり Env の観測を読む。Rainbow は変えない。
 - 受入れの出力に Env の観測の全キーが残る構成（組み込みの部品で組むなら `DropKeys` を書かない構成。出荷の設定はどれもこれ）は、変更の前後で同じ結果になる（出荷の 4 環境の全レコードの一致で確かめる）。`DropKeys` のほかの部品が受入れでキーを落とす構成は、変更前は構築で止まっていた。変更後は出力が空でなく、すべての出力キーが Env にあり、形と dtype が Env と同じなら許す。
 - 外すキーを Perception の側で読む部品の設定（`Series` の `input_key` など）は、Perception の構築で止める。外すキーの履歴だけを残す構成は書けなくなる。
+- 実装は 2026-12-15 のコミットで入った。4 環境の変更前後の全レコードの一致を確かめ、メモリと速さは測っていない。
 
 ## 内容
 

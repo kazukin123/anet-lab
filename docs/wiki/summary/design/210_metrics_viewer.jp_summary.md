@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-10
+updated: 2026-12-16
 ---
 # Metrics Viewer
 
@@ -16,7 +16,7 @@ updated: 2026-12-10
 
 ## 元の材料
 
-[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:219c7eaf9f040b085967ff020b5bccae263a1777
+[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:8d254c8ac265ee6ce82529223396858d9338113e
 
 ## 要点
 
@@ -117,6 +117,7 @@ updated: 2026-12-10
 ### その後の変更
 
 - Spring の設定（圧縮、型の緩い入力の扱い）の説明を、値ごとに何が起きるかの書き方へ改めた。
+- 手動の Reload は、`Reload` と graph の double click のほか、side panel の余白か見出しを 350 ms 以内に続けて 2 回押す操作でも実行する。button・入力欄・`Workspace`・Run 行・tag 行は対象外である。
 
 ## 主要な概念
 

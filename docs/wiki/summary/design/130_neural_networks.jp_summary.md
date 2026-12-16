@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 # ニューラルネットワーク
 
@@ -17,11 +17,11 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:5cd3abe3635fdbb2e46cbc2df0ec404b2c8426db
+[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:cc9e3e691d403097160f0d1354eeb4fe21e4a812
 
 ## 要点
 
-- Network は離散値を one-hot にし、下限が −1 のときは未行動の −1 を全ゼロにする。DefaultDQN は行動選択と Sample の出力を可視化用の spec と照合する。
+- Network は離散値を one-hot にし、下限が −1 のときは未行動の −1 を全ゼロにする。bind に `(raw)` を付けて `Embedding` に渡せば、整数のまま表を引く。DefaultDQN は行動選択と Sample の出力を可視化用の spec と照合する。
 - Network は TensorDict の各キーを TensorSpec に照らし、設定で組み立てた Body と Head に渡す。
 - Body は分岐を含む計算グラフを実行して特徴を作り、Head が用途別の出力を返す。1 つの Network から複数の出力（PPO の方策の logits と value など）を取るときは、複数の Head を `CompositeHeadFactory` で並べる。
 - フレームを重ねる軸と入力の形は構築時の契約に含まれ、Forward への入力がその仕様に合う必要がある。
@@ -82,6 +82,12 @@ updated: 2026-12-13
 ### その後の変更
 
 - 重み初期化の `mode` と `weight_norm.mode` の説明を、値ごとに何が起きるかの書き方へ改めた。
+- 整数の表引き `Embedding` を足した（§2.2・§4.1）。入力は rank 2 か 3 で、末尾に必須の `embed.dim` を足した float32 を返す。−1 は出力も勾配もゼロ。初期化は bias 無しの Linear の重みを転置したものと同じだが、Linear の checkpoint はそのまま読めない。
+- 表の行数は、structure の先頭で bind が離散入力を直接指し、全入力のクラス数が同じなら宣言から決まる。それ以外は `embed.num_classes` が必須である。番号の範囲は CPU と、assert が有効なビルドの CUDA で検査する。
+- token のマスクを足した（§2.4・§6.3）。`net.branch.[名前].token_mask_key` と `net.block.[名前].token_mask_key` で空きを示す鍵を指し、整数は −1 以外、bool は真が有効になる。両方省けばマスク無しで、branch の指定が無くても block の指定は効く。
+- `TransformerEncoder` は全層で空きの key を除き、有効な token が無い行の注意の項をゼロにして NaN を出さない。`ClsAppend` は先頭に真を足す。`GAP1D` は有効な位置だけを平均し、`Flatten` は空きをゼロで埋め、`ClsExtract` は先頭が空きならゼロを返す。この 3 つでマスクは終わり、終わらない branch は `<branch 名>/token_mask` で後ろへ出す。
+- マスクのある MultiheadAttention の経路は AMP の外で float32 で計算し、SDPA の経路は AMP の型を保つ（§7.3）。
+- 構築時に、空の指定・未知の鍵・循環・マスクを読まない block への指定・実数の鍵を拒む。下限が −1 より大きい整数の鍵、扱いを宣言しない block、使い道の無いマスクは WARN にする（§7.1）。
 
 ## 主要な概念
 

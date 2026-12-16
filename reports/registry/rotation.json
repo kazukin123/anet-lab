@@ -1,6 +1,6 @@
 {
   "_doc": "anet-audit の巡回状態。next_lens は次回の観点。scopes の last_seen は観点ごとの最終実施日。",
-  "next_lens": "backlog",
+  "next_lens": "defect",
   "scopes": [
     {
       "key": "318_rl_core",
@@ -27,7 +27,7 @@
       "kind": "code",
       "last_seen": {
         "test-gap": "2026-12-13",
-        "refactor": "2026-12-01",
+        "refactor": "2026-12-16",
         "defect": "2026-12-01",
         "architecture": "2026-12-01"
       }

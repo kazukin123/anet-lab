@@ -60,6 +60,10 @@
     "Forward の種類": "forward kind",
     "stack 軸": "stack axis",
     "値のスケール": "value scale",
-    "PPO系エージェント": "PPO agents"
+    "PPO系エージェント": "PPO agents",
+    "有効な行": "active row",
+    "空きの要素": "empty element",
+    "有効な token": "active token",
+    "token のマスク": "token mask"
   }
 }

@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:0ee7bc13ccc16108622d7d4a2026eea2b2bde905 date:2026-12-13 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:b03c445a0d21c617bdaded120e73dc768d4364a8 date:2026-12-16 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -252,6 +252,18 @@ ProfiledValue root constants use a bare value such as `epsilon = 0.05`; `type` d
 Time-varying values are ProfiledValues at `epsilon`, `uqe.epsilon`, and `uqe.tau`. Select spatial exploration with `spatial.enabled`; set lane endpoints with `spatial.scale=linear|log`, `spatial.epsilon.first/last`, `spatial.uqe.epsilon.first/last`, and `spatial.uqe.tau.first/last`. Endpoints are also ProfiledValues. `SpatialLadderSchedule` evaluates them and constructs the ladder, reusing Tensors for constant endpoints. Existing lane assignment is retained; a single lane uses first.
 
 Log ladders linearly rescale the sequence generated from `max(endpoint, 1e-4)` to the requested endpoints. If clamped endpoints are equal, they use linear interpolation between the requested endpoints. If both are at least the floor, the existing generation path is retained. DropMerge and LunarLander last=0 remain exactly zero, with intermediate lanes also changing from the old sequence. `epsilon`, `uqe_epsilon`, and `uqe_tau` return the active lane mean; each also exposes `_lane_min` and `_lane_max`. Recognized metrics unused by the policy return NaN.
+
+#### Specifying Active Rows
+
+DefaultDQN replaces the legal-action mask with all true only in rows where `BatchState::active` is false, and runs inference and exploration for all lanes. The caller discards the actions and accompanying information of inactive rows. Forced actions that target inactive rows are rejected. An Actor that uses any of the following stops when it receives an inactive row, before updating its history or policy.
+
+- Perception that references past rows (such as FrameStack with two or more frames, or previous actions; a single frame is allowed)
+- `DefaultDQNAgent.skip.enabled=true`
+- The combination of `noisy.mode=sample` and `noisy.hold=episode` for action selection
+
+The Rainbow Actor and Learner and the step diagnostics of DQN Agents also stop on inactive rows.
+
+DefaultDQN learning uses only active rows to check legal actions at truncation and to update the statistics of current and next observations, the reward scaler's statistics and clip rate, intrinsic rewards, and Replay. Discounted sums of inactive lanes are retained. The increment to the number of updates is multiplied by the number of active rows divided by the lane count. If all rows are inactive, the update result is empty and neither statistics nor diagnostics advance. If the field is undefined or all rows are active, the existing increment is used. Warm-ups and similar settings follow the step counts passed by the caller.
 
 ### 2.5 DQN and ReplayBuffer
 
@@ -855,6 +867,8 @@ Train-scope @learn / $update_result subscriptions use per-key IntervalGates. Mea
 The 15 metrics under 49_agent_gradnoise require explicit subscription through metrics.scalar.@gradnoise (all rows use interval 503). `learner.grad_noise.num_micro_batches` defaults to 8 and must be at least 2 and divide B; `learner.grad_noise.ema_alpha` defaults to 0.05 and must be finite in (0,1]. Validate the local range of `learner.grad_noise.num_micro_batches` and `learner.grad_noise.ema_alpha` during construction even without subscriptions. Check divisibility by B when subscribed and reject FP16 before learning. FP32 / BF16 are supported, including BF16 rounding in the measurement. Validate final_feature_branch_key only for group-specific subscriptions. Different intervals are allowed with one startup WARN. Values are conditional on shared Noisy epsilon; cross-sample coupling such as BatchNorm does not guarantee an independent-sampling interpretation.
 
 ### 9.9 Attention Entropy Diagnostics
+
+Let n be the number of active tokens in each sample. The entropy of the distribution, excluding empty keys, is divided by ln n. Samples with n below 2 and queries at empty positions are excluded, and the remaining queries are averaged with equal weight across heads and samples. If none remain, the value is NaN. Without a mask, n is the sequence length.
 
 The shared DefaultDQN TD/QR/IQN Learner takes the union of updates due from `attention_entropy.[n]` subscriptions using `@learn $update_result` and measures only before parameter updates. `learner.attention_entropy.probe.batch_size` defaults to 256 and must be at least 1. A Learner-owned dedicated RNG (named seed `attention_entropy_probe`) samples ReplayBuffer uniformly without replacement; insufficient samples leave that update unmeasured. Normalization is applied without updating statistics. A partial forward to `learner.final_feature_branch_key` uses eval, NoGrad, the Learner's autocast, and the default Context. IQN taus are unnecessary. Training RNG, PER statistics, normalization statistics, and network buffers remain unchanged, and execution modes are restored even on exceptions.
 

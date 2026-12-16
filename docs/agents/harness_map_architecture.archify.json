@@ -10,7 +10,7 @@
     ],
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "2b0d8f9d8c3e5bc40b9000a24ff72a9fdf12cd01"
+      "revision": "d9f13809daa5239d4942d98e4376efa5f5156b02"
     }
   },
   "components": [
@@ -84,7 +84,7 @@
         },
         {
           "path": "AGENTS.md",
-          "line": 154
+          "line": 155
         },
         {
           "path": "docs/design/011_source_layout.jp.md",
@@ -108,11 +108,11 @@
       "sources": [
         {
           "path": "AGENTS.md",
-          "line": 599
+          "line": 602
         },
         {
           "path": "docs/design/100_runtime_and_configuration.jp.md",
-          "line": 383
+          "line": 382
         }
       ]
     },
@@ -135,7 +135,7 @@
         },
         {
           "path": "AGENTS.md",
-          "line": 599
+          "line": 602
         }
       ]
     },
@@ -206,7 +206,7 @@
       "sources": [
         {
           "path": "AGENTS.md",
-          "line": 504
+          "line": 507
         },
         {
           "path": "docs/wiki/README.md"
@@ -237,7 +237,7 @@
         },
         {
           "path": "AGENTS.md",
-          "line": 746
+          "line": 749
         }
       ]
     },
@@ -257,11 +257,11 @@
       "sources": [
         {
           "path": "AGENTS.md",
-          "line": 471
+          "line": 474
         },
         {
           "path": "AGENTS.md",
-          "line": 521
+          "line": 524
         },
         {
           "path": "CONTEXT.md"

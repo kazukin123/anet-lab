@@ -5096,8 +5096,8 @@
         <text data-detail="fine" x="530" y="175" class="t-backend" font-size="7" text-anchor="middle">推論</text>
         </g>
 
-        <g id="node-replay" data-node-id="replay" data-node-label="ReplayBuffer" tabindex="0" role="button" aria-label="Focus ReplayBuffer, 系列を CPU で保管, 03 / 行動と経験" aria-pressed="false" data-node-kind="database" data-node-sublabel="系列を CPU で保管" data-node-tag="N-step・PER" data-node-context="03 / 行動と経験">
-          <title>ReplayBuffer · 系列を CPU で保管 · 03 / 行動と経験 · N-step・PER</title>
+        <g id="node-replay" data-node-id="replay" data-node-label="ReplayBuffer" tabindex="0" role="button" aria-label="Focus ReplayBuffer, Frame を CPU で保管, 03 / 行動と経験" aria-pressed="false" data-node-kind="database" data-node-sublabel="Frame を CPU で保管" data-node-tag="N-step・PER" data-node-context="03 / 行動と経験">
+          <title>ReplayBuffer · Frame を CPU で保管 · 03 / 行動と経験 · N-step・PER</title>
           <rect x="474" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="474" y="356" width="112" height="58" rx="6" class="c-database" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(480 362) scale(0.6875)">
@@ -5105,7 +5105,7 @@
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="530" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">ReplayBuffer</text>
-          <text data-detail="context" x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">系列を CPU で保管</text>
+          <text data-detail="context" x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">Frame を CPU で保管</text>
         <text data-detail="fine" x="530" y="403" class="t-database" font-size="7" text-anchor="middle">N-step・PER</text>
         </g>
 
@@ -5200,9 +5200,9 @@
         <text data-detail="fine" x="422.5" y="208.5" class="t-dim" font-size="7" text-anchor="middle">CPU TensorDict</text>
         </g>
         <g data-detail="context" data-edge-from="env" data-edge-to="replay" data-edge-label="Experience" data-edge-key="2" data-edge-id="env-replay">
-          <rect x="392" y="313.5" width="61" height="27" rx="4" class="c-mask"/>
+          <rect x="374.85" y="313.5" width="95.3" height="27" rx="4" class="c-mask"/>
           <text x="422.5" y="324.5" class="t-backend" font-size="8" text-anchor="middle">Experience</text>
-        <text data-detail="fine" x="422.5" y="335.5" class="t-dim" font-size="7" text-anchor="middle">CPU clone</text>
+        <text data-detail="fine" x="422.5" y="335.5" class="t-dim" font-size="7" text-anchor="middle">受入れで Frame に</text>
         </g>
         <g data-detail="context" data-edge-from="replay" data-edge-to="learner" data-edge-label="minibatch" data-edge-key="3" data-edge-id="replay-learner">
           <rect x="604.55" y="364" width="65.9" height="27" rx="4" class="c-mask"/>
@@ -5474,7 +5474,7 @@
         </div>
         <ul>
           <li>&bull; Env の State・Experience と ReplayBuffer は CPU。Actor と Learner が device へ移し、Viewer・bridge・inspect_run は別 process でファイルを読む</li>
-          <li>&bull; Actor は直近の履歴を、ReplayBuffer は抽選した履歴を使う。どちらも Forwarder の要求に従い、系列の束を Perception に変換する。</li>
+          <li>&bull; Actor は直近の履歴、ReplayBuffer は抽選した履歴を使い、Forwarder が系列の束を Perception に変換する。DropKeys で外した観測キーは Frame に入れない。</li>
         </ul>
       </div>
 
@@ -5484,7 +5484,7 @@
           <h3>根拠</h3>
         </div>
         <ul>
-          <li>&bull; 系列の範囲は SpecForwarder::GetRequiredSeries、学習用の加工は Learner::MakeSamplePerception。ログは MetricsLogger が書く。</li>
+          <li>&bull; 系列の範囲は SpecForwarder::GetRequiredSeries、Frame は frame_intake_、学習用の加工は Learner::MakeSamplePerception。ログは MetricsLogger が書く。</li>
           <li>&bull; 読み手: MetricsIngestor.java、RunConfigService.java、apps/tools/metrics_source.py</li>
         </ul>
       </div>

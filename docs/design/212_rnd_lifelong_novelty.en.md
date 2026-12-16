@@ -1,4 +1,4 @@
-<!-- translated-from: 212_rnd_lifelong_novelty.jp.md blob:b51b76b2773be1c87f3c3c15e66dda5240021334 date:2026-12-13 progress:done -->
+<!-- translated-from: 212_rnd_lifelong_novelty.jp.md blob:b20468b953a03cc44a91ac5d51b79bba97d958cb date:2026-12-16 progress:done -->
 # Novelty Estimation and Intrinsic Reward with RND
 
 RND trains a predictor to reproduce the output of a fixed Network. It gives intrinsic reward to observations with large prediction error, providing a cue for exploring rarely experienced states even before the environment yields any points. This document covers RND in DefaultDQNAgent.
@@ -76,12 +76,14 @@ Once the standardization warm-up ends, errors are entered into the statistics ev
 
 ## 5. Predictor Auxiliary Learning
 
-`intake` draws from the received lanes. With lane count $N$, ratio $r$, and $k$ observations per step, each intake adds $Nr/k$ to credit. While whole credit remains and unused groups remain in the current intake, it draws $k$ observations at a time without duplication. When learning is enabled, $k$ must not exceed the lane count.
+If `BatchState::active` is undefined in an Experience's state, all rows are active. Estimator scoring, termination handling, the scaler, bonus diagnostics, and auxiliary learning use only active rows.
 
-`rollout` accumulates raw observations for all lanes over $L$ intakes. Each step learns from $k$ observations. The step count $S = N L r / k$ must be a positive integer divisible by the specified number of epochs $E$. Each epoch shuffles all $NL$ observations and takes $S/E$ groups from the front. An observation is drawn at most once per epoch and can be drawn again in a different epoch. Sampling uses the auxiliary-learning named seed `intrinsic.learn`.
+`intake` draws from the $M$ active rows of the current intake. With ratio $r$ and $k$ observations per step, it adds $Mr/k$ to credit. While whole credit remains, it draws $k$ observations at a time without duplication. Keep `DefaultDQNAgent.intrinsic.learn.intake.batch_size` at or below the number of active rows in every intake. If $M < k$, credit carries over without learning even when it is 1 or more, and each Agent emits a WARN only the first time this occurs. If all rows are inactive, nothing happens.
 
-- With `use_spread = false`, all $S$ steps run at once on the $L$-th intake.
-- With `use_spread = true`, learning proceeds while the next rollout accumulates. By the end of its $i$-th intake, $\lfloor iS/L \rfloor$ steps on the previous rollout have been completed. The first rollout only accumulates.
+`rollout` accumulates $NL$ active observations in arrival order, where $N$ is the lane count and $L$ is the length. Rows past the boundary go to the start of the next rollout. Each step learns from $k$ observations. The step count $S = N L r / k$ must be a positive integer divisible by the specified number of epochs $E$. Each epoch shuffles all $NL$ observations and takes $S/E$ groups from the front. An observation is drawn at most once per epoch and can be drawn again in a different epoch. Sampling uses the auxiliary-learning named seed `intrinsic.learn`.
+
+- With `use_spread = false`, all $S$ steps run at once when $NL$ observations have accumulated.
+- With `use_spread = true`, learning proceeds while the next rollout accumulates. By the time it has accumulated $i$ observations, $\lfloor iS/(NL) \rfloor$ steps on the previous rollout have been completed. The first rollout only accumulates.
 
 `LaneTimeTensorStore` preserves the observation type and device and reads the required tensors by lane and time. Learning uses all $k$ observations normalized with the observation statistics at that time. A step for which `Learn` returns false because of a warm-up is consumed, and the success count `intrinsic.learn_count` is not incremented. In Runs with learning disabled, scoring, accumulation, and auxiliary learning are suspended.
 

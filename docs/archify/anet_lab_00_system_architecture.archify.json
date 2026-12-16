@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "e314991e39888aa6ae7a4d03d18e470e182f77e3"
+      "revision": "d9f13809daa5239d4942d98e4376efa5f5156b02"
     }
   },
   "components": [
@@ -121,7 +121,7 @@
         },
         {
           "path": "src/core/base/include/anet/nn.hpp",
-          "line": 204,
+          "line": 210,
           "label": "Network（Forwarder を実装）"
         },
         {
@@ -148,7 +148,7 @@
       "sources": [
         {
           "path": "src/core/base/include/anet/rl.hpp",
-          "line": 1282,
+          "line": 1297,
           "label": "class Notifier"
         },
         {
@@ -496,7 +496,7 @@
       "title": "thread・device・観測の加工",
       "items": [
         "TrainThread が行動・Step・学習・通知を順に呼ぶ。Pipeline では学習だけ LearnThread へ移る。Env と ReplayBuffer は CPU",
-        "DefaultDQN では Actor と ReplayBuffer が別々に履歴を保持する。各 Forwarder が必要な系列の範囲を答える。"
+        "DefaultDQN では Actor と ReplayBuffer が別々に Frame の履歴を保持し、各 Forwarder が必要な系列の範囲を答える。DropKeys で外した観測キーは、どちらの履歴にも入らない。"
       ]
     },
     {

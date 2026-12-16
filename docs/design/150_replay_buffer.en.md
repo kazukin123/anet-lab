@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:635c104f413bf5c568c5c425695bc62348cd5f14 date:2026-12-13 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:6c4682251328cdc7401e2aa4f29916494f2d756b date:2026-12-16 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -37,11 +37,13 @@ Runner rewards have shape `[N]`. Only Agents using multiple reward components ch
 Runner clones State, Reward, and next State at the required boundaries to detach Experiences from storage reused by Env.
 Runner obtains the state for its next action from the Step result's `continue_state`. Terminal lanes are automatically Reset inside Step, while `next_state` stored in ReplayBuffer preserves the terminal observation before Reset.
 
+Rows whose `BatchState::active` is false in an Experience's state do not count as transitions of that lane. For example, if only a lane's second row is inactive, the next observation of its first row is the third row. Inactive rows also write no next observation at truncation and do not advance N-step discounting. If the flag is undefined, all rows are processed.
+
 ### 2.2 Public ReplayBuffer Contracts
 
 | Operation | Current contract |
 |---|---|
-| `Push(batch_exp, gammas)` | Accepts one step of Experience with the construction-time `num_envs` lane count and one discount per component. `BatchState::episode_start == true` must hold only for each lane's first input and the input after a preceding `done || truncated`; all lanes are preflighted before any write. `DefaultReplayBuffer` immediately copies Observation, Action, info, and the history-start flag into preallocated storage and queues lightweight per-lane records for N-step finalization |
+| `Push(batch_exp, gammas)` | Accepts one step of Experience with the construction-time `num_envs` lane count and one discount per component. `BatchState::episode_start == true` must hold only for each lane's first active row and the active row after a preceding active row with `done || truncated`; all active rows are preflighted before any write. `DefaultReplayBuffer` immediately copies Observation, Action, info, and the history-start flag of active rows only into preallocated storage and queues lightweight per-lane records for N-step finalization |
 | `Sample(out_samples, minibatch_size, beta, gammas)` | Accepts one discount per component. Requires `Size() >= minibatch_size` and constructs a minibatch from sampleable transitions. Insufficient data stops with an assertion rather than silently reducing batch size |
 | `Size()` | Returns sampleable transitions after applying stack history margins and additional future margins for windows to ready ranges and excluding dummy slots, rather than the raw stored-slot count |
 | `UpdatePriorities(item_keys, priorities)` | With PER, applies raw priorities to generation-aware keys and returns applied/stale counts. Uniform sampling performs no updates |
@@ -301,7 +303,7 @@ Concrete Agent Configs and Run configuration artifacts are authoritative for ext
 ### 7.3 Errors and Concurrency
 
 - Callers of `Sample()` do not start updates until `Size() >= minibatch_size`; ReplayBuffer fails fast on insufficient data.
-- Before writing, `DefaultReplayBuffer::Push()` preflights `episode_start` for every lane. Each lane expects true initially and then exactly when the preceding input had `done || truncated`; any mismatch fails fast without writing any lane.
+- Before writing, `DefaultReplayBuffer::Push()` preflights `episode_start` for active rows. Each lane expects true for its first active row and then exactly when the preceding active row had `done || truncated`; a mismatch in any lane fails fast without writing any lane.
 - Validate shapes, lane counts, stack keys, index ranges, and priorities at boundaries.
 - Background sampling/transfer exceptions are rethrown by future `get()` or at the next synchronization boundary.
 - `DefaultReplayBuffer` protects Push with a unique storage lock, Sample with shared storage and metadata locks, and Size/priority updates with the metadata lock. Preserve lock order and determinism when optimizing concurrency.

@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
   - "[[docs/wiki/concepts/subjects/breakout.md|Breakout]]"
-updated: 2026-12-11
+updated: 2026-12-16
 ---
 # DefaultDQNAgent の Atari 実験記録
 
@@ -16,7 +16,7 @@ updated: 2026-12-11
 
 ## 元の材料
 
-[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:d57d3aa3962dcc2123b049db86fa5a6c8205ad71
+[DefaultDQNAgent の Atari 実験記録](../../../../../experiments/default-dqn/atari/README.md) blob:ff5f893030f4b7a72653d86c07d1627664bece30
 
 ## 要点
 
@@ -43,6 +43,7 @@ ViT を残す判断、BTR NN で RR2 を追加探索しない判断、小差を�
 ### その後の変更
 
 - Montezuma の RND（Taiga ら寄せの構成）の campaign の行の題材の並びを更新した。
+- Montezuma の RND の campaign の行の題材に、Life を失った step の報酬（RFD0221、5 seed と 30M）と、直前の行動を観測に足す形（RFD0142）が加わった。
 
 ## 主要な概念
 

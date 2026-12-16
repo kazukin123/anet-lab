@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 # DQN系Agent
 
@@ -19,7 +19,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:0ee7bc13ccc16108622d7d4a2026eea2b2bde905
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:b03c445a0d21c617bdaded120e73dc768d4364a8
 
 ## 要点
 
@@ -97,7 +97,6 @@ updated: 2026-12-13
 - skipの更新方式・重み・session指標・構造の群を変えるときはRFD0103検証資材の数値、checkpoint、設定・Run比較を確認する。
 - TempoRL の window・Actor・learner・checkpoint・指標を変える場合は、RFD0098検証資材 の契約テスト、4環境の無効時等価性、smoke、Atari性能比較を実行する。長時間学習の合否は短い検証とは分けて記録する。
 - 外側Agent、共通DQN component、ReplayBufferのどのlayerへ責務を置くかを明示する。
-- outer Agentが`CreateLearner()`で自身を返す場合、mutex取得と前後処理をinner Learner呼出しの外側へ保つ。
 - Actorカタログ項目ごとのPolicy、source Network、shared/clone、`Sync()`契約をtestする。
 
 ### その後の変更
@@ -106,7 +105,9 @@ updated: 2026-12-13
 - UQE の margin ratio が成立するには、行動決定に使った問い合わせから 2 本以上の quantile が必要。可視化用の full query が別にあっても、行動決定が点の UQE なら未成立となる。
 - checkpoint の optimizer は moment と step を引き継ぎ、param group の options は現在設定から生成した値を適用する。RND の統計のモードと保存対象は、設計 212 の「保存と引き継ぎ」にまとまっている。
 - §6.6 全行の SAIL項を新設した。通常の外的 TD 損失を掛ける行ごとに target 網で基準の V を求め、既知の割引収益 G との差（クリップ付き）に α を掛けて n-step の収益に足す。`learner.sail` の 6 キー（既定は無効）と、`metrics.scalar.@sail` の 4 組の指標（`37_agent_qtd/` の 51〜58）を持つ（RFD0217）。
-- IQN の `tau_rule` の `random` と、`quantile_mode` の各値の説明を足した。
+- §2.4 に「有効な行を指定する場合」を新設した。DefaultDQN は無効な行だけ合法手マスクを全部真に差し替え、全 lane で推論と探索を行う。過去の行を読む Perception、スキップ、ノイズのエピソード保持を使う Actor と、Rainbow、step 診断は無効な行で止まる。
+- 学習は有効な行だけで検査・統計・報酬スケーラ・内的報酬・Replay を進め、更新回数の加算量に「有効な行数 ÷ lane 数」を掛ける。
+- `DropKeys` で `action_mask` を外すと Replay にも保存しない（§6.1）。attention エントロピーは有効な token の数で見る（§9.9）。
 
 ## 主要な概念
 

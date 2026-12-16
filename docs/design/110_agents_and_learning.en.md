@@ -1,4 +1,4 @@
-<!-- translated-from: 110_agents_and_learning.jp.md blob:d9438c8748bb4024b1eeb125e4d9984a1e8c7cfe date:2026-12-13 progress:done -->
+<!-- translated-from: 110_agents_and_learning.jp.md blob:9ef556e1a886263283612bf8916ab6278adb054d date:2026-12-16 progress:done -->
 # Agents and Learning
 
 > Primary perspective: function (shared Agent, Actor, and Learner contracts, with processing stages in chronological order)
@@ -38,6 +38,14 @@ Future designs and unimplemented proposals are not normative specifications.
 - `AgentBase` holds runtime resources shared across Agent implementations, such as device, Env specs, and a shared mutex.
 
 `Actor` and `Learner` separate the dependency directions of action selection and learning updates. Neither Actor nor Policy may reference Learner's internal state.
+
+#### Active Rows
+
+`BatchState::active` is a per-lane bool array of shape `[N]`. If it is undefined, all rows are active. `ReadActiveRows()` checks its type and its row count against `done`, and returns the values on the CPU if it is defined. Envs and Runners do not set this field. In the state for action selection, it marks the rows in which that Agent chooses an action. In an Experience's state, it marks the rows that hold a complete transition for that Agent. The marks in an Experience's `next_state` are not read.
+
+Actors and Learners written outside the framework must also either handle inactive rows or call `state.RequireAllRowsActive(caller_name)` at entry. PPO, MuZero, ImageCls, and Rainbow stop on an inactive row and report the first such lane. For DefaultDQN's restrictions, see [DQN Agents](200_dqn_agents.en.md).
+
+Code that combines multiple Agents keeps the lane count and order. In inactive rows, it sets observations and rewards to 0 and every flag and the legal-action mask to false. It accumulates each Agent's rewards until that Agent's next turn or termination, and attaches the information from when the action was selected and any required priority hint. It passes forced actions only to the Agent choosing the action, and keeps that Agent's legal actions in the next observation at truncation. Prefetch references Experiences after they are passed, so do not modify them. See [RFD0225 §6.9](../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) for details.
 
 ### 2.2 Actor Catalog and Creation
 

@@ -1,4 +1,4 @@
-<!-- translated-from: 130_neural_networks.jp.md blob:5cd3abe3635fdbb2e46cbc2df0ec404b2c8426db date:2026-12-13 progress:done -->
+<!-- translated-from: 130_neural_networks.jp.md blob:cc9e3e691d403097160f0d1354eeb4fe21e4a812 date:2026-12-16 progress:done -->
 # Neural Networks
 
 > Primary perspective: function (Networks and modules, with internal processing stages in chronological order)
@@ -59,6 +59,10 @@ If an input with a stack axis reaches a branch whose first module does not decla
 
 The Network input converts discrete values to one-hot vectors. If the minimum of `min_values` is −1, entries of −1 become all zeros. If the lower bound is omitted or nonnegative, class indices are encoded directly. The only permitted negative lower bound is −1. For a discrete Vector with one `prev_action`, for example, `[B, 1]` becomes `[B, num_classes]`. With four, the result has shape `[B, 4, num_classes]`.
 
+To look up a table directly with integers, pass `ids(raw)` to `Embedding`. The input has rank 2 or 3. The output keeps axes of length 1 and appends an axis of size `embed.dim`, which is required. The output is float32. At positions holding −1, both the output and the gradient to the table are zero. Weights are initialized with the same `init.*` settings as a bias-free Linear, then transposed. Checkpoints from an existing Linear cannot be loaded as is.
+
+The number of table rows is determined automatically when the block comes first, every bind term refers directly to a discrete input without a product, and all inputs have the same class count. Otherwise, `embed.num_classes` is required. The dimension and row count are positive integers. The row count may equal or exceed the largest declared class count, but the largest valid index remains that class count − 1. The lower bound is −1 if any key allows −1, and 0 otherwise. If the declarations cannot be determined, indices from −1 to the row count − 1 are allowed. The range is checked on every call on the CPU, and on CUDA when assertions are enabled. In Release builds on CUDA, a lookup outside the table can trigger a device-side assert. Restart and reproduce it on the CPU or in a Debug build to identify the block and index.
+
 ### 2.3 Body and Head
 
 - Network Body executes the configured branch DAG and produces a feature TensorDict.
@@ -83,6 +87,8 @@ Immutable NetworkForwardCallInfo contains clock value, episode_start, and row ma
 Default Network::Forward(input) and ForwardUpTo(input, branch_key) pass NetworkForwardContext::GetDefault internally; Noisy defaults to μ-only. Dummy calls, extra diagnostics, other Agents, and unchanged TensorDictFunction operations use this route. Named settings are no longer passed in Context. Setting access uses no RTTI, dynamic_cast, or type tokens; internal State type management remains separate. Configuration loading validates references; consuming concrete preparation validates contents and usage, and computations validate runtime shape/device and clocks. ValidateForwardReuse delegates reuse constraints.
 
 ### 2.4 Configuration Syntax
+
+Setting `net.branch.[items].token_mask_key = ids` builds a token mask from a `[B,N]` tensor, either an input before formatting or the output of a preceding branch. For integers, every value except −1 is active. For bool, true is active. A discrete input read only by a mask is not expanded to one-hot. `net.block.[TransEnc].token_mask_key` replaces the mask for that block's calls only, wherever the block is used. If both are omitted, there is no mask. A block setting takes effect even without a branch setting.
 
 `NetworkConfig` primarily resolves:
 
@@ -151,10 +157,10 @@ net.branch.[merged].bind_concat_dim = -1
 |---|---|
 | Shape/routing | `Flatten`, `Permute`, `Reshape`, `StackMerge`, `Dropout` |
 | Activation | `ReLU`, `GELU`, `SiLU`, `Mish`, `LeakyReLU`, `Tanh` |
-| Normalization/pooling | `GroupNorm`, `LayerNorm`, `LayerNorm2d`, `BatchNorm2d`, `GAP1D`, `GAP2D`, `MaxPool2d` |
-| Embedding | `CosineEmbedding`, `HybridSpatialEmbedder`, `SpatialEmbedder`, `SpatialPositionalEmbedding2D` |
+| Normalization/pooling | `GroupNorm`, `LayerNorm`, `LayerNorm2d`, `BatchNorm2d`, `GAP1D` (mean over active positions when masked), `GAP2D`, `MaxPool2d` |
+| Embedding | `Embedding` (integer table lookup), `CosineEmbedding`, `HybridSpatialEmbedder`, `SpatialEmbedder`, `SpatialPositionalEmbedding2D` |
 | Layer | `Linear`, `Conv1d`, `Conv2d`, `ResBlock`, `CNBlock`, `TransformerEncoder` |
-| Token | `ClsAppend`, `ClsExtract` |
+| Token | `ClsAppend` (prepends an active token), `ClsExtract` (zero if the first position is empty) |
 
 Max pooling specified by output size (PyTorch's `AdaptiveMaxPool2d`) is unregistered. Atari's `AtariPool6` uses `MaxPool2d` (kernel size 2, stride 2, padding 1) in its place.
 
@@ -273,6 +279,10 @@ sequenceDiagram
 
 ### 6.3 Forward
 
+Each forward passes the mask in its call information. For each `ClsAppend`, replacement masks also gain a leading true. `TransformerEncoder` excludes empty keys in every layer. For rows with no active tokens, it sets the attention term to zero, including the projection bias, while the residual path and FFN still apply. Output values at empty query positions are not guaranteed.
+
+`GAP1D` averages only the active positions, including prepended tokens, and returns zero for rows with none. `Flatten` sets empty positions to zero. The mask ends at either of these blocks or at `ClsExtract`. Otherwise, it is exposed as bool under the branch name, as in `items/token_mask`. Later mask settings and body output mappings can refer to it, and it reaches the Head as float32 ones and zeros. The contents of empty positions stay out of the result only if the path contains no undeclared blocks, a mask reaches every attention and pooling step, and every mask marks those positions as empty.
+
 ```mermaid
 sequenceDiagram
     participant C as Actor/Learner
@@ -302,8 +312,10 @@ Requesting `nn_trace/` through capture collects branch inputs and visualizable b
 
 ### 7.1 Construction-Time Validation
 
+Construction rejects mask settings that are empty, name an unknown key, form a cycle, target a block that does not read masks, or name a real-valued key. For attention, pooling, and token prepending, the first two axes of `[B,N,D]` and `[B,N]` are checked against each other. A WARN is issued when an integer input has no declared lower bound or the smallest declared lower bound is greater than −1. Blocks that do not declare how they handle masks and branch masks that nothing uses also produce a WARN. The mask still passes through undeclared blocks to later ones.
+
 - Unregistered module types, missing blocks, unresolvable bind keys, and cyclic branches fail during construction.
-- If an input-spec key is referenced by neither any bind factor nor a direct `net.body.output` mapping, warn once per key per Run. This only identifies possible omissions; it does not guarantee reachability or semantic contribution to final outputs.
+- If an input-spec key is referenced by no bind factor, no `token_mask_key` of a branch or block in use, and no direct `net.body.output` mapping, warn once per key per Run. This only identifies possible omissions; it does not guarantee reachability or semantic contribution to final outputs.
 - Bind products validate batch sizes across factors. Concatenating multiple terms normalizes `bind_concat_dim` using the maximum term rank and explicitly validates its range, exclusion of the batch axis, and matching term batch sizes. Other broadcast/concatenation shape mismatches are libtorch errors.
 - Input-spec versus actual TensorDict shape/dtype mismatches are detected at the Network boundary.
 - IQN Head validates rank 3 `(B,K,D)`; IQN Dueling Head validates matching value/advantage B/K as local input contracts during dummy forward. This does not prove that `taus` contributes semantically to the final output.
@@ -326,6 +338,8 @@ Requesting `nn_trace/` through capture collects branch inputs and visualizable b
 - Eval clones provide consistent snapshots at the cost of copy time and additional memory.
 
 ### 7.3 Dtype and Device
+
+With a mask, MultiheadAttention runs in float32 outside AMP. SDPA keeps the AMP dtype. Behavior without a mask is unchanged.
 
 - Networks are placed on the specified device after construction.
 - AMP/BF16 use depends on both Actor/Learner execution contexts and module settings.
@@ -359,7 +373,7 @@ The public forward entry places capture in Context. Body resets results at entry
 
 `Network::ForwardUpTo(input, branch_key, capture)` uses the default Context and formatted input to execute only the target branch's ancestor closure in the existing topological order, then returns that state. `ComputeDependencyClosure` centralizes closure computation. If a bind factor matches both an input-spec key and a branch name, the builder records the input as the source. Full forward, partial forward (including dependency traversal), and the structure diagram use that source. Unknown branches fail fast with the supplied name and the list from `GetBranchNames()`.
 
-TransformerEncoder uses the public constant `kTransformerEncoderAttentionEntropyCaptureKey` (`TransformerEncoder/attention_entropy`). Only when requested, it passes each layer's attention inputs and effective Q/K weights to the pure `nn_util` function `ComputeAttentionEntropy`. The function performs projection, softmax, entropy, head/query/sample averaging, and normalization by `ln n` with autocast disabled, NoGrad, and FP32. Sequence lengths below 2 yield NaN. The Encoder writes one FP32 Tensor with one entry per layer and does not transport probability matrices. The SDPA training forward remains unchanged.
+A partial forward also follows the branches that produce masks. TransformerEncoder uses the public constant `kTransformerEncoderAttentionEntropyCaptureKey` (`TransformerEncoder/attention_entropy`). Only when requested, it passes each layer's inputs, effective Q/K weights, and mask to `ComputeAttentionEntropy`. The computation runs with autocast disabled, NoGrad, and FP32. Let n be the number of active tokens in each sample. The entropy of the distribution, excluding empty keys, is divided by ln n. Samples with n below 2 and queries at empty positions are excluded, and the remaining queries are averaged with equal weight across heads and samples. If none remain, the value is NaN. Without a mask, n is the sequence length. The Encoder writes one FP32 Tensor with one entry per layer and does not transport probability matrices.
 
 Plasticity statistics accept rank-2 `(N,D)` features and a requested metric set, compute only requested statistics from detached FP32 CPU features, and are cached by the caller. Steps without srank requests perform no SVD. Simultaneous requests for δ=0.01 / 0.05 / 0.20 share one `svdvals` and cumsum. Each result is optional, preventing uncomputed fields from being read as valid values. Unqualified srank means δ=0.01.
 
@@ -401,6 +415,7 @@ When changing Networks, check the following:
 6. Register new module types in `InitNN()` and match their names to configuration examples.
 7. Preserve GraphViz/Trace and expose visualization support where needed.
 8. When extending bind, validate parsing, dependency order, cycles, runtime shapes, ToJson, GraphViz, and unused-input warnings under the same term/factor contract.
+9. Include mask references in dependency order, cycle checks, partial forwards, unused-input warnings, and structure diagrams. JSON records `token_mask_key` only for branches and blocks that specify it.
 
 See the [RFD0084 validation instructions](../../src/core/base/testdata/rfd0084/README.md) for execution-setting ownership and independent Module / Head extension tests.
 

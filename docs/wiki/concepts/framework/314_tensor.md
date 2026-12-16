@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 # 314 テンソル処理
 
@@ -23,9 +23,11 @@ updated: 2026-12-15
 - `LaneTimeTensorStore`は、lane一式のtensorを`Append`で時間順に保持し、laneと時間を指定して読む。たまっている範囲の全体は`GetAll`で、キーごとに`[ためた時刻の数, lane数, …]`の形のまま、複製を作らずに器の記憶域を指して読め、空の器で呼ぶと止まる。RNDのrolloutの補助学習と、PPO系のrolloutに使う。ためた経験を1回の更新で使い切る学習は、器が埋まったら`GetAll`で全体を読み、更新のあとに`Clear`で空にする（出典: [ReplayBuffer](../../../design/150_replay_buffer.jp.md)、§3；[RND による新しさの評価と内的報酬](../../../design/212_rnd_lifelong_novelty.jp.md)、§5；[方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md)、§5）。
 - `Forwarder` は TensorDict を受け渡す共通の口で、Network も実装する。`ForwarderBuilder` は依頼と入力 spec を受けて、入出力 spec を持つ `SpecForwarder` を作る。部品の種類は公開の登録口で追加できる（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§1・§5）。
 - Forwarder の部品は基盤の外で書ける拡張点で、`anet/forwarder.hpp` の `ForwarderModule`・`ForwarderModuleFactory` を実装し、`RegisterForwarderModuleFactory` で登録する。変更の要らない依頼の部品は `MakePassThroughForwarder` を使える（出典: [ANETフレームワーク全体概要](../../../design/010_framework_overview.jp.md)、§4.3；[Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§5）。
-- 標準の部品は `FrameStack`（重ねる）・`Normalize`（`none`・`constant`・`running`）・`DropKeys`（Perception からキーを除く。経験の受入れでも除き、Frame と Replay に残さない形を [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) で決めた）・`SetSpec`（spec の宣言を変え、値は通す）・`PrevAction`（直前の離散行動）・`Series`（任意の列の範囲）の 6 つである。並びは設定の宣言順に組み、各部品が自分に届いた spec を検査する。`running` の統計を更新するのは経験の受入れの依頼だけで、Perception を作る依頼は統計を読むだけである（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§3・§4）。
+- 標準の部品は `FrameStack`（重ねる）・`Normalize`（`none`・`constant`・`running`）・`DropKeys`（経験の受入れで指定キーをデータと spec から除き、Frame と Replay に残さない。Perception では入力に残っている指定キーだけを除く）・`SetSpec`（spec の宣言を変え、値は通す）・`PrevAction`（直前の離散行動）・`Series`（任意の列の範囲）の 6 つである。並びは設定の宣言順に組み、各部品が自分に届いた spec を検査する。`running` の統計を更新するのは経験の受入れの依頼だけで、Perception を作る依頼は統計を読むだけである（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§3・§4）。
 - 観測の `TensorSpec` は、値のスケール（`scale`。作る側か正規化がスケールを決めた `Scaled` と、正規化でそろえる連続値の `Unscaled`）と、先頭が stack 軸か（`has_stack_axis`）を宣言する。整数の dtype と離散のキーは `Unscaled` にできない（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§2）。
 - Actor と ReplayBuffer の各ストアは、開始の印を使ってエピソードの外に出た位置を埋め、列ごとの相対範囲を切り出す。（出典: [設計 155](../../../design/155_lane_time_tensor_store.jp.md)、§2〜3）
+- Frame は、Env の観測のうち Agent が残すキーに、Agent が足した情報を合わせた 1 行分である。受入れの出力には 1 つ以上のキーが要り、Env に無いキーや形・dtype の変更は認めず、spec には残るキーの Env の宣言を使う。除外したときは、キー名と 1 行あたりのバイト数を INFO に出す（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§2.3・§6.1）。
+- 経験に `active` がある場合、観測の統計は有効な行だけで更新し、ReplayBuffer に渡す全行の現在と次の観測も Frame のキーに絞る（出典: [Forwarder と Perception](../../../design/135_forwarder_and_perception.jp.md)、§6.3）。
 
 ## 成立の経緯
 
@@ -67,7 +69,8 @@ updated: 2026-12-15
   - 実装では、Actor と ReplayBuffer の保存が `LaneTimeTensorStore` の範囲取得を共有する。（出典: [設計文書](../../../design/155_lane_time_tensor_store.jp.md)）
 - 2026-12-12: 範囲の指定に、束での名前を足し、同じ列を、違う名前で、別々の範囲で取れる形にした。ReplayBuffer の、行動に付く info は、あとから足す列（`AddKey`。すでにある行は全 lane でゼロ、行を書くときに省ける）として同じ置き場に載せ、位置で読む口に、列を選ぶ呼び方を足す。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.2 D21、§5.1 D46、§6.2）。
   - `MakeSeriesSpecs` と `Take` は束での名前を返す。`AddKey` はすでに書いた行をゼロで初期化する。（出典: [設計文書](../../../design/155_lane_time_tensor_store.jp.md)）
-- 2026-12-15: `DropKeys` が経験の受入れでもキーを落とし、Frame を Env の観測のキーの一部にする形を実装した。`DropKeys` で外すキーを Replay と Sample の束に積まず、Actor も device へ送らない（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.1・§4 D1・D5）。
+- 2026-12-13: 報酬スケーラの `Scale` に省略できる有効な行の引数を足し、統計・lane ごとの割引和・clip 率を有効な行だけで進められるようにした（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23・§6.7）。
+- 2026-12-15: `DropKeys` が経験の受入れでもキーを落とし、Frame を Env の観測のキーの一部にする形を実装した。`DropKeys` で外すキーを Replay と Sample の束に積まず、Actor も device へ送らない（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.1・§4 D1・D5；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、本文）。
 
 ## 選ばなかった形
 
@@ -113,6 +116,7 @@ updated: 2026-12-15
 - `DropKeys` に「Frame に残して Perception だけで落とす」モードを足す形 — 先送り（退けた）: 使う構成が無い。外すキーを Perception の側で読む部品の設定（`Series` の `input_key` など）は、Perception の構築で止める。部品が無いキーを黙って飛ばす形は、黙って何もしない設定を作るので採らない。再開条件: 外すキーの履歴だけを残す構成が要るようになったとき（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D19・§10 の 2）。
 - Frame の spec を、受入れの Forwarder の出力の spec そのものにする形 — 不採用（退けた）: `SetSpec` が受入れで `scale` の宣言を変えると、Perception の正規化が変わる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D2・§10 の 2）。
 - 観測キーを外す場所を、Env の側、lane を振り分ける側、Network が bind しないキーを自動で外す形にする — 不採用（退けた）: Env の側はほかの Agent がそのキーを読み、振り分ける側は子ごとに spec を作り替える仕組みが要り、自動で外す形は暗黙の動きで並びの部品が読むキーも数えることになる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.3 NG2・§10 の 2；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、Considered Options）。
+- 有効な行だけを抜き出して報酬スケーラに渡す形 — 不採用: `return_std` が lane ごとの割引和を持ち、行の数が lane の数であることを求める（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23）。
 
 ## 変えるときの条件
 
@@ -135,6 +139,7 @@ updated: 2026-12-15
 - 置き場を読む側の基底は、置き場の実装が 2 つ目になったときに足す。束に有効かどうかの列を添えるのは、LSTM で系列がエピソードの終わりをまたぐときである。別の名前で取った列に、もとの列の正規化の統計を当てる仕組みは、統計つきの正規化の構成で、浮動小数の観測を別の名前で取る使い手が出たときに足す（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.6）。
 - 経験の受入れ（`FrameWithStatsUpdate`）の部品は、キーを落とすだけで値を変えない。Actor・可視化・行ごとのフラグがある経験が受入れの出力のキーで観測を絞る形がこれに頼る。構築で spec を、組み込みの部品の値をテストで確かめる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D5・D16）。
 - 受入れの出力に Env の観測の全キーが残る構成（組み込みの部品で組むなら `DropKeys` を書かない構成）では、Frame の spec を Env の観測の spec と同じに保ち、出荷の 4 環境・同じ seed・決定的なバックエンドの Run で scalar と trace の全レコードの一致を確かめる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§8 A10）。
+- 報酬スケーラの有効な行の引数を省略したときは、今と同じ計算に保つ（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23）。
 
 ## 外の事例
 
@@ -206,7 +211,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261213-ca9b61](../../../management/issues/issue-20261213-ca9b61.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor | 基盤 | 不整合 | — | 未確認 | 設計155の GetAll の説明から空のときの例外と保存領域を再利用した後の扱いが抜けている |
+| [issue-20261213-ca9b61](../../../management/issues/issue-20261213-ca9b61.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor | 基盤 | 不整合 | — | 残件有り | 設計155の GetAll の説明から空のときの例外と保存領域を再利用した後の扱いが抜けている |
 | [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 残件有り | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
 | [issue-20261113-b96b2c](../../../management/issues/issue-20261113-b96b2c.md) | 未着手 | 2.3 | — | コード | RFD | 324_dqn, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | 観測の正規化の統計が checkpoint に保存されず、統計を使う構成では checkpoint 引き継ぎのたびに 0 から始まる |

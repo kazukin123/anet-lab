@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 # Run分析ユーザーガイド
 
@@ -16,7 +16,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[Run分析ユーザーガイド](../../../design/030_user_guide_analysis.jp.md) blob:98b7d930c293bfe586dddf9a1bf40a0f96f9ac6b
+[Run分析ユーザーガイド](../../../design/030_user_guide_analysis.jp.md) blob:bf898ae512c492ebd4ea16b73272fe0503bd37d2
 
 ## 要点
 
@@ -78,6 +78,8 @@ updated: 2026-12-13
 
 `iqn_policy_margin_mc_ratio` は UQE 上位 2 行動の差を有限本の risk quantile の scale で正規化した値である。`random` では Monte Carlo 平均の安定度、`fixed` と `stratified` では積分解像度の目安として読む。点の UQE ではこの指標を記録しない。
 - LOD の表示モード（`MinMax`・`Mean`・`Band`）の説明を、各モードが何を描くかの書き方へ改めた。
+- Metrics Viewer の `Reload` は、サイドパネルの余白か見出しのダブルクリック（タッチではダブルタップ）でも実行できる。
+- attention エントロピーの読み方に token のマスクがある場合を足した。空きの key を除いた分布のエントロピーを、sample ごとの有効な token の数 n の ln で割る。n が 2 未満の sample と空き位置の query を除き、残った query を head・sample をまたいで等しい重みで平均する。残らなければ NaN になる。マスクが無ければ n は系列長である。
 
 ## 主要な概念
 

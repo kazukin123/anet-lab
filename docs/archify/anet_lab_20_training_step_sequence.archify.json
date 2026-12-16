@@ -154,7 +154,7 @@
       "from": "learner",
       "to": "forwarder",
       "y": 406,
-      "label": "取り込み（統計の更新）"
+      "label": "Frame を作り統計を更新"
     },
     {
       "from": "learner",
@@ -228,14 +228,16 @@
       "dot": "cyan",
       "title": "代表経路",
       "items": [
-        "DefaultDQN の直列更新。Actor は履歴から観測や直前の行動を取り出す。Pipeline は学習を別スレッドに渡す。"
+        "DefaultDQN の直列更新。Actor は履歴から観測や直前の行動を取り出す。Pipeline は学習を別スレッドに渡す。",
+        "Env と Runner は BatchState::active を設定せず、全行が有効になる。"
       ]
     },
     {
       "dot": "amber",
       "title": "条件つきの呼び出し",
       "items": [
-        "Sample は更新可能で credit がある時だけ。次状態に合法手がなければ次の価値を 0 とする。PPO は rollout から GAE を計算する。"
+        "Sample は更新可能で credit がある時だけ。次状態に合法手がなければ次の価値を 0 とする。PPO は rollout から GAE を計算する。",
+        "無効な行は学習に使わず、履歴を読む Actor やほかの Agent では停止する。"
       ]
     },
     {

@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:bf1ad907fa23b9cfde9289ce894ea9554ae3c6cc date:2026-12-13 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:b6abb285c4ec79420720805ed30fe4a2b9c924f4 date:2026-12-16 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -47,7 +47,7 @@ No single GPU model or minimum VRAM capacity is specified. Requirements depend o
 | Term | Meaning in ANET |
 |---|---|
 | Env | An environment that receives actions and returns the next Observation, Reward, and termination state |
-| State | The state of an Env at a point in time. It combines an Observation with `done`, `truncated`, and `episode_start`, represented by `SingleState` for a single Env and `BatchState` for a batch |
+| State | The state of an Env at a point in time. It combines an Observation with `done`, `truncated`, and `episode_start`, represented by `SingleState` for a single Env and `BatchState` for a batch. `BatchState::active` marks the rows handled by the Agent that receives the state. If it is undefined, all rows are active |
 | Observation | Observations passed from an Env to an Agent, represented as a `TensorDict` with multiple observation keys |
 | Action | An action selected by an Agent and passed to an Env. `ActionSpec` defines its discrete or continuous specification |
 | Reward | A value evaluating the result of an Action |
@@ -241,7 +241,7 @@ See [Environments](120_environments.en.md) for Env implementation rules and batc
 
 Shared Agent features provide Train/Eval Actor and Learner creation, save/restore interfaces whose supported scope is defined by each concrete Agent, seed allocation, and reusable components such as scalers and schedules. Mutable State belongs to the module that updates it. The Agent owns the lifetimes of Resources such as NetworkModel, optimizer, and ReplayBuffer, and Policy must not depend on Learner.
 
-See [Agents and Learning](110_agents_and_learning.en.md) for ownership and shared contracts, and [DQN Agents](200_dqn_agents.en.md) for DQN-specific structure.
+See [Agents and Learning](110_agents_and_learning.en.md) for ownership and shared contracts, [DQN Agents](200_dqn_agents.en.md) for DQN-specific structure, [PPO Agents](230_ppo_agents.en.md) for PPO structure, and [Shared Components for Policy-Based Learning](115_on_policy_learning.en.md) for the components shared by policy-based Agents.
 
 ### 6.5 ReplayBuffer
 
@@ -375,7 +375,7 @@ See the [Development Environment Setup Guide](040_development_environment.en.md)
 
 Concrete Agents and Envs are selectable implementations of shared interfaces. A repository/factory resolves the configured class ID. An Agent provides the Actors, Learners, and NetworkModels it uses, while an Env provides `EnvSpec` and Reset/Step behavior. New implementations are registered while preserving shared infrastructure contracts, adding only their specific configuration and visualization.
 
-See [Agents and Learning](110_agents_and_learning.en.md) for shared Agent extension contracts, [DQN Agents](200_dqn_agents.en.md) for concrete DQN configurations, and [Environments](120_environments.en.md) for Env extension points.
+See [Agents and Learning](110_agents_and_learning.en.md) for shared Agent extension contracts, [DQN Agents](200_dqn_agents.en.md) for concrete DQN configurations, [PPO Agents](230_ppo_agents.en.md) for concrete PPO configurations, and [Environments](120_environments.en.md) for Env extension points.
 
 ### 6.13 Applications and Analysis
 
