@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:b6abb285c4ec79420720805ed30fe4a2b9c924f4 date:2026-12-16 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:cf1fc754c23a46406235f59ca3f56ac6e025138e date:2026-12-17 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -167,6 +167,8 @@ flowchart TB
 | Forwarder modules | `ForwarderModule`, `ForwarderModuleFactory` | `SpecForwarder`, `ForwarderModule::GetRequiredSeries` and `MakePassThroughForwarder` in `anet/forwarder.hpp` and `SeriesRange` in `anet/tensor_store.hpp` | `RegisterForwarderModuleFactory` | Yes | FrameStack, PrevAction, Series, SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`, `anet/observers.hpp` | `Notifier::Attach` | Yes, when attached in code | ScalarObserver |
 | ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_return` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
+
+Observation keys, shapes and dtypes returned by Reset and Step in every lane must match the [BatchEnv spec](120_environments.en.md#71-shared-settings).
 
 ## 5. Feature List
 

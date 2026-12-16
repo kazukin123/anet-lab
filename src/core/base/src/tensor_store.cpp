@@ -1,8 +1,10 @@
 #include "anet/tensor_store.hpp"
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "anet/diag.hpp"
 #include "anet/profile.hpp"
@@ -137,22 +139,72 @@ void LaneTimeTensorStore::AppendLanes(const TensorDict& lanes, std::optional<std
     }
 }
 
-void LaneTimeTensorStore::AppendLane(int64_t lane, const TensorDict& row, bool history_start)
+void LaneTimeTensorStore::AppendRows(const TensorDict& rows, std::span<const int64_t> lane_ids,
+    std::span<const uint8_t> history_starts)
 {
-    RequireLane(lane);
-    auto& time = lane_times_[lane];
-    RequireCanAppend(time);
-
-    torch::NoGradGuard no_grad;
-    PrepareRows(row, 1, lane_count_, false);
-    const auto slot = time % capacity_;
-    for (const auto& [key, stored] : storage_) {
-        auto target = stored.select(0, slot).select(0, lane);
-        if (const auto value = row.Get(key)) target.copy_(*value);
-        else target.zero_();
+    ANET_PROFILE_SCOPE(append_rows);
+    const auto count = static_cast<int64_t>(lane_ids.size());
+    if (history_starts.size() != lane_ids.size() || (rows.empty() && count != 0))
+        ANET_SYSTEM_ERROR("Expected one row and start mark per destination, lanes=" << count
+            << " marks=" << history_starts.size() << " keys=" << rows.size());
+    for (const auto& [key, value] : rows) {
+        if (!value.defined() || value.dim() == 0 || value.size(0) != count)
+            ANET_SYSTEM_ERROR("Invalid row axis for key=" << key << "; expected rows=" << count);
     }
-    history_starts_[slot * lane_count_ + lane] = history_start;
-    ++time;
+    if (count == 0) return;
+
+    // 全行が書けることを確認してから初回の列を確定する。
+    std::vector<uint8_t> seen(lane_count_);
+    std::vector<int64_t> positions;
+    positions.reserve(count);
+    for (auto lane : lane_ids) {
+        RequireLane(lane);
+        if (seen[lane]) ANET_SYSTEM_ERROR("Duplicate tensor store lane=" << lane << "; expected distinct lanes.");
+        seen[lane] = 1;
+        positions.push_back((lane_times_[lane] % capacity_) * lane_count_ + lane);
+    }
+    for (auto lane : lane_ids) RequireCanAppend(lane_times_[lane]);
+    torch::NoGradGuard no_grad;
+    PrepareRows(rows, count, lane_count_, true);
+
+    // GetAll のビューは別の列とも共有できる。上書き前に共有した入力だけを退避する。
+    std::unordered_set<const void*> destinations;
+    for (const auto& [key, stored] : storage_) destinations.insert(stored.storage().data());
+    TensorDict snapshots;
+    for (const auto& [key, value] : rows) {
+        if (destinations.contains(value.storage().data())) snapshots.Set(key, value.clone());
+    }
+    torch::Tensor indices;
+    for (const auto& [key, stored] : storage_) {
+        const auto source = snapshots.Contains(key) ? snapshots.Get(key) : rows.Get(key);
+        if (stored.is_cpu() && stored.is_contiguous()
+            && (!source || (source->is_contiguous() && !source->is_conj() && !source->is_neg()))) {
+            const auto bytes = stored.nbytes() / capacity_ / lane_count_;
+            if (bytes == 0) continue;
+            auto* dest = static_cast<unsigned char*>(stored.mutable_data_ptr());
+            const auto* data = source ? static_cast<const unsigned char*>(source->const_data_ptr()) : nullptr;
+            for (int64_t i = 0; i < count; ++i) {
+                auto* target = dest + positions[i] * bytes;
+                if (data) std::memcpy(target, data + i * bytes, bytes);
+                else std::memset(target, 0, bytes);
+            }
+            continue;
+        }
+
+        // 同じ device の列で書き込み位置を共有し、GPU へは非同期でまとめて送る。
+        if (!indices.defined() || indices.device() != stored.device()) {
+            auto host = torch::empty({count}, torch::TensorOptions().dtype(torch::kLong).pinned_memory(stored.is_cuda()));
+            std::copy(positions.begin(), positions.end(), host.data_ptr<int64_t>());
+            indices = host.to(stored.device(), true);
+        }
+        auto column = stored.flatten(0, 1);
+        if (source) column.index_copy_(0, indices, *source);
+        else column.index_fill_(0, indices, 0);
+    }
+    for (int64_t i = 0; i < count; ++i) {
+        history_starts_[positions[i]] = history_starts[i];
+        ++lane_times_[lane_ids[i]];
+    }
 }
 
 void LaneTimeTensorStore::ReplaceLane(int64_t lane, const TensorDict& rows, std::span<const uint8_t> history_starts)

@@ -155,19 +155,16 @@ namespace anet::rl {
     public:
         ReplayExperienceStorage(int64_t num_envs, int64_t capacity_per_env, const EnvSpec& spec, const ReplayBufferConfig& config, torch::Device device, bool pin_memory);
 
-        /// 重いデータ（Dict等）を即時追加し、書き込まれた time_idx を返す
-        int64_t Push(
-            int64_t env_idx,
-            const anet::TensorDict& obs,
-            const torch::Tensor& action,
-            const anet::TensorDict& info,
-            bool history_start);
+        /// 終端観測も先に検査し、有効な行を追加して lane 指定順の物理位置を返す。
+        std::vector<int64_t> PushRows(std::span<const int64_t> lanes, const TensorDict& obs,
+            const torch::Tensor& actions, const TensorDict& info, std::span<const uint8_t> starts,
+            const TensorDict& terminal_obs, int64_t terminal_count);
 
         /// Builderが構築したメタデータを、指定したインデックスに上書き(遅延反映)する
         void Update(int64_t env_idx, int64_t time_idx, const ReplayExperience& exp);
 
         /// 終端到達時の「ダミーステップ」を書き込む（パラドックス回避用）
-        void PushTerminalDummy(int64_t env_idx, const anet::TensorDict& terminal_obs);
+        void PushTerminalRows(std::span<const int64_t> lanes, const TensorDict& terminal_obs);
 
         torch::Device GetDevice() const { return device_; }
     public:
@@ -202,6 +199,8 @@ namespace anet::rl {
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override;
     private:
+        void RequireObservations(const TensorDict& obs, int64_t count) const;
+        void ClearDiscountedReturn(int64_t lane, int64_t slot);
         void RequireInfoColumns(const TensorDict& info, bool batched) const;
         void AddInfoColumns(const TensorDict& info, bool batched);
     private:

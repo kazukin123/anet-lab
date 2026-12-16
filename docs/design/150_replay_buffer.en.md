@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:6c4682251328cdc7401e2aa4f29916494f2d756b date:2026-12-16 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:1e0a375ed0467886c3afa455239055d7d3482ef4 date:2026-12-17 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -293,6 +293,8 @@ Concrete Agent Configs and Run configuration artifacts are authoritative for ext
 
 ### 7.2 Storage Lifetimes
 
+Push validates start flags, observations, actions and info for active rows, including terminal observations if any active lane is truncated. Only then does it add new info columns and write active rows in batches by key. It adds no columns when all rows are inactive. After computing discounted returns for each lane, it writes the truncation rows together and resets their discounted returns to zero and known flags to false. This order preserves history boundaries even when a terminal row wraps around and overwrites the start of the episode.
+
 - Runner clones Experiences away from reused Env storage.
 - `DefaultReplayBuffer::Push()` copies Observations, Actions, info, and the `episode_start`-derived history start into the same internal slot, retaining them until ring overwrite.
 - Each real/dummy write advances the slot generation, resets its source to `none`, and invalidates its leaf. SumTree capacity and key radix both use rounded `actual_capacity`.
@@ -366,6 +368,8 @@ DQN's inner Learner constructs and owns independent `RandomGenerator` Resources 
 The Prefetching version uses the same FIFO wait as existing probes, settling accepted Push and prefetch operations before delegation while retaining the next ordinary batch. For DQN group extraction, the inner Learner constructs and owns its RNG at construction from the Agent's base seed and name `replay_fit_probe`, retaining it across subscription reconfiguration.
 
 ## 8. Tests and Extension Checks
+
+See the [Replay comparison procedure](../../src/core/base/testdata/rfd0228/README.md) for the reference values and sampling checks for batched writes.
 
 - [RFD0121 validation](../../src/core/base/testdata/rfd0121/README.md): component returns and discounts, constant preservation and scheduled recomputation, initial priorities, window rejection, and single-component equivalence.
 

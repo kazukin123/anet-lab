@@ -1,4 +1,4 @@
-<!-- translated-from: 120_environments.jp.md blob:5aef7295cd584054f33420d74f99494d7884564f date:2026-12-13 progress:done -->
+<!-- translated-from: 120_environments.jp.md blob:ac649323e585f3a3ada89768587a8eaec0b3088f date:2026-12-17 progress:done -->
 # Environments
 
 > Primary perspective: function (Env, with internal processing stages in chronological order)
@@ -214,6 +214,8 @@ Batch-wrapper and Runner contracts determine when completed episode groups are r
 
 ### 7.1 Shared Settings
 
+A discrete BatchEnv uses the specification of lane 0 for all lanes. Reset and Step, including Reset after a terminal step, report an ERROR before copying a row if observation keys are missing or unexpected, shapes or dtypes differ, or tensors are undefined or sparse.
+
 | Key | Meaning |
 |---|---|
 | `env.class_id` | Concrete Env factory class ID |
@@ -232,6 +234,8 @@ Each factory reads Env-specific settings from the same ConfigData. Unknown class
 - Treat EnvSpec as the post-construction connection contract; do not change shapes or Action counts during a Run.
 
 ### 7.3 Performance
+
+Workers write only their assigned rows. For CPU results, they write flags and rewards directly and copy contiguous CPU observations into the destination row. Noncontiguous observations and GPU tensors use row views.
 
 - With small `num_envs` or lightweight Env Steps, thread-pool synchronization costs may outweigh benefits.
 - Measure parallelism benefits when each lane performs expensive work such as Box2D or image decoding.
@@ -264,6 +268,8 @@ Arcs are centered directly above the lander, with positive values drawn counterc
 Add `reward.noop` once per Env step only when the selected command denotes NOOP in the current action mode. `direct` has no NOOP and column 0 is also DROP. Action 0 is NOOP in `direct_noop`, `move` and `move_fast`. The penalty still applies when `noop_override` converts NOOP to movement. A DROP that cannot execute, for example during a fall, does not count as NOOP. Apply the same penalty to the step reward and cumulative episode reward. Raw score and physics transitions stay unchanged.
 
 ## 8. Tests and Extension Checks
+
+- Check that observations from every lane match the BatchEnv spec at both Reset and Step. A mismatch raises an ERROR. Check the Env name and the list of missing and unexpected keys, or the expected and actual details for the first mismatched key in name order. Device checks can fail earlier in Debug and RelWithDebInfo.
 
 Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check DropMerge boards, rewards, and statistics for each action mode.
 

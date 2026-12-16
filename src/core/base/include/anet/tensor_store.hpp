@@ -59,7 +59,9 @@ namespace anet {
 
         void Append(const TensorDict& lanes);
         void Append(const TensorDict& lanes, std::span<const uint8_t> history_starts);
-        void AppendLane(int64_t lane, const TensorDict& row, bool history_start);
+        /// rows の各行を対応する lane の次の時刻に書く。各 lane は 1 回につき 1 行まで。
+        void AppendRows(const TensorDict& rows, std::span<const int64_t> lane_ids,
+            std::span<const uint8_t> history_starts);
         void ReplaceLane(int64_t lane, const TensorDict& rows, std::span<const uint8_t> history_starts);
         void Write(const std::string& key, std::span<const LaneTimeIndex> at, const torch::Tensor& values);
         void AddKey(const std::string& key, const torch::Tensor& row);

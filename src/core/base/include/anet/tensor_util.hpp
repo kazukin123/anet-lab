@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <string>
+#include <string_view>
 #include <sstream>
 #include <limits>
 #include <torch/torch.h>
@@ -376,19 +377,8 @@ namespace anet {
             return true;
         }
 
-        /// バッチ要素のインプレース更新 (代入)
-        void CopyBatchItem(int64_t batch_index, const TensorDict& single_dict)
-        {
-            for (auto& kv : dict_) {
-                const auto& key = kv.first;
-                // コピー元に同じキーが存在する場合のみコピーを実行
-                if (single_dict.Contains(key)) {
-                    // LibTorchでは tensor[index] が i番目のスライス（ビュー）を返すため、
-                    // そのまま copy_ を呼ぶことで元のテンソルのメモリが直接書き換わる
-                    kv.second[batch_index].copy_(single_dict.At(key));
-                }
-            }
-        }
+        /// 1 行のキー・形・型を照合して写す。context はエラーに示す Env 名。
+        void CopyBatchItem(int64_t batch_index, const TensorDict& single_dict, std::string_view context);
 
         /// 指定した次元(dim)にサイズ1の新しい次元を挿入した新しいTensorDictを返す
         TensorDict Unsqueeze(int dim) const

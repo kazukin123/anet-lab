@@ -213,6 +213,8 @@ episode終了groupのReset時期や`episode_start`の扱いはbatch wrapperとRu
 
 ### 7.1 共通設定
 
+離散行動の BatchEnv は lane 0 の Env の宣言を全 lane に使う。Reset・Step（終端直後の Reset を含む）で観測キーの過不足、形・型の不一致、未定義の値、疎なテンソルがあれば、その行を写す前に ERROR になる。
+
 | キー | 意味 |
 |---|---|
 | `env.class_id` | 具象Env factoryのclass ID |
@@ -231,6 +233,8 @@ Env固有設定は各factoryが同じConfigDataから読み取る。未知のcla
 - EnvSpecは構築後の接続contractとして扱い、Run中にshapeやAction数を変更しない。
 
 ### 7.3 性能
+
+worker は担当する行だけに書く。BatchEnv の結果が CPU なら印と報酬を直接書き、CPU で連続した観測は担当の行に直接写す。非連続の観測や GPU では行のビューにコピーする。
 
 - `num_envs`が小さい、またはEnv Stepが軽量な場合、thread-poolの同期costが利益を上回ることがある。
 - Box2Dや画像decodeのようにlaneごとの処理が重い場合、並列化の効果を実測する。
@@ -263,6 +267,8 @@ LunarLanderViewは機体のまわりの矢印を3段で出す。中クリック�
 `reward.noop`は、選択された命令がその行動モードでNOOPとなる場合だけ、EnvのStepあたり1回加算する。`direct`にはNOOPがなく列0もDROPである。`direct_noop`・`move`・`move_fast`の行動0はNOOPとなる。`noop_override`でNOOPを移動へ変換しても罰を加算し、落下中などにDROPが実行されなくてもNOOPとは扱わない。Step報酬と現在のエピソード累積報酬に同じ罰を反映し、生スコアと物理遷移は変えない。
 
 ## 8. テストと拡張時の確認事項
+
+- Reset と Step の両方で、全 lane の観測を BatchEnv の宣言に合わせる。違えば ERROR になる。エラーの Env 名と、過不足のあるキーの一覧、または名前順で最初に違ったキーの宣言と実際の値の情報を確認する。Debug と RelWithDebInfo では device の検査が先に失敗することがある。
 
 DropMerge の行動方式ごとの盤面・報酬・統計は [RFD0211 の検証資材](../../src/core/base/testdata/rfd0211/README.md)で確かめる。
 

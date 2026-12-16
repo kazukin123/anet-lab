@@ -602,6 +602,21 @@ BatchEnvSpec DiscreteBatchEnvBase::GetBatchSpec() const
     return batch_spec_;
 }
 
+void DiscreteBatchEnvBase::WriteStateRow(BatchState& dest, int64_t lane, const SingleState& source) const
+{
+    // CPU の印は担当行に直接書く。GPU は device 上で値を埋める。
+    dest.obs.CopyBatchItem(lane, source.obs, envs_[lane]->GetName());
+    if (device_.is_cpu()) {
+        dest.done.data_ptr<bool>()[lane] = source.done;
+        dest.truncated.data_ptr<bool>()[lane] = source.truncated;
+        dest.episode_start.data_ptr<bool>()[lane] = source.episode_start;
+    } else {
+        dest.done[lane].fill_(source.done);
+        dest.truncated[lane].fill_(source.truncated);
+        dest.episode_start[lane].fill_(source.episode_start);
+    }
+}
+
 anet::TensorDict DiscreteBatchEnvBase::createEmptyObsDict() const
 {
     anet::TensorDict dict;
@@ -747,10 +762,7 @@ std::shared_ptr<const BatchResetResult> VectorizedDiscreteBatchEnv::Reset()
     for (int i = 0; i < num_envs_; ++i) {
         auto reset_result = envs_[i]->Reset();
         ANET_ASSERT_DEVICE(reset_result->state.obs, device_);
-        result->state.obs.CopyBatchItem(i, reset_result->state.obs);
-        result->state.done[i].fill_(reset_result->state.done);
-        result->state.truncated[i].fill_(reset_result->state.truncated);
-        result->state.episode_start[i].fill_(reset_result->state.episode_start);
+        WriteStateRow(result->state, i, reset_result->state);
         result->single_results[i] = reset_result;
     }
 
@@ -765,42 +777,36 @@ std::shared_ptr<const BatchStepResult> VectorizedDiscreteBatchEnv::Step(std::sha
 
     ANET_ASSERT_DTYPE_MSG(action_info->GetAction(), torch::kInt64,
         "VectorizedDiscreteBatchEnv supports discrete action only. actions should be kInt64.");
-    ANET_ASSERT_SHAPE(action_info->GetAction(), {N});
+    ANET_CHECK_MSG(action_info->GetAction().sizes() == torch::IntArrayRef({N}),
+        "Invalid BatchEnv action shape=" << action_info->GetAction().sizes() << "; expected [" << N << "]");
 
     // 戻りの枠生成
     auto result = getStepResult();
 
-    auto actions = action_info->GetAction(device_);
+    const auto actions = action_info->GetAction(torch::kCPU).to(torch::kLong).contiguous();
+    const auto* action_values = actions.const_data_ptr<int64_t>();
     // ----- 環境を順次実行して埋める -----
     for (int i = 0; i < N; ++i) {
-        auto a = actions[i].item<int64_t>();
+        auto a = action_values[i];
         std::shared_ptr<const SingleStepResult> single_result = envs_[i]->Step(a);
         ANET_ASSERT_DEVICE(single_result->next_state.obs, device_);
 
         result->single_results[i] = single_result;
 
-        result->next_state.obs.CopyBatchItem(i, single_result->next_state.obs);
-        result->next_state.done[i].fill_(single_result->next_state.done);
-        result->next_state.truncated[i].fill_(single_result->next_state.truncated);
-        result->next_state.episode_start[i].fill_(single_result->next_state.episode_start);
+        WriteStateRow(result->next_state, i, single_result->next_state);
 
-        result->reward.select(0, i).fill_(single_result->reward);
+        if (result->reward.is_cpu()) result->reward.data_ptr<float>()[i] = single_result->reward;
+        else result->reward.select(0, i).fill_(single_result->reward);
 
         // Auto reset
         if (single_result->next_state.done || single_result->next_state.truncated) {
             auto reset_result = envs_[i]->Reset();
             ANET_ASSERT_DEVICE(reset_result->state.obs, device_);
 
-            result->continue_state.obs.CopyBatchItem(i, reset_result->state.obs);
-            result->continue_state.done[i].fill_(reset_result->state.done);
-            result->continue_state.truncated[i].fill_(reset_result->state.truncated);
-            result->continue_state.episode_start[i].fill_(reset_result->state.episode_start);
+            WriteStateRow(result->continue_state, i, reset_result->state);
             result->n_episode_end++;
         } else {
-            result->continue_state.obs.CopyBatchItem(i, single_result->next_state.obs);
-            result->continue_state.done[i].fill_(false);
-            result->continue_state.truncated[i].fill_(false);
-            result->continue_state.episode_start[i].fill_(single_result->next_state.episode_start);
+            WriteStateRow(result->continue_state, i, single_result->next_state);
         }
     }
 
@@ -872,10 +878,7 @@ std::shared_ptr<const BatchResetResult>  ThreadPoolDiscreteEnv::Reset()
                 ANET_ASSERT_DEVICE(single_result->state.obs, device_);
 
                 // 結果書き込み(i番目の行だけを書くので他 Worker と race しない)
-                result->state.obs.CopyBatchItem(i, single_result->state.obs);
-                result->state.done[i].fill_(single_result->state.done);
-                result->state.truncated[i].fill_(single_result->state.truncated);
-                result->state.episode_start[i].fill_(single_result->state.episode_start);
+                WriteStateRow(result->state, i, single_result->state);
 
                 // GetAuxDataList()向けにsingle_resultを詰める
                 result->single_results[i] = single_result;
@@ -896,20 +899,22 @@ std::shared_ptr<const BatchStepResult> ThreadPoolDiscreteEnv::Step(std::shared_p
     ANET_LOG_DEBUG_PREFIXED("action=" << anet::ToString(action_info->GetAction()));
     ANET_ASSERT_DTYPE_MSG(action_info->GetAction(), torch::kInt64,
         "ThreadPoolDiscreteEnv supports discrete action only. actions should be kInt64.");
-    ANET_ASSERT_SHAPE(action_info->GetAction(), {N});
+    ANET_CHECK_MSG(action_info->GetAction().sizes() == torch::IntArrayRef({N}),
+        "Invalid BatchEnv action shape=" << action_info->GetAction().sizes() << "; expected [" << N << "]");
     const int worker_count = pool_->GetWorkerCount();
     ANET_ASSERT(worker_count > 0);
 
     // --- 返却バッファ ---
     auto result = getStepResult();
 
-    auto actions = action_info->GetAction(this->device_);
+    const auto actions = action_info->GetAction(torch::kCPU).to(torch::kLong).contiguous();
+    const auto* action_values = actions.const_data_ptr<int64_t>();
 
     // --- 並列に Step + 結果書き込み ---
     EnvTaskBatch tasks(*pool_, N);
     for (int i = 0; i < N; ++i) {
         const int worker_id = i % worker_count;
-        const int64_t action_i = actions[i].item<int64_t>();
+        const int64_t action_i = action_values[i];
 
         tasks.Enqueue(i, worker_id,
             [this, &result, i, action_i]()
@@ -922,29 +927,21 @@ std::shared_ptr<const BatchStepResult> ThreadPoolDiscreteEnv::Step(std::shared_p
                 result->single_results[i] = r;
 
                 // --- next_state ---
-                result->next_state.obs.CopyBatchItem(i, r->next_state.obs);
-                result->next_state.done[i].fill_(r->next_state.done);
-                result->next_state.truncated[i].fill_(r->next_state.truncated);
-                result->next_state.episode_start[i].fill_(r->next_state.episode_start);
+                WriteStateRow(result->next_state, i, r->next_state);
 
                 // --- reward ---
-                result->reward.select(0, i).fill_(r->reward);
+                if (result->reward.is_cpu()) result->reward.data_ptr<float>()[i] = r->reward;
+                else result->reward.select(0, i).fill_(r->reward);
 
                 // --- continue_state ---
                 if (r->next_state.done || r->next_state.truncated) {
                     // Reset_required
                     auto reset_result = envs_[i]->Reset();
                     ANET_ASSERT_DEVICE(reset_result->state.obs, device_);
-                    result->continue_state.obs.CopyBatchItem(i, reset_result->state.obs);
-                    result->continue_state.done[i].fill_(reset_result->state.done);
-                    result->continue_state.truncated[i].fill_(reset_result->state.truncated);
-                    result->continue_state.episode_start[i].fill_(reset_result->state.episode_start);
+                    WriteStateRow(result->continue_state, i, reset_result->state);
                 } else {
                     // Continue as-is
-                    result->continue_state.obs.CopyBatchItem(i, r->next_state.obs);
-                    result->continue_state.done[i].fill_(false);
-                    result->continue_state.truncated[i].fill_(false);
-                    result->continue_state.episode_start[i].fill_(r->next_state.episode_start);
+                    WriteStateRow(result->continue_state, i, r->next_state);
                 }
             });
 

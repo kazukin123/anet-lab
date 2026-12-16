@@ -292,6 +292,8 @@ futureを起動する前の`Push`はinnerへ同期委譲する。prefetch中の`
 
 ### 7.2 storage lifetime
 
+Push は有効な行の開始フラグと観測・行動・info を検査し、有効な lane に打ち切りがあれば終端観測も検査する。検査が済んでから新しい info 列を追加し、有効な行をキーごとにまとめて書く。全行無効なら列を追加しない。各 lane の割引収益を計算したあと、打ち切りの終端行をまとめて書き、その位置の割引収益をゼロ、既知フラグを偽に戻す。容量を一周して終端行が開始位置を上書きするときも、この順で履歴の境界を保つ。
+
 - RunnerはEnvの再利用storageからExperienceをcloneして切り離す。
 - `DefaultReplayBuffer::Push()`はObservation、Action、info、`episode_start`由来の履歴開始を同じ実slotへcopyし、ring overwriteまで保持する。
 - real/dummyの各書込みでslot generationを進め、sourceを`none`へ戻してleafを無効化する。SumTree容量とkey基数には丸め後の`actual_capacity`を共通使用する。
@@ -365,6 +367,8 @@ DQN の内側 Learner は、Agent の基の seed と `plasticity_probe`・`polic
 Prefetching版は既存probeと同じFIFO待機を行い、受理済みPushとprefetchをsettleしてから委譲する。次回の通常batchは保持する。DQN の群抽出 RNG は、内側 Learner が Agent の基の seed と `replay_fit_probe` の名前から構築時に作って所有し、購読の再設定でも保持する。
 
 ## 8. テストと拡張時の確認事項
+
+一括書き込みの保存値と抽選の基準値・実行方法は [Replay の比較手順](../../src/core/base/testdata/rfd0228/README.md) を参照。
 
 - [RFD0121検証資材](../../src/core/base/testdata/rfd0121/README.md): 成分ごとの収益と割引、定数の保持とscheduleの再計算、初期優先度、窓拒否、1成分の同一性。
 

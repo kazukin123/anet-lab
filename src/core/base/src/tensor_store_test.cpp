@@ -2,6 +2,107 @@
 #include <array>
 #include "anet/tensor_store.hpp"
 
+constexpr char kSelectedInput[] = "input";
+constexpr char kRowKey[] = "a";
+constexpr char kOtherKey[] = "b";
+constexpr char kAddedColumn[] = "extra";
+constexpr char kIgnoredColumn[] = "ignored";
+
+TEST_CASE("Selected rows advance only their destination lanes", "[rfd0228][tensor_store]")
+{
+    anet::LaneTimeTensorStore store(2, true, 4);
+    const std::array<int64_t, 2> ids{3, 1};
+    const std::array<uint8_t, 2> starts{2, 0};
+    store.AppendRows({{kSelectedInput, torch::tensor({30, 10})}}, ids, starts);
+    const std::array<anet::LaneTimeIndex, 2> at{{{.lane = 1, .time = 0}, {.lane = 3, .time = 0}}};
+    CHECK(store.Gather(at).At(kSelectedInput).equal(torch::tensor({10, 30})));
+    CHECK_FALSE(store.IsHistoryStart(at[0]));
+    CHECK(store.IsHistoryStart(at[1]));
+    for (int lane = 0; lane < 4; ++lane) CHECK(store.GetLatestTime(lane) == lane % 2 - 1);
+}
+
+
+TEST_CASE("Selected row validation is atomic before and after schema creation", "[rfd0228][tensor_store]")
+{
+    const int mode = GENERATE(0, 1, 2);
+    if (mode && !torch::cuda::is_available()) SKIP("CUDA unavailable");
+    struct RestoreAlgorithms {
+        ~RestoreAlgorithms() { at::globalContext().setDeterministicAlgorithms(enabled, warn); }
+        bool enabled = at::globalContext().deterministicAlgorithms();
+        bool warn = at::globalContext().deterministicAlgorithmsWarnOnly();
+    } restore;
+    if (mode) at::globalContext().setDeterministicAlgorithms(mode == 2, false);
+    const torch::Device device(mode ? torch::kCUDA : torch::kCPU);
+    anet::LaneTimeTensorStore store(2, false, 4);
+    const std::array<int64_t, 2> ids{2, 0};
+    const std::array<uint8_t, 2> marks{2, 0};
+    const auto data = torch::arange(8, torch::kFloat32).to(device).view({2, 4}).narrow(1, 0, 2);
+    REQUIRE_FALSE(data.is_contiguous());
+    const anet::TensorDict rows{{kRowKey, data}};
+    const auto bad_rows = [&] {
+        CHECK_THROWS(store.AppendRows(rows, ids, {}));
+        CHECK_THROWS(store.AppendRows({}, ids, marks));
+        CHECK_THROWS(store.AppendRows({{kRowKey, data}, {kOtherKey, data[0].unsqueeze(0)}}, ids, marks));
+        CHECK_THROWS(store.AppendRows({{kRowKey, torch::Tensor()}}, ids, marks));
+        CHECK_THROWS(store.AppendRows({{kRowKey, torch::tensor(1)}}, ids, marks));
+        CHECK_THROWS(store.AppendRows({{kRowKey, data.to_sparse()}}, ids, marks));
+        CHECK_THROWS(store.AppendRows(rows, std::array<int64_t, 2>{0, 0}, marks));
+        CHECK_THROWS(store.AppendRows(rows, std::array<int64_t, 2>{0, 4}, marks));
+        CHECK_THROWS(store.AppendRows(rows, std::array<int64_t, 2>{-1, 0}, marks));
+        CHECK_THROWS(store.AppendRows(rows, {}, {}));
+        store.AppendRows({{kIgnoredColumn, torch::empty({0, 7}, torch::kLong)}}, {}, {});
+        store.AppendRows({}, {}, {});
+    };
+    anet::LaneTimeTensorStore unknown(2);
+    unknown.AppendRows({}, {}, {});
+    CHECK_THROWS(unknown.AppendRows(rows, ids, marks));
+    bad_rows();
+    for (int i = 0; i < 4; ++i) CHECK(store.GetLatestTime(i) == -1);
+    store.AddKey(kAddedColumn, torch::zeros({}, data.options()));
+    CHECK_THROWS(store.AppendRows({{kRowKey, data}, {kAddedColumn, data}}, ids, marks));
+    auto initial = torch::full({4, 2}, -1, data.options());
+    store.Append({{kRowKey, initial}, {kAddedColumn, torch::ones({4}, data.options())}});
+    bad_rows();
+    CHECK_THROWS(store.AppendRows({{kOtherKey, data}}, ids, marks));
+    CHECK_THROWS(store.AppendRows({{kRowKey, data.to(torch::kLong)}}, ids, marks));
+    CHECK_THROWS(store.AppendRows({{kRowKey, data.flatten().view({2, 1, 2})}}, ids, marks));
+    if (mode) CHECK_THROWS(store.AppendRows({{kRowKey, data.cpu()}}, ids, marks));
+    REQUIRE(store.GetAll().size() == 2);
+    CHECK(store.GetAll().At(kRowKey)[0].equal(initial));
+    CHECK(store.GetAll().At(kAddedColumn)[0].eq(1).all().item<bool>());
+    for (int i = 0; i < 4; ++i) {
+        CHECK(store.GetLatestTime(i) == 0);
+        CHECK_FALSE(store.IsHistoryStart({.lane = i, .time = 0}));
+    }
+    store.AppendRows(rows, ids, marks);
+    const std::array<anet::LaneTimeIndex, 4> at{{
+        {.lane = 2, .time = 1}, {.lane = 0, .time = 1}, {.lane = 1, .time = 0}, {.lane = 3, .time = 0}}};
+    const auto check = [&] {
+        auto result = store.Gather(at);
+        CHECK(result.At(kRowKey).equal(torch::cat({data, initial.narrow(0, 0, 2)})));
+        CHECK(result.At(kAddedColumn).equal(torch::tensor({0.f, 0.f, 1.f, 1.f}).to(device)));
+        for (const auto& index : at) {
+            CHECK(store.IsHistoryStart(index) == (index.lane == 2));
+            CHECK(store.GetLatestTime(index.lane) == index.time);
+        }
+    };
+    check();
+    CHECK_THROWS(store.AppendRows(rows, std::array<int64_t, 2>{1, 2}, marks));
+    check();
+
+    anet::LaneTimeTensorStore shared(1, true, 2);
+    shared.Append({{kRowKey, torch::tensor({10, 20}).to(device)}});
+    shared.AppendRows({{kRowKey, shared.GetAll().At(kRowKey)[0]}}, std::array<int64_t, 2>{1, 0}, marks);
+    const std::array<anet::LaneTimeIndex, 2> latest{{{.lane = 0, .time = 1}, {.lane = 1, .time = 1}}};
+    CHECK(shared.Gather(latest).At(kRowKey).cpu().equal(torch::tensor({20, 10})));
+
+    anet::LaneTimeTensorStore ring(2, true, 4);
+    ring.AppendRows(rows, ids, marks);
+    ring.AppendRows(rows, std::array<int64_t, 2>{1, 0}, marks);
+    CHECK(ring.Gather(std::array<anet::LaneTimeIndex, 2>{{{.lane = 1, .time = 0}, {.lane = 0, .time = 1}}}).At(kRowKey).equal(data));
+}
+
+
 TEST_CASE("Series checks the base and schema before indexing history", "[rfd0142][tensor_store]")
 {
     constexpr char kInput[] = "input";
@@ -9,7 +110,7 @@ TEST_CASE("Series checks the base and schema before indexing history", "[rfd0142
     const auto input = torch::ones({1});
     const anet::TensorDict rows{{kInput, input}};
     const std::array<uint8_t, 1> starts{1};
-    CHECK_THROWS(store.AppendLane(0, {{kInput, input[0]}}, true));
+    CHECK_THROWS(store.AppendRows(anet::TensorDict{{kInput, input[0]}}.Unsqueeze(0), std::array<int64_t, 1>{0}, std::array<uint8_t, 1>{true}));
     CHECK_THROWS(store.ReplaceLane(0, rows, starts));
     CHECK_THROWS(store.AddKey(kInput, input[0]));
     store.Append(rows, starts);
@@ -45,8 +146,8 @@ TEST_CASE("Lane-time tensor store advances and replaces one lane at a time", "[r
 {
     constexpr char kInput[] = "input";
     anet::LaneTimeTensorStore store(3, true, 2);
-    store.AppendLane(1, {{kInput, torch::tensor(20)}}, true);
-    store.AppendLane(1, {{kInput, torch::tensor(21)}}, false);
+    store.AppendRows(anet::TensorDict{{kInput, torch::tensor(20)}}.Unsqueeze(0), std::array<int64_t, 1>{1}, std::array<uint8_t, 1>{true});
+    store.AppendRows(anet::TensorDict{{kInput, torch::tensor(21)}}.Unsqueeze(0), std::array<int64_t, 1>{1}, std::array<uint8_t, 1>{false});
     CHECK(store.GetLatestTime(0) == -1);
     CHECK(store.GetLatestTime(1) == 1);
     CHECK_THROWS(store.GetTimeCount());
@@ -81,8 +182,8 @@ TEST_CASE("Lane-time tensor store zero fills late columns on unwritten rows", "[
     store.Append({{kInput, torch::tensor({1, 2})}});
     store.AddKey(kInfo, torch::tensor(7));
     CHECK_THROWS(store.AddKey(kInput, torch::tensor(7)));
-    store.AppendLane(0, {{kInput, torch::tensor(3)}, {kInfo, torch::tensor(9)}}, false);
-    store.AppendLane(1, {{kInput, torch::tensor(4)}}, false);
+    store.AppendRows(anet::TensorDict{{kInput, torch::tensor(3)}, {kInfo, torch::tensor(9)}}.Unsqueeze(0), std::array<int64_t, 1>{0}, std::array<uint8_t, 1>{false});
+    store.AppendRows(anet::TensorDict{{kInput, torch::tensor(4)}}.Unsqueeze(0), std::array<int64_t, 1>{1}, std::array<uint8_t, 1>{false});
 
     const std::array<anet::LaneTimeIndex, 4> rows{{
         {.lane = 0, .time = 0}, {.lane = 1, .time = 0}, {.lane = 0, .time = 1}, {.lane = 1, .time = 1},
@@ -93,9 +194,9 @@ TEST_CASE("Lane-time tensor store zero fills late columns on unwritten rows", "[
 
     const std::array<uint8_t, 1> starts{1};
     store.ReplaceLane(0, {{kInput, torch::tensor({5})}}, starts);
-    store.AppendLane(0, {{kInput, torch::tensor(6)}}, false);
+    store.AppendRows(anet::TensorDict{{kInput, torch::tensor(6)}}.Unsqueeze(0), std::array<int64_t, 1>{0}, std::array<uint8_t, 1>{false});
     CHECK(torch::equal(store.Gather(rows, keys).At(kInfo), torch::zeros({4}, torch::kLong)));
-    CHECK_THROWS(store.AppendLane(0, {{kInfo, torch::tensor(8)}}, false));
+    CHECK_THROWS(store.AppendRows(anet::TensorDict{{kInfo, torch::tensor(8)}}.Unsqueeze(0), std::array<int64_t, 1>{0}, std::array<uint8_t, 1>{false}));
 }
 
 TEST_CASE("Lane-time tensor store writes a selected column after appending rows", "[rfd0142][tensor_store]")

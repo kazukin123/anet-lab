@@ -240,6 +240,7 @@ namespace anet::rl {
         class ResetResult;
         class StepResult;
     protected:
+        void WriteStateRow(BatchState& dest, int64_t lane, const SingleState& source) const;
         std::shared_ptr<DiscreteBatchEnvBase::ResetResult> createEmptyResetResult() const;
         std::shared_ptr<DiscreteBatchEnvBase::StepResult> createEmptyStepResult() const;
         std::shared_ptr<DiscreteBatchEnvBase::ResetResult> getResetResult() const;

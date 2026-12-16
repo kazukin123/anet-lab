@@ -116,9 +116,12 @@ namespace {
                 if (take == lanes_ && collected_ % lanes_ == 0) {
                     collecting_.Append(observations);
                 } else {
-                    for (int64_t i = 0; i < take; ++i) {
-                        collecting_.AppendLane((collected_ + i) % lanes_, observations[offset + i], false);
-                    }
+                    // 収集途中の lane から始め、rollout の境目をまたいだ分は次の周回で扱う。
+                    std::vector<int64_t> lanes(take);
+                    for (int64_t i = 0; i < take; ++i) lanes[i] = (collected_ + i) % lanes_;
+                    anet::TensorDict rows;
+                    for (const auto& [key, value] : observations) rows.Set(key, value.narrow(0, offset, take));
+                    collecting_.AppendRows(rows, lanes, std::vector<uint8_t>(take));
                 }
                 offset += take;
                 collected_ += take;

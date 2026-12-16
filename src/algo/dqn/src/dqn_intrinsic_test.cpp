@@ -478,6 +478,44 @@ TEST_CASE("RND rollouts carry active rows across collection boundaries", "[rfd02
 }
 
 
+TEST_CASE("RND learns the same partial rollout rows in both collection modes", "[rfd0228][intrinsic]")
+{
+    IntrinsicMetricsScope metrics;
+    const bool spread = GENERATE(false, true);
+    auto data = IntrinsicAgentData(true);
+    data.Set("DefaultDQNAgent.intrinsic.learn.mode", anet::rl::dqn::DefaultDQNAgentConfig::kIntrinsicLearnRollout);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.length", 2);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.epochs", 1);
+    // 公開される損失は最後の更新の値なので、各 rollout で 1 回だけ更新する。
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.ratio", 0.25f);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.batch_size", 1);
+    data.Set("DefaultDQNAgent.intrinsic.learn.rollout.use_spread", spread);
+    auto agent = MakeIntrinsicAgent(data);
+    auto learner = agent->CreateLearner();
+    int previous = 0;
+    for (int step = 0; step < 12; ++step) {
+        auto exp = IntrinsicExperience(1.f, false, false, step < 2);
+        exp.state.active = torch::tensor({step % 2 == 0, step % 2 != 0});
+        auto obs = torch::arange(4, torch::kFloat32).reshape({2, 2}) + step * 8 + 1;
+        exp.state.obs.Set(kObservation, obs);
+        exp.next_state.obs.Set(kObservation, obs + 4);
+        learner->UpdateFromBatch({}, exp);
+        const int count = std::max(0, (step + 1) / 4 - static_cast<int>(spread));
+        REQUIRE(*agent->GetScalar(kIntrinsicLearnCount) == count);
+        if (count == previous) continue;
+        const auto loss = agent->GetScalar(kIntrinsicPredictorLoss).value();
+        REQUIRE(loss > 0);
+        // 変更前の seed 123 の値。分散学習時は最初の収集が終わるまで更新しない。
+        constexpr float immediate_losses[] = {0.16263698f, 4.94118118f, 1.02398372f};
+        constexpr float spread_losses[] = {2.12133646f, 0.479559839f};
+        const float expected = spread ? spread_losses[previous] : immediate_losses[previous];
+        REQUIRE(expected > 0);
+        CHECK(std::abs(loss - expected) <= expected * 1e-5f);
+        previous = count;
+    }
+}
+
+
 static void SetRunningObservationNorm(anet::ConfigData& data)
 {
     data.Set("DefaultDQNAgent.perception.structure", "norm");

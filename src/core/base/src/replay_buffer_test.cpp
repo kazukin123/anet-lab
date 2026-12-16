@@ -17,6 +17,8 @@
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <numeric>
@@ -381,6 +383,239 @@ TestBuffer MakeBuffer(
     out.rb = MakeEpisodeReplay(config, num_envs, include_mask, seed, std::move(initial_priority_estimator));
     return out;
 }
+
+} // namespace
+
+constexpr char kFirstInfo[] = "first";
+constexpr char kLateInfo[] = "late";
+constexpr char kTestDataFolder[] = "testdata";
+constexpr char kReplaySnapshotPrefix[] = "rfd0228/replay-";
+constexpr char kReplaySnapshotExtension[] = ".txt";
+
+// 乱数を消費せずに、未確定の行と終端専用の行も含めて読み出す。
+namespace {
+    class EmptyReplaySampler final : public rl::ReplayExperienceSampler {
+    public:
+        rl::IndexSampleResult SampleIndices(int64_t, const torch::Tensor&, float) override
+        {
+            return {.flat_slot_indices = torch::empty({0}, torch::kLong)};
+        }
+        torch::Tensor SampleWindowLengths(const torch::Tensor&) override { return {}; }
+    };
+
+    struct ReplaySnapshot {
+        std::vector<int64_t> exact;
+        std::vector<float> values;
+    };
+
+    class ReplaySnapshotExtractor final : public rl::ExperienceSampleExtractor {
+    public:
+        ReplaySnapshotExtractor(int lanes, int components) : lanes_(lanes), components_(components) {}
+        void ExtractSamples(rl::ExperienceSamples&, const rl::ReplayExperienceStorage& storage,
+            const rl::IndexSampleResult&, int, rl::ReplayExperienceSampler&, std::span<const float>) const override
+        {
+            snapshots.assign(lanes_, {});
+            for (int lane = 0; lane < lanes_; ++lane) {
+                auto& [exact, values] = snapshots[lane];
+                for (int slot = 0; slot < 8; ++slot) {
+                    const auto time = storage.GetTimeForSlot(lane, slot);
+                    exact.push_back(time);
+                    if (time < 0) continue;
+                    const std::array<anet::LaneTimeIndex, 1> rows{{{.lane = lane, .time = time}}};
+                    exact.push_back(storage.GatherObservations(rows).At(kVectorKey).item<int64_t>());
+                    exact.push_back(storage.GatherActions(rows).item<int64_t>());
+                    auto info = storage.GatherInfo(rows);
+                    exact.push_back(info.size());
+                    for (const auto key : {kFirstInfo, kLateInfo})
+                        if (info.Contains(key)) exact.push_back(info.At(key).item<int64_t>());
+                    exact.push_back(storage.IsHistoryStart(lane, slot));
+                    exact.push_back(storage.GetStepFlags(lane, slot));
+                    exact.push_back(storage.GetTerminals()[lane][slot].item<bool>());
+                    exact.push_back(storage.GetActualNSteps()[lane][slot].item<int64_t>());
+                    storage.SampleEpisodeDiscountedReturns(info, torch::tensor({lane * 8 + slot}, torch::kLong), 0);
+                    exact.push_back(info.At(rl::kEpisodeDiscountedReturnKnownKey).item<bool>());
+                    values.push_back(info.At(rl::kEpisodeDiscountedReturnKey).item<float>());
+                    for (int c = 0; c < components_; ++c) {
+                        values.push_back(storage.GetStepReward(lane, slot, c));
+                        values.push_back(storage.GetTargetReturns()[lane][slot].reshape({-1})[c].item<float>());
+                    }
+                }
+            }
+        }
+    public:
+        mutable std::vector<ReplaySnapshot> snapshots;
+    private:
+        int lanes_;
+        int components_;
+    };
+
+    struct ReplaySnapshotFixture {
+        ReplaySnapshotFixture(int lanes, const TestReplayConfig& config)
+            : extractor(std::make_shared<ReplaySnapshotExtractor>(lanes, config.reward_component_count)),
+              replay(config, MakeEnvSpec(), lanes, rl::CreateNStepQueueController(3),
+                  rl::CreateDefaultExperienceBuilder(), std::make_shared<EmptyReplaySampler>(), nullptr,
+                  extractor, nullptr, torch::kCPU, false) {}
+
+        const std::vector<ReplaySnapshot>& Read(std::span<const float> gammas)
+        {
+            rl::ExperienceSamples samples;
+            replay.Sample(samples, 0, 0, gammas);
+            return extractor->snapshots;
+        }
+
+        std::shared_ptr<ReplaySnapshotExtractor> extractor;
+        rl::DefaultReplayBuffer replay;
+    };
+} // namespace
+
+TEST_CASE("Replay preserves all written rows across inactive lanes and wrapping truncations", "[rfd0228][replay_buffer]")
+{
+    const int components = GENERATE(1, 2);
+    auto config = MakeConfig(32, 3, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
+    config.reward_component_count = components;
+    config.needs_return_recompute.assign(components, false);
+    config.episode_discounted_return.enabled = true;
+    config.episode_discounted_return.include_truncated = true;
+    const std::vector<float> gammas(components, 0.5f);
+    ReplaySnapshotFixture all(4, config);
+    auto single_config = config;
+    single_config.capacity = 8;
+    std::vector<std::unique_ptr<ReplaySnapshotFixture>> singles;
+    for (int i = 0; i < 4; ++i) singles.push_back(std::make_unique<ReplaySnapshotFixture>(1, single_config));
+    const auto uniform = MakeEpisodeReplay(config, 4);
+    config.sampler_type = rl::ReplaySamplerType::PRIORITIZED;
+    const auto prioritized = MakeEpisodeReplay(config, 4);
+    std::ifstream baseline(std::filesystem::path(__FILE__).parent_path().parent_path() / kTestDataFolder /
+        (kReplaySnapshotPrefix + std::to_string(components) + kReplaySnapshotExtension));
+    REQUIRE(baseline.good());
+    const auto check_integer = [&](int64_t value) {
+        int64_t expected = 0;
+        REQUIRE(static_cast<bool>(baseline >> expected));
+        REQUIRE(value == expected);
+    };
+    const auto check_float = [&](float value) {
+        float expected = 0;
+        REQUIRE(static_cast<bool>(baseline >> expected));
+        REQUIRE(std::abs(value - expected) <= 1e-5f);
+    };
+    std::array<bool, 4> start{true, true, true, true};
+    for (int step = 0; step < 40; ++step) {
+        CAPTURE(step, components);
+        // lane 0 は 8 回目で先頭を終端行で上書きする。その回は lane 1 を休ませる。
+        auto make = [&](int first, int count) {
+            std::vector<float> obs, next, rewards, extra;
+            std::vector<bool> done, truncated, starts, active;
+            for (int lane = first; lane < first + count; ++lane) {
+                const int value = step * 4 + lane + 1;
+                obs.push_back(static_cast<float>(value));
+                next.push_back(static_cast<float>(value + 500));
+                rewards.push_back(value / 256.f);
+                extra.push_back(-value / 256.f);
+                starts.push_back(start[lane]);
+                active.push_back(!(lane == 1 && step == 7) && !(lane == 2 && step % 5 == 3));
+                truncated.push_back(lane == 0 ? step == 7 || step == 30 : (step + lane) % 9 == 0);
+                done.push_back(!truncated.back() && step % 13 == 12 - lane);
+            }
+            anet::TensorDict info{{kFirstInfo, FloatVector(obs)}};
+            if (step >= 6) info.Set(kLateInfo, FloatVector(next));
+            auto batch = MakeBatch(obs, next, rewards, done, truncated, starts, false, info);
+            batch.action->GetAction().copy_(FloatVector(obs).to(torch::kLong).remainder(2));
+            batch.state.active = BoolTensor(active);
+            if (components == 2) batch.reward = torch::stack({batch.reward, FloatVector(extra)}, 1);
+            return batch;
+        };
+        auto batch = make(0, 4);
+        all.replay.Push(batch, gammas);
+        uniform->Push(batch, gammas);
+        prioritized->Push(batch, gammas);
+        const auto& rows = all.Read(gammas);
+        for (int lane = 0; lane < 4; ++lane) {
+            CAPTURE(lane);
+            auto one = make(lane, 1);
+            singles[lane]->replay.Push(one, gammas);
+            const auto& reference = singles[lane]->Read(gammas).front();
+            REQUIRE(rows[lane].exact == reference.exact);
+            REQUIRE(rows[lane].values == reference.values);
+            for (auto v : rows[lane].exact) check_integer(v);
+            for (auto v : rows[lane].values) check_float(v);
+            if (one.state.active.item<bool>())
+                start[lane] = one.next_state.done.item<bool>() || one.next_state.truncated.item<bool>();
+        }
+    }
+    for (auto& replay : {uniform, prioritized}) {
+        for (int draw = 0; draw < 5; ++draw) {
+            rl::ExperienceSamples samples;
+            replay->Sample(samples, 4, 0.6f, gammas);
+            for (int i = 0; i < 4; ++i) {
+                check_integer(samples.replay_item_keys[i].item<int64_t>());
+                check_float(samples.is_weights[i].item<float>());
+                for (int c = 0; c < components; ++c)
+                    check_float(samples.target_returns.reshape({4, components})[i][c].item<float>());
+            }
+        }
+    }
+    baseline >> std::ws;
+    CHECK(baseline.eof());
+}
+
+TEST_CASE("Replay validates active rows before extending any column", "[rfd0228][replay_buffer]")
+{
+    const int scenario = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8);
+    auto config = MakeConfig(32, 3, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
+    config.episode_discounted_return.enabled = true;
+    ReplaySnapshotFixture fixture(4, config);
+    const std::array gammas{0.5f};
+    auto make = [](bool first) {
+        return MakeBatch({1, 2, 3, 4}, {5, 6, 7, 8}, {1, 1, 1, 1}, BoolValues(4, false),
+            BoolValues(4, false), BoolValues(4, first), false,
+            {{first ? kFirstInfo : kLateInfo, torch::ones({4})}});
+    };
+    if (scenario == 5) {
+        config.reward_component_count = 2;
+        config.needs_return_recompute.assign(2, false);
+        ReplaySnapshotFixture multi(4, config);
+        auto invalid = make(true);
+        invalid.reward = torch::ones({2, 4});
+        const std::array<float, 2> discounts{0.5f, 0.5f};
+        REQUIRE_THROWS(multi.replay.Push(invalid, discounts));
+    }
+    fixture.replay.Push(make(true), gammas);
+    const auto before = fixture.Read(gammas);
+    auto batch = make(false);
+    if (scenario == 0 || scenario == 2) batch.state.obs.Set(kVectorKey, torch::zeros({4, 2}));
+    if (scenario == 1) batch.state.episode_start[3].fill_(true);
+    if (scenario == 2) batch.state.active = torch::zeros({4}, torch::kBool);
+    if (scenario == 5) batch.reward = batch.reward.view({2, 2});
+    if (scenario == 6) batch.state.episode_start = batch.state.episode_start.view({2, 2});
+    if (scenario == 7) batch.next_state.done = batch.next_state.done.view({2, 2});
+    if (scenario == 8) batch.next_state.truncated = batch.next_state.truncated.view({2, 2});
+    if (scenario == 3 || scenario == 4) {
+        batch.next_state.truncated[3].fill_(true);
+        batch.next_state.obs.Set(kVectorKey, torch::zeros({4, 2}));
+        if (scenario == 3) batch.state.active = torch::tensor({true, true, true, false});
+    }
+    if (scenario == 2 || scenario == 3) REQUIRE_NOTHROW(fixture.replay.Push(batch, gammas));
+    else REQUIRE_THROWS(fixture.replay.Push(batch, gammas));
+    const auto& after = fixture.Read(gammas);
+    for (int lane = 0; lane < 4; ++lane) {
+        CAPTURE(scenario, lane);
+        if (scenario == 3) {
+            CHECK(after[lane].values.size() == (lane == 3 ? 1 : 2) * before[lane].values.size());
+        } else {
+            CHECK(after[lane].exact == before[lane].exact);
+            CHECK(after[lane].values == before[lane].values);
+        }
+    }
+}
+
+static int64_t PushStorageRow(rl::ReplayExperienceStorage& storage, const anet::TensorDict& obs,
+    const torch::Tensor& action, const anet::TensorDict& info, bool start)
+{
+    return storage.PushRows(std::array<int64_t, 1>{0}, obs.Unsqueeze(0), action.unsqueeze(0),
+        info.Unsqueeze(0), std::array<uint8_t, 1>{static_cast<uint8_t>(start)}, {}, 0).front();
+}
+
+namespace {
 
 class AbsoluteActorPriorityEstimator final : public rl::InitialPriorityEstimator {
 public:
@@ -2250,10 +2485,10 @@ TEST_CASE("Auxiliary window rules reject dummy slots inside a window", "[replay_
     CHECK_THROWS(make(-1));
     rl::ReplayExperienceStorage storage(1, 8, MakeEnvSpec(), config, torch::kCPU, false);
     const anet::TensorDict obs{{kVectorKey, torch::zeros({1})}};
-    const auto slot = storage.Push(0, obs, torch::tensor(0, torch::kLong), {}, true);
+    const auto slot = PushStorageRow(storage, obs, torch::tensor(0, torch::kLong), {}, true);
     storage.RecordStep(0, slot, 1.0f, false, false, true);
     // 終了の旗を付けないままdummyを置き、規則の不正データ経路を公開操作で作る。
-    storage.PushTerminalDummy(0, obs);
+    storage.PushTerminalRows(std::array<int64_t, 1>{0}, obs.Unsqueeze(0));
     CHECK_THROWS_WITH(make(2)->GetMaxLength(storage, 0, slot), Catch::Matchers::ContainsSubstring("dummy slot"));
 }
 
@@ -2961,10 +3196,10 @@ TEST_CASE("Replay exports late and omitted info columns with zero fill", "[rfd01
     constexpr char kLate[] = "late_info";
     const auto config = MakeConfig(8, 1, 0.99f, 1, rl::ReplaySamplerType::UNIFORM);
     rl::ReplayExperienceStorage storage(1, 8, MakeEnvSpec(), config, torch::kCPU, false);
-    const auto first = storage.Push(0, {{kVectorKey, torch::tensor({1.f})}}, torch::tensor(0, torch::kLong),
+    const auto first = PushStorageRow(storage, {{kVectorKey, torch::tensor({1.f})}}, torch::tensor(0, torch::kLong),
         {{kEarly, torch::tensor(3, torch::kLong)}}, true);
     storage.RecordStep(0, first, 0.f, false, false, false);
-    const auto last = storage.Push(0, {{kVectorKey, torch::tensor({2.f})}}, torch::tensor(1, torch::kLong),
+    const auto last = PushStorageRow(storage, {{kVectorKey, torch::tensor({2.f})}}, torch::tensor(1, torch::kLong),
         {{kLate, torch::tensor(4, torch::kLong)}}, false);
     storage.RecordStep(0, last, 0.f, true, false, false);
 
@@ -2977,16 +3212,16 @@ TEST_CASE("Replay exports late and omitted info columns with zero fill", "[rfd01
     CHECK(episode.starts_at_episode_start);
 
     constexpr char kRejected[] = "rejected_info";
-    CHECK_THROWS(storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
+    CHECK_THROWS(PushStorageRow(storage, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
         {{kEarly, torch::tensor(true)}, {kRejected, torch::tensor(5, torch::kLong)}}, true));
     const auto after_rejection = storage.ExportEpisode(0, 8);
     CHECK_FALSE(after_rejection.info.Contains(kRejected));
     CHECK(torch::equal(after_rejection.info.At(kEarly), episode.info.At(kEarly)));
 
     constexpr char kAction[] = "action";
-    CHECK_THROWS(storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
+    CHECK_THROWS(PushStorageRow(storage, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
         {{kVectorKey, torch::tensor(5, torch::kLong)}}, true));
-    CHECK_THROWS(storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
+    CHECK_THROWS(PushStorageRow(storage, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(1, torch::kLong),
         {{kAction, torch::tensor(5, torch::kLong)}}, true));
     auto bad_spec = MakeEnvSpec();
     bad_spec.state_spec.obs_spec.emplace(kAction, anet::TensorSpec{});
@@ -3007,7 +3242,7 @@ TEST_CASE("Replay exports late and omitted info columns with zero fill", "[rfd01
     const auto sample = SampleOnlyIndex(buffer, IndexOf(buffer, 0, 1));
     CHECK(sample.info.At(kReplacement).item<int64_t>() == 9);
     CHECK(sample.info.At(kEarly).item<int64_t>() == 0);
-    storage.PushTerminalDummy(0, {{kVectorKey, torch::tensor({3.f})}});
+    storage.PushTerminalRows(std::array<int64_t, 1>{0}, {{kVectorKey, torch::tensor({{3.f}})}});
     const std::array terminal{anet::LaneTimeIndex{.lane = 0, .time = 2}};
     const auto terminal_info = storage.GatherInfo(terminal);
     CHECK(terminal_info.At(kEarly).item<int64_t>() == 0);
@@ -3030,7 +3265,7 @@ TEST_CASE("Replay ignores old start marks beyond the rows of a replacement lane"
     };
     CHECK(dumped_rows().empty());
     for (int64_t time = 0; time < 8; ++time) {
-        const auto slot = storage.Push(0, {{kVectorKey, torch::tensor({static_cast<float>(time)})}},
+        const auto slot = PushStorageRow(storage, {{kVectorKey, torch::tensor({static_cast<float>(time)})}},
             torch::tensor(0, torch::kLong), {}, time == 0 || time == 5);
         storage.RecordStep(0, slot, 0.f, time == 4 || time == 7, false, false);
     }
@@ -3049,7 +3284,7 @@ TEST_CASE("Replay ignores old start marks beyond the rows of a replacement lane"
         CHECK_THAT(rows[slot], Catch::Matchers::ContainsSubstring("[idx=" + std::to_string(slot) + "]"));
 
     for (int64_t offset = 0; offset < 8; ++offset) {
-        const auto slot = storage.Push(0, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(0, torch::kLong), {}, false);
+        const auto slot = PushStorageRow(storage, {{kVectorKey, torch::tensor({3.f})}}, torch::tensor(0, torch::kLong), {}, false);
         storage.RecordStep(0, slot, 0.f, offset == 7, false, false);
     }
     CHECK_FALSE(storage.ExportEpisode(0, 8).starts_at_episode_start);

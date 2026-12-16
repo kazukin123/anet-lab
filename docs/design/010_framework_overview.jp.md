@@ -167,6 +167,8 @@ flowchart TB
 | Observer | `Observer` | `anet/rl.hpp`、`anet/observers.hpp` | `Notifier::Attach` | コードで付けるなら書ける | ScalarObserver |
 | ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController`、`ReplayBufferConfig::episode_discounted_return` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
 
+各 lane の Reset・Step が返す観測のキー・形・型を [BatchEnv の宣言](120_environments.jp.md#71-共通設定)に合わせる。
+
 ## 5. 機能一覧
 
 5.1 はフレームワークの共通機能を機能単位で整理した一覧であり、6.1～6.11 の機能仕様と一対一に対応します。5.2 と 5.3 は、その共通機能を利用する具象実装とアプリケーションのラインナップです。機能カテゴリ別設計ガイドは、変更時に同時に確認する責務とコードをまとめるため、機能一覧とは異なる単位で複数カテゴリを扱う場合があります。
