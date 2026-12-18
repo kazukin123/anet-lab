@@ -127,6 +127,8 @@ private:
     void ApplyEvalActionPaneSize(wxAuiPaneInfo& pane) const;
     void ApplyEvalActionPlacement();
     bool IsEvalActionPlacementChanged();
+    bool NeedsEvalActionSplit();
+    void ApplyEvalActionSplit();
     void ApplyEvalActionBandHeight();
 private:
     std::shared_ptr<anet::rl::EvalRunner> eval_runner_;
@@ -173,6 +175,7 @@ private:
     std::optional<MainPaneDockPosition> promoted_dock_position_;
     std::array<PanePlacement, 2> main_pane_placements_{};
     std::optional<PanePlacement> eval_action_placement_; ///< 最後に見た表示中の Evaluation Actions の置き場
+    bool eval_action_split_pending_ = true; ///< 最初にほかの pane と列を共有したときだけ高さを配分する
     bool main_pane_update_scheduled_ = false;
     bool main_pane_layout_update_needed_ = false;
     bool had_maximized_pane_ = false; ///< 前回の定期更新で最大化中のpaneがあったか（イベントの無い解除を拾う）

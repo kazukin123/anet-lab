@@ -1805,6 +1805,99 @@ TEST_CASE("Evaluation Actions takes only its action rows in a shared column unti
     ui.CheckNoMainPaneFallback();
 }
 
+TEST_CASE("Evaluation Actions starts at ten rows and keeps a manual four-row split", "[.][runner_layout][eval_action_many]")
+{
+    constexpr auto kActionsPane = "EvalActionPanel";
+    constexpr auto kTracePane = "EvalTracePanel";
+    constexpr auto kActionsMenu = "Evaluation Actions";
+    constexpr auto kTraceMenu = "Evaluation Trace";
+    constexpr int kTotalRows = 12;
+    constexpr int kDefaultRows = 10;
+    constexpr int kMinimumRows = 4;
+
+    MainPaneFixture ui;
+    ui.Start("env.class_id = DropMergeEnv\nDropMergeEnv.action_mode = direct\nDropMergeEnv.drop_divisions = 12\n");
+    ui.frame->SetClientSize(1800, 1000);
+    ui.Toggle(kActionsMenu, true);
+    ui.Settle();
+    auto& actions = ui.Manager().GetPane(kActionsPane);
+    auto* panel = dynamic_cast<EvalActionPanel*>(actions.window);
+    REQUIRE(panel);
+    wxGrid* grid = nullptr;
+    for (auto* child : panel->GetChildren()) {
+        if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
+    }
+    REQUIRE(grid);
+    REQUIRE(grid->GetNumberRows() == kTotalRows);
+    const auto height = [&](int rows) {
+        return grid->GetColLabelSize() + rows * grid->GetDefaultRowSize() + grid->GetWindowBorderSize().y;
+    };
+    CHECK(actions.best_size.y == height(kDefaultRows));
+    CHECK(actions.min_size.y == height(kMinimumRows));
+
+    // 後から Trace を同じ列に入れると、既定の10行を使う。
+    ui.Toggle(kTraceMenu, true);
+    auto& trace = ui.Manager().GetPane(kTracePane);
+    trace.Dock().Right().Layer(actions.dock_layer).Row(actions.dock_row).Position(actions.dock_pos + 1);
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kDefaultRows));
+
+    // サッシで下限まで縮めたあと、表示行数と列幅の変化で高さが戻らない。
+    actions.dock_proportion = 1;
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kMinimumRows));
+    const int full_width = panel->GetPreferredDockWidth();
+    QValueData data{ .selected_action = 0, .width = 1, .height = kTotalRows };
+    data.stats.resize(kTotalRows);
+    data.vv.resize(kTotalRows);
+    data.legal.resize(kTotalRows);
+    data.legal[0] = 1;
+    panel->ApplyData(data);
+    ui.Settle();
+    ui.Settle();
+    CHECK(grid->GetNumberRows() == 1);
+    CHECK(panel->GetPreferredDockWidth() < full_width);
+    CHECK(panel->GetSize().y == height(kMinimumRows));
+
+    // 手動で広げた比率は全行動の表示に戻しても維持する。
+    actions.dock_proportion = trace.dock_proportion;
+    ui.Manager().Update();
+    ui.Settle();
+    const int manual = panel->GetSize().y;
+    REQUIRE(manual > height(kMinimumRows));
+    data.legal.clear();
+    data.stats[0].mean = -12345.678f;
+    panel->ApplyData(data);
+    ui.Settle();
+    ui.Settle();
+    CHECK(grid->GetNumberRows() == kTotalRows);
+    CHECK(panel->GetSize().y == manual);
+    ui.Toggle(kActionsMenu, false);
+    ui.Toggle(kActionsMenu, true);
+    ui.Settle();
+    CHECK(panel->GetSize().y == manual);
+
+    // Reset 後は Trace の下へ配置し、手動調整前の高さに戻す。
+    ui.Reset();
+    ui.Toggle(kTraceMenu, true);
+    ui.Toggle(kActionsMenu, true);
+    auto& restored = ui.Manager().GetPane(kActionsPane);
+    const auto& upper = ui.Manager().GetPane(kTracePane);
+    restored.Dock().Right().Layer(upper.dock_layer).Row(upper.dock_row).Position(upper.dock_pos + 1);
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kDefaultRows));
+
+    // 上下の帯に単独で入れたときも、最小の4行ではなく既定の10行で開く。
+    ui.Toggle("Log View", false);
+    ui.Manager().GetPane(kActionsPane).Dock().Bottom().Layer(10).Row(0).Position(0);
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kDefaultRows));
+}
+
 TEST_CASE("Evaluation Actions keeps its default width as the minimum and follows a wider table", "[.][runner_layout][eval_action_width]")
 {
     MainPaneFixture ui;

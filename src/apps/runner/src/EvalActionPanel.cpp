@@ -866,23 +866,30 @@ int EvalActionPanel::GetPreferredDockWidth() const
     return grid_width_ + kPreferredHeatMapWidth;
 }
 
+int EvalActionPanel::TableHeight(int rows) const
+{
+    return grid_->GetColLabelSize() + rows * grid_->GetDefaultRowSize() + grid_->GetWindowBorderSize().y;
+}
+
 int EvalActionPanel::GetPreferredDockHeight() const
 {
-    // 見出しと行動数ぶんの行がちょうど収まる高さ。行動数が決まる前は既定の下限を返す
+    // 初期化前は仮の高さ。接続後は合法手数にかかわらず全行動のうち最大10行を基準にする。
     static constexpr int kDefaultDockHeight = 150;
+    static constexpr int kPreferredRows = 10;
+    if (action_names_.empty()) return kDefaultDockHeight;
+    return TableHeight(std::min(kPreferredRows, static_cast<int>(action_names_.size())));
+}
 
-    if (!grid_ || action_names_.empty()) {
-        return kDefaultDockHeight;
-    }
-
-    const int rows = static_cast<int>(action_names_.size());
-    return grid_->GetColLabelSize() + rows * grid_->GetDefaultRowSize() + grid_->GetWindowBorderSize().GetHeight();
+int EvalActionPanel::GetMinimumDockHeight() const
+{
+    static constexpr int kMinimumRows = 4;
+    return std::min(TableHeight(kMinimumRows), GetPreferredDockHeight());
 }
 
 wxSize EvalActionPanel::GetFloatingMinSize() const
 {
     // float の窓は表が全部見える幅と、見出し＋1 行の高さまで縮められる。残りの行は縦スクロールで見る
-    return {grid_width_, grid_->GetColLabelSize() + grid_->GetDefaultRowSize() + grid_->GetWindowBorderSize().GetHeight()};
+    return {grid_width_, TableHeight(1)};
 }
 
 void EvalActionPanel::SetDockSizeHandler(std::function<void()> handler)
@@ -905,7 +912,10 @@ void EvalActionPanel::BuildRows()
     grid_->EndBatch();
     row_backgrounds_.assign(rows, wxNullColour);
     // 初期化時の全行動で幅を決め、絞り込みで幅を変えない。
-    if (rows != action_names_.size()) return;
+    if (rows != action_names_.size()) {
+        ApplyGridWidth();
+        return;
+    }
     // 行動名の列と行番号は文字幅に合わせる (wx の自動幅と同じ余白)
     grid_->AutoSizeColumn(kActionCol, false);
     if (rows > 0) {
@@ -944,8 +954,8 @@ bool EvalActionPanel::FitValueColumn(int col, const wxString& text)
 
 bool EvalActionPanel::NeedsVerticalScroll() const
 {
-    // 隠れている間の大きさは当てにならない。pane の最小の高さは全行が入る高さなので、収まる前提にする
-    return grid_->IsShownOnScreen() && GetPreferredDockHeight() > grid_->GetSize().y;
+    // 表示中の行だけを対象にする。隠れている間は次のサイズ通知を待つ。
+    return grid_->IsShownOnScreen() && TableHeight(grid_->GetNumberRows()) > grid_->GetSize().y;
 }
 
 bool EvalActionPanel::UpdateGridWidth()

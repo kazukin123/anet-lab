@@ -565,6 +565,7 @@ void RunnerFrame::SetupPanes(const TrainPanelConfig& train_panel_config, const E
         //.DestroyOnClose(false) // デフォルトで、✕ボタンPanelを消しても非表示になるだけ
         .Hide();
     ApplyEvalActionPaneSize(eval_action_info);
+    eval_action_info.dock_proportion = kEvalActionDockProportion;
     eval_action_info.dock_size = eval_action_info.best_size.x;
     aui_mgr_.AddPane(eval_action_panel_, eval_action_info);
 
@@ -971,13 +972,11 @@ std::vector<wxAuiPaneInfo*> RunnerFrame::GetAuxPanes()
 void RunnerFrame::ApplyEvalActionPaneSize(wxAuiPaneInfo& pane) const
 {
     // 幅は表＋ヒートマップで、最小幅と既定幅を同じにする。
-    // 高さは行動数ぶんで、同じ列ではほかの pane へ余りを渡す。ひとりの列では伸び率に関係なく列いっぱいになる。
-    // サッシで広げた後の伸び率は wx に任せる。
+    // 表の幅が変わっても、サッシで調整した高さの比率は維持する。
     const wxSize size(eval_action_panel_->GetPreferredDockWidth(), eval_action_panel_->GetPreferredDockHeight());
     pane.BestSize(size);
-    pane.dock_proportion = kEvalActionDockProportion;
     if (!pane.IsFloating()) {
-        pane.MinSize(size);
+        pane.MinSize(size.x, eval_action_panel_->GetMinimumDockHeight());
         return;
     }
     // float の窓は利用者が直接大きさを決めるので、表が見える幅と見出し＋1 行の高さまで縮められるようにする。
@@ -1018,7 +1017,51 @@ bool RunnerFrame::IsEvalActionPlacementChanged()
 {
     // 隠している間は比べない。閉じて開き直しただけでは当て直さず、サッシで変えた高さを残す。
     const auto& pane = aui_mgr_.GetPane(eval_action_panel_);
-    return pane.IsShown() && GetPanePlacement(pane) != eval_action_placement_;
+    return pane.IsShown() && (GetPanePlacement(pane) != eval_action_placement_ || NeedsEvalActionSplit());
+}
+
+bool RunnerFrame::NeedsEvalActionSplit()
+{
+    // Trace を後から同じ列に入れた場合は Actions 自身の置き場が変わらない。
+    const auto& pane = aui_mgr_.GetPane(eval_action_panel_);
+    if (!eval_action_split_pending_ || !pane.IsDocked() || pane.best_size.y <= pane.min_size.y
+        || (pane.dock_direction != wxAUI_DOCK_LEFT && pane.dock_direction != wxAUI_DOCK_RIGHT)) return false;
+    for (const auto& other : aui_mgr_.GetAllPanes()) {
+        if (other.window != pane.window && other.IsShown() && other.IsDocked() && !other.IsFixed()
+            && other.dock_direction == pane.dock_direction && other.dock_layer == pane.dock_layer
+            && other.dock_row == pane.dock_row) return true;
+    }
+    return false;
+}
+
+void RunnerFrame::ApplyEvalActionSplit()
+{
+    // wxAUI は列内の高さを比率で決める。実際に使える高さには各 pane の見出しと枠を含める。
+    auto& pane = aui_mgr_.GetPane(eval_action_panel_);
+    const auto outer_height = [this](const wxAuiPaneInfo& item, int height) {
+        auto* art = aui_mgr_.GetArtProvider();
+        if (item.HasCaption()) height += art->GetMetricForWindow(wxAUI_DOCKART_CAPTION_SIZE, item.window);
+        if (item.HasBorder()) height += 2 * art->GetMetricForWindow(wxAUI_DOCKART_PANE_BORDER_SIZE, item.window);
+        return height;
+    };
+    int available = outer_height(pane, pane.rect.height);
+    int others = 0;
+    int minimum_others = 0;
+    for (const auto& item : aui_mgr_.GetAllPanes()) {
+        if (item.window == pane.window || !item.IsShown() || !item.IsDocked() || item.IsFixed()
+            || item.dock_direction != pane.dock_direction || item.dock_layer != pane.dock_layer
+            || item.dock_row != pane.dock_row) continue;
+        available += outer_height(item, item.rect.height);
+        minimum_others += outer_height(item, std::max(1, item.min_size.y));
+        others += item.dock_proportion;
+    }
+    // 残りは同居する pane の比率に従って配分し、以降の調整は wx に任せる。
+    const int target = std::clamp(available - minimum_others,
+        outer_height(pane, pane.min_size.y), outer_height(pane, pane.best_size.y));
+    const int remaining = std::max(minimum_others, available - target);
+    pane.dock_proportion = static_cast<int>(std::ceil(static_cast<double>(others) * target / remaining));
+    eval_action_split_pending_ = false;
+    aui_mgr_.Update();
 }
 
 void RunnerFrame::ApplyEvalActionBandHeight()
@@ -1036,8 +1079,11 @@ void RunnerFrame::ApplyEvalActionBandHeight()
     auto snapshot = TakeLayoutSnapshot();
     auto* band = FindPaneLayout(snapshot, eval_action_pane.name);
     if (!band) return;
-    // 最小の高さを渡せば、wxがcaptionと枠を足した帯の最小まで広げる。
-    band->dock_size = eval_action_pane.min_size.y;
+    // 上下の帯には、表の既定高さに見出しと枠を加えた寸法を渡す。
+    auto* art = aui_mgr_.GetArtProvider();
+    band->dock_size = eval_action_pane.best_size.y
+        + art->GetMetricForWindow(wxAUI_DOCKART_CAPTION_SIZE, eval_action_panel_)
+        + 2 * art->GetMetricForWindow(wxAUI_DOCKART_PANE_BORDER_SIZE, eval_action_panel_);
     ApplyLayoutSnapshot(std::move(snapshot));
 }
 
@@ -1213,6 +1259,7 @@ void RunnerFrame::ScheduleMainPaneUpdate(bool update_layout)
         // Evaluation Actionsも同じ集約で、置き場が変わったときだけ大きさを当て直す。
         if (!HasMaximizedPane() && IsEvalActionPlacementChanged()) {
             ApplyEvalActionPlacement();
+            if (NeedsEvalActionSplit()) ApplyEvalActionSplit();
             eval_action_placement_ = GetPanePlacement(aui_mgr_.GetPane(eval_action_panel_));
         }
     });
@@ -1439,6 +1486,9 @@ void RunnerFrame::RestoreDefaultPanes()
     if (eval_action_pane.IsOk()) {
         eval_action_pane.Show(false).Dock().Right().Layer(kEvalActionLayer).Row(0).Position(0);
         ApplyEvalActionPaneSize(eval_action_pane);
+        eval_action_pane.dock_proportion = kEvalActionDockProportion;
+        eval_action_split_pending_ = true;
+        eval_action_placement_.reset();
         eval_action_pane.dock_size = eval_action_pane.best_size.x;
     }
 

@@ -132,6 +132,7 @@ public:
     // ドッキング・フローティング時のサイズ
     int GetPreferredDockWidth() const;
     int GetPreferredDockHeight() const;
+    int GetMinimumDockHeight() const;
     wxSize GetFloatingMinSize() const;
     void SetDockSizeHandler(std::function<void()> handler);
 public:
@@ -155,6 +156,7 @@ private:
     void SetupGrid();
     void RefreshLayoutChildren();
     void BuildRows();
+    int TableHeight(int rows) const;
     int MeasureTextWidth(const wxString& text, const wxFont& font) const;
     int MeasureColumnWidth(const wxString& label, size_t chars) const;
     bool FitValueColumn(int col, const wxString& text);
