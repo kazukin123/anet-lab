@@ -155,7 +155,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## RFD
 
-225 本。
+227 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -385,6 +385,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [観測キーが多いときに遅い Replay の Push と Env の結果の書き込みを、キーごとにまとめて書く形に変える](rfd/0228_batched_row_writes_for_many_observation_keys_10rfd_summary.md) | [0228_batched_row_writes_for_many_observation_keys_10rfd](../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 2026-12-17 |
 | [RFD の先頭に YAML ヘッダを置き、その RFD を指す課題を道具が写す案](rfd/0229_rfd_yaml_header_with_issues_10rfd_summary.md) | [0229_rfd_yaml_header_with_issues_10rfd](../../memo/0229_rfd_yaml_header_with_issues_10rfd.md) | 2026-12-18 |
 | [Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える](rfd/0230_eval_actions_legal_only_view_10rfd_summary.md) | [0230_eval_actions_legal_only_view_10rfd](../../memo/0230_eval_actions_legal_only_view_10rfd.md) | 2026-12-18 |
+| [housekeeping に、使う側のリポジトリが自分の候補の行を足せる口を作る](rfd/0231_housekeeping_consumer_candidates_10rfd_summary.md) | [0231_housekeeping_consumer_candidates_10rfd](../../memo/0231_housekeeping_consumer_candidates_10rfd.md) | 2026-12-18 |
 
 ## 設計文書
 

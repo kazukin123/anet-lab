@@ -28,7 +28,7 @@ aliases:
   - hook
   - compact_cue
 description: 開発・検証、分析ツール、探索harnessとCIの関係を引く
-updated: 2026-12-13
+updated: 2026-12-18
 ---
 # 開発プロセス・開発ツール・テスト基盤（311）
 
@@ -103,6 +103,7 @@ updated: 2026-12-13
 - 2026-12-05: Run を調べる道具のテストの鍵を `game_len` から `game_steps` に改めた（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.6）。
 - 2026-12-12: 系列の保管を共通化し、従来の stacker を廃止した。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§6）
 - 2026-12-11: 報酬の設定名の移行に合わせ、既存の設定との比較を受入に加えた。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§10）
+- 2026-12-18: housekeeping に、使う側のリポジトリが `reports/housekeeping/candidates.json` に書いた候補の行を足す口の仕様を決めた（未実装）。行は skill の名前と前提条件のコマンド（引数の並び）を持つ。検査と起動は `reports/tools/housekeeping_candidates.py` が行い、終了値 0 で選び、1 で選ばず（標準エラーがあれば報告）、それ以外はその行だけ外して報告する。ファイルの誤りは実行案の前に全体を止める（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§4）。
 
 ## 選ばなかった形
 
@@ -251,6 +252,10 @@ updated: 2026-12-13
 - プロジェクト固有のファイル名や検査を共通の作業契約に埋め込む形 — 不採用: 他のリポジトリに同じ契約を持ち出すと固有の前提が混ざる（出典: [RFD0087](../../../memo/done/0087_review_agent_quality_viewpoints_10rfd.md)、§1.4・§5）
 - 診断用のキーの改名に合わせて設定の固定入力と期待値を再採取する形 — 不採用: 設定の解決契約は同じで、過去入力を保ったまま現用設定を別に比較できる（出典: [RFD0093](../../../memo/done/0093_attention_entropy_diagnostics_10rfd.md)、§9・§10）
 - 簡素化のチェックを自動化し、別ファイルに切り出す形 — 先送り: まずはスキル本文で手順を運用する。再開条件: 手順が肥大し、分離の必要が出たとき（出典: [RFD0058](../../../memo/done/0058_grill_simplification_pass_10rfd.md)、§6）。
+- 組み込みの housekeeping の候補も、使う側の候補と同じ行の形のファイルへ移し、前提条件をコマンドにそろえる形 — 不採用: 置き場が skill のフォルダなら 2 か所の写しになり、`reports/` なら使う側のルートから anet-lab の中を読む決まりが要る（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§4 D1）。
+- 使う側の候補の行に、コマンドを直接起動する行を許す形 — 不採用: 書き込み先と了承後は質問しない約束を、skill を通さずに守らせる決まりが要る（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§4 D2）。
+- 使う側の候補の行に、どの組み込みの候補の前に置くかを書く形 — 不採用: 組み込みの候補の名前が使う側との約束になり、名前を変えると使う側の行が壊れる（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§4 D6）。
+- 使う側の候補の行の検査と前提条件のコマンドの起動を、housekeeping を回す AI が SKILL の文に従って行う形 — 不採用: AI が持つのはシェルの道具だけで、シェルを通さない起動、打ち切り、終了値の取り方が Claude Code と Codex で揃わず、値の誤りを読み落としうる。使う側も `reports/tools/` を anet-lab へのリンクで持つので、道具に届く（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§4 D15）。
 
 ## 変えるときの条件
 
@@ -298,6 +303,7 @@ updated: 2026-12-13
 - 新しい WARN ではどの条件に当たるかを示し、関係する Env の正常な既定 Run で出ないことを確かめる。旧キーは汎用の未読キー検出で扱う（出典: [RFD0117](../../../memo/0117_warn_policy_and_unread_config_10rfd.md)、§4 D2・§7）
 - 設定の診断を追加するときは、値を読み取った置き場の完全キーを示す。読んでいない設定を完全キーで名指す経路を作らない（出典: [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md)、§6.2・§7）
 - DropMerge と GridMaze は既存テストの期待値を保ち、移行した設定の値を照合する。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§10）
+- housekeeping の組み込みの候補を足すか名前を変えるときは、使う側の `candidates.json` の行と名前が重なると実行案の前に止まることを踏まえる。前提条件のコマンドの終了値は、0＝選ぶ、1＝選ばない、それ以外＝失敗の約束を保つ（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§5.2・§5.3）。
 
 ## 外の事例
 
@@ -493,6 +499,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261218-454e5e](../../../management/issues/issue-20261218-454e5e.md) | 調査中 | 2.6 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md) | 未確認 | anet-lab の housekeeping に、anet-lab を使う側のリポジトリが、anet-lab を書き換えずに自分の候補の行を足せる口が無い |
 | [issue-20261125-a19ab8](../../../management/issues/issue-20261125-a19ab8.md) | 対応中 | 2.4 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | AI の応答が今の決まりと成果物に沿う案に寄り、根本策や既存から外れる別案を、本筋と分けて示す場所が無い |
 | [issue-20261125-822a3e](../../../management/issues/issue-20261125-822a3e.md) | 対応中 | 1.6（引継ぎ） | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | [RFD0202](../../../memo/0202_wiki_accumulate_and_lookup_10rfd.md) | 残件有り | wiki に知見が積み上がりにくく、引きにくい（質疑の答えを残す経路、題材をまたぐ知見、サーベイと公開実装の事例、「今の結論」と目録の長さ） |
 | [issue-20261104-52ffba](../../../management/issues/issue-20261104-52ffba.md) | 対応中 | 1.4 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | 課題の仕組みに残る改善点をまとめて管理する（段階に分けた RFD の「実装済み」の時機ほか） |
@@ -508,7 +515,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261213-5a25bc](../../../management/issues/issue-20261213-5a25bc.md) | 未着手 | 3.5 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | 部分ステージ後に同じ行を直すと統計の変更行数が二重に積み上がる |
 | [issue-20261123-c455b5](../../../management/issues/issue-20261123-c455b5.md) | 未着手 | 3.3 | — | コード | 実装 | 311_dev_tools, 110_runner_app | 開発 | 不具合 | — | 判定不能 | 既定のスイートの batchrun_fatal_error_handling_test が、前の Run の重みを読む段を持つキューを既定にした bat で、重みが無い段を失敗に数えて落ちる |
 | [issue-20261111-3986b7](../../../management/issues/issue-20261111-3986b7.md) | 未着手 | 3.0 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | テストを回す範囲・回数と、テストの控え・ログの置き場の決まりが無く、実装の時間と .scratch が膨らむ |
-| [issue-20261218-454e5e](../../../management/issues/issue-20261218-454e5e.md) | 未着手 | 2.6 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | — | 未確認 | anet-lab の housekeeping に、anet-lab を使う側のリポジトリが、anet-lab を書き換えずに自分の候補の行を足せる口が無い |
 | [issue-20261201-bdf47c](../../../management/issues/issue-20261201-bdf47c.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 調査 | — | 残件有り | ブランチのマージで移動前の wiki へのリンクを探す範囲を絞れるか調べる |
 | [issue-20261202-44ff00](../../../management/issues/issue-20261202-44ff00.md) | 未着手 | 2.3 | — | コード | 実装 | 311_dev_tools, 324_dqn | 開発 | 不具合 | — | 判定不能 | Replay の先読み中に、記憶の行の優先度更新を調べる DQN テストがまれに失敗する |
 | [issue-20261202-881930](../../../management/issues/issue-20261202-881930.md) | 未着手 | 2.3 | — | コード | 実装 | 311_dev_tools | 開発 | 不具合 | — | 判定不能 | 先行する非同期ログが core のログ件数テストに混ざる |
