@@ -10,7 +10,7 @@
 
 | スキル | 用途 | 起動例 | 主な出力先 |
 |---|---|---|---|
-| anet-housekeeping | 残トークンと残時間の予算内で、下の定常整備を自動選定して順に回す。予算は `auto` / `S` / `M` / `L` / `NN%`。Codex は残量 API が無いので予算引数が必須 | `/anet-housekeeping S dry-run`、`$anet-housekeeping M` | `reports/housekeeping/runs.jsonl` |
+| anet-housekeeping | 残トークンと残時間の予算内で、下の定常整備と利用側の `reports/housekeeping/candidates.json` の行を自動選定して順に回す。予算は `auto` / `S` / `M` / `L` / `NN%`。Codex は残量 API が無いので予算引数が必須 | `/anet-housekeeping S dry-run`、`$anet-housekeeping M` | `reports/housekeeping/runs.jsonl` |
 | anet-stats | git 履歴とローカル Run フォルダから定点統計を再生成し、digest を追記する。分類の正本は `reports/tools/categories.json` | `/anet-stats` | `reports/stats/` |
 | anet-ingest-wiki | 正本のサマリを作り、概念のページへ主張と横断的知見を取り込む。トピック別まとめの新設時は課題区画も生成する | `$anet-ingest-wiki` | `docs/wiki/`、INDEX |
 | anet-lint-wiki | サマリの鮮度・撤回・リンク・実装済み RFD と見立てを点検し、サマリの一覧などの派生一覧を再生成する | `$anet-lint-wiki` | `docs/wiki/`、INDEX |
@@ -32,9 +32,9 @@
 | anet-review | 成果物(RFD、実装計画、RFD の無い変更を含む実装)をレビューエージェント `anet-review-agent` に出し、応答を平易に言い直して示す。指摘があれば修正・再レビューの選択肢を出し、選ばれたときだけ対応する。引数が無ければ、その会話で変更したファイルが対象。明示起動のみ | `/anet-review`、`$anet-review 0087_review_agent_quality_viewpoints_10rfd.md` | 報告(応答の原文は毎回 `.scratch/` に保存する。実装のレビューでは差分も `.scratch/` に書き出す)。選ばれたときは対象の修正と再レビュー |
 | anet-improve | この会話の手戻りからハーネスの改善策を選んで反映し、RFD 送りと採らなかった問題を issue へ記録する | `$anet-improve` | ハーネスの変更先、`.scratch/anet-improve/`、`docs/management/issues/`、派生一覧 |
 
-anet-housekeeping が呼ぶ候補と対応: stats → anet-stats、wiki-lint → anet-lint-wiki、audit → anet-audit、translate → anet-translate-docs、survey → anet-survey-queue、harness-map → anet-harness-map、atlas → anet-archify-atlas。
+anet-housekeeping が呼ぶ候補と対応: stats → anet-stats、wiki-lint → anet-lint-wiki、audit → anet-audit、translate → anet-translate-docs、survey → anet-survey-queue、harness-map → anet-harness-map、atlas → anet-archify-atlas。 `candidates.json` の行はその行の `skill` を呼ぶ。
 
-anet- スキル共通の約束(対象は定常整備系。anet-housekeeping と、それが呼ぶ上の候補): git の書き込み操作をしない(人が行う)、実行前の対象・順序の了承確認は anet-housekeeping が行い、了承後の各作業は質問して止まらない、出力先は各スキルが定める固定パスだけ、1 単位ごとに保存して途中終了しても成果が残る。出力は `reports/` 配下に置く(`docs/` は GitHub Pages に配信されるため)。公開が目的のもの(英訳 → `docs/design`、atlas → `docs/archify`、動線マップ → `docs/agents`、wiki → `docs/wiki`、課題 → `docs/management/issues`)だけは `docs/` 配下に置く。
+anet- スキル共通の約束(対象は定常整備系。anet-housekeeping と、それが呼ぶ上の候補、`candidates.json` から呼ぶ skill): git の書き込み操作をしない(人が行う)、実行前の対象・順序の了承確認は anet-housekeeping が行い、了承後の各作業は質問して止まらない、出力先は各スキルが定める固定パスだけ、1 単位ごとに保存して途中終了しても成果が残る。出力は `reports/` 配下に置く(`docs/` は GitHub Pages に配信されるため)。公開が目的のもの(英訳 → `docs/design`、atlas → `docs/archify`、動線マップ → `docs/agents`、wiki → `docs/wiki`、課題 → `docs/management/issues`)だけは `docs/` 配下に置く。
 
 `wiki_support.py maps` は INDEX とトピック別まとめの課題区画、ファイルと RFD 一覧を作り直す。全入力と目印を検証してから書き、区画外と wiki ログを保つ。
 
