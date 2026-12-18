@@ -189,10 +189,10 @@ class MetricsIngestorIntegrationTest {
 		Files.createDirectories(runDir);
 		Files.writeString(runDir.resolve("metrics.jsonl"), """
 				{"type":"json","tag":"metrics.scalar.defs","data":{"score":{"event":"session_end"}}}
-				{"type":"json","tag":"metrics.trace.defs","data":{"score":{"keys":["game_score","game_len"]}}}
-				{"type":"trace","tag":"score","step":5,"lane":0,"data":{"game_score":1,"game_len":3}}
+				{"type":"json","tag":"metrics.trace.defs","data":{"score":{"keys":["game_score","game_steps"]}}}
+				{"type":"trace","tag":"score","step":5,"lane":0,"data":{"game_score":1,"game_steps":3}}
 				{"type":"scalar","tag":"score","step":5,"value":2}
-				{"type":"trace","tag":"score","step":5,"lane":1,"data":{"game_score":3,"game_len":null}}
+				{"type":"trace","tag":"score","step":5,"lane":1,"data":{"game_score":3,"game_steps":null}}
 				""", StandardCharsets.UTF_8);
 		final MetricsCacheDatabase database = new MetricsCacheDatabase();
 		final MetricsIngestor ingestor = new MetricsIngestor(database);

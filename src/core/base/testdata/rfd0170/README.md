@@ -12,7 +12,7 @@
 | A2・A3 | `[rfd0170]`、`[native_stack]`、`[image_cls][trace]`、`[nn][trace]`、`[nn][branch_capture]`。無指定・false・true を確認 |
 | A4 | `[rfd0170][runner]`。Eval / serial / pipeline の通知、3 step frame、Eval 手動行動 |
 | A5 | `[rfd0170][session]`。RunSession の3回の通知に nn_trace が無い |
-| A6 | GUI `[rfd0170_gui]`。Step のコマンド、Conv2d メニュー、Q-Values 左クリック、AUI close、実タイマーから取得した timer のイベント。2枚のうち1枚を閉じる場合も確認 |
+| A6 | GUI `[rfd0170_gui]`。Step のコマンド、Conv2d メニュー、Evaluation Actions 左クリック、AUI close、実タイマーから取得した timer のイベント。2枚のうち1枚を閉じる場合も確認 |
 | A7 | GUI `[rfd0170_startup]` を登録条件ごとの別プロセスで実行。無登録・interval=0・interval=1 |
 | A8 | `[rfd0170][muzero]`。同じ新規 Actor の false→true→true で WARN 0→1→1、出力は空 |
 | A9・A10 | 現用範囲の旧識別子の検索、Body / RunForward の宣言の確認 |

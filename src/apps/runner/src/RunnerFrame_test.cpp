@@ -209,6 +209,7 @@ struct MainPaneFixture {
         class SizeReader final : public wxAuiSerializer {
         public:
             std::vector<wxAuiPaneLayoutInfo> panes;
+        public:
             void SavePane(const wxAuiPaneLayoutInfo& pane) override { panes.push_back(pane); }
             void BeforeSaveNotebook(const wxString&) override {}
             void SaveNotebookTabControl(const wxAuiTabLayoutInfo&) override {}
@@ -223,6 +224,7 @@ struct MainPaneFixture {
         class Reader final : public wxAuiSerializer {
         public:
             std::vector<wxAuiPaneLayoutInfo> panes;
+        public:
             void SavePane(const wxAuiPaneLayoutInfo& pane) override { panes.push_back(pane); }
             void BeforeSaveNotebook(const wxString&) override {}
             void SaveNotebookTabControl(const wxAuiTabLayoutInfo&) override {}
@@ -239,6 +241,7 @@ struct MainPaneFixture {
                 : wxAuiDeserializer(manager), panes(std::move(data)) {}
             std::vector<wxAuiPaneLayoutInfo> LoadPanes() override { return std::move(panes); }
             std::vector<wxAuiTabLayoutInfo> LoadNotebookTabs(const wxString&) override { return {}; }
+        public:
             std::vector<wxAuiPaneLayoutInfo> panes;
         } writer(Manager(), std::move(reader.panes));
         // 置き場を変えず幅・高さだけを準備する。サッシ入力の再現ではない。
@@ -302,7 +305,7 @@ struct MainPaneFixture {
             CHECK(pane.caption == wxString(body) + (centre ? " [Centre]" : ""));
             if (pane.IsFloating() && pane.IsShown() && pane.frame) CHECK(pane.frame->GetLabel() == pane.caption);
         }
-        for (const char* name : {"LogPanel", "EvalQValuePanel", "EvalTracePanel"}) {
+        for (const char* name : {"LogPanel", "EvalActionPanel", "EvalTracePanel"}) {
             CHECK_FALSE(Manager().GetPane(name).caption.Contains("[Centre]"));
         }
     }
@@ -339,6 +342,29 @@ TEST_CASE("Main panes start with only Eval occupying the centre", "[.][rfd0110_m
     CHECK(ui.Eval().IsShown());
     CHECK(ui.Eval().dock_direction == wxAUI_DOCK_CENTER);
     ui.CheckNoMainPaneFallback();
+}
+
+TEST_CASE("Evaluation Actions keeps its menu and toolbar in sync", "[.][runner_layout][eval_action_toggle]")
+{
+    MainPaneFixture ui;
+    ui.Start();
+    ui.Settle();
+    const int id = ui.MenuId("Evaluation Actions");
+    REQUIRE(id != wxNOT_FOUND);
+    auto* tools = dynamic_cast<wxAuiToolBar*>(ui.Manager().GetPane("PanelToolBar").window);
+    REQUIRE(tools);
+    auto* tool = tools->FindTool(id);
+    REQUIRE(tool);
+    CHECK(tool->GetLabel() == "Actions");
+    CHECK(tool->GetShortHelp() == "Show/hide Evaluation Actions");
+    CHECK(ui.Manager().GetPane("EvalActionPanel").caption == "Evaluation Actions");
+    ui.CheckToggle("Evaluation Actions", false, true);
+    ui.Toggle("Evaluation Actions", true);
+    CHECK(ui.Manager().GetPane("EvalActionPanel").IsShown());
+    ui.CheckToggle("Evaluation Actions", true, true);
+    ui.Toggle("Evaluation Actions", false, true);
+    CHECK_FALSE(ui.Manager().GetPane("EvalActionPanel").IsShown());
+    ui.CheckToggle("Evaluation Actions", false, true);
 }
 
 TEST_CASE("Shown main panes keep the toolbar selection outline while disabled", "[.][rfd0110_main_pane][rfd0110_toolbar]")
@@ -439,14 +465,14 @@ TEST_CASE("Main panes share guarded toggles and restore the previous Eval dock",
     // 昇格中は直前の記憶幅を保ち、降格後は新しい予算で等幅にする。
     const int promoted_width = ui.DockSize(ui.Eval().name);
     ui.Toggle("Train View", false);
-    // Q-Valuesの最小幅（＝既定幅）より広げた列を、主paneの200を残すところまで縮める。
-    const int q_min = ui.Manager().GetPane("EvalQValuePanel").min_size.x;
-    ui.Manager().GetPane("EvalQValuePanel").dock_size = q_min + 50;
-    ui.Toggle("Evaluation QValue View", true);
-    CHECK(ui.DockSize("EvalQValuePanel") == q_min + 50);
-    ui.frame->SetClientSize(wxSize(q_min + 220, ui.frame->GetClientSize().y));
+    // Evaluation Actionsの最小幅（＝既定幅）より広げた列を、主paneの200を残すところまで縮める。
+    const int action_min = ui.Manager().GetPane("EvalActionPanel").min_size.x;
+    ui.Manager().GetPane("EvalActionPanel").dock_size = action_min + 50;
+    ui.Toggle("Evaluation Actions", true);
+    CHECK(ui.DockSize("EvalActionPanel") == action_min + 50);
+    ui.frame->SetClientSize(wxSize(action_min + 220, ui.frame->GetClientSize().y));
     ui.Settle();
-    CHECK(ui.DockSize("EvalQValuePanel") == q_min + 20);
+    CHECK(ui.DockSize("EvalActionPanel") == action_min + 20);
     CHECK(ui.Eval().dock_size == promoted_width);
     ui.frame->SetClientSize(wxSize(1800, ui.frame->GetClientSize().y));
     ui.Settle();
@@ -727,9 +753,9 @@ TEST_CASE("Auxiliary pin buttons float panes without changing the main pane role
 {
     MainPaneFixture ui;
     ui.Start("app.main_view = both\n");
-    ui.Toggle("Evaluation QValue View", true);
+    ui.Toggle("Evaluation Actions", true);
     ui.Toggle("Evaluation Trace", true);
-    for (const char* name : {"LogPanel", "EvalQValuePanel", "EvalTracePanel"}) {
+    for (const char* name : {"LogPanel", "EvalActionPanel", "EvalTracePanel"}) {
         REQUIRE(ui.Manager().GetPane(name).HasPinButton());
         ui.Button(ui.Manager().GetPane(name).window, wxAUI_BUTTON_PIN);
         CHECK(ui.Manager().GetPane(name).IsFloating());
@@ -1074,22 +1100,22 @@ TEST_CASE("Train centre reserves its minimum and leaves a shared side column to 
     ui.Start("app.main_view = train\n");
     ui.frame->SetClientSize(wxSize(1800, 800));
     ui.Settle();
-    ui.Toggle("Evaluation QValue View", true);
+    ui.Toggle("Evaluation Actions", true);
     ui.Toggle("Evaluation Trace", true);
     auto& trace = ui.Manager().GetPane("EvalTracePanel");
     const int trace_min = std::max(trace.min_size.x, trace.window->GetMinSize().x);
     ui.Toggle("Evaluation Trace", false);
     ui.Manager().GetPane("EvalTracePanel").dock_size = trace_min + 200;
     ui.Toggle("Evaluation Trace", true);
-    const int q_width = ui.DockSize("EvalQValuePanel");
+    const int action_width = ui.DockSize("EvalActionPanel");
     const int trace_width = ui.DockSize("EvalTracePanel");
     REQUIRE(trace_width >= trace_min + 100);
-    // 補助列に縮小余地があれば、Q-Valuesを保って単独Centreへ200を残す。
-    ui.frame->SetClientSize(wxSize(q_width + trace_width + 150, 800));
+    // 補助列に縮小余地があれば、Evaluation Actionsを保って単独Centreへ200を残す。
+    ui.frame->SetClientSize(wxSize(action_width + trace_width + 150, 800));
     ui.Settle();
-    CHECK(ui.DockSize("EvalQValuePanel") == q_width);
+    CHECK(ui.DockSize("EvalActionPanel") == action_width);
     CHECK(ui.DockSize("EvalTracePanel") <= trace_width - 50);
-    CHECK(ui.frame->GetClientSize().x - ui.DockSize("EvalQValuePanel") - ui.DockSize("EvalTracePanel") >= 200);
+    CHECK(ui.frame->GetClientSize().x - ui.DockSize("EvalActionPanel") - ui.DockSize("EvalTracePanel") >= 200);
 
     ui.frame->SetClientSize(wxSize(1800, 800));
     ui.Toggle("Evaluation View", true);
@@ -1100,7 +1126,7 @@ TEST_CASE("Train centre reserves its minimum and leaves a shared side column to 
     ui.Manager().Update();
     ui.Settle();
     const int side_width = ui.DockSize(ui.Train().name);
-    ui.frame->SetClientSize(wxSize(ui.DockSize("EvalQValuePanel") + side_width + 150, 800));
+    ui.frame->SetClientSize(wxSize(ui.DockSize("EvalActionPanel") + side_width + 150, 800));
     ui.Manager().Update();
     // 同じ列にTrainとTraceがある場合も、wxの配分をFrameが上書きしない。
     const int native_width = ui.DockSize(ui.Train().name);
@@ -1118,25 +1144,25 @@ TEST_CASE("Main pane widths reserve the right columns and allow a single Eval mi
     ui.Start("app.main_view = both\n");
     ui.frame->SetClientSize(wxSize(1800, 800));
     ui.Settle();
-    ui.Toggle("Evaluation QValue View", true);
+    ui.Toggle("Evaluation Actions", true);
     ui.Toggle("Evaluation Trace", true);
-    const int q_width = ui.DockSize("EvalQValuePanel");
+    const int action_width = ui.DockSize("EvalActionPanel");
     const int trace_width = ui.DockSize("EvalTracePanel");
-    REQUIRE(q_width > 0);
+    REQUIRE(action_width > 0);
     REQUIRE(trace_width > 0);
-    const int main_width = ui.frame->GetClientSize().x - q_width - trace_width;
+    const int main_width = ui.frame->GetClientSize().x - action_width - trace_width;
     CHECK(std::abs(ui.DockSize(ui.Eval().name) - main_width / 2) <= 2);
     const auto size = ui.frame->GetSize();
     ui.Toggle("Train View", false);
     CHECK(ui.frame->GetSize() == size);
     CHECK(ui.Eval().dock_direction == wxAUI_DOCK_CENTER);
     // 単独Evalには300pxを残せば列を縮める必要がない（両方なら400pxが要る）。
-    ui.frame->SetClientSize(wxSize(q_width + trace_width + 300, 800));
+    ui.frame->SetClientSize(wxSize(action_width + trace_width + 300, 800));
     ui.Settle();
-    CHECK(ui.DockSize("EvalQValuePanel") == q_width);
+    CHECK(ui.DockSize("EvalActionPanel") == action_width);
     CHECK(ui.DockSize("EvalTracePanel") == trace_width);
     ui.Reset();
-    CHECK(ui.frame->GetClientSize().x == q_width + trace_width + 300);
+    CHECK(ui.frame->GetClientSize().x == action_width + trace_width + 300);
     ui.CheckNoMainPaneFallback();
 }
 
@@ -1164,25 +1190,25 @@ TEST_CASE("An outer right main pane excludes the intervening and opposite column
     MainPaneFixture ui;
     ui.Start("app.main_view = both\n");
     ui.frame->SetClientSize(wxSize(1800, 800));
-    ui.Toggle("Evaluation QValue View", true);
-    const int q_width = ui.DockSize("EvalQValuePanel");
+    ui.Toggle("Evaluation Actions", true);
+    const int action_width = ui.DockSize("EvalActionPanel");
     ui.Button(ui.Train().window, wxAUI_BUTTON_PIN);
     ui.Train().Dock().Right().Layer(11).Row(0).Position(0);
     ui.Manager().Update();
     ui.Settle();
     ui.CheckMainSplit();
-    CHECK(ui.DockSize("EvalQValuePanel") == q_width);
+    CHECK(ui.DockSize("EvalActionPanel") == action_width);
 
     // 左右に別の縦列があっても、その両方を主領域から除く。
     ui.Toggle("Evaluation Trace", true);
-    ui.Manager().GetPane("EvalQValuePanel").Dock().Left().Layer(10).Row(0).Position(0);
+    ui.Manager().GetPane("EvalActionPanel").Dock().Left().Layer(10).Row(0).Position(0);
     ui.Train().Layer(21);
     ui.Manager().Update();
-    const int left_width = ui.DockSize("EvalQValuePanel");
+    const int left_width = ui.DockSize("EvalActionPanel");
     const int right_width = ui.DockSize("EvalTracePanel");
     ui.Settle();
     ui.CheckMainSplit();
-    CHECK(ui.DockSize("EvalQValuePanel") == left_width);
+    CHECK(ui.DockSize("EvalActionPanel") == left_width);
     CHECK(ui.DockSize("EvalTracePanel") == right_width);
     ui.CheckNoMainPaneFallback();
 }
@@ -1193,7 +1219,7 @@ TEST_CASE("Outer Bottom and shared side main docks retain wx dimensions", "[.][r
     ui.Start("app.main_view = both\n");
     ui.frame->SetClientSize(wxSize(1800, 800));
     ui.Settle();
-    ui.Toggle("Evaluation QValue View", true);
+    ui.Toggle("Evaluation Actions", true);
     ui.Button(ui.Train().window, wxAUI_BUTTON_PIN);
     ui.Train().Dock().Bottom().Layer(11).Row(0).Position(0);
     ui.Manager().Update();
@@ -1426,6 +1452,143 @@ void CheckPausedViewResize(MainPaneFixture& ui)
 
 } // namespace
 
+TEST_CASE("LunarLander episode ends use the frame status bar without moving the View", "[.][eval_panel_end]")
+{
+    MainPaneFixture ui;
+    const bool border = std::getenv("ANET_TEST_EPISODE_BORDER_OFF") == nullptr;
+    ui.Start(std::string("env.class_id = LunarLanderEnv\nrun.eval.[panel].env.limit_step = 2\n")
+        + (border ? "" : "app.eval_panel.episode_end_border = false\n"));
+    auto* eval = dynamic_cast<EvalPanel*>(ui.Eval().window);
+    REQUIRE(eval);
+    auto* view = eval->GetSizer()->GetItem(size_t{0})->GetWindow();
+    auto* placeholder = eval->GetSizer()->GetItem(size_t{1})->GetWindow();
+    auto runner = wxGetApp().GetRunManager().GetEvalRunner("EvalPanel");
+    auto* bar = ui.frame->GetStatusBar();
+    CHECK(ui.MenuId("Eval Episode Summary") == wxNOT_FOUND);
+    const auto summary = [&]() {
+        ui.frame->UpdateWindowUI();
+        return bar->GetStatusText(1);
+    };
+    const auto capture = [&](const char* file) {
+        eval->Refresh();
+        eval->Update();
+        ui.frame->Update();
+        const wxRect rect(ui.frame->ClientToScreen({0, 0}), bar->GetScreenRect().GetBottomRight());
+        const auto offset = rect.GetPosition() - ui.frame->GetScreenPosition();
+        wxBitmap bitmap(rect.width, rect.height, 24);
+        wxMemoryDC output(bitmap);
+        // ウィンドウ自身の DC は、画面の DPI 仮想化や他ウィンドウの位置に依存しない。
+        wxWindowDC source(ui.frame);
+        output.Blit(0, 0, rect.width, rect.height, &source, offset.x, offset.y);
+        output.SelectObject(wxNullBitmap);
+        const auto image = bitmap.ConvertToImage();
+        REQUIRE(image.SaveFile((ui.output / file).wstring(), wxBITMAP_TYPE_PNG));
+        const auto region = view->GetRect();
+        const auto point = eval->ClientToScreen({region.x - 2, region.y + region.height / 2}) - rect.GetPosition();
+        return wxColour(image.GetRed(point.x, point.y), image.GetGreen(point.x, point.y), image.GetBlue(point.x, point.y));
+    };
+    INFO("captures: " << ui.output.string());
+    ui.frame->SetClientSize(1060, 640);
+    ui.frame->Centre();
+    ui.frame->Raise();
+    ui.Settle();
+    const auto natural_view = view->GetRect();
+    CHECK(summary().empty());
+    eval->DoStep();
+    CHECK(summary().empty());
+    eval->DoStep(0);
+    REQUIRE(summary().StartsWith("Last Eval: 2 steps  R "));
+    CHECK(summary().EndsWith("  TRUNCATED"));
+    CHECK(bar->GetStatusText(0).StartsWith("Forced action:"));
+    CHECK(view->GetRect() == natural_view);
+    wxRect field_rect;
+    REQUIRE(bar->GetFieldRect(1, field_rect));
+    CHECK(bar->GetTextExtent(summary()).x <= field_rect.width);
+    const bool dark = eval->GetBackgroundColour().GetLuminance() < 0.5;
+    const wxColour amber = dark ? wxColour(255, 191, 80) : wxColour(196, 125, 12);
+    CHECK((capture("episode-status.png") == amber) == border);
+
+    const auto paused_summary = summary();
+    eval->TogglePause();
+    CHECK(summary() == paused_summary);
+
+    const auto frame_start = runner->GetCounts().train_step;
+    eval->SetStepsPerFrame(4);
+    eval->SetFps(10);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (runner->GetCounts().train_step == frame_start && std::chrono::steady_clock::now() < deadline) {
+        ui.Pump();
+        wxMilliSleep(2);
+    }
+    REQUIRE(runner->GetCounts().train_step == frame_start + 4);
+    eval->SetFps(0);
+    const auto episode = runner->GetCompletedEpisode(0);
+    REQUIRE(episode.has_value());
+    const auto auto_summary = summary();
+    CHECK(auto_summary == wxString::Format("Last Eval: 2 steps  R %+.4g  TRUNCATED", static_cast<double>(episode->episode_return)));
+    eval->TogglePause();
+    CHECK(summary() == auto_summary);
+
+    for (int width : {480, 200}) {
+        eval->SetSize(width, 260);
+        eval->Layout();
+        const auto rect = view->GetRect();
+        const auto live = summary();
+        eval->ShowTraceSnapshot(nullptr);
+        CHECK(summary().empty());
+        CHECK_FALSE(view->IsShown());
+        CHECK(placeholder->IsShown());
+        CHECK(placeholder->GetRect() == rect);
+        const auto text_rect = placeholder->GetChildren().front()->GetRect();
+        CHECK(std::abs(text_rect.y + text_rect.height / 2 - rect.height / 2) <= 2);
+        capture(width == 200 ? "episode-trace-narrow.png" : "episode-trace.png");
+        eval->ReturnToLive();
+        CHECK(summary() == live);
+        CHECK_FALSE(placeholder->IsShown());
+        CHECK(view->GetRect() == rect);
+        CHECK(capture("episode-live.png") != amber);
+    }
+
+    const auto notify = [&](int lane, bool done, bool truncated) {
+        using namespace anet::rl;
+        BatchState state{anet::TensorDict{}, torch::tensor({done}), torch::tensor({truncated}), torch::zeros({1}, torch::kBool)};
+        auto result = std::make_shared<PlainBatchStepResult>(torch::zeros({1}), state, state, 1, 1, std::vector<AuxData>(1));
+        runner->GetNotifier()->Notify(EpisodeEndEvent{runner, runner->GetCounts(), runner->GetAgent(),
+            runner->GetBatchEnv(), lane, result});
+    };
+    const auto before = summary();
+    notify(1, true, false);
+    CHECK(summary() == before);
+    // 対象のパネル背景を切り替え、両テーマの発色を実際に描いた画素で照合する。
+    ui.Toggle("Train View", true);
+    const auto train_view = ui.TrainView().GetSizer()->GetItem(size_t{0})->GetWindow()->GetRect();
+    REQUIRE(train_view.y == view->GetRect().y);
+    REQUIRE(ui.TrainView().GetClientSize().y - train_view.GetBottom() ==
+        eval->GetClientSize().y - view->GetRect().GetBottom());
+    eval->SetBackgroundColour(wxColour(35, 35, 35));
+    notify(0, true, false);
+    CHECK(summary().EndsWith("  DONE"));
+    wxRect done_rect;
+    REQUIRE(bar->GetFieldRect(1, done_rect));
+    CHECK((capture("episode-dark-done.png") == wxColour(120, 207, 255)) == border);
+    eval->SetBackgroundColour(*wxWHITE);
+    notify(0, true, false);
+    CHECK((capture("episode-light-done.png") == wxColour(36, 108, 190)) == border);
+    notify(0, true, true);
+    REQUIRE(summary().EndsWith("  DONE+TRUNC"));
+    REQUIRE(bar->GetFieldRect(1, field_rect));
+    CHECK(field_rect == done_rect);
+    CHECK(bar->GetTextExtent(summary()).x <= field_rect.width);
+    CHECK((capture("episode-both.png") == wxColour(196, 125, 12)) == border);
+    wxMilliSleep(550);
+    ui.Pump();
+    CHECK(capture("episode-expired.png") != wxColour(196, 125, 12));
+    const auto last = summary();
+    eval->DoClose();
+    notify(0, true, false);
+    CHECK(summary() == last);
+}
+
 TEST_CASE("Paused LunarLander View repaints cleanly after resizing", "[.][rfd0110_main_pane][rfd0110_resize_paint]")
 {
     MainPaneFixture ui;
@@ -1465,7 +1628,7 @@ TEST_CASE("A same-width main band splits the centre height after docking and res
     ui.CheckNoMainPaneFallback();
 }
 
-TEST_CASE("Main height splitting preserves outer Q-Values and Trace column widths", "[.][rfd0110_main_pane][rfd0110_height_columns]")
+TEST_CASE("Main height splitting preserves outer Evaluation Actions and Trace column widths", "[.][rfd0110_main_pane][rfd0110_height_columns]")
 {
     MainPaneFixture ui;
     ui.Start("app.main_view = both\n");
@@ -1476,17 +1639,17 @@ TEST_CASE("Main height splitting preserves outer Q-Values and Trace column width
     ui.Manager().Update();
     ui.Settle();
     ui.CheckMainHeightSplit();
-    ui.Toggle("Evaluation QValue View", true);
-    const int q_width = ui.DockSize("EvalQValuePanel");
+    ui.Toggle("Evaluation Actions", true);
+    const int action_width = ui.DockSize("EvalActionPanel");
     ui.CheckMainHeightSplit();
     ui.Toggle("Evaluation Trace", true);
     const int trace_width = ui.DockSize("EvalTracePanel");
     ui.CheckMainHeightSplit();
-    CHECK(ui.DockSize("EvalQValuePanel") == q_width);
+    CHECK(ui.DockSize("EvalActionPanel") == action_width);
     ui.frame->SetClientSize(1800, 1160);
     ui.Settle();
     ui.CheckMainHeightSplit();
-    CHECK(ui.DockSize("EvalQValuePanel") == q_width);
+    CHECK(ui.DockSize("EvalActionPanel") == action_width);
     CHECK(ui.DockSize("EvalTracePanel") == trace_width);
     ui.CheckMainCaptions();
     ui.CheckNoMainPaneFallback();
@@ -1518,8 +1681,8 @@ TEST_CASE("Shared main bands stay unchanged and a separate row preserves Logs", 
     ui.CheckMainCaptions();
 
     // 同じlayerの左右の列を含む広い帯も、等分の対象から外す。
-    ui.Toggle("Evaluation QValue View", true);
-    ui.Manager().GetPane("EvalQValuePanel").Layer(0);
+    ui.Toggle("Evaluation Actions", true);
+    ui.Manager().GetPane("EvalActionPanel").Layer(0);
     ui.Manager().Update();
     const auto wide_size = ui.Train().rect.GetSize();
     const int wide_height = ui.DockSize(ui.Train().name);
@@ -1592,15 +1755,15 @@ TEST_CASE("Height splitting restores placement and respects manual sizing and mi
     ui.CheckNoMainPaneFallback();
 }
 
-TEST_CASE("Q-Values takes only its action rows in a shared column until Reset", "[.][runner_layout][q_value_height]")
+TEST_CASE("Evaluation Actions takes only its action rows in a shared column until Reset", "[.][runner_layout][eval_action_height]")
 {
     MainPaneFixture ui;
     ui.Start();
     ui.frame->SetClientSize(1800, 1000);
-    ui.Toggle("Evaluation QValue View", true);
-    const auto q_value = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalQValuePanel"); };
+    ui.Toggle("Evaluation Actions", true);
+    const auto eval_action = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalActionPanel"); };
     const auto trace = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalTracePanel"); };
-    auto* panel = dynamic_cast<QValuePanel*>(q_value().window);
+    auto* panel = dynamic_cast<EvalActionPanel*>(eval_action().window);
     REQUIRE(panel);
     wxGrid* grid = nullptr;
     for (auto* child : panel->GetChildren()) {
@@ -1610,14 +1773,14 @@ TEST_CASE("Q-Values takes only its action rows in a shared column until Reset", 
     // CartPole の 2 行動と見出しが、縦スクロールなしで収まる高さ。float の窓もこの高さで開く。
     const int height = panel->GetPreferredDockHeight();
     CHECK(height >= grid->GetColLabelSize() + 2 * grid->GetDefaultRowSize());
-    CHECK(q_value().best_size.y == height);
-    CHECK(q_value().min_size.y == height);
+    CHECK(eval_action().best_size.y == height);
+    CHECK(eval_action().min_size.y == height);
     // ひとりの列では列いっぱい。
     CHECK(panel->GetSize().y > height * 2);
 
     // 同じ列のTraceへ余りを渡す。
     ui.Toggle("Evaluation Trace", true);
-    trace().Dock().Right().Layer(q_value().dock_layer).Row(q_value().dock_row).Position(q_value().dock_pos + 1);
+    trace().Dock().Right().Layer(eval_action().dock_layer).Row(eval_action().dock_row).Position(eval_action().dock_pos + 1);
     ui.Manager().Update();
     ui.Settle();
     CHECK(panel->GetSize().y == height);
@@ -1625,31 +1788,124 @@ TEST_CASE("Q-Values takes only its action rows in a shared column until Reset", 
     CHECK(trace().window->GetSize().y > height * 2);
 
     // サッシで広げた伸び率は wx のまま、閉じて開き直しても残る。
-    q_value().dock_proportion = trace().dock_proportion;
+    eval_action().dock_proportion = trace().dock_proportion;
     ui.Manager().Update();
     ui.Settle();
     CHECK(panel->GetSize().y > height * 2);
-    const int widened = q_value().dock_proportion;
-    ui.Toggle("Evaluation QValue View", false);
-    ui.Toggle("Evaluation QValue View", true);
-    CHECK(q_value().dock_proportion == widened);
+    const int widened = eval_action().dock_proportion;
+    ui.Toggle("Evaluation Actions", false);
+    ui.Toggle("Evaluation Actions", true);
+    CHECK(eval_action().dock_proportion == widened);
 
     // Reset だけが行数ぶんの高さへ戻す。
     ui.Reset();
-    CHECK(q_value().dock_proportion == 1);
-    CHECK(q_value().best_size.y == height);
-    CHECK(q_value().min_size.y == height);
+    CHECK(eval_action().dock_proportion == 1);
+    CHECK(eval_action().best_size.y == height);
+    CHECK(eval_action().min_size.y == height);
     ui.CheckNoMainPaneFallback();
 }
 
-TEST_CASE("Q-Values keeps its default width as the minimum and follows a wider table", "[.][runner_layout][q_value_width]")
+TEST_CASE("Evaluation Actions starts at ten rows and keeps a manual four-row split", "[.][runner_layout][eval_action_many]")
+{
+    constexpr auto kActionsPane = "EvalActionPanel";
+    constexpr auto kTracePane = "EvalTracePanel";
+    constexpr auto kActionsMenu = "Evaluation Actions";
+    constexpr auto kTraceMenu = "Evaluation Trace";
+    constexpr int kTotalRows = 12;
+    constexpr int kDefaultRows = 10;
+    constexpr int kMinimumRows = 4;
+
+    MainPaneFixture ui;
+    ui.Start("env.class_id = DropMergeEnv\nDropMergeEnv.action_mode = direct\nDropMergeEnv.drop_divisions = 12\n");
+    ui.frame->SetClientSize(1800, 1000);
+    ui.Toggle(kActionsMenu, true);
+    ui.Settle();
+    auto& actions = ui.Manager().GetPane(kActionsPane);
+    auto* panel = dynamic_cast<EvalActionPanel*>(actions.window);
+    REQUIRE(panel);
+    wxGrid* grid = nullptr;
+    for (auto* child : panel->GetChildren()) {
+        if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
+    }
+    REQUIRE(grid);
+    REQUIRE(grid->GetNumberRows() == kTotalRows);
+    const auto height = [&](int rows) {
+        return grid->GetColLabelSize() + rows * grid->GetDefaultRowSize() + grid->GetWindowBorderSize().y;
+    };
+    CHECK(actions.best_size.y == height(kDefaultRows));
+    CHECK(actions.min_size.y == height(kMinimumRows));
+
+    // 後から Trace を同じ列に入れると、既定の10行を使う。
+    ui.Toggle(kTraceMenu, true);
+    auto& trace = ui.Manager().GetPane(kTracePane);
+    trace.Dock().Right().Layer(actions.dock_layer).Row(actions.dock_row).Position(actions.dock_pos + 1);
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kDefaultRows));
+
+    // サッシで下限まで縮めたあと、表示行数と列幅の変化で高さが戻らない。
+    actions.dock_proportion = 1;
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kMinimumRows));
+    const int full_width = panel->GetPreferredDockWidth();
+    QValueData data{ .selected_action = 0, .width = 1, .height = kTotalRows };
+    data.stats.resize(kTotalRows);
+    data.vv.resize(kTotalRows);
+    data.legal.resize(kTotalRows);
+    data.legal[0] = 1;
+    panel->ApplyData(data);
+    ui.Settle();
+    ui.Settle();
+    CHECK(grid->GetNumberRows() == 1);
+    CHECK(panel->GetPreferredDockWidth() < full_width);
+    CHECK(panel->GetSize().y == height(kMinimumRows));
+
+    // 手動で広げた比率は全行動の表示に戻しても維持する。
+    actions.dock_proportion = trace.dock_proportion;
+    ui.Manager().Update();
+    ui.Settle();
+    const int manual = panel->GetSize().y;
+    REQUIRE(manual > height(kMinimumRows));
+    data.legal.clear();
+    data.stats[0].mean = -12345.678f;
+    panel->ApplyData(data);
+    ui.Settle();
+    ui.Settle();
+    CHECK(grid->GetNumberRows() == kTotalRows);
+    CHECK(panel->GetSize().y == manual);
+    ui.Toggle(kActionsMenu, false);
+    ui.Toggle(kActionsMenu, true);
+    ui.Settle();
+    CHECK(panel->GetSize().y == manual);
+
+    // Reset 後は Trace の下へ配置し、手動調整前の高さに戻す。
+    ui.Reset();
+    ui.Toggle(kTraceMenu, true);
+    ui.Toggle(kActionsMenu, true);
+    auto& restored = ui.Manager().GetPane(kActionsPane);
+    const auto& upper = ui.Manager().GetPane(kTracePane);
+    restored.Dock().Right().Layer(upper.dock_layer).Row(upper.dock_row).Position(upper.dock_pos + 1);
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kDefaultRows));
+
+    // 上下の帯に単独で入れたときも、最小の4行ではなく既定の10行で開く。
+    ui.Toggle("Log View", false);
+    ui.Manager().GetPane(kActionsPane).Dock().Bottom().Layer(10).Row(0).Position(0);
+    ui.Manager().Update();
+    ui.Settle();
+    CHECK(panel->GetSize().y == height(kDefaultRows));
+}
+
+TEST_CASE("Evaluation Actions keeps its default width as the minimum and follows a wider table", "[.][runner_layout][eval_action_width]")
 {
     MainPaneFixture ui;
     ui.Start();
     ui.frame->SetClientSize(1400, 800);
-    ui.Toggle("Evaluation QValue View", true);
-    const auto q_value = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalQValuePanel"); };
-    auto* panel = dynamic_cast<QValuePanel*>(q_value().window);
+    ui.Toggle("Evaluation Actions", true);
+    const auto eval_action = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalActionPanel"); };
+    auto* panel = dynamic_cast<EvalActionPanel*>(eval_action().window);
     REQUIRE(panel);
     wxGrid* grid = nullptr;
     wxWindow* reset = nullptr;
@@ -1675,8 +1931,8 @@ TEST_CASE("Q-Values keeps its default width as the minimum and follows a wider t
 
     // 最小幅と既定幅は同じで、開いた直後の列はその幅。窓を狭めても縮まない。
     const int width = panel->GetPreferredDockWidth();
-    CHECK(q_value().min_size.x == width);
-    CHECK(q_value().best_size.x == width);
+    CHECK(eval_action().min_size.x == width);
+    CHECK(eval_action().best_size.x == width);
     CHECK(panel->GetSize().x == width);
     ui.frame->SetClientSize(600, 800);
     ui.Settle();
@@ -1697,9 +1953,73 @@ TEST_CASE("Q-Values keeps its default width as the minimum and follows a wider t
     ui.Settle();
     REQUIRE(grid->GetColSize(1) > mean_width);
     CHECK(panel->GetPreferredDockWidth() == width + grid->GetColSize(1) - mean_width);
-    CHECK(q_value().min_size.x == panel->GetPreferredDockWidth());
+    CHECK(eval_action().min_size.x == panel->GetPreferredDockWidth());
     CHECK(panel->GetSize().x == panel->GetPreferredDockWidth());
     ui.CheckNoMainPaneFallback();
+}
+
+TEST_CASE("Legal Only sends the displayed action", "[.][rfd0230][eval_action_legal]")
+{
+    MainPaneFixture ui;
+    ui.Start();
+    ui.Settle();
+    ui.Toggle("Evaluation Actions", true);
+    ui.Settle();
+    auto* panel = dynamic_cast<EvalActionPanel*>(ui.Manager().GetPane("EvalActionPanel").window);
+    REQUIRE(panel);
+    auto* legal = dynamic_cast<wxCheckBox*>(wxWindow::FindWindowByLabel("Legal Only", panel));
+    REQUIRE(legal);
+    CHECK(legal->GetValue());
+    CHECK_FALSE(legal->IsEnabled());
+    wxGrid* grid = nullptr;
+    for (auto* child : panel->GetChildren()) {
+        if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
+    }
+    REQUIRE(grid);
+    const int height = panel->GetPreferredDockHeight();
+    QValueData data{ .stats = {{}, {}}, .selected_action = 1, .width = 1, .height = 2,
+        .vv = {0, 1}, .legal = {0, 1} };
+    auto show = [&](int action) {
+        data.selected_action = action;
+        panel->ApplyData(data);
+        ui.Settle();
+    };
+    auto toggle = [&](bool on) {
+        legal->SetValue(on);
+        wxCommandEvent event(wxEVT_CHECKBOX, legal->GetId());
+        event.SetEventObject(legal);
+        event.SetInt(on);
+        legal->ProcessWindowEvent(event);
+    };
+    show(1);
+    CHECK(legal->IsEnabled());
+    REQUIRE(grid->GetNumberRows() == 1);
+    CHECK(grid->GetRowLabelValue(0) == "1");
+    constexpr auto kActionName = "left";
+    CHECK(grid->GetCellValue(0, 0) == kActionName);
+    CHECK(panel->GetPreferredDockHeight() == height);
+    toggle(false);
+    REQUIRE(grid->GetNumberRows() == 2);
+    CHECK(grid->GetRowLabelValue(0) == "0");
+    CHECK(grid->GetRowLabelValue(1) == "1");
+    const auto bg = grid->GetDefaultCellBackgroundColour();
+    const auto mix = [](int channel) { return (84 * channel + 16 * 128) / 100; };
+    const wxColour shade(mix(bg.Red()), mix(bg.Green()), mix(bg.Blue()));
+    const auto highlight = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT);
+    CHECK(grid->GetCellBackgroundColour(0, 0) == shade);
+    CHECK(grid->GetCellBackgroundColour(1, 0) == highlight);
+    show(0);
+    CHECK(grid->GetCellBackgroundColour(0, 0) == highlight);
+    CHECK(grid->GetCellBackgroundColour(1, 0) == bg);
+    show(1);
+    CHECK(grid->GetCellBackgroundColour(0, 0) == shade);
+    toggle(true);
+    REQUIRE(grid->GetNumberRows() == 1);
+    wxGridEvent click(grid->GetId(), wxEVT_GRID_CELL_LEFT_CLICK, grid, 0, 0);
+    grid->ProcessWindowEvent(click);
+    const auto status = ui.frame->GetStatusBar()->GetStatusText(0);
+    CHECK(status.StartsWith("Forced action: 1:"));
+    CHECK(status.Contains(kActionName));
 }
 
 TEST_CASE("FPS menus offer rates below one", "[.][fps_menu]")
@@ -1731,38 +2051,38 @@ TEST_CASE("FPS menus offer rates below one", "[.][fps_menu]")
     ui.CheckNoMainPaneFallback();
 }
 
-TEST_CASE("Floating Q-Values can shrink to the table and one row", "[.][runner_layout][q_value_float]")
+TEST_CASE("Floating Evaluation Actions can shrink to the table and one row", "[.][runner_layout][eval_action_float]")
 {
     MainPaneFixture ui;
     ui.Start();
     ui.frame->SetClientSize(1400, 900);
-    ui.Toggle("Evaluation QValue View", true);
-    const auto q_value = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalQValuePanel"); };
-    auto* panel = dynamic_cast<QValuePanel*>(q_value().window);
+    ui.Toggle("Evaluation Actions", true);
+    const auto eval_action = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalActionPanel"); };
+    auto* panel = dynamic_cast<EvalActionPanel*>(eval_action().window);
     REQUIRE(panel);
     const wxSize docked(panel->GetPreferredDockWidth(), panel->GetPreferredDockHeight());
-    REQUIRE(q_value().min_size == docked);
+    REQUIRE(eval_action().min_size == docked);
 
     // floatした窓は、表が見える幅と見出し＋1行の高さまで縮められる。
     ui.Button(panel, wxAUI_BUTTON_PIN);
-    REQUIRE(q_value().IsFloating());
-    REQUIRE(q_value().frame);
+    REQUIRE(eval_action().IsFloating());
+    REQUIRE(eval_action().frame);
     const wxSize minimum = panel->GetFloatingMinSize();
     CHECK(minimum.x < docked.x);
     CHECK(minimum.y < docked.y);
-    CHECK(q_value().frame->GetMinClientSize() == minimum);
-    q_value().frame->SetClientSize(minimum);
+    CHECK(eval_action().frame->GetMinClientSize() == minimum);
+    eval_action().frame->SetClientSize(minimum);
     ui.Settle();
     // 行が収まらず縦スクロールの幅が表に入っても、窓はその最小に合わせて広がる。
     CHECK(panel->GetSize() == panel->GetFloatingMinSize());
-    CHECK(q_value().frame->GetClientSize() == panel->GetFloatingMinSize());
+    CHECK(eval_action().frame->GetClientSize() == panel->GetFloatingMinSize());
 
     // dockへ戻すと最小＝既定に戻る。
-    q_value().Dock().Right().Layer(10).Row(0).Position(0);
+    eval_action().Dock().Right().Layer(10).Row(0).Position(0);
     ui.Manager().Update();
     ui.Settle();
-    CHECK(q_value().IsDocked());
-    CHECK(q_value().min_size == docked);
+    CHECK(eval_action().IsDocked());
+    CHECK(eval_action().min_size == docked);
     CHECK(panel->GetSize().x == docked.x);
     ui.CheckNoMainPaneFallback();
 }
@@ -1772,11 +2092,11 @@ TEST_CASE("Toolbars span the full width above the right columns", "[.][runner_la
     MainPaneFixture ui;
     ui.Start();
     ui.frame->SetClientSize(1200, 800);
-    ui.Toggle("Evaluation QValue View", true);
+    ui.Toggle("Evaluation Actions", true);
     ui.Toggle("Evaluation Trace", true);
     const auto check = [&] {
         // 右の列は上端の帯の下から始まり、4本のtoolbarは全幅の帯に収まる。
-        for (const char* column : {"EvalQValuePanel", "EvalTracePanel"}) {
+        for (const char* column : {"EvalActionPanel", "EvalTracePanel"}) {
             const auto& pane = ui.Manager().GetPane(column);
             REQUIRE(pane.IsShown());
             REQUIRE(pane.dock_direction == wxAUI_DOCK_RIGHT);
@@ -1790,49 +2110,49 @@ TEST_CASE("Toolbars span the full width above the right columns", "[.][runner_la
     };
     check();
     ui.Reset();
-    ui.Toggle("Evaluation QValue View", true);
+    ui.Toggle("Evaluation Actions", true);
     ui.Toggle("Evaluation Trace", true);
     check();
     ui.CheckNoMainPaneFallback();
 }
 
-TEST_CASE("Q-Values alone in a new band takes only its action rows", "[.][runner_layout][q_value_band_height]")
+TEST_CASE("Evaluation Actions alone in a new band takes only its action rows", "[.][runner_layout][eval_action_band_height]")
 {
     MainPaneFixture ui;
     ui.Start();
     ui.frame->SetClientSize(1400, 1000);
     ui.Toggle("Log View", false);
-    ui.Toggle("Evaluation QValue View", true);
-    const auto q_value = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalQValuePanel"); };
-    auto* panel = dynamic_cast<QValuePanel*>(q_value().window);
+    ui.Toggle("Evaluation Actions", true);
+    const auto eval_action = [&]() -> wxAuiPaneInfo& { return ui.Manager().GetPane("EvalActionPanel"); };
+    auto* panel = dynamic_cast<EvalActionPanel*>(eval_action().window);
     REQUIRE(panel);
     const int height = panel->GetPreferredDockHeight();
     // 列の幅を覚えたままdropした入力を公開AUIで作る。drop操作そのものは人の受入に残す。
-    REQUIRE(q_value().dock_size > height * 2);
-    q_value().Dock().Bottom().Row(0).Position(0);
+    REQUIRE(eval_action().dock_size > height * 2);
+    eval_action().Dock().Bottom().Row(0).Position(0);
     ui.Manager().Update();
-    REQUIRE(ui.DockSize("EvalQValuePanel") > height * 2);
+    REQUIRE(ui.DockSize("EvalActionPanel") > height * 2);
     ui.Settle();
     CHECK(panel->GetSize().y == height);
     CHECK(ui.Eval().dock_direction == wxAUI_DOCK_CENTER);
     CHECK(ui.Eval().window->GetSize().y > height * 2);
 
     // 置き場が変わらない間はサッシで変えた高さを保ち、閉じて開き直しても残す。
-    ui.SetDockSize("EvalQValuePanel", 300);
+    ui.SetDockSize("EvalActionPanel", 300);
     ui.Settle();
-    CHECK(ui.DockSize("EvalQValuePanel") == 300);
-    ui.Toggle("Evaluation QValue View", false);
-    ui.Toggle("Evaluation QValue View", true);
-    CHECK(ui.DockSize("EvalQValuePanel") == 300);
+    CHECK(ui.DockSize("EvalActionPanel") == 300);
+    ui.Toggle("Evaluation Actions", false);
+    ui.Toggle("Evaluation Actions", true);
+    CHECK(ui.DockSize("EvalActionPanel") == 300);
 
     // Logsと同居する帯はwxの高さのまま。
     ui.Toggle("Log View", true);
     const auto& logs = ui.Manager().GetPane("LogPanel");
-    q_value().Dock().Bottom().Layer(logs.dock_layer).Row(logs.dock_row).Position(logs.dock_pos + 1);
+    eval_action().Dock().Bottom().Layer(logs.dock_layer).Row(logs.dock_row).Position(logs.dock_pos + 1);
     ui.Manager().Update();
     const int shared_height = ui.DockSize("LogPanel");
     ui.Settle();
-    CHECK(ui.DockSize("EvalQValuePanel") == shared_height);
+    CHECK(ui.DockSize("EvalActionPanel") == shared_height);
     CHECK(ui.DockSize("LogPanel") == shared_height);
     ui.CheckNoMainPaneFallback();
 }
@@ -1931,11 +2251,11 @@ TEST_CASE("Conv2d panes request nn_trace for Step actions and timer events", "[.
     open();
     step();
     CHECK(observed->back());
-    ui.Toggle("Evaluation QValue View", true);
-    auto* q_panel = dynamic_cast<QValuePanel*>(ui.Manager().GetPane("EvalQValuePanel").window);
-    REQUIRE(q_panel);
+    ui.Toggle("Evaluation Actions", true);
+    auto* action_panel = dynamic_cast<EvalActionPanel*>(ui.Manager().GetPane("EvalActionPanel").window);
+    REQUIRE(action_panel);
     wxGrid* grid = nullptr;
-    for (auto* child : q_panel->GetChildren()) if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
+    for (auto* child : action_panel->GetChildren()) if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
     REQUIRE(grid);
     const auto click = [&] {
         const auto before = observed->size();

@@ -21,7 +21,6 @@
 
 static constexpr anet::seed_t kTestAgentSeed = 6000;
 constexpr char kActionQValuesAuxKey[] = "q_values";
-constexpr char kMunchausenTermsAuxKey[] = "munchausen_terms";
 
 using namespace anet;
 using namespace anet::rl;
@@ -65,12 +64,11 @@ struct SoftForward {
 // 公開Network境界でforwardの入力・mode・出力を記録し、Learner内部へtest専用APIを追加しない。
 class SoftOracleHead final : public nn::NetworkHead {
 public:
-    SoftOracleHead(std::string mode, float scale, bool tbo, std::shared_ptr<std::vector<SoftForward>> records)
-        : mode_(std::move(mode)), scale_(scale), tbo_(tbo), records_(std::move(records))
+    SoftOracleHead(std::string mode, float scale, bool tbo, std::shared_ptr<std::vector<SoftForward>> records, bool extra_action)
+        : mode_(std::move(mode)), scale_(scale), tbo_(tbo), records_(std::move(records)), extra_action_(extra_action)
     {
         bias_ = register_parameter("bias", torch::zeros({ 1 }));
     }
-
     TensorDict Forward(const TensorDict& features, const anet::nn::NetworkForwardContext& context) override
     {
         const auto input = features.At("feature");
@@ -84,6 +82,7 @@ public:
             taus = mode_ == "iqn" ? features.At(dqn::kKey_Taus)
                 : torch::tensor({ 0.9f, 0.1f, 0.4f }, q.options()).unsqueeze(0).expand({ q.size(0), 3 });
             values = q.unsqueeze(2) + torch::stack({ 6.0f * taus, 2.0f * (1.0f - taus) }, 1);
+            if (extra_action_) values = torch::cat({values, torch::full_like(values.narrow(1, 0, 1), 100.f)}, 1);
         }
         // fixtureは既知の実空間値を出力空間へ写す。oracle側は独立したdouble式で逆変換する。
         if (tbo_) values = values.sign() * ((values.abs() + 1.0f).sqrt() - 1.0f) + 0.001f * values;
@@ -94,15 +93,15 @@ public:
         if (mode_ == "none") return TensorDict{ { "q", values } };
         return TensorDict{ { "q", values.mean(2) }, { "q_dist", values } };
     }
-
+public:
     std::optional<TensorDictFunction> GetTensorDictFunction(const std::string&) override { return std::nullopt; }
-
 private:
     std::string mode_;
     float scale_;
     bool tbo_;
     std::shared_ptr<std::vector<SoftForward>> records_;
     torch::Tensor bias_;
+    bool extra_action_;
 };
 
 class SoftIdentity final : public nn::NetworkModule {
@@ -124,7 +123,7 @@ private:
 };
 
 std::shared_ptr<nn::Network> MakeSoftOracleNetwork(const std::string& mode, float scale, bool tbo,
-    const std::shared_ptr<std::vector<SoftForward>>& records, torch::Device device, bool stateful = false)
+    const std::shared_ptr<std::vector<SoftForward>>& records, torch::Device device, bool stateful = false, bool extra_action = false)
 {
     TensorSpecMap specs{ { ObsKeys::kVector, TensorSpec{ .type = SpaceType::Vector, .shape = { 2 }, .dtype = torch::kFloat32 } } };
     nn::NetworkConfig config;
@@ -137,7 +136,7 @@ std::shared_ptr<nn::Network> MakeSoftOracleNetwork(const std::string& mode, floa
         "feature", std::vector<std::vector<std::string>>{ { ObsKeys::kVector } }, 1, "identity", std::make_shared<SoftIdentity>(stateful),
     };
     auto network = anet::test::MakeTestNetwork(config, specs, nullptr,
-        std::make_shared<SoftOracleHead>(mode, scale, tbo, records), { branch });
+        std::make_shared<SoftOracleHead>(mode, scale, tbo, records, extra_action), { branch });
     network->to(device);
     network->eval();
     return network;
@@ -147,17 +146,18 @@ class SoftOracleModel final : public NetworkModel {
 public:
     SoftOracleModel(const std::string& mode, bool tbo, torch::Device device,
         const std::shared_ptr<std::vector<SoftForward>>& online,
-        const std::shared_ptr<std::vector<SoftForward>>& target, bool stateful = false)
-        : NetworkModel(NetworkModelConfig{}, MakeSoftOracleNetwork(mode, 1.0f, tbo, online, device, stateful),
-            MakeSoftOracleNetwork(mode, 2.0f, tbo, target, device, stateful), 2, mode != "none") {}
+        const std::shared_ptr<std::vector<SoftForward>>& target, bool stateful = false, bool extra_action = false)
+        : NetworkModel(NetworkModelConfig{}, MakeSoftOracleNetwork(mode, 1.0f, tbo, online, device, stateful, extra_action),
+            MakeSoftOracleNetwork(mode, 2.0f, tbo, target, device, stateful, extra_action), extra_action ? 3 : 2, mode != "none") {}
 };
 
 // hard選択そのものを検証するため、既存protected境界だけをtest側で公開する。
 class SoftHardSelector final : public QuantileLearnerBase {
 public:
     using QuantileLearnerBase::QuantileLearnerBase;
-    using QuantileLearnerBase::SelectTargetActions;
+    using QuantileLearnerBase::SelectHardTargetAction;
     using QuantileLearnerBase::MakeTargetEvaluation;
+    using QuantileLearnerBase::MakeTarget;
     std::shared_ptr<anet::rl::dqn::BatchUpdateResult> UpdateFromSamples(const ExperienceSamples&) override { return {}; }
 };
 
@@ -270,10 +270,10 @@ TEST_CASE("Munchausen Actor uses exactly one existing score forward", "[dqn][mun
     // 共通configにmodeが含まれても、同じscoreとseedから作るActor hintは変わらない。
     for (const std::string mode : { "target", "online", "online_reuse" }) {
         CAPTURE(mode);
-        anet::rl::dqn::Actor actor(policy, nullptr, nullptr, torch::kCPU, 67021, std::make_shared<std::shared_mutex>(), network, network, anet::nn::NetworkForwardConfig::GetDefault(),
-            true, std::nullopt, false, ActorQHintConfig{
+        anet::rl::dqn::Actor actor(policy, nullptr, torch::kCPU, 67021, std::make_shared<std::shared_mutex>(), network, network, anet::nn::NetworkForwardConfig::GetDefault(),
+            ActorActionValueConfig{
                 .munchausen = MunchausenConfig{ .enabled = enabled, .log_policy_mode = mode, .entropy_tau = {.value = 0.7f} },
-                .use_tbo = tbo, .tbo_epsilon = 0.001f });
+                .use_tbo = tbo, .tbo_epsilon = 0.001f }, {.enabled = true});
         records->clear();
         const auto result = actor.MakeAction(StepCounts{}, state);
         REQUIRE(records->size() == 1);
@@ -287,53 +287,62 @@ TEST_CASE("Munchausen Actor uses exactly one existing score forward", "[dqn][mun
     }
 }
 
-TEST_CASE("DQN forced actions keep the caller device while updating CUDA hints", "[dqn][forced_action][device]")
+TEST_CASE("DQN Actor calculates the forced lane hint after choosing the action", "[dqn][forced_action]")
 {
-    if (!torch::cuda::is_available()) { SKIP("CUDA is unavailable"); }
-    const bool with_hint = GENERATE(false, true);
-    CAPTURE(with_hint);
-    const torch::Device device(torch::kCUDA, 0);
-    const auto selected = torch::tensor({1}, torch::kInt64).to(device);
-    const auto forced = torch::tensor({0}, torch::kInt64);
-    const AuxData aux{
-        {kActionQValuesAuxKey, torch::tensor({{1.0f, 4.0f}}).to(device)},
-        {kMunchausenTermsAuxKey, torch::tensor({{-0.7f, -0.2f}}).to(device)},
+    const bool cuda = GENERATE(false, true);
+    if (cuda && !torch::cuda::is_available()) { SKIP("CUDA is unavailable"); }
+    const torch::Device device(cuda ? torch::kCUDA : torch::kCPU);
+    CAPTURE(device);
+    auto records = std::make_shared<std::vector<SoftForward>>();
+    auto network = MakeSoftOracleNetwork("none", 1.0f, false, records, device);
+    ActionPolicyConfig policy_config;
+    policy_config.epsilon.value = 1.0f;
+    policy_config.use_amp = cuda;
+    policy_config.use_amp_bf16 = cuda;
+    const auto make_actor = [&] {
+        return std::make_unique<anet::rl::dqn::Actor>(
+            std::make_shared<EpsilonGreedyActionPolicy>(policy_config), nullptr, device, 67021,
+            std::make_shared<std::shared_mutex>(), network, network, anet::nn::NetworkForwardConfig::GetDefault(),
+            ActorActionValueConfig{
+                .munchausen = MunchausenConfig{.enabled = true, .entropy_tau = {.value = 0.7f}}},
+            ActorQHintConfig{.enabled = true});
     };
-    const auto hint = with_hint
-        ? std::optional{ReplayInitialPriorityHint(torch::tensor({{4.0f, 5.0f, -0.2f, 0.0f, 0.0f}}).to(device))}
-        : std::nullopt;
-    const DQNActionInfo original(selected, {}, aux, hint);
+    auto baseline_actor = make_actor();
+    auto forced_actor = make_actor();
+    const auto flags = torch::zeros({2}, torch::kBool);
+    const BatchState state(SoftSamples(device).obs, flags, flags, flags);
+    const auto baseline = baseline_actor->MakeAction(StepCounts{}, state);
+    const auto forced_value = 1 - baseline->GetAction()[0].item<int64_t>();
+    const auto expected_actions = baseline->GetAction().clone();
+    expected_actions[0].fill_(forced_value);
+    const auto forced_actions = cuda
+        ? ForcedActions::ByMask(torch::tensor({true, false}, torch::kBool), torch::tensor({forced_value, int64_t{-1}}, torch::kInt64))
+        : ForcedActions::ByLane(0, forced_value);
 
-    const auto from_cpu = original.WithAction(forced);
-    CHECK(from_cpu->GetAction().device().is_cpu());
-    CHECK(torch::equal(from_cpu->GetAction(), forced));
-    const auto cpu_hint = from_cpu->GetReplayInitialPriorityHint();
-    REQUIRE(cpu_hint.has_value() == with_hint);
-    if (with_hint) {
-        const auto from_cuda = original.WithAction(forced.to(device));
-        const auto cuda_hint = from_cuda->GetReplayInitialPriorityHint();
-        REQUIRE(cuda_hint.has_value());
-        CHECK(cpu_hint->GetPayload().device() == device);
-        CHECK(torch::equal(cpu_hint->GetPayload(), cuda_hint->GetPayload()));
-    }
+    const auto result = forced_actor->MakeAction(StepCounts{}, state,
+        {.forced_actions = forced_actions});
+    REQUIRE(torch::equal(result->GetAction(), expected_actions));
+    REQUIRE(result->GetReplayInitialPriorityHint());
+    REQUIRE(baseline->GetReplayInitialPriorityHint());
+    const auto expected = DecodeActorQHint(baseline->GetReplayInitialPriorityHint()->GetPayload());
+    const auto actual = DecodeActorQHint(result->GetReplayInitialPriorityHint()->GetPayload());
+    const auto& q = baseline->GetAuxData().at(kActionQValuesAuxKey);
+    CHECK(torch::equal(result->GetAuxData().at(kActionQValuesAuxKey), q));
+    CHECK(result->GetAction().device() == q.device());
+    CHECK(actual.actor_q_sa.device() == q.device());
+    CHECK(torch::equal(actual.actor_q_sa, q.gather(1, expected_actions.unsqueeze(1)).squeeze(1)));
+    CHECK(torch::equal(actual.actor_state_value, expected.actor_state_value));
+    CHECK(actual.actor_q_sa[1].item<float>() == expected.actor_q_sa[1].item<float>());
+    CHECK(actual.munchausen_term[1].item<float>() == expected.munchausen_term[1].item<float>());
+    const auto log_policy = OracleLogPolicy({q[0][0].item<float>(), q[0][1].item<float>()}, 0.7);
+    const auto bonus = 0.9 * std::clamp(log_policy[forced_value], -1.0, 0.0);
+    CHECK(actual.munchausen_term[0].item<float>() == Catch::Approx(bonus));
+    CHECK(torch::equal(forced_actor->MakeAction(StepCounts{}, state)->GetAction(),
+        baseline_actor->MakeAction(StepCounts{}, state)->GetAction()));
 }
 
 TEST_CASE("Five-column Actor hints carry the selected start bonus into initial priorities", "[dqn][munchausen][hint]")
 {
-    // 行動差し替え後のhintを公開推定器へ渡し、transport全体の列契約を検証する。
-    AuxData aux;
-    aux[kActionQValuesAuxKey] = torch::tensor({ { 1.0f, 4.0f } });
-    aux[kMunchausenTermsAuxKey] = torch::tensor({ { -0.7f, -0.2f } });
-    DQNActionInfo action(torch::tensor({ 1 }, torch::kInt64), {}, aux,
-        ReplayInitialPriorityHint(torch::tensor({ { 4.0f, 5.0f, -0.2f, 0.0f, 0.0f } })));
-    const auto replaced = action.WithAction(torch::tensor({ 0 }, torch::kInt64));
-    REQUIRE(replaced->GetReplayInitialPriorityHint().has_value());
-    CHECK(torch::equal(replaced->GetReplayInitialPriorityHint()->GetPayload(), torch::tensor({ { 1.0f, 5.0f, -0.7f, 0.0f, 0.0f } })));
-    aux.erase(kMunchausenTermsAuxKey);
-    DQNActionInfo missing(torch::tensor({ 1 }, torch::kInt64), {}, aux,
-        ReplayInitialPriorityHint(torch::tensor({ { 4.0f, 5.0f, -0.2f, 0.0f, 0.0f } })));
-    CHECK_THROWS(missing.WithAction(torch::tensor({ 0 }, torch::kInt64)));
-
     for (const bool tbo : { false, true }) {
         LearnerConfig config = WithDefaultLearnerForwardConfig();
         config.use_tbo = tbo;
@@ -366,6 +375,123 @@ TEST_CASE("Five-column Actor hints carry the selected start bonus into initial p
         const std::array<float, 2> old_hint{ 1.0f, 2.0f };
         CHECK_THROWS(estimator->ValidateHint(old_hint));
         CHECK_THROWS(DecodeActorQHint(torch::zeros({ 1, 2 })));
+    }
+}
+
+TEST_CASE("Masked QR and IQN bootstrap distinguish the legal mean and risk winners", "[dqn][rfd0222]")
+{
+    const std::string kind = GENERATE(ActionPolicyConfig::kQuantileModeQr, ActionPolicyConfig::kQuantileModeIqn);
+    const bool risk = GENERATE(false, true);
+    CAPTURE(kind, risk);
+    auto records = std::make_shared<std::vector<SoftForward>>();
+    auto target = std::make_shared<std::vector<SoftForward>>();
+    SoftOracleModel model(kind, false, torch::kCPU, records, target, false, true);
+    auto env = SoftEnvSpec();
+    env.action_spec.value_labels.push_back("a2");
+    auto config = WithDefaultLearnerForwardConfig();
+    config.quantile_mode = kind;
+    config.num_quantiles = 3;
+    config.iqn.target_taus.num_taus = 3;
+    config.use_double_dqn = true;
+    config.use_amp = config.use_per = config.use_tbo = config.use_fused_optimizer = false;
+    config.replay_capacity = 16;
+    config.replay_batch_size = 2;
+    config.gamma.value = 0.5f;
+    ActionPolicyConfig selection;
+    selection.quantile_mode = kind;
+    selection.tau_rule.num_taus = 4;
+    selection.tau_rule.sample_mode = "fixed";
+    selection.uqe.tau.value = 0.f;
+    selection.uqe.use_tail_mean = false;
+    std::shared_ptr<ActionPolicy> policy;
+    if (risk) policy = std::make_shared<UQEActionPolicy>(selection);
+    else policy = std::make_shared<EpsilonGreedyActionPolicy>(selection);
+    SoftHardSelector selector(config, model, BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env,
+        torch::kCPU, 222, kTestAgentSeed, policy, LearnerForwardResources{}, 223);
+    auto samples = SoftSamples(torch::kCPU);
+    // online の 0 は 6τ、1 は 1+2(1−τ)。平均なら 0、最小分位なら 1。最大の 2 は使えない。
+    auto& next = samples.next_state.next_obs;
+    next.Set(ObsKeys::kVector, torch::tensor({{0.f, 1.f}, {0.f, 1.f}}));
+    next.Set(ObsKeys::kActionMask, torch::tensor({{true, true, false}, {true, true, false}}));
+    const auto evaluation = selector.MakeTargetEvaluation(false);
+    const auto action = selector.SelectHardTargetAction(next, evaluation)->GetAction();
+    CHECK(torch::equal(action, torch::full({2}, risk ? 1 : 0, torch::kLong)));
+    const auto result = selector.MakeTarget(samples, samples.obs, next, {}, evaluation);
+    const auto& values = target->back().values;
+    REQUIRE(values.size(1) == 3);
+    CHECK(torch::allclose(result.primary[0], 0.1f + 0.125f * values[0][risk ? 1 : 0], 1e-5, 1e-6));
+    CHECK(torch::allclose(result.primary[1], torch::full_like(result.primary[1], 0.2f)));
+}
+
+TEST_CASE("Masked Bellman targets use the legal action and zero empty next states", "[dqn][rfd0222]")
+{
+    const std::string kind = GENERATE(ActionPolicyConfig::kQuantileModeNone, ActionPolicyConfig::kQuantileModeQr, ActionPolicyConfig::kQuantileModeIqn);
+    const bool soft = GENERATE(false, true);
+    const bool risk = GENERATE(false, true);
+    if (risk && kind == ActionPolicyConfig::kQuantileModeNone) return;
+    const bool terminal = GENERATE(false, true);
+    const bool use_double = GENERATE(false, true);
+    if (soft && use_double) return;
+    CAPTURE(kind, soft, risk, terminal, use_double);
+    LearnerConfig config = WithDefaultLearnerForwardConfig();
+    config.quantile_mode = kind;
+    config.num_quantiles = 3;
+    config.iqn.current_taus.num_taus = 4;
+    config.iqn.target_taus.num_taus = 3;
+    config.munchausen.enabled = soft;
+    config.munchausen.log_policy_mode = "target";
+    config.use_double_dqn = use_double;
+    config.use_amp = config.use_tbo = config.use_per = config.use_td_clip = config.use_fused_optimizer = false;
+    config.replay_capacity = 16;
+    config.replay_batch_size = 2;
+    config.gamma.value = 0.5f;
+    auto online = std::make_shared<std::vector<SoftForward>>();
+    auto target = std::make_shared<std::vector<SoftForward>>();
+    SoftOracleModel model(kind, false, torch::kCPU, online, target);
+    ActionPolicyConfig selection;
+    selection.quantile_mode = kind;
+    selection.tau_rule.num_taus = 4;
+    std::shared_ptr<ActionPolicy> policy;
+    if (risk) policy = std::make_shared<UQEActionPolicy>(selection);
+    else policy = std::make_shared<EpsilonGreedyActionPolicy>(selection);
+    auto samples = SoftSamples(torch::kCPU);
+    samples.obs.Set(ObsKeys::kActionMask, torch::eye(2).to(torch::kBool));
+    samples.next_state.next_obs.Set(ObsKeys::kVector, torch::tensor({{1.f, 50.f}, {4.f, 60.f}}));
+    samples.next_state.next_obs.Set(ObsKeys::kActionMask, torch::tensor({{true, false}, {false, false}}));
+    samples.next_state.terminals[1] = terminal;
+    samples.next_state.terminals[0] = terminal;
+    const auto update = [&]<typename Concrete>() {
+        Concrete learner(config, model, nullptr, BatchEnvSpec{.num_envs = 2, .num_threads = 2}, SoftEnvSpec(), torch::kCPU,
+            67010, kTestAgentSeed, policy, LearnerForwardResources{}, 67011);
+        online->clear();
+        target->clear();
+        return learner.UpdateFromSamples(samples);
+    };
+    const auto result = kind == ActionPolicyConfig::kQuantileModeNone ? update.operator()<TDLearner>()
+        : kind == ActionPolicyConfig::kQuantileModeQr ? update.operator()<QRLearner>() : update.operator()<IQNLearner>();
+    const auto current = online->front().values;
+    const auto next = target->back().values;
+    const auto q = torch::stack({current[0][0].mean(), current[1][1].mean()});
+    const auto expected = samples.target_returns.clone();
+    if (!terminal) expected[0] += 0.125f * next[soft ? 2 : 0][0].mean();
+    CHECK(torch::allclose(result->td_error, q - expected, 1e-5, 1e-6));
+    // 全分位の組の損失を照合し、平均だけ一致する別の分布を見逃さない。
+    if (kind != ActionPolicyConfig::kQuantileModeNone && !soft) {
+        const bool iqn = kind == ActionPolicyConfig::kQuantileModeIqn;
+        double loss = 0;
+        for (int b = 0; b < 2; ++b) {
+            for (int i = 0; i < current.size(2); ++i) {
+                const auto tau = iqn ? online->front().taus[b][i].item<double>() : (i + 0.5) / current.size(2);
+                for (int j = 0; j < next.size(2); ++j) {
+                    const auto target_value = samples.target_returns[b].item<double>()
+                        + (b == 0 && !terminal ? 0.125 * next[b][0][j].item<double>() : 0.);
+                    const auto diff = target_value - current[b][b][i].item<double>();
+                    const auto huber = std::abs(diff) < 1 ? 0.5 * diff * diff : std::abs(diff) - 0.5;
+                    loss += huber * std::abs(tau - (diff < 0 ? 1. : 0.)) / 2 / (iqn ? next.size(2) : current.size(2));
+                }
+            }
+        }
+        CHECK(result->loss.item<double>() == Catch::Approx(loss).margin(5e-4));
     }
 }
 
@@ -418,7 +544,6 @@ TEST_CASE("Munchausen learners mix the full target distribution in every log pol
         auto online = std::make_shared<std::vector<SoftForward>>();
         auto target = std::make_shared<std::vector<SoftForward>>();
         SoftOracleModel model(kind, tbo, device, online, target);
-        RuntimeVars vars;
         ActionPolicyConfig policy_config;
         policy_config.quantile_mode = kind;
         policy_config.policy_type = repeat == 0 ? "Greedy" : "EpsilonGreedy";
@@ -441,8 +566,8 @@ TEST_CASE("Munchausen learners mix the full target distribution in every log pol
         policy->UpdateSchedule(StepCounts{ .exp_step = 50 });
         const auto spec = SoftEnvSpec();
         const auto update = [&]<typename ConcreteLearner>() {
-            ConcreteLearner learner(config, model, vars, nullptr, BatchEnvSpec{ 2, 2 }, spec,
-                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 67011);
+            ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, spec,
+                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, 67011);
             online->clear();
             target->clear();
             return learner.UpdateFromSamples(SoftSamples(device));
@@ -479,9 +604,10 @@ TEST_CASE("Munchausen learners mix the full target distribution in every log pol
         const auto next = as_distribution(mode == "target" ? target->at(0).values.narrow(0, 2, 2) : target->at(0).values);
         torch::Tensor hard_actions;
         if (kind == "qr" && risk_mode == 1 && scenario == 2) {
-            SoftHardSelector selector(config, model, vars, nullptr, BatchEnvSpec{ 2, 2 }, spec,
-                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 67011);
-            hard_actions = selector.SelectTargetActions(SoftSamples(device).next_state.next_obs, selector.MakeTargetEvaluation(false));
+            SoftHardSelector selector(config, model, BatchEnvSpec{ 2, 2 }, spec,
+                device, 67010, kTestAgentSeed, policy, LearnerForwardResources{}, 67011);
+            hard_actions = selector.SelectHardTargetAction(SoftSamples(device).next_state.next_obs,
+                selector.MakeTargetEvaluation(false))->GetAction(device);
         }
         double expected_loss = 0.0;
         std::array<double, 5> expected_diagnostics{};
@@ -649,14 +775,13 @@ TEST_CASE("Munchausen target capture exposes only next state rows", "[dqn][munch
     config.update_interval = 1;
     config.replay_ratio = -1;
     config.final_feature_branch_key = "feature";
-    RuntimeVars vars;
     ActionPolicyConfig policy_config;
     policy_config.quantile_mode = kind;
     auto policy = std::make_shared<EpsilonGreedyActionPolicy>(policy_config);
     const auto spec = SoftEnvSpec();
     const auto update = [&]<typename ConcreteLearner>() {
-        ConcreteLearner learner(config, model, vars, nullptr, BatchEnvSpec{ 2, 2 }, spec,
-            device, 67030, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 67031);
+        ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, spec,
+            device, 67030, kTestAgentSeed, policy, LearnerForwardResources{}, 67031);
         learner.ConfigureScalarMetricSubscriptions({
             ScalarMetricSubscription{ .source_key = "plasticity_feature_norm", .event = EventType::LEARN,
                 .interval = 1, .scope = RunnerScope::TRAIN },
@@ -688,6 +813,33 @@ TEST_CASE("Munchausen target capture exposes only next state rows", "[dqn][munch
     if (per) CHECK(result->per_priorities.numel() == 2);
 }
 
+TEST_CASE("DQN masks keep gaps independent of illegal values", "[dqn][rfd0222]")
+{
+    LearnerConfig config = WithDefaultLearnerForwardConfig();
+    config.use_amp = config.use_tbo = config.use_per = config.use_fused_optimizer = false;
+    config.replay_capacity = 16;
+    config.replay_batch_size = 2;
+    auto online = std::make_shared<std::vector<SoftForward>>();
+    auto target = std::make_shared<std::vector<SoftForward>>();
+    SoftOracleModel model(ActionPolicyConfig::kQuantileModeNone, false, torch::kCPU, online, target);
+    TDLearner learner(config, model, nullptr, BatchEnvSpec{.num_envs = 2, .num_threads = 2}, SoftEnvSpec(), torch::kCPU,
+        67010, kTestAgentSeed, std::make_shared<EpsilonGreedyActionPolicy>(ActionPolicyConfig{}), LearnerForwardResources{}, 67011);
+    auto samples = SoftSamples(torch::kCPU);
+    samples.obs.Set(ObsKeys::kVector, torch::tensor({{1.f, 100.f}, {3.f, 4.f}}));
+    samples.obs.Set(ObsKeys::kActionMask, torch::tensor({{true, false}, {true, true}}));
+    auto result = learner.UpdateFromSamples(samples);
+    constexpr char kGap[] = "q_gap";
+    CHECK(*result->GetScalar(kGap) == Catch::Approx(0.625f));
+    samples.obs.Set(ObsKeys::kActionMask, torch::eye(2).to(torch::kBool));
+    CHECK(std::isnan(*learner.UpdateFromSamples(samples)->GetScalar(kGap)));
+    constexpr char maximum[] = "q_max_mean";
+    samples.obs.Set(ObsKeys::kActionMask, torch::tensor({{true, false}, {false, false}}));
+    const auto partial = learner.UpdateFromSamples(samples);
+    CHECK(*partial->GetScalar(maximum) == *partial->GetScalar("q_max_max"));
+    samples.obs.Set(ObsKeys::kActionMask, torch::zeros({2, 2}, torch::kBool));
+    CHECK(std::isnan(*learner.UpdateFromSamples(samples)->GetScalar(maximum)));
+}
+
 TEST_CASE("Munchausen clip ratio counts strictly below the lower boundary", "[dqn][munchausen][clip]")
 {
     MunchausenValues config;
@@ -709,7 +861,6 @@ TEST_CASE("Replay fit TD and quantile losses match independent fixed-distributio
     auto online = std::make_shared<std::vector<SoftForward>>();
     auto target = std::make_shared<std::vector<SoftForward>>();
     SoftOracleModel model(kind, false, torch::kCPU, online, target);
-    RuntimeVars vars;
     LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.quantile_mode = kind;
     config.num_quantiles = 3;
@@ -733,8 +884,8 @@ TEST_CASE("Replay fit TD and quantile losses match independent fixed-distributio
     auto policy = std::make_shared<EpsilonGreedyActionPolicy>(policy_config);
     std::shared_ptr<const anet::rl::BatchUpdateResult> measured;
     const auto run = [&]<typename ConcreteLearner>() {
-        ConcreteLearner learner(config, model, vars, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
-            torch::kCPU, 73041, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 73042);
+        ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
+            torch::kCPU, 73041, kTestAgentSeed, policy, LearnerForwardResources{}, 73042);
         std::vector<ScalarMetricSubscription> subscriptions;
         for (const auto* key : kReplayFitMetricKeys) subscriptions.push_back(ScalarMetricSubscription{
             .source_key = key, .event = EventType::LEARN, .target = EventField::UPDATE_RESULT,
@@ -803,7 +954,6 @@ TEST_CASE("Replay fit preserves stochastic training and uses fixed eval distribu
         auto online = std::make_shared<std::vector<SoftForward>>();
         auto target = std::make_shared<std::vector<SoftForward>>();
         SoftOracleModel model(kind, tbo, torch::kCPU, online, target, true);
-        RuntimeVars vars;
         LearnerConfig config = WithDefaultLearnerForwardConfig();
         config.quantile_mode = kind;
         config.num_quantiles = 3;
@@ -839,8 +989,8 @@ TEST_CASE("Replay fit preserves stochastic training and uses fixed eval distribu
         std::vector<torch::Tensor> observed;
         const auto keep = [&](const torch::Tensor& value) { observed.push_back(value.detach().clone()); };
         const auto run = [&]<typename ConcreteLearner>() {
-            ConcreteLearner learner(config, model, vars, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
-                torch::kCPU, 73012, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 73013);
+            ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
+                torch::kCPU, 73012, kTestAgentSeed, policy, LearnerForwardResources{}, 73013);
             std::vector<ScalarMetricSubscription> subscriptions;
             if (enabled) for (const auto* key : kReplayFitMetricKeys) subscriptions.push_back(ScalarMetricSubscription{
                 .source_key = key, .event = EventType::LEARN, .target = EventField::UPDATE_RESULT,
@@ -947,7 +1097,6 @@ TEST_CASE("DQN target evaluation preserves the RFD0073 pre-change baseline", "[d
     auto online = std::make_shared<std::vector<SoftForward>>();
     auto target = std::make_shared<std::vector<SoftForward>>();
     SoftOracleModel model(kind, tbo, device, online, target);
-    RuntimeVars vars;
     ActionPolicyConfig policy_config;
     policy_config.quantile_mode = kind;
     policy_config.epsilon.value = 0.0f;
@@ -967,8 +1116,8 @@ TEST_CASE("DQN target evaluation preserves the RFD0073 pre-change baseline", "[d
         ? std::shared_ptr<ActionPolicy>(std::make_shared<UQEActionPolicy>(policy_config))
         : std::shared_ptr<ActionPolicy>(std::make_shared<EpsilonGreedyActionPolicy>(policy_config));
     const auto run = [&]<typename ConcreteLearner>() {
-        ConcreteLearner learner(config, model, vars, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
-            device, 73001, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 73002);
+        ConcreteLearner learner(config, model, nullptr, BatchEnvSpec{ 2, 2 }, SoftEnvSpec(),
+            device, 73001, kTestAgentSeed, policy, LearnerForwardResources{}, 73002);
         // PER更新の対象slotを公開収集経路から用意し、実在する第1世代keyを使用する。
         const auto initial = SoftSamples(device);
         const auto flags = torch::zeros({ 2 }, torch::kBool);
@@ -1043,14 +1192,13 @@ TEST_CASE("RFD0125 Bellman target preserves returns, discounts, and terminal bon
     auto online = std::make_shared<std::vector<SoftForward>>();
     auto target = std::make_shared<std::vector<SoftForward>>();
     SoftOracleModel model(kind, tbo, torch::kCPU, online, target);
-    RuntimeVars vars;
     ActionPolicyConfig policy_config;
     policy_config.quantile_mode = kind;
     const auto policy = std::make_shared<EpsilonGreedyActionPolicy>(policy_config);
     const auto spec = SoftEnvSpec();
-    BellmanTargetReader learner(config, model, vars, nullptr,
+    BellmanTargetReader learner(config, model,
         BatchEnvSpec{ .num_envs = kBatchSize, .num_threads = 2 }, spec,
-        torch::kCPU, 12501, kTestAgentSeed, policy, LearnerForwardResources{}, std::nullopt, 12502);
+        torch::kCPU, 12501, kTestAgentSeed, policy, LearnerForwardResources{}, 12502);
     auto samples = SoftSamples(torch::kCPU);
     samples.target_returns = torch::tensor({ 1.25f, -2.0f });
     samples.n_steps = torch::tensor({ 1, 3 }, torch::kInt64);

@@ -21,10 +21,16 @@
 #include "anet/image.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/nn_head.hpp"
+#include "anet/agent.hpp"
 #include "dqn_heads.hpp"
 
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
+
+
+// ======================================================
+// NetworkModel
+// ======================================================
 
 NetworkModel::NetworkModel(
     const NetworkModelConfig& config, const torch::Device device,
@@ -37,7 +43,7 @@ NetworkModel::NetworkModel(
     ANET_ASSERT(n_actions_ > 0);
 
     // メインネットワークを作る
-    online_net_ = anet::nn::NetworkBuilder::BuildNetwork(network_config, obs_spec, head_factory, network_seed, device);
+    online_net_ = anet::nn::NetworkBuilder::BuildNetwork(network_config, MakeNetworkObservationSpecs(network_config, obs_spec), head_factory, network_seed, device);
     online_net_->to(device);
     online_net_->eval();
 
@@ -97,6 +103,10 @@ NetworkModel::NetworkModel(
                     if (key == NetworkModel::kKeyActionInput) binds_action = true;
                 }
             }
+        }
+        // マスク専用の入力も残す。action の bind 条件には数えない。
+        for (const auto& key : anet::nn::detail::GetTokenMaskKeys(skip_definition->network_config)) {
+            if (available.contains(key)) inputs[key] = available.at(key);
         }
         // Body の素通し出力が参照する入力も spec へ含める。
         for (const auto& [key, source] : skip_definition->network_config.output_keys) {
@@ -194,14 +204,14 @@ void NetworkModel::ValidateSpectralNormSoftUpdateConfig() const
 
 anet::TensorDict NetworkModel::ForwardOnlineWithTrain(
     const anet::TensorDict& obs, anet::nn::NetworkForwardExecutor& forward,
-    const anet::nn::NetworkForwardCallInfo& info, anet::nn::NetworkForwardCapture* capture) const
+    const anet::nn::NetworkForwardCallInfo& info, anet::ForwardCapture* capture) const
 {
     anet::TrainingModeGuard guard(*online_net_, true);
     return forward.Forward(obs, info, capture);
 }
 
 anet::TensorDict NetworkModel::ForwardOnlineUpTo(
-    const anet::TensorDict& obs, const std::string& branch_key, anet::nn::NetworkForwardCapture* capture) const
+    const anet::TensorDict& obs, const std::string& branch_key, anet::ForwardCapture* capture) const
 {
     torch::NoGradGuard no_grad;
     anet::TrainingModeGuard guard(*online_net_, false);
@@ -312,6 +322,11 @@ int64_t NetworkModel::LoadCheckpoint(InputArchive& archive, bool has_skip)
     return size;
 }
 
+
+// ======================================================
+// Skip Network の入出力
+// ======================================================
+
 anet::TensorDict anet::rl::dqn::MakeSkipInput(const anet::TensorDict& obs, const anet::TensorDict& primary,
     const torch::Tensor& actions, bool stop_gradient)
 {
@@ -329,18 +344,14 @@ anet::TensorDict anet::rl::dqn::ReadSkipValues(const anet::TensorDict& output, c
     ANET_PROFILE_FUNC();
     const bool distributed = output.Contains(SkipHeadFactory::kKeyQDist);
     auto values = output.At(distributed ? SkipHeadFactory::kKeyQDist : SkipHeadFactory::kKeyQ);
-    const auto batch = actions.size(0);
     // 分離型の [B,A,J(,K)] は返す行動で絞り、包含型と同じ [B,J(,K)] に揃える。
     if (config.network_mode == SkipNetworkMode::ActionOut) {
-        const auto index = distributed
-            ? actions.view({batch, 1, 1, 1}).expand({batch, 1, config.max_length, values.size(-1)})
-            : actions.view({batch, 1, 1}).expand({batch, 1, config.max_length});
-        values = values.gather(1, index).squeeze(1);
+        ANET_ASSERT_SHAPE(values, {actions.size(0), -1, config.max_length}, {actions.size(0), -1, config.max_length, -1});
+        values = GatherSelectedActionValues(values, actions);
     }
     if (config.head.use_dueling) {
         const auto base = primary.At(distributed ? "q_dist" : "q").detach();
-        const auto index = distributed ? actions.view({batch, 1, 1}).expand({batch, 1, base.size(-1)}) : actions.view({batch, 1});
-        const auto selected = base.gather(1, index).squeeze(1);
+        const auto selected = GatherSelectedActionValues(base, actions);
         values = selected.unsqueeze(1) + values - values.narrow(1, 0, 1);
     }
     anet::TensorDict result;

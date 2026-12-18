@@ -39,7 +39,7 @@ C++ 本体と Runner だけを扱う場合は4章までで初期構築は完了�
 | Linux / macOS | 未検証 |
 | Visual Studio | Visual Studio Community 2022 と MSVC v143 で検証 |
 | C++ | C++20 必須 |
-| CMake | リポジトリの最低要求は 3.20 |
+| CMake | リポジトリの最低要求は 3.22 |
 | Java | Metrics Viewer は Java 17 を target とする |
 
 libtorch、CUDA Toolkit、NVIDIA driver は相互に互換性のある組み合わせを選びます。このリポジトリの CI が現在使用している version は [Windows CI](../../.github/workflows/windows-ci.yml)を正本として確認してください。

@@ -39,6 +39,8 @@ public class IngestScheduler {
 	private static final int INSPECTION_RUN_LIMIT = 128;
 	private static final long INSPECTION_NANOS = 50_000_000L;
 	private static final long SCAN_INTERVAL_NANOS = 10_000_000_000L;
+	/** 末尾まで追いついたRunへの追記を、次に取り込むまで空ける最短の間隔。 */
+	private static final long APPEND_INTERVAL_NANOS = 5_000_000_000L;
 
 	private final Supplier<List<Path>> discoverRuns;
 	private final MetricsIngestor ingestor;
@@ -98,7 +100,7 @@ public class IngestScheduler {
 			throw new IllegalStateException("Metrics ingest scheduler is closed");
 		if (cycleSlot == 0)
 			cycleExhaustedRuns.clear();
-		// 背景block中の追記も次の優先slotで拾い、cycle末尾まで待たせない。
+		// 間隔を空け終えた選択Runの追記は、背景block中でも次の優先slotで拾い、cycle末尾まで待たせない。
 		probePriorityAttributes();
 		scanSegment();
 
@@ -153,7 +155,7 @@ public class IngestScheduler {
 			if (job == null)
 				continue;
 			final Observation current = Observation.capture(run);
-			if (current.equals(job.observation))
+			if (defersAppend(job, current) || current.equals(job.observation))
 				continue;
 			job.observation = current;
 			job.inspection = null;
@@ -162,6 +164,22 @@ public class IngestScheduler {
 			cycleExhaustedRuns.remove(run);
 			ingestor.invalidateObservation(run);
 		}
+	}
+
+	/**
+	 * 追いついたRunへの追記を、まだ取り込まずに溜めるか。
+	 * commitはtagごとにpageを書き換えるため、届くたびに取り込むと書き込み量がcommit回数に比例して増える。
+	 */
+	private boolean defersAppend(RunWork job, Observation current) {
+		// 観測は進めず、間隔のあとの検査で差分として拾う。cacheの削除・入れ替えは待たせない。
+		// 溜めている間のcache・WALの属性変化は、画面の読み取り接続が閉じるときのcheckpointでも起きるため、待ちを解かない。
+		final boolean defers = job.caughtUp && nanoTime.getAsLong() - job.nextAppend < 0
+				&& job.observation.isAppendedIn(current)
+				&& FileObservation.isSameFile(job.observation.cache(), current.cache())
+				// 溜めている間に見たサイズからも縮んでいなければ追記とみなし、途中の切り詰めは待たせない。
+				&& (job.deferredAppend == null || job.deferredAppend.sourceFile().size() <= current.source().size());
+		job.deferredAppend = defers ? current : null;
+		return defers;
 	}
 
 	private void scanSegment() {
@@ -250,7 +268,8 @@ public class IngestScheduler {
 			for (RunWork job : entry.getValue()) {
 				if (job.failureReason != null || job.state == IngestState.ERROR)
 					failed++;
-				if (!job.runnable)
+				// 溜めている追記も未処理に数え、検査と取り込みの時機の差で集計を変動させない。
+				if (!job.runnable && job.deferredAppend == null)
 					continue;
 				pending++;
 				final String reason = job.inspection == null || job.inspection.reason() == null
@@ -273,7 +292,7 @@ public class IngestScheduler {
 
 	private void inspectRun(Path run, RunWork job) {
 		final Observation observation = Observation.capture(run);
-		if (observation.equals(job.observation))
+		if (defersAppend(job, observation) || observation.equals(job.observation))
 			return;
 		try {
 			if (observation.error() != null)
@@ -405,9 +424,22 @@ public class IngestScheduler {
 			job.state = outcome.state();
 			if (!outcome.immediateRetry())
 				job.lastDetection = null;
-			job.observation = after;
-			job.runnable = outcome.immediateRetry() || !java.util.Objects.equals(before.source(), after.source())
+			final boolean changedDuringBlock = !java.util.Objects.equals(before.source(), after.source())
 					|| !java.util.Objects.equals(before.sourceFile(), after.sourceFile());
+			// 末尾まで確定したRunは、block中の変化が追記だけなら続けて取り込まない。既存cacheの削除・入れ替えは除く。
+			job.caughtUp = outcome.state() == IngestState.READY && !outcome.immediateRetry() && after.cache() != null
+					&& (before.cache() == null || FileObservation.isSameFile(before.cache(), after.cache()))
+					&& (!changedDuringBlock || before.isAppendedIn(after));
+			job.nextAppend = nanoTime.getAsLong() + APPEND_INTERVAL_NANOS;
+			job.deferredAppend = job.caughtUp && changedDuringBlock ? after : null;
+			// 取り込み前の検査で見つけた理由は解消しているので、以後の追記の集計へ持ち越さない。
+			if (job.caughtUp)
+				job.inspection = null;
+			// 読む前のsource属性を残し、以後の追記が無くても、block中に届いた行を次の検査で拾う。
+			job.observation = job.caughtUp
+					? new Observation(before.source(), before.sourceFile(), after.cache(), after.wal(), null)
+					: after;
+			job.runnable = outcome.immediateRetry() || (!job.caughtUp && changedDuringBlock);
 			return new AttemptResult(outcome.didWork() || job.runnable, job.runnable, !job.runnable);
 		}
 		catch (GzipInputSessions.ResourceUnavailableException e) {
@@ -445,6 +477,7 @@ public class IngestScheduler {
 		job.observation = Observation.capture(run);
 		job.failureReason = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
 		job.runnable = false;
+		job.caughtUp = false;
 		job.waitingReason = null;
 		log.error("Metrics cache failed: workspace={} run={} path={} phase={} message={} {}", workspace(run),
 				run.getFileName(), run, phase, job.failureReason, ingestor.progressDiagnostics(run));
@@ -477,6 +510,9 @@ public class IngestScheduler {
 		private String lastDetection;
 		private long waitingStarted;
 		private boolean runnable = true;
+		private boolean caughtUp;
+		private Observation deferredAppend;
+		private long nextAppend;
 	}
 
 	private record FileObservation(long size, FileTime modified, FileTime created, Object key) {
@@ -489,6 +525,12 @@ public class IngestScheduler {
 			catch (NoSuchFileException e) {
 				return null;
 			}
+		}
+
+		/** 削除も入れ替えもされず、同じファイルが残っているか。 */
+		private static boolean isSameFile(FileObservation before, FileObservation after) {
+			return before != null && after != null && before.created().equals(after.created())
+					&& java.util.Objects.equals(before.key(), after.key());
 		}
 	}
 
@@ -505,6 +547,16 @@ public class IngestScheduler {
 			catch (IOException e) {
 				return new Observation(null, null, null, null, e.getClass().getName() + ": " + e.getMessage());
 			}
+		}
+
+		/** 同じMetricsマスタの後ろに追記されたか。種別・ファイルの入れ替え、切り詰め、サイズの同じ書き換えは含めない。 */
+		private boolean isAppendedIn(Observation after) {
+			// sourceFileはsourceより後に取る。前の観測の最後から今の観測の最後まで、見た順にサイズが縮まないことを確かめる。
+			return source != null && after.source != null && source.kind().equals(after.source.kind())
+					&& source.path().equals(after.source.path())
+					&& FileObservation.isSameFile(sourceFile, after.sourceFile)
+					&& sourceFile.size() <= after.source.size() && after.source.size() <= after.sourceFile.size()
+					&& source.size() < after.sourceFile.size();
 		}
 	}
 

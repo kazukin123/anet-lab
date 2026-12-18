@@ -98,6 +98,10 @@ html, body {
 	box-sizing: border-box;
 	padding: 3px;
 	overflow-y: auto;
+	/* 余白と見出しを続けて2回押すとReloadするので、文字の選択と画面の拡大を起こさない */
+	touch-action: manipulation;
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 /* --- Header --- */

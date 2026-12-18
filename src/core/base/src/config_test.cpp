@@ -17,6 +17,10 @@ using namespace anet::test;
 
 namespace {
 
+// ======================================================
+// 設定ファイルの探索
+// ======================================================
+
 class ScopedCurrentPath final {
 public:
     explicit ScopedCurrentPath(const std::filesystem::path& path)
@@ -33,7 +37,6 @@ public:
 
     ScopedCurrentPath(const ScopedCurrentPath&) = delete;
     ScopedCurrentPath& operator=(const ScopedCurrentPath&) = delete;
-
 private:
     std::filesystem::path old_path_;
 };
@@ -140,10 +143,14 @@ TEST_CASE("ConfigManager preserves default strength across input files", "[confi
 }
 
 
+// ======================================================
+// ProfiledValue の読み込み
+// ======================================================
+
 class ProfiledValueOwnerConfig final : public anet::Config {
 public:
     anet::ProfiledValueConfig<double> learning_rate;
-
+public:
     explicit ProfiledValueOwnerConfig(
         const anet::ConfigData& config_data,
         const std::string& config_prefix = "")
@@ -160,7 +167,7 @@ public:
         .value = 400.0,
         .min_value = 1.0,
     };
-
+public:
     explicit PositiveProfiledValueOwnerConfig(
         const anet::ConfigData& config_data,
         const std::string& override_prefix = "")
@@ -194,7 +201,7 @@ anet::ProfiledValueConfig<double> MakeDefaultPhasedProfile()
 class DefaultPhasedProfileOwnerConfig final : public anet::Config {
 public:
     anet::ProfiledValueConfig<double> profile = MakeDefaultPhasedProfile();
-
+public:
     explicit DefaultPhasedProfileOwnerConfig(
         const anet::ConfigData& config_data,
         const std::string& override_prefix = "")
@@ -204,11 +211,22 @@ public:
     }
 };
 
+
+// ======================================================
+// 設定のスナップショット
+// ======================================================
+
+class ConfigPresenceProbe final : public anet::Config {
+public:
+    using Config::Config;
+    using Config::HasConfigValueOrChildren;
+};
+
 class ScopedSnapshotConfig final : public anet::Config {
 public:
     int value = 1;
     std::string label = "default";
-
+public:
     explicit ScopedSnapshotConfig(
         const anet::ConfigData& config_data,
         const std::string& override_prefix = "")
@@ -220,6 +238,36 @@ public:
 };
 
 } // namespace
+
+TEST_CASE("Config presence accepts complete paths and preserves unread keys", "[config][rfd0211]")
+{
+    constexpr char kGamma[] = "gamma";
+    constexpr char kDefaultPrefix[] = "base";
+    constexpr char kOverridePrefix[] = "run";
+    // 同じ bare key でも、空の既定接頭辞と空の上書き接頭辞では意味が異なる。
+    const auto check = [&](const std::string& defaults, const std::string& overrides,
+                          const std::string& stored, bool expected) {
+        CAPTURE(defaults, overrides, stored);
+        anet::ConfigData data;
+        data.Set(stored, "1");
+        const auto scope = data.CreateReadScope();
+        const ConfigPresenceProbe config(scope, defaults, overrides);
+        CHECK(config.HasConfigValueOrChildren(scope, kGamma) == expected);
+        CHECK_THROWS_WITH(scope.RequireAllKeysRead(), Catch::Matchers::ContainsSubstring(stored));
+    };
+    check(kDefaultPrefix, kOverridePrefix, "base.gamma", true);
+    check(kDefaultPrefix, kOverridePrefix, "base.gamma.value", true);
+    check(kDefaultPrefix, kOverridePrefix, "run.gamma", true);
+    check(kDefaultPrefix, kOverridePrefix, "run.gamma.value", true);
+    check(kDefaultPrefix, kOverridePrefix, "base.gamma2.value", false);
+    check(kDefaultPrefix, "", kGamma, false);
+    check("", "", kGamma, true);
+
+    anet::ConfigData data;
+    data.Set("base.", "1");
+    const ConfigPresenceProbe config(data, kDefaultPrefix, "");
+    CHECK_FALSE(config.HasConfigValueOrChildren(data, ""));
+}
 
 TEST_CASE("ConfigData Read rejects present invalid values", "[config]")
 {
@@ -1601,6 +1649,7 @@ TEST_CASE("Config optional native leaves preserve explicit empty values and roun
         std::optional<std::string> text;
         std::optional<bool> enabled;
         std::optional<std::vector<int64_t>> items;
+
         explicit OptionalLeavesConfig(const anet::ConfigData& data)
             : anet::Config(data, "OptionalLeaves")
         {
@@ -1748,7 +1797,6 @@ TEST_CASE("Config records where each typed value came from independently of its 
     struct ValueConfig final : anet::Config {
         int width = 3;
         int height = 4;
-
         explicit ValueConfig(const anet::ConfigData& data)
             : anet::Config(data, "Example", "run.eval.[greedy].env")
         {

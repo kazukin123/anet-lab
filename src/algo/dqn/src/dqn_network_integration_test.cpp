@@ -76,12 +76,10 @@ namespace {
         {
             weight_ = register_parameter("weight", torch::ones({ 2, 3 }));
         }
-    
         torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
         {
             return input;
         }
-    
         anet::ConfigData GetCurrentConfigData() const override
         {
             anet::ConfigData cd;
@@ -90,7 +88,6 @@ namespace {
             cd.Set("mode", "test");
             return cd;
         }
-    
     private:
         torch::Tensor weight_;
     };
@@ -451,7 +448,7 @@ TEST_CASE("CUDA autocast preserves Body overrides and FP32 Head and spectral cal
     auto forward = network->CreateForwardExecutor(config, anet::nn::NetworkForwardClock::kContinuingRows, 703);
     const anet::nn::NetworkForwardCallInfo info({.clock = 0});
     const anet::TensorDict input{{"obs", torch::ones({2, 2}, torch::TensorOptions().device(device))}};
-    anet::nn::NetworkForwardCapture capture({ "feature" });
+    anet::ForwardCapture capture({ "feature" });
     {
         anet::Autocast autocast(device, true, torch::kBFloat16);
         const auto output = forward->Forward(input, info, &capture);

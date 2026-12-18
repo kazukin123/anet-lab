@@ -3,6 +3,9 @@
 #pragma once
 
 #include <memory>
+#include <functional>
+#include <limits>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,20 +15,29 @@
 #include "anet/config.hpp"
 #include "anet/random.hpp"
 #include "anet/rl.hpp"
+#include "anet/tensor_store.hpp"
 
 namespace anet::rl {
 
+    // ======================================================
+    // SampleWindowRule
+    // ======================================================
+
     class SampleWindowRule;
-    /// 判断で区切った区間内の窓を選ぶ規則を生成する。
-    std::shared_ptr<const SampleWindowRule> CreateDecisionWindowRule(int max_length);
-    /// 起点と同じ行動が続く区間内の窓を選ぶ規則を生成する。
-    std::shared_ptr<const SampleWindowRule> CreateActionChangeWindowRule(int max_length);
-    /// 上限とエピソードの終わりだけで窓を閉じる規則を生成する。
-    std::shared_ptr<const SampleWindowRule> CreateEpisodeEndWindowRule(int max_length);
+
+    /// 窓の規則の種類。Sample の起点から、どこで窓を閉じるかを選ぶ。
+    enum class SampleWindowRuleKind {
+        DECISION,       ///< 次の判断の直前で閉じ、区間内の行動の一致を検証する。
+        ACTION_CHANGE,  ///< 起点と違う行動の slot の直前で閉じる。
+        EPISODE_END,    ///< 行動と判断を問わず、エピソードの終わりか上限で閉じる。
+    };
+
+    /// 種類と上限から窓の規則を生成する。上限は 1 以上。
+    std::shared_ptr<const SampleWindowRule> CreateSampleWindowRule(SampleWindowRuleKind kind, int max_length);
 
 
     // ======================================================
-    // Config & Data Structures
+    // DefaultReplayBuffer
     // ======================================================
 
     enum class ReplaySamplerType {
@@ -57,6 +69,16 @@ namespace anet::rl {
         virtual ~InitialPriorityEstimator() = default;
     };
 
+    inline constexpr const char* kEpisodeDiscountedReturnKey = "episode_discounted_return";
+    inline constexpr const char* kEpisodeDiscountedReturnKnownKey = "episode_discounted_return_known";
+
+    /// 終端までの割引収益をサンプルの info に載せる指定。
+    struct ReplayEpisodeDiscountedReturnConfig {
+        bool enabled = false;
+        int component = 0;              ///< Push の報酬と γ の成分番号。
+        bool include_truncated = false; ///< 打ち切りも終端として書き戻す。
+    };
+
     struct ReplayBufferConfig {
 
         std::shared_ptr<const SampleWindowRule> window_rule; ///< 未指定なら追加の窓を抽出しない。
@@ -67,6 +89,7 @@ namespace anet::rl {
         // N-step 用
         int n_step = 1;
         int reward_component_count = 1;
+        ReplayEpisodeDiscountedReturnConfig episode_discounted_return;
         /// 成分数のstd::vector<bool>。真の成分はsampled_rewardsから収益を作り直す必要があり、FinalizeReturnsが消費時のγで計算する。
         std::vector<bool> needs_return_recompute{false};
 
@@ -75,9 +98,7 @@ namespace anet::rl {
         float per_initial_priority = 1.0f; ///< FIXEDで使うraw初期優先度
         ReplayInitialPriorityMode per_initial_priority_mode = ReplayInitialPriorityMode::FIXED; ///< 初期優先度の決定方式
 
-        // Stacking
-        int stack_count = 1;                    ///< 過去方向へのスライス数 (Frame Stacking)
-		std::vector<std::string> stack_keys;    ///< Stacking対象のDictキー。空の場合は全てのキーをスタッキングする
+        std::vector<SeriesRange> series_ranges; ///< Sample の各基準点から取り出す系列。
 
 		// MuZero系
         struct {
@@ -86,12 +107,9 @@ namespace anet::rl {
         ConfigFullKeyTable full_keys;
     };
 
+    class EpisodeReplayBuffer;
 
-    // ======================================================
-    // Factory
-    // ======================================================
-
-    std::shared_ptr<ReplayBuffer> CreateReplayBuffer(
+    std::shared_ptr<EpisodeReplayBuffer> CreateReplayBuffer(
         const ReplayBufferConfig& config,
         const EnvSpec& env_spec,
         int64_t num_envs,
@@ -100,6 +118,11 @@ namespace anet::rl {
         std::optional<uint64_t> seed = std::nullopt,
         std::unique_ptr<InitialPriorityEstimator> initial_priority_estimator = nullptr
     );
+
+
+    // ======================================================
+    // PrefetchingReplayBuffer
+    // ======================================================
 
     /// ReplayBuffer を 1-deep で先読みする decorator。
     ///
@@ -122,10 +145,12 @@ namespace anet::rl {
     class PrefetchingReplayBuffer final : public ReplayBuffer {
     public:
         PrefetchingReplayBuffer(std::shared_ptr<ReplayBuffer> inner, torch::Device target_device);
+
         ~PrefetchingReplayBuffer() override;
 
         void Push(const BatchExperience& batch_exp, std::span<const float> gammas) override;
         void Sample(ExperienceSamples& out_samples, int64_t minibatch_size, float beta, std::span<const float> gammas) const override;
+        const TensorSpecMap& GetSampleObsSpecs() const override;
         bool SampleUniqueUniform(
             ExperienceSamples& out_samples, int64_t batch_size, anet::RandomGenerator& random, std::span<const float> gammas) const override;
         SamplingHistoryProbeResult ProbeSamplingHistory(
@@ -133,16 +158,121 @@ namespace anet::rl {
         int64_t Size() const override;
         ReplayPriorityUpdateResult UpdatePriorities(
             const std::vector<int64_t>& item_keys, const std::vector<float>& priorities) override;
-
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override;
     private:
         struct State;
-
+    private:
         std::shared_ptr<ReplayBuffer> inner_;
         torch::Device target_device_;
         std::unique_ptr<State> state_;
     };
+
+
+    // ======================================================
+    // MixedReplayBuffer
+    // ======================================================
+
+    struct MixedReplayPart {
+        std::shared_ptr<ReplayBuffer> replay;
+        int64_t count;      ///< 次に組み立てるバッチでこの Replay に要求する件数。
+        bool receives_push; ///< 本体となる1組だけが Push と診断を受け取る。
+    };
+
+    class MixedReplayBuffer : public ReplayBuffer {
+    public:
+        /// 全組の件数を一度に差し替える。先読み済みのバッチは以前の件数を保持する。
+        virtual void SetSampleCounts(std::span<const int64_t> counts) = 0;
+    };
+    std::shared_ptr<MixedReplayBuffer> CreateMixedReplayBuffer(std::vector<MixedReplayPart> parts);
+
+
+    // ======================================================
+    // Episode Capture
+    // ======================================================
+
+    /// 時刻順のエピソード末尾。割引済みの Replay メタデータも対応する遷移と一緒に運ぶ。
+    struct EpisodeExperience {
+        TensorDict obs, info, truncation_next_obs;
+        torch::Tensor actions, step_rewards, step_flags;
+        torch::Tensor target_returns, terminals, n_steps;
+        bool starts_at_episode_start = false;
+    };
+
+    /// 抽選対象の遷移と終了フラグを保持したまま、lane ごとにエピソードの末尾を移す。
+    class EpisodeLaneController {
+    public:
+        virtual ~EpisodeLaneController() = default;
+        virtual EpisodeExperience ExportLastEpisode(int64_t lane, int64_t max_length) const = 0;
+        virtual void ReplaceLane(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info) = 0;
+    };
+
+    /// エピソードを lane ごとに出し入れできる Replay。
+    class EpisodeReplayBuffer : public ReplayBuffer, public EpisodeLaneController {};
+
+    class TopEpisodeMemory {
+    public:
+        /// 有効数字 6 桁に丸めた報酬の和が等しいときの採用規則。
+        enum class TieMode { Newer, Shorter, FreshShorter };
+        struct TieConfig {
+            TieMode mode;
+            struct FreshShorter {
+                int64_t lifetime_steps;
+            } fresh_shorter;
+        };
+        struct Entry {
+            int64_t source_lane;
+            int64_t episode_count;
+            double episode_reward_sum;
+            double suffix_reward_sum;
+            int64_t episode_length; ///< 学習エピソード全体の遷移数。
+            int64_t end_step;       ///< 呼び出し側の時刻。単位は寿命と同じで、後戻りしない。
+        };
+        struct Admission {
+            int64_t slot;
+            Entry entry;
+            std::optional<Entry> replaced;
+            bool replaced_expired;
+        };
+        struct Stats {
+            int64_t count = 0, replaced = 0, rank_lost = 0;
+            int64_t length_lost = 0, expired_replaced = 0, expired_count = 0;
+            double min_return = std::numeric_limits<double>::quiet_NaN();
+            double max_return = std::numeric_limits<double>::quiet_NaN();
+            double min_length = std::numeric_limits<double>::quiet_NaN();
+            double mean_length = std::numeric_limits<double>::quiet_NaN();
+            double max_length = std::numeric_limits<double>::quiet_NaN();
+        };
+        using Notification = std::function<void(const Admission&)>;
+    public:
+        TopEpisodeMemory(std::shared_ptr<EpisodeLaneController> destination, int64_t slots,
+            int component, TieConfig tie, Notification notify);
+        /// 同じ書き手が判定と格納を続けて行う。採用時にだけ元の Replay から経験を取り出す。
+        std::optional<Admission> Select(const Entry& entry);
+        void Store(const Admission& admission, const EpisodeExperience& episode, float gamma);
+    public:
+        Stats GetStats() const;
+    private:
+        struct Slot {
+            Entry entry;
+            int64_t order;
+            double rounded_score;
+        };
+    private:
+        std::shared_ptr<EpisodeLaneController> destination_;
+        std::vector<std::optional<Slot>> slots_;
+        int component_;
+        TieConfig tie_;
+        Notification notify_;
+        mutable std::mutex mutex_;
+        Stats stats_;
+        int64_t sequence_ = 0;
+    };
+
+    std::shared_ptr<ReplayBuffer> CreateEpisodeCapturingReplayBuffer(
+        std::shared_ptr<EpisodeReplayBuffer> source, std::shared_ptr<TopEpisodeMemory> memory,
+        int64_t lanes, int64_t source_lane_capacity, int64_t max_length, int component, bool include_truncated);
 
 } // namespace anet

@@ -12,6 +12,10 @@
 
 namespace {
 
+// ======================================================
+// ヒートマップの設定
+// ======================================================
+
 wxString DefaultOutputKeyForFunction(const wxString& function_key)
 {
     if (function_key == "forward.dist") return "q_dist";
@@ -334,6 +338,11 @@ SweepHeatMapSettings SweepHeatMapDialog::GetSettings() const
     return settings;
 }
 
+
+// ======================================================
+// SweepHeatMapPanel
+// ======================================================
+
 SweepHeatMapPanel::SweepHeatMapPanel(wxWindow* parent, const wxString& title,
     const SweepHeatMapSettings& settings, std::shared_ptr<anet::rl::Runner> runner)
     : anet::rl::gui::Panel(parent, wxID_ANY, wxDefaultPosition, wxSize(600, 600))
@@ -427,43 +436,11 @@ void SweepHeatMapPanel::CreateObserver(const SweepHeatMapSettings& settings,
         settings.output_key.ToStdString(),  // output_key
     };
 
-    anet::rl::ValueExtractFunction extractor;
-    if (settings.extractor_name == "max") {
-        extractor = [settings](
-            const torch::Tensor& t, const std::unordered_set<std::string>& req)
-            {
-                auto ret = anet::rl::extractor::MaxIdxExtractor(t, req, settings.extractor_index);
-                return ret;
-            };
-    } else if (settings.extractor_name == "std") {
-        extractor = [settings](
-            const torch::Tensor& t, const std::unordered_set<std::string>& req)
-            {
-                auto ret = anet::rl::extractor::StdIdxExtractor(t, req, settings.extractor_index);
-                return ret;
-            };
-    } else if (settings.extractor_name == "min") {
-        extractor = [settings](
-            const torch::Tensor& t, const std::unordered_set<std::string>& req)
-            {
-                auto ret = anet::rl::extractor::MinIdxExtractor(t, req, settings.extractor_index);
-                return ret;
-            };
-    } else if (settings.extractor_name == "argmax") {
-        extractor = [settings](
-            const torch::Tensor& t, const std::unordered_set<std::string>& req)
-            {
-                auto ret = anet::rl::extractor::ArgmaxIdxExtractor(t, req, settings.extractor_index);
-                return ret;
-            };
-    } else {
-        extractor = [settings](
-            const torch::Tensor& t, const std::unordered_set<std::string>& req)
-            {
-                auto ret = anet::rl::extractor::MeanIdxExtractor(t, req, settings.extractor_index);
-                return ret;
-            };
-    }
+    const auto reduce = anet::rl::extractor::SelectIdxExtractor(settings.extractor_name.ToStdString());
+    anet::rl::ValueExtractFunction extractor = [reduce, index = settings.extractor_index](
+        const torch::Tensor& tensor, const std::unordered_set<std::string>& labels) {
+        return reduce(tensor, labels, index);
+    };
 
     auto processor = std::make_shared<anet::rl::StateSweepProcessor>(
         env_spec.state_spec,

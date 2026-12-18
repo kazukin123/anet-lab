@@ -1,14 +1,12 @@
 #include "anet/test/catch.hpp"
 
-#include "anet/metrics_logger.hpp"
-#include "anet/test/util.hpp"
-#include "metrics_logger_impl.hpp"
-
 #include <algorithm>
 #include <chrono>
+#include <clocale>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -16,8 +14,17 @@
 #include <wx/image.h>
 #include <wx/init.h>
 #include <wx/utils.h>
+#include "anet/graphviz.hpp"
+#include "anet/json_util.hpp"
+#include "anet/metrics_logger.hpp"
+#include "anet/test/util.hpp"
+#include "metrics_logger_impl.hpp"
 
 namespace {
+
+// ======================================================
+// 動画プロセス
+// ======================================================
 
 class ProbeVideoLoggerProcess final : public anet::detail::VideoLoggerProcess {
 public:
@@ -27,6 +34,11 @@ public:
 private:
     int& destruction_count_; ///< このテスト呼び出しが所有する破棄回数を借用する。
 };
+
+
+// ======================================================
+// メトリクスの出力
+// ======================================================
 
 class NullBackend final : public anet::IBackend {
 public:
@@ -38,7 +50,7 @@ public:
 class LoggerSnapshotConfig final : public anet::Config {
 public:
     int value = 1;
-
+public:
     explicit LoggerSnapshotConfig(const anet::ConfigData& config_data)
         : Config(config_data, "LoggerSnapshot")
     {
@@ -57,13 +69,17 @@ bool ContainsText(const std::string& text, const std::string& pattern)
     return text.find(pattern) != std::string::npos;
 }
 
+
+// ======================================================
+// JSONL 入出力エラー
+// ======================================================
+
 class FailingWriteBuffer final : public std::streambuf {
 protected:
     std::streamsize xsputn(const char*, std::streamsize) override
     {
         return 0;
     }
-
     int_type overflow(int_type) override
     {
         return traits_type::eof();
@@ -86,6 +102,147 @@ void LogFailure(const std::optional<anet::detail::JsonlIoFailure>& failure)
 }
 
 } // namespace
+
+constexpr char kMetricsJsonl[] = "metrics.jsonl";
+constexpr char kDataField[] = "data";
+constexpr char kTypeField[] = "type";
+constexpr char kTagField[] = "tag";
+constexpr char kJsonType[] = "json";
+
+TEST_CASE("MetricsLogger preserves empty JSON objects in both records", "[rfd0214][metrics]")
+{
+    const auto root = std::filesystem::current_path() / "out/test-tmp/rfd0214-json";
+    std::filesystem::remove_all(root);
+    anet::MetricsLogger::Reset();
+    anet::MetricsLoggerConfig config;
+    config.run_name_tmpl = "json_types";
+    anet::MetricsLogger::Init(std::make_unique<anet::JsonlBackend>(), config, root);
+    const auto input = anet::json::parse(R"({"options":{},"list":[],"none":null,"x":1.23456789,"nested":[{}]})");
+    auto expected = input;
+    expected["x"] = 1.234568;
+    CHECK(anet::round_numbers(anet::json::object()) == anet::json::object());
+    CHECK(anet::round_numbers(input) == expected);
+    auto logger = anet::MetricsLogger::Instance();
+    constexpr char kTypesTag[] = "types";
+    logger->Log(kTypesTag, input);
+    logger->Flush();
+    const auto directory = logger->GetRunDir();
+    CHECK(anet::json::parse(ReadTextFile(directory / "json/types.json")).at(kDataField) == expected);
+    int records = 0;
+    std::istringstream master(ReadTextFile(directory / kMetricsJsonl));
+    for (std::string line; std::getline(master, line);) {
+        const auto row = anet::json::parse(line);
+        if (row.at(kTypeField) == kJsonType && row.at(kTagField) == kTypesTag) {
+            CHECK(row.at(kDataField) == expected);
+            ++records;
+        }
+    }
+    CHECK(records == 1);
+    logger.reset();
+    anet::MetricsLogger::Reset();
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Auxiliary output failures warn once and leave the JSON master available", "[rfd0214][metrics]")
+{
+#ifdef _WIN32
+    // テスト起動時の UTF-8 ロケールを一時的に切り替え、通常の Runner と同じ条件にする。
+    struct RestoreCType {
+        std::string previous = std::setlocale(LC_CTYPE, nullptr);
+        ~RestoreCType() { std::setlocale(LC_CTYPE, previous.c_str()); }
+    };
+    const RestoreCType restore;
+    REQUIRE(std::setlocale(LC_CTYPE, ".932") != nullptr);
+#endif
+    const auto root = std::filesystem::current_path() / "out/test-tmp/rfd0214-aux" / std::filesystem::path(u8"日本語");
+    std::filesystem::remove_all(root);
+    anet::MetricsLogger::Reset();
+    anet::MetricsLoggerConfig config;
+    config.run_name_tmpl = "auxiliary";
+    anet::MetricsLogger::Init(std::make_unique<anet::JsonlBackend>(), config, root);
+    auto logger = anet::MetricsLogger::Instance();
+    const auto run = logger->GetRunDir();
+    anet::ConfigData data;
+    data.Set("LoggerSnapshot.value", 7);
+    const LoggerSnapshotConfig snapshot(data);
+    anet::graphviz::Tree graph("probe");
+    anet::test::LogCaptureGuard logs;
+    SECTION("the same tag shares a warning within a kind and keeps separate warnings across kinds") {
+        constexpr char kSharedTag[] = "shared";
+        for (const auto* name : {"json/shared.json", "json/shared_4.json", "config/shared.txt"}) {
+            std::filesystem::create_directories(run / name);
+        }
+        logger->Log(kSharedTag, anet::json::object());
+        logger->Log(kSharedTag, 4, anet::json::object());
+        logger->Log(kSharedTag, data);
+        logs.Flush();
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 2);
+        CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {"Metrics JSON file write failed:", kSharedTag}));
+        CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {"Metrics config file write failed:", kSharedTag}));
+    }
+    SECTION("a failed write is reported once including the path") {
+        std::ostringstream stream;
+        stream.setstate(std::ios::badbit);
+        const auto path = run / "config/failed.txt";
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            anet::detail::CheckAuxiliaryWrite(stream, path, "config", "failed");
+        }
+        logs.Flush();
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 1);
+        CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning,
+            {"Metrics config file write failed: operation=write tag=failed path=", "日本語", "failed.txt", "The run continues."}));
+    }
+    SECTION("healthy paths do not warn") {
+        constexpr char kHealthyTag[] = "healthy";
+        logger->Log(kHealthyTag, anet::json::object());
+        logger->Log(kHealthyTag, snapshot);
+        logger->Log(kHealthyTag, data);
+        logger->Log(kHealthyTag, 4, anet::json::object());
+        logger->Log(kHealthyTag, graph);
+        logger->Log(kHealthyTag, 4, graph);
+        logs.Flush();
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 0);
+    }
+    SECTION("open failures are grouped by kind and tag") {
+        constexpr char kPlainTag[] = "plain";
+        constexpr char kSteppedTag[] = "stepped";
+        for (const auto* name : {"json/plain.json", "json/stepped_4.json", "config/settings.txt",
+                "config/raw.txt", "dot/graph.dot", "dot/history/history_0000000004.dot"}) {
+            std::filesystem::create_directories(run / name);
+        }
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            logger->Log(kPlainTag, anet::json::object());
+            logger->Log(kSteppedTag, 4, anet::json::object());
+            logger->Log("settings", snapshot);
+            logger->Log("raw", data);
+            logger->Log("graph", graph);
+            logger->Log("history", 4, graph);
+        }
+        logger->Flush();
+        logs.Flush();
+        CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 6);
+        for (const auto* tag : {kPlainTag, kSteppedTag}) {
+            CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {
+                "Metrics JSON file write failed: operation=open tag=", tag, "path=", "日本語", "The record is still written to metrics.jsonl. The run continues."}));
+        }
+        for (const auto* warning : {"config file write failed: operation=open tag=settings",
+                "config file write failed: operation=open tag=raw", "DOT file write failed: operation=open tag=graph",
+                "DOT file write failed: operation=open tag=history"}) {
+            CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {warning, "path=", "日本語", "The run continues."}));
+        }
+        std::map<std::string, int> counts;
+        std::istringstream master(ReadTextFile(run / kMetricsJsonl));
+        for (std::string line; std::getline(master, line);) {
+            const auto row = anet::json::parse(line);
+            if (row.at(kTypeField) == kJsonType) ++counts[row.at(kTagField).get<std::string>()];
+        }
+        CHECK(counts[kPlainTag] == 2);
+        CHECK(counts[kSteppedTag] == 2);
+    }
+    logger.reset();
+    anet::MetricsLogger::Reset();
+    std::filesystem::remove_all(root);
+}
 
 TEST_CASE("Jsonl writer logs the first stream I/O failure only", "[metrics][io]")
 {
@@ -441,7 +598,7 @@ TEST_CASE("MetricsLogger pins auto video fallback only for the current Run", "[.
         "libx264\nh264_nvenc\nlibx264\nlibx264\nh264_nvenc\nlibx264\n");
 }
 
-TEST_CASE("MetricsLogger writes ConfigData text file", "[metrics][config]")
+TEST_CASE("MetricsLogger writes ConfigData text file", "[metrics][config][rfd0210]")
 {
     const auto root = std::filesystem::current_path() / "out" / "test-tmp" / "anet-core-config-data-test";
     std::filesystem::remove_all(root);
@@ -457,6 +614,10 @@ TEST_CASE("MetricsLogger writes ConfigData text file", "[metrics][config]")
     config_data.Set("run.train.num_envs", "8");
     config_data.Set("StubAgent.batch_size", "128");
     anet::MetricsLogger::Instance()->Log("config_data", config_data);
+    const auto filename = anet::MetricsLogger::ConfigDumpFileName("env.a/b:c");
+    CHECK(filename == "env.a-b-c.txt");
+    anet::MetricsLogger::Instance()->Log("env.a/b:c", config_data);
+    CHECK(ReadTextFile(root / "runs" / "config_data_test" / "config" / filename) == config_data.ToPropertiesString());
 
     const auto config_path = root / "runs" / "config_data_test" / "config" / "config_data.txt";
     REQUIRE(std::filesystem::exists(config_path));

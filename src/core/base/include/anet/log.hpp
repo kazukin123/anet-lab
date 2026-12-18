@@ -56,13 +56,15 @@ namespace anet::log {
     /// Run を作る側が部品の構築より前に呼び、現在の出力先の通知記録を空にする。
     void ResetNotifications();
 
-    // ============================================================
+
+    // ======================================================
     // Null Stream (無効ログ用)
-    // ============================================================
+    // ======================================================
 
     class NullStream {
     public:
         using Manip = std::ostream& (*)(std::ostream&);
+    public:
         NullStream& operator<<(Manip) { return *this; }
         template <typename T> NullStream& operator<<(const T&) { return *this; }
         template<typename T>
@@ -72,9 +74,9 @@ namespace anet::log {
     inline constexpr NullStream null_log_stream{};
 
 
-    // ============================================================
+    // ======================================================
     // WxLogStream
-    // ============================================================
+    // ======================================================
 
     class WxLogStream {
     public:
@@ -101,11 +103,12 @@ namespace anet::log {
         ~WxLogStream() { flush(); }
     public:
         using Manip = std::ostream& (*)(std::ostream&);
+    public:
         WxLogStream& operator<<(Manip manip) { manip(stream_); return *this; }
     private:
         struct InitialBodyTag {
         };
-
+    private:
         WxLogStream(wxLogLevel level, InitialBodyTag, std::string_view initial_body)
             : WxLogStream(level)
         {
@@ -152,11 +155,14 @@ namespace anet::log {
 
             //wxLog::FlushActive();
         }
+    private:
         wxLogLevel level_;
         std::string_view fn_;
         int line_;
         const char* func_;
+    private:
         void FlushNotificationRecord(const std::string& message);
+    private:
         bool once_ = false;
         std::source_location notification_source_;
         std::string notification_target_;
@@ -207,9 +213,9 @@ namespace anet::log {
     static_assert(anet::log::ExtractSourceFileName("C:\\abc\\test.cpp") == "test.cpp");
 
 
-    // ============================================================
+    // ======================================================
     // Prefix付き Logger
-    // ============================================================
+    // ======================================================
 
     /// prefix付きでWxLogStreamを生成する軽量logger。
     class Logger {
@@ -239,20 +245,19 @@ namespace anet::log {
         }
         WxLogStream error() const { return make(wxLOG_Error); }
         const std::string& prefix() const { return prefix_; }
-
     private:
         WxLogStream make(wxLogLevel level) const
         {
             return WxLogStream(level, WxLogStream::InitialBodyTag{}, prefix_);
         }
-
+    private:
         std::string prefix_;
     };
 
 
-    // ============================================================
+    // ======================================================
     // Log API
-    // ============================================================
+    // ======================================================
 
     inline auto info() { return anet::log::WxLogStream(wxLOG_Message); }
     inline auto verbose() { return anet::log::WxLogStream(wxLOG_Info); }
@@ -271,15 +276,14 @@ namespace anet::log {
     inline auto fatal() { return anet::log::WxLogStream(wxLOG_FatalError); }
 
 
-    // ============================================================
+    // ======================================================
     // FileLogger
-    // ============================================================
+    // ======================================================
 
     /// UTF-8でファイルに書き込むためのシンプルなカスタムロガー
     class FileLogger : public wxLog {
     public:
         FileLogger(FILE* file) : m_file(file) {}
-
         ~FileLogger()
         {
             // 破棄前にC stdioバッファを排出して、終了直前の通常ログを残す。
@@ -289,7 +293,6 @@ namespace anet::log {
                 m_file = nullptr;
             }
         }
-
         void Flush() override
         {
             // wxLog側の保留メッセージを確定してから、FILEの通常ログを排出する。
@@ -299,13 +302,11 @@ namespace anet::log {
                 std::fflush(m_file);
             }
         }
-
     protected:
         void DoLogRecord(wxLogLevel level, const wxString& message, const wxLogRecordInfo& info) override
         {
             if (notification_filter_.Accept(info)) wxLog::DoLogRecord(level, message, info);
         }
-
         void DoLogTextAtLevel(wxLogLevel level, const wxString& msg) override
         {
             ANET_PROFILE_FUNC();
@@ -326,9 +327,9 @@ namespace anet::log {
     };
 
 
-    // ============================================================
+    // ======================================================
     // LogFormatter
-    // ============================================================
+    // ======================================================
 
     class LogFormatter : public wxLogFormatter {
     public:
@@ -336,7 +337,6 @@ namespace anet::log {
             : enable_timestamp_(enable_timestamp)
         {
         }
-
         // Formatメソッドをオーバーライドして好みの文字列を生成する
         wxString Format(wxLogLevel level, const wxString& msg, const wxLogRecordInfo& info) const override
         {

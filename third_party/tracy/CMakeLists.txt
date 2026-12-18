@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.20)
+﻿cmake_minimum_required(VERSION 3.22)
 project(tracy-internal LANGUAGES CXX)
 
 set(TRACY_PUBLIC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/public")

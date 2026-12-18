@@ -58,6 +58,28 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.td_clip_value);
             ANET_READ_CONFIG(config_data, learner.replay_capacity);
             ANET_READ_CONFIG(config_data, learner.replay_batch_size);
+            ANET_READ_CONFIG(config_data, learner.sail.enabled);
+            ANET_READ_CONFIG(config_data, learner.sail.alpha);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_min);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_max);
+            ANET_READ_CONFIG(config_data, learner.sail.unknown_return_mode);
+            ANET_READ_CONFIG(config_data, learner.sail.truncation_mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.alpha);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.clip_min);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.clip_max);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.width);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.loss_weight);
+            ANET_READ_CONFIG(config_data, learner.top_episode.episodes);
+            ANET_READ_CONFIG(config_data, learner.top_episode.max_episode_length);
+            ANET_READ_CONFIG(config_data, learner.top_episode.truncation_mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.tie.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.tie.fresh_shorter.lifetime_steps);
+            ANET_READ_CONFIG(config_data, learner.top_episode.batch_size);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.loss_weight);
             ANET_READ_CONFIG(config_data, learner.update_warmup_steps);
             ANET_READ_CONFIG(config_data, learner.update_interval);
             ANET_READ_CONFIG(config_data, learner.n_step);
@@ -86,6 +108,8 @@ namespace anet::rl::dqn {
             model.full_keys = GetFullKeys().Extract("model");
             learner.full_keys = GetFullKeys().Extract("learner");
             learner.full_keys.CopyFieldFrom("num_quantiles", GetFullKeys(), "num_quantiles");
+            learner.ValidateTrainingValues();
+            learner.ValidateTopEpisodeLearning(1, 1);
         }
 
         void ValidatePolicyConfig() const
@@ -115,7 +139,6 @@ namespace anet::rl::dqn {
             const anet::nn::NetworkConfig& net_config,
             const anet::rl::BatchEnvSpec& batc_env_spec, const anet::rl::EnvSpec& env_spec, const torch::Device& device,
             std::optional<seed_t> seed = std::nullopt);
-
     public:
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
@@ -128,8 +151,8 @@ namespace anet::rl::dqn {
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override;
     private:
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const anet::rl::BatchExperience& experience) override;
+    private:
         RainbowAgentConfig config_;
-        std::unique_ptr<anet::rl::dqn::RuntimeVars> vars_;
         std::unique_ptr<anet::rl::dqn::NetworkModel> model_;
         std::shared_ptr<anet::rl::dqn::ActionPolicy> target_policy_;
         std::shared_ptr<anet::rl::dqn::Learner> learner_;
@@ -138,7 +161,6 @@ namespace anet::rl::dqn {
     class RainbowAgentFactory : public anet::rl::AgentFactory {
     public:
         RainbowAgentFactory() { }
-
         std::shared_ptr<anet::rl::Agent> CreateAgent(
             const EnvSpec& env_spec,
             const BatchEnvSpec& batch_env_spec,
@@ -147,7 +169,6 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::rl::Notifier> notifier = nullptr,
             std::optional<anet::seed_t> seed = std::nullopt
         ) const override;
-
         std::string GetTargetAgentClassId() const override { return "RainbowAgent"; }
     };
 

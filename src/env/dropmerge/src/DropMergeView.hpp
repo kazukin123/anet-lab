@@ -9,11 +9,14 @@
 #include "anet/rl.hpp"
 #include "anet/gui.hpp"
 
-// =============================================================
+
+// ======================================================
 // DropMergeData
-// =============================================================
+// ======================================================
 
 struct DropMergeData {
+    static DropMergeData Create(anet::rl::TrainEvent event);
+
     // Step info
     anet::rl::step_t step;
 
@@ -27,18 +30,16 @@ struct DropMergeData {
 
     // Display info
     std::optional<float> total_reward;
-
-    static DropMergeData Create(anet::rl::TrainEvent event);
 };
 
-// =============================================================
+
+// ======================================================
 // DropMergePanel
-// =============================================================
+// ======================================================
 
 class DropMergePanel : public anet::rl::gui::Panel {
 public:
     explicit DropMergePanel(wxWindow* parent);
-
     void ApplyData(const DropMergeData& data);
 protected:
     void OnPaint(wxPaintEvent& event);
@@ -61,7 +62,7 @@ private:
 private:
     bool has_snapshot_ = false;
     DropMergeData snapshot_;
-
+private:
     // Grid描画モード
     enum GridDrawMode {
         GRID_DRAW_MODE_DEFAULT = 0,
@@ -69,6 +70,7 @@ private:
         GRID_DRAW_MODE_GRID_ONLY,
         GRID_DRAW_MODE_MAX
     } ;
+private:
     int grid_draw_mode_ = GRID_DRAW_MODE_DEFAULT;
 
     // レイアウト計算用
@@ -83,9 +85,10 @@ private:
     float scale_factor_ = 1.0f;
 };
 
-// =============================================================
+
+// ======================================================
 // DropMergeView
-// =============================================================
+// ======================================================
 
 class DropMergeView final : public anet::rl::gui::ViewBase<DropMergeData, DropMergePanel> {
 public:
@@ -93,20 +96,19 @@ public:
     DropMergeData CreateViewData(const anet::rl::TrainEvent& event) const override;
 };
 
-// =============================================================
+
+// ======================================================
 // DropMergeViewCreator
-// =============================================================
+// ======================================================
 
 class DropMergeViewCreator final : public anet::rl::gui::ViewCreator {
 public:
     DropMergeViewCreator() = default;
-
     std::shared_ptr<anet::rl::gui::View> CreateView(
         wxWindow* parent, const anet::ConfigData& config_data, std::shared_ptr<anet::rl::Notifier> notifier) const
     {
         return std::make_shared<DropMergeView>(parent);
     }
-
     std::string GetTargetClassId() const override
     {
         return "DropMergeEnv";

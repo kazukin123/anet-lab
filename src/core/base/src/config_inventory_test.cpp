@@ -10,6 +10,7 @@ namespace {
     public:
         InventoryAgentFactory(std::string id, std::vector<std::string> prefixes)
             : id_(std::move(id)), prefixes_(std::move(prefixes)) {}
+
         std::string GetTargetAgentClassId() const override { return id_; }
         std::vector<std::string> GetConfigPrefixes() const override { return prefixes_; }
         std::shared_ptr<anet::rl::Agent> CreateAgent(const anet::rl::EnvSpec&,
@@ -27,6 +28,7 @@ namespace {
     class InventorySingleEnvFactory final : public anet::rl::SingleDiscreteEnvFactory {
     public:
         explicit InventorySingleEnvFactory(std::string id) : id_(std::move(id)) {}
+
         std::string GetTargetEnvClassId() const override { return id_; }
         std::string GetDefaultConfigPrefix() const override { return "inventory.single"; }
         std::shared_ptr<anet::rl::SingleDiscreteEnv> CreateSingleEnv(const anet::ConfigData&,
@@ -43,6 +45,7 @@ namespace {
     class InventoryBatchEnvFactory final : public anet::rl::BatchEnvFactory {
     public:
         explicit InventoryBatchEnvFactory(std::string id) : id_(std::move(id)) {}
+
         std::string GetTargetEnvClassId() const override { return id_; }
         std::vector<std::string> GetConfigPrefixes() const override { return {"inventory.batch", "inventory.shared.active"}; }
         std::shared_ptr<anet::rl::BatchEnv> CreateBatchEnv(const anet::ConfigData&,

@@ -58,7 +58,7 @@ Double DQNは行動をonline側、価値をtarget側で評価する。無効時�
 
 `discount_mode=shared`は外的の割引率を使う。`separate`は明示した内的の割引率を使い、scheduleも選べる。定数の成分はPush時の収益を保存し、scheduleの成分だけ抽選後に保存したstep報酬から収益を作り直す。
 
-`terminal_mode=episodic`では、内的もdoneでbootstrapを切る。`non_episodic`では、終端後の最初の観測から内的だけbootstrapする。doneとtruncatedが同時に真なら両方とも切る。truncatedだけなら両方ともbootstrapする。TBOは完成した実空間の目標値へ適用する。
+`terminal_mode=episodic`では、内的もdoneでbootstrapを切る。`non_episodic`では、終端後の最初の観測から内的だけbootstrapする。doneとtruncatedが同時に真なら両方とも切る。truncatedだけなら両方ともbootstrapする。`non_episodic`でもn-stepの和は終端で閉じ、終端のあとのエピソードの報酬は`R_int`に入らない。TBOは完成した実空間の目標値へ適用する。
 
 ### 3.2 Munchausen
 
@@ -75,6 +75,8 @@ y_int = R_int + gamma_int^n (1 - done_int) sum(pi_combined * Q_int,target)
 
 ### 3.3 損失、優先度、最適化
 
+上位エピソード記憶から引いた行の下限の損失は外的 Head に掛ける。[記憶から引いた行では内的 Head の損失は 0 になる](../../src/algo/dqn/src/dqn_learner.cpp)。`feature_gradient=split` でも下限の項は外的側の更新に入る。[margin 損失](216_top_episode_memory.jp.md#2-どの損失で学ぶか)は合法な行動を結合スコアで順位付けし、[内的 Q を勾配の計算から外して外的 Head だけに勾配を流す](../../src/algo/dqn/src/dqn_math.cpp)。
+
 損失は`L_ext + loss_weight * L_int`、PERの誤差は`abs(delta_ext) + priority_lambda * abs(delta_int)`である。Headごとに既存のTD・QR・IQNの損失と誤差を計算し、PERの下限と上限は足したあとに1回だけ適用する。Huberの折れ目、分位点のκ、TD誤差のclipは共通である。損失の重みは正、優先度の重みは0以上とする。
 
 `feature_gradient=merge`は損失を足して1回backwardし、全体をclipして1つのAdam状態で更新する。`split`は同じforwardのgraphから外的と重み付き内的の勾配を別々に取り、損失ごとにclipし、別々のAdam状態による更新を足す。共有部分のweight decayは外的側で1回、各Headはそれぞれの更新で1回だけ掛ける。Adamが歩幅をそろえるため、splitでは損失の重みの影響が小さくなる。
@@ -83,20 +85,20 @@ y_int = R_int + gamma_int^n (1 - done_int) sum(pi_combined * Q_int,target)
 
 ### 4.1 分解と行動
 
-| キー（DefaultDQNAgent配下） | 値・既定 | 条件 |
+| キー（DefaultDQNAgent配下） | 値・既定 | 動作と条件 |
 |---|---|---|
-| `intrinsic.value_mode` | `combined`、`decomposed`。既定`combined` | 分解にはintrinsic有効、skip無効が必要 |
-| `learner.intrinsic.discount_mode` | `shared`、`separate`。既定`shared` | separateはgammaの明示が必要 |
+| `intrinsic.value_mode` | `combined`、`decomposed`。既定`combined` | `combined` は外的報酬と β 倍した内的報酬を足して保存し、1 つの価値を学ぶ。`decomposed` は両報酬を別々に保存し、2 つの価値を学ぶ。分解には intrinsic 有効、skip 無効が必要。intrinsic が有効で、上位エピソード記憶（`learner.top_episode.enabled`）か全行の SAIL 項（`learner.sail.enabled`）を有効にする場合は、[`decomposed` が必須](../../src/algo/dqn/src/default_dqn_agent.hpp) |
+| `learner.intrinsic.discount_mode` | `shared`、`separate`。既定`shared` | `shared` は外的報酬と同じ割引率、`separate` は明示した `learner.intrinsic.gamma` を使う |
 | `learner.intrinsic.gamma` | 0より大きく1未満。既定なし | 定数またはschedule |
-| `learner.intrinsic.terminal_mode` | `episodic`、`non_episodic`。既定`episodic` | 内的のbootstrap |
+| `learner.intrinsic.terminal_mode` | `episodic`、`non_episodic`。既定`episodic` | `episodic` は終端で内的価値の加算を止める。`non_episodic` はリセット後の最初の観測から内的価値を加える。打ち切りと同時に終端した場合はどちらも加えない |
 | `learner.intrinsic.loss_weight` | 既定1、有限かつ正 | 損失の重み |
 | `learner.intrinsic.priority_lambda` | 既定1、有限かつ0以上 | 優先度の重み |
-| `learner.intrinsic.extrinsic_bootstrap_mode` | `combined`、`extrinsic`。既定`combined` | 外的のbootstrap方策 |
-| `learner.intrinsic.feature_gradient` | `merge`、`split`。既定`merge` | 最適化の分け方 |
-| `intrinsic.value.head.input_mode` | `shared`、`dedicated`。既定`shared` | Body出力の選択 |
-| `intrinsic.value.head.use_dueling` | 既定true | 内的HeadのDueling |
+| `learner.intrinsic.extrinsic_bootstrap_mode` | `combined`、`extrinsic`。既定`combined` | 外的 TD 目標の次の行動を、`combined` は外的 Q ＋ β × 内的 Q、`extrinsic` は外的 Q で選ぶ |
+| `learner.intrinsic.feature_gradient` | `merge`、`split`。既定`merge` | `merge` は外的・内的損失を足して 1 回更新する。`split` は損失ごとに勾配をクリップし、別々の Adam 状態で求めた更新量を足す |
+| `intrinsic.value.head.input_mode` | `shared`、`dedicated`。既定`shared` | `shared` は外的 Head と同じ Body 出力、`dedicated` は内的 Head 専用の Body 出力を読む（§2） |
+| `intrinsic.value.head.use_dueling` | 既定true | `true` は内的 Q を状態価値と行動ごとの advantage から組み立てる。`false` は内的 Q を直接予測する |
 | `intrinsic.value.head.init.*`、`projection.*` | 通常Headと同じ決まり | 内的Headの初期化と射影 |
-| `actor.[name].intrinsic.action_beta_mode` | `learner`、`fixed`。既定`learner` | 行動のβ |
+| `actor.[name].intrinsic.action_beta_mode` | `learner`、`fixed`。既定`learner` | `learner` は学習用の β を Actor の step で評価する。`fixed` は Actor に明示した `intrinsic.action_beta` を行動選択に使う |
 | `actor.[name].intrinsic.action_beta` | 有限かつ0以上。既定なし | fixedは明示が必要 |
 
 sharedで書いた内的gamma、learnerで書いたaction_beta、combinedで書いた分解専用値は使わない。認識する値は型・値域を検証し、休眠と未使用の診断は共通の設定方針に従う。不正な値や、分解を要求しながらHeadを構築できない構成をcombinedへ置き換えない。
@@ -117,18 +119,20 @@ return_stdと`use_auto_post_scale=true`の同時指定は拒否する。Traceは
 |---|---|---|
 | `$agent_step` | `extrinsic_q_sa`、`intrinsic_q_sa` | 選んだ行動のHead別Q |
 | `$agent_step` | `extrinsic_state_value`、`intrinsic_state_value` | Head別の状態価値 |
-| `$agent` | `extrinsic_loss`、`intrinsic_loss` | 重みを掛ける前の各損失 |
+| `$agent` | `extrinsic_loss`、`intrinsic_loss` | [通常の行だけの平均](../../src/algo/dqn/src/dqn_learner.cpp)。PER 有効時は重要度の重みを掛ける。内的損失の `loss_weight` は掛けない |
 | `$agent` | `extrinsic_q_sa_mean`、`intrinsic_q_sa_mean` | 選んだ行動の各Qの平均 |
 | `$agent` | `extrinsic_head_grad_norm`、`intrinsic_head_grad_norm` | clip前の各Headの最終射影の勾配norm |
 | `$agent` | `extrinsic_grad_norm`、`intrinsic_grad_norm` | splitでの損失ごとのclip前の勾配norm |
 | `$agent` | `intrinsic_q_share` | 選んだ行動の絶対値で見た内的の割合 |
 | `$agent` | `intrinsic.reward_scaler.scale` | 内的報酬スケーラの倍率 |
 
+[両 Head の `q_sa_mean`](../../src/algo/dqn/src/dqn_learner.cpp) は出力の空間で平均し、`intrinsic_q_share` は実空間で求める。TBO を使う分位点の場合、割合の計算では分位点ごとに逆変換してから平均する。[`extrinsic_state_value`](../../src/algo/dqn/src/dqn_assembler.cpp) は [Actor Qヒントの第 2 列](../../src/algo/dqn/src/dqn_actor.cpp)である。`extrinsic_bootstrap_mode` に従い、結合スコアか外的スコアで合法手から選んだ行動の外的 Q を使う。Munchausen が有効なら合法手の方策による soft な状態価値を使う。いずれも TBO が有効なら変換後の値を格納する。
+
 `intrinsic_q_share`は`abs(β Q_int) / (abs(Q_ext) + abs(β Q_int))`の標本平均で、両方0の標本は0とする。split専用のnormはmergeでNaN、それ以外のHead別メトリクスとTraceの4鍵はcombinedでNaNとする。内的スケーラの倍率はintrinsic無効時にNaNとする。値がまだ成立していないときもNaNを返す。既存のq_sa、state_value、Qの学習メトリクスは結合した値である。
 
 ### 5.2 行動選択への影響
 
-Actorは、各Headの平均の実空間Qと、そのActorのβから次の4値を作る。分布型は個々の分位点を逆変換してから平均する。UQEやThompsonのスコア、ε探索、強制行動には依存しない。
+Actorは、各Headの平均の実空間Qと、そのActorのβから次の4値を作る。分布型は個々の分位点を逆変換してから平均する。UQEやThompsonのスコア、ε探索、強制行動には依存しない。 `action_mask` があれば各最大値と順位を合法手だけで求める。合法手が一つの lane は gap の集計から外す。
 
 | laneの鍵 | lane平均の鍵 | 評価session累積の鍵 | 値 |
 |---|---|---|---|
@@ -143,7 +147,7 @@ lane平均は`@train $action_info`、評価の累積は`$eval.[eval] $actor @ses
 
 ### 5.3 Actor Qヒント
 
-hintは常時float32の5列で、順序は外的Q_sa、外的V_s、Munchausen項、内的Q_sa、内的V_sである。combinedでは先頭2列が従来のQ_sa・V_s、末尾2列は0となる。5列以外は拒否する。行動を差し替えた場合は外的Q_sa、内的Q_sa、Munchausen項を選び直し、状態価値は保つ。追加のforwardはしない。
+hintは常時float32の5列で、順序は外的Q_sa、外的V_s、Munchausen項、内的Q_sa、内的V_sである。combinedでは先頭2列が従来のQ_sa・V_s、末尾2列は0となる。5列以外は拒否する。[Actor](../../src/algo/dqn/src/dqn_actor.cpp) は強制行動を反映した最終の行動からヒントを 1 回だけ作る（[ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)）。追加の forward は行わない。
 
 初期優先度は各成分の収益と割引、hintから各Headの誤差を見積もり、学習後のPERと同じ重み付き絶対値の和へ下限と上限を1回適用する。
 
@@ -167,3 +171,5 @@ Networkの保存には両Headを含む。splitは二つのAdam状態を保存す
 
 - [Replay の報酬成分と割引率 ADR](../adr/0073-replay-keeps-reward-components-and-builds-returns-per-component-discount.md)（§2.2・§3.1）
 - [内的価値 Head の置き場 ADR](../adr/0074-intrinsic-value-head-lives-in-primary-network-as-composite-head.md)（§2.1）
+- [Actor Qヒントの 5 列（ADR 0075）](../adr/0075-actor-q-hint-five-columns-carry-per-head-values.md)
+- [強制行動と Actor の出力（ADR 0083）](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)

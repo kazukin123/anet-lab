@@ -420,19 +420,9 @@ public class MetricsRepository {
 				if (result.wasNull()) {
 					stats = null;
 				} else {
-					final double m2 = result.getDouble(8);
-					final double variance = count == 0L ? 0.0 : Math.max(0.0, m2 / count);
-					stats = TagStats.builder()
-							.count(count)
-							.mean(result.getDouble(7))
-							.minValue(result.getDouble(9))
-							.maxValue(result.getDouble(10))
-							.minStep(result.getLong(11))
-							.maxStep(result.getLong(12))
-							.lastValue(result.getDouble(13))
-							.variance(variance)
-							.stdDev(Math.sqrt(variance))
-							.build();
+					stats = new ScalarStatsAccumulator(count, result.getDouble(7), result.getDouble(8),
+							result.getDouble(9), result.getDouble(10), result.getDouble(13))
+							.toTagStats(result.getLong(11), result.getLong(12));
 				}
 				final String errorCode = result.getString(4);
 				tags.add(TagInfo.builder()

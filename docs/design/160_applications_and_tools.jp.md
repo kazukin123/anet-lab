@@ -32,7 +32,7 @@ Metrics Viewerの内部仕様（cache schema、設定一覧、HTTP API、依存�
 | `anet::rl::gui::Panel` | Env固有Viewなどの共通panel。構築時に明示styleにも`wxFULL_REPAINT_ON_RESIZE`を加え、停止中もresize後の画面全体を描き直す。Viewごとの指定は不要。別windowであるwxGLCanvasは各canvas側で設定する。`wxEVT_CHAR_HOOK`を`EVT_FORWARDED_KEY`へ転送し、`Skip`で標準のキー処理を続けながら`StopPropagation`で親への伝播を止める。Panelより上でキーを受ける部品は`EVT_FORWARDED_KEY`を使う。 |
 | `TrainPanel` | Train eventからEnv固有Viewを更新し、GUI timerで断面を描画する |
 | `EvalPanel` | 専用`EvalRunner`をtimerまたは強制行動で駆動し、clone modelの同期を管理する |
-| `QValuePanel` | Eval ActorのAction候補を可視化し、選択Actionを`EvalPanel`へ渡す。`full_q_quantiles`があれば優先し、なければ`q_quantiles`、`q_values`へfallbackする。ヒストグラムの平滑化半径 `QValuePanel.smooth_radius` は1以上の整数で、コードの既定は4。平滑化を無効にする設定でも、起動時に半径を検証する |
+| `EvalActionPanel` | Eval ActorのAction候補を可視化し、選択Actionを`EvalPanel`へ渡す。`full_q_quantiles`があれば優先し、なければ`q_quantiles`、`q_values`へfallbackする。ヒストグラムの平滑化半径 `EvalActionPanel.smooth_radius` は1以上の整数で、コードの既定は4。平滑化を無効にする設定でも、起動時に半径を検証する。ヒストグラムのビン数 `EvalActionPanel.hist_bins` は 1 以上の整数として構築時に検証する。Q と同じ局面の観測の `action_mask` を読み、`Legal Only` では合法な行動だけを並べる。非合法でもハイライトする行は残し、色の計算から除く。外すと全行動を表示し、表の非合法行の背景に灰色を重ねる。ハイライトの色を優先する。 |
 | `LogPanel` | wxLogの画面表示とlevel filterを提供する。WARN以上とVERBOSEの色分け、薄い時刻、未確認のWARN/ERRORの件数、Auto-scroll・Wrap・Indent・全体コピー・クリア・検索の操作帯を持つ |
 | `DefaultViewFactory` | Env class IDからTrain/Eval用Viewを生成する |
 | `ImageProviderManager` | configで定義された画像Provider/Observerを生成・登録する |
@@ -79,11 +79,26 @@ Metrics Viewerの内部仕様（cache schema、設定一覧、HTTP API、依存�
 | main frame、pane、入力操作 | [RunnerFrame.hpp](../../src/apps/runner/src/RunnerFrame.hpp)、[RunnerFrame.cpp](../../src/apps/runner/src/RunnerFrame.cpp) |
 | Train View | [TrainPanel.hpp](../../src/apps/runner/src/TrainPanel.hpp)、[TrainPanel.cpp](../../src/apps/runner/src/TrainPanel.cpp) |
 | Eval View、model同期 | [EvalPanel.hpp](../../src/apps/runner/src/EvalPanel.hpp)、[EvalPanel.cpp](../../src/apps/runner/src/EvalPanel.cpp) |
-| Q値・ログ・補助pane | [QValuePanel.cpp](../../src/apps/runner/src/QValuePanel.cpp)、[LogPanel.cpp](../../src/apps/runner/src/LogPanel.cpp) |
+| 評価行動・ログ・補助pane | [EvalActionPanel.cpp](../../src/apps/runner/src/EvalActionPanel.cpp)、[LogPanel.cpp](../../src/apps/runner/src/LogPanel.cpp) |
+| EvalTracePanel | [EvalTracePanel.hpp](../../src/apps/runner/src/EvalTracePanel.hpp)、[EvalTracePanel.cpp](../../src/apps/runner/src/EvalTracePanel.cpp) |
+| HeatMapPanel | [HeatMapPanel.hpp](../../src/apps/runner/src/HeatMapPanel.hpp)、[HeatMapPanel.cpp](../../src/apps/runner/src/HeatMapPanel.cpp) |
+| Conv2dPanel | [Conv2dPanel.hpp](../../src/apps/runner/src/Conv2dPanel.hpp)、[Conv2dPanel.cpp](../../src/apps/runner/src/Conv2dPanel.cpp) |
+| ErrorDialog | [ErrorDialog.hpp](../../src/apps/runner/src/ErrorDialog.hpp)、[ErrorDialog.cpp](../../src/apps/runner/src/ErrorDialog.cpp) |
+| Trace 再生と列の表示（`gui::TracePlayer` など） | [gui.hpp](../../src/core/base/include/anet/gui.hpp)、[gui.cpp](../../src/core/base/src/gui.cpp) |
 | runtime接続 | [trainer.hpp](../../src/core/base/include/anet/trainer.hpp)、[trainer.cpp](../../src/core/base/src/trainer.cpp) |
 | default config | [apps/runner/config](../../apps/runner/config) |
 
 離散の強制行動は、EvalPanelが初期化時に保持したActionSpecで有効範囲を確認する。範囲外なら指定値と有効範囲をstatus field 0へ英語で表示し、Runログには出さない。Live復帰・model同期より前に戻るため、環境、step数、Trace選択は変わらない。EvalRunnerも両コンストラクタで対象環境のActionSpecを保持し、直接渡された範囲外の強制行動はReset・Actor実行・Stepより前にfail-fastする。判定時にEnvSpecを再取得しない。
+
+範囲内の強制行動では、キー操作と EvalActionPanel のクリックのどちらも `EvalRunner::EnsureEnvReset` で初回の Reset を済ませ、`IsActionLegal` で lane 0 の行動を調べる。偽ならステータス欄 0 に `Action 2 is not legal now.` のように表示し、Live 復帰・同期・Step を行わない。問い合わせ自体は状態を変えず、Reset 前や `action_mask` がない場合には `nullopt` を返す。Runner は直接指定された場合も Agent の設定にかかわらず Env の観測で検査し、合法でなければ Actor に渡す前に止める。
+
+#### EvalPanel の終端表示
+
+EvalPanel は lane 0 のエピソードが終わると、View の外側の余白に約 0.5 秒間、3 DIP の枠を表示する。Done は暗い背景では明るい水色、明るい背景では濃い青、Truncated と両フラグ成立は琥珀色を使う。`app.eval_panel.episode_end_border = false` で枠を無効にできる（既定は有効）。
+
+Runner のステータスバーに直近 1 件の結果を `Last Eval: 184 steps  R +92.5  DONE` のように表示する。`Last Eval:` に続けて長さ、合計報酬、終了理由（`DONE`、`TRUNCATED`、`DONE+TRUNC`）の順に左詰めで並べる。文字色とフォントは隣の速度欄と同じステータスバー標準のものを使う。終了理由の長さの差は行末の余白で吸収する。長さと報酬には終端ステップを含む。複数 lane が共有するエピソードでは Runner が集計したグループ全体の報酬を表示する。
+
+初回終端以降、Live の自動再生中も一時停止中も最新結果を表示する。Trace の過去ステップ表示中は結果欄を隠し、Live に戻ると最新結果を再表示する。Trace に画像がないステップでは View と同じ位置・大きさに `no data for this step` を表示する。Eval と Train の View は上下左右とも同じ余白を使う。
 
 ### 3.2 Metrics Viewer
 
@@ -120,7 +135,7 @@ paneを閉じた間は`StepTraceBuilder::Suspend`でstep診断を休ませる。
 
 操作バーは、Play/Pauseのトグル・Stop・Step back・Step forward・Slower・Fasterの順の6アイコンと、slider・速度表示を持つ。16 DIPの記号とシステム文字色をメインツールバーと共有し、無効表示はwxに委ねる。コマ送りは縦棒の右に右三角、コマ戻しは左三角の右に縦棒で、メインのEval Stepも同じ送り記号を使う。Trace中は操作バー全体を2 DIPの赤枠で囲み、再生・一時停止・行選択の間も維持する。枠の領域を常に予約して配置を動かさず、Live復帰ですべて消す。captionのTrace表示と通常のactive/inactive配色も維持する。
 
-`TraceFollower`は`CreateTraceSnapshot`によるsnapshot生成・snapshot表示・Live復帰の共通interfaceで、EvalPanelのView、QValuePanel、Conv2dが実装する。interfaceと再生・表示補助はcoreのgui.hpp/cppに置き、行の生成はmetrics機能群へ依存する。履歴は開いていたpaneの不変snapshotに加え、ダンプ用に遷移前状態のTensor参照、action_infoとstep_resultの共有参照、counts、Runner・Env・Agent名、通知時点のforcedを保持する。行削除とpane閉鎖で解放する。Conv2dはCPU活性を保持し、選択時に画像化する。paneを開く前の行は`no data for this step`となる。SweepHeatMapは追従しない。
+`TraceFollower`は`CreateTraceSnapshot`によるsnapshot生成・snapshot表示・Live復帰の共通interfaceで、EvalPanelのView、EvalActionPanel、Conv2dが実装する。interfaceと再生・表示補助はcoreのgui.hpp/cppに置き、行の生成はmetrics機能群へ依存する。履歴は開いていたpaneの不変snapshotに加え、ダンプ用に遷移前状態のTensor参照、action_infoとstep_resultの共有参照、counts、Runner・Env・Agent名、通知時点のforcedを保持する。行削除とpane閉鎖で解放する。Conv2dはCPU活性を保持し、選択時に画像化する。paneを開く前の行は`no data for this step`となる。SweepHeatMapは追従しない。
 
 行を選ぶとTraceモードとなりEvalPanelを停止する。行tではEval Viewが遷移後、Q/Conv2dが判断時点を表示し、captionに`Trace: step`を出す。`gui::TracePlayer`はwxの実機操作に依存しない再生制御を担当する。`gui::AppendTracePercentile`と`gui::FormatTraceValue`も同じ機能群に置く。書式は列定義のメソッドにせず、列定義・値・行動情報を受け取るGUI関数で算出する。TracePlayerへは表の下端から上端の再生順で行IDを渡す。再生はLiveなら下端から、Traceなら選択行から上へ進み、上端で止まる。上端で停止中の再生だけは下端へ戻る。コマ送りと戻るは端で止まる。Liveでコマ送りを押すと表の上端でTraceに入り`Trace: end`を出す。Liveでコマ戻しを押すと表の上から2行目で`Trace: step back`、1行だけならその行で`Trace: start`を出す。速度は1/8〜8倍、1xはEvalのfps×step_per_frameである。速度ラベルとstatus通知はx0.125・x0.25・x0.5・x1・x2・x4・x8とする。
 
@@ -132,9 +147,13 @@ paneを閉じた間は`StepTraceBuilder::Suspend`でstep診断を休ませる。
 
 並べ替えはgui.hpp/cppの`TraceRowSorter`が担当し、表示値の数値で比較する。百分位列は保持した百分位、行動列は行動番号を使い、pendingと非有限値は向きによらず下端、同値はstep降順とする。既定は実step降順。新規行と遅延値が確定した行を位置へ入れ直すが、保持対象は常にstepの新しい順にmax_rows件で、百分位窓は並べ替えで変えない。選択行IDと再生状態を維持し、選択行を可視範囲へ出す。Liveは上端を表示し続ける。並べ替えは見出しを動かさずに離したとき（`wxEVT_GRID_COL_SORT`）に行い、列幅と列の並びのドラッグでは並べ替えない。見出しのダブルクリックは離すたびの並べ替え2回として扱う。開き直しでは並べ替えも初期化する。
 
-TraceモードはTracePlayerの選択の有無で判定する。RunnerFrameはanetのPanelから転送された↑↓をEvalTracePanelの行移動へ回し、←→は消費する。移動の通知は出さない。表・ログ欄・スライダーが自分で使う矢印は奪わない。Liveの転送矢印と、モードによらないテンキー・QValueのクリック・Ctrl・Spaceの進み方は維持する。EvalPanelは有効な強制stepの成功後、status field 0へ`Forced action: 番号:名前`を出す。行動指定なしのStepでは出さず、Runログにも出さない。EvalRunnerのlane指定の`forced`は初期値0、強制stepは1、通常stepは0で、通知前に確定する。
+TraceモードはTracePlayerの選択の有無で判定する。RunnerFrameはanetのPanelから転送された↑↓をEvalTracePanelの行移動へ回し、←→は消費する。移動の通知は出さない。表・ログ欄・スライダーが自分で使う矢印は奪わない。Liveの転送矢印と、モードによらないテンキー・Evaluation Actionsのクリック・Ctrl・Spaceの進み方は維持する。EvalPanelは有効な強制stepの成功後、status field 0へ`Forced action: 番号:名前`を出す。行動指定なしのStepでは出さず、Runログにも出さない。EvalRunnerのlane指定の`forced`は初期値0、強制stepは1、通常stepは0で、通知前に確定する。
 
-行のダブルクリックは行選択と通知内容のダンプを行う。`TraceDumpFormatter`はGUIに依らず、`Trace dump step=... lane=...:`で始まるINFOの1行とVERBOSEの複数行1件を作る。INFOには全列（表の書式、未確定はpending）と、名前・countsの全欄・実行行動・forced・報酬・終端・action_infoのinfo/aux・step_resultのauxを出す。通知項目は列の構成によらず出す。単一要素Tensorは値、複数要素と空Tensorは形・型・元deviceのみ、未定義はundefinedとする。VERBOSEは状態・行動情報・Step結果の既存の文字列化にinfoと不透明なReplay初期優先度ヒントを加える。転送と文字列化はダンプ時だけ行い、GPUの内容はCPUへ写して書く。追従paneのsnapshotは出さない。ログ欄の既存のlevel処理を維持する。
+行のダブルクリックは行選択と通知内容のダンプを行う。`TraceDumpFormatter`はGUIに依らず、`Trace dump step=... lane=...:`で始まるINFOの1行とVERBOSEの複数行1件を作る。INFOには全列（表の書式、未確定はpending）と、名前・countsの全欄・実行行動・forced・報酬・終端・action_infoのinfo/aux・step_resultのauxを出す。通知項目は列の構成によらず出す。単一要素Tensorは値、複数要素と空Tensorは形・型・元deviceのみ、未定義はundefinedとする。
+
+Step 結果の補助データの鍵に `EnvSpec.aux_spec` で要素のラベルが宣言されている場合、INFO は定義済みの Tensor を平らに並べ、`step_result.aux.<鍵>.<ラベル>=値` をラベルの順に出す。要素数とラベル数の不一致はエラーになり、NaN の要素は省く。補助データに鍵が無い場合は項目を省き、鍵があって Tensor が未定義の場合は `undefined` を出す。
+
+VERBOSEは状態・行動情報・Step結果の既存の文字列化にinfoと不透明なReplay初期優先度ヒントを加える。転送と文字列化はダンプ時だけ行い、GPUの内容はCPUへ写して書く。追従paneのsnapshotは出さない。ログ欄の既存のlevel処理を維持する。
 
 [RFD0094検証資材](../../src/core/base/testdata/rfd0094/README.md)に、pane同期・プレイヤー・速度とメモリの受入手順を置く。[RFD0105検証資材](../../src/core/base/testdata/rfd0105/README.md)に、矢印・forced・並べ替え・再生順・ダンプと4環境の学習値比較の手順を置く。
 
@@ -171,7 +190,7 @@ flowchart LR
     RF[RunnerFrame]
     TP[TrainPanel]
     EP[EvalPanel]
-    QP[QValuePanel]
+    QP[EvalActionPanel]
     LP[LogPanel]
     ML[MetricsLogger]
 
@@ -216,14 +235,14 @@ flowchart LR
   subgraph OP["Optuna harness / Dashboard"]
     OH[OptunaHarnessRuntime]
     PM[RunnerProcessManager]
-    DB[(optuna.db)]
+    ODB[(optuna.db)]
     AS[(artifact store)]
     OD[Optuna Dashboard]
 
     OH --> PM
-    OH --> DB
+    OH --> ODB
     OH --> AS
-    DB --> OD
+    ODB --> OD
     AS --> OD
   end
 
@@ -260,7 +279,7 @@ sequenceDiagram
     A->>F: GUI paneを生成・表示
     A->>I: 設定のコピーで構築を開始
     A-->>OS: OnInitからtrue（イベントループ開始）
-    I->>R: RunManager(ConfigData)
+    I->>R: RunManager(ConfigData, reserved_env_names)
     R-->>I: Agent、Train Runner、configured Eval
     I-->>A: 完了を通知
     A->>I: join、結果を一度だけ受領
@@ -273,9 +292,9 @@ sequenceDiagram
 
 GUIはmain thread、Train Runnerは`RunnerThread`で動く。TrainPanelはTrain eventでView dataを更新し、GUI timerで描画断面を取得する。View dataを作るのは、timerが断面を取得した後の最初のTrain eventと、前回作ってから200ms経ったTrain eventだけである（`UIDataStore`）。Train Viewを隠している間とFPSが0の間も、200msごとの作成は続く。EvalPanelはGUI timer上で通常の`BatchEnv`を持つ独立EvalRunnerをstep単位で進めるため、`EvalSessionEnv`を使うconfigured background evalとは別用途である。強制行動と既存のmodel同期方式もEvalPanel側に維持する。全Agentで`app.eval_panel.eval_config_tag`に参照するEval tagを明示し、その`run_mode`、`env.*`、`actor`参照を別instanceへ適用する。`actor`省略時はタグ名を使う。共通既定は`eval_panel`タグと同名の専用Actorを参照し、DQN系はtarget netのGreedy（Rainbowはε=0）、MuZeroは温度0・探索noiseなし、ImageClsは最大スコア選択とする。表示用Env設定は標準評価タグから継承し、環境別のEnv上書きを適用する。定期評価の方策とは独立に変更できる。未定義のEval tagまたはActor参照はfail-fastする。
 
-RunnerFrameのRun制御 / Step表示 / Run操作 / Panel表示toolbarはwxAUI paneとして上端に配置し、Reset LayoutでRow 0へ回収する。layerは補助列（20）より外側の30とし、Q-Valuesや補助列の上まで全幅に並べる。wxは窓の縁へドラッグしたtoolbarをlayer 10へ置くため、そのときはReset Layoutで30へ戻す。gripperは`AddPane()`が有効化する`wxAuiToolBar`内蔵の標準描画だけを使う。Reset Layoutで`ToolbarPane()`を再適用した後はpane側を`Gripper(false)`に戻し、内蔵gripperと重複させない。buttonの背景・hover・checked色はwxWidgets標準art/system colourへ委ねる。Train toggle直後とexp/train間は標準separatorで区切り、step数は選択・コピー可能なread-only text controlへ分ける。操作状態は200ms周期の`wxUpdateUIEvent`で実状態から再構成するため、shortcut、自動pause、menu、paneのcloseを別経路として扱っても表示が収束する。status snapshot更新はRunnerFrame自身のupdate eventへBindし、Train toggle toolのenable/check更新から分離する。Step、SPS、経過時間はTrainer threadのTrain observer callback内で1つのsnapshotにまとめ、強制更新間隔0のrequest-driven `UIDataStore`を介してmain threadへ渡す。main threadから`TrainRunner`の可変count、EMA、開始時刻を直接読まない。observerのdetachではNotifierが保持する`RunnerScopedTrainObserver` wrapper自体を保持・指定する。
+RunnerFrameのRun制御 / Step表示 / Run操作 / Panel表示toolbarはwxAUI paneとして上端に配置し、Reset LayoutでRow 0へ回収する。layerは補助列（20）より外側の30とし、Evaluation Actionsや補助列の上まで全幅に並べる。wxは窓の縁へドラッグしたtoolbarをlayer 10へ置くため、そのときはReset Layoutで30へ戻す。gripperは`AddPane()`が有効化する`wxAuiToolBar`内蔵の標準描画だけを使う。Reset Layoutで`ToolbarPane()`を再適用した後はpane側を`Gripper(false)`に戻し、内蔵gripperと重複させない。buttonの背景・hover・checked色はwxWidgets標準art/system colourへ委ねる。Train toggle直後とexp/train間は標準separatorで区切り、step数は選択・コピー可能なread-only text controlへ分ける。操作状態は200ms周期の`wxUpdateUIEvent`で実状態から再構成するため、shortcut、自動pause、menu、paneのcloseを別経路として扱っても表示が収束する。status snapshot更新はRunnerFrame自身のupdate eventへBindし、Train toggle toolのenable/check更新から分離する。Runごとに共有Notifierへ1個の`StepStatusObserver`を登録する。学習RunnerのStepと経過時間はTrainer threadで1つのsnapshotにまとめ、強制更新間隔0のrequest-driven `UIDataStore`を介してmain threadへ渡す。main threadから`TrainRunner`の可変count、EMA、開始時刻を直接読まない。各評価通知の`n_transitions`を`eval`と`exp`の両方に、学習の`DoStep`完了時の`exp_step`・`train_step`の増分を`exp`・`train`に足す。Pipelineでも通知が遅れる最初と最後のステップを含む。各欄は直近3秒の合計を3で割り、同一ミリ秒の通知はまとめて保持する。TrainをPauseする際に、完了通知と同じロック内で同じ時刻を使って3欄の速度を一度だけ保存する。Pause中も各窓は実遷移を数え、UIは`eval`と`exp`に現在値と保存値、`train`に保存値を表示する。括弧はPause時点で計測済みの保存値を示す。現在値は初回ステップまで`-`、計測開始後は窓が空なら0になる。Resumeで保存値を消し、次のPauseで取り直す。数値は`eval`と`exp`が整数、`train`が小数点以下2桁。速度欄は `eval 9,999 (9,999) steps/s    exp 99,999 (99,999) steps/s    train (999.99) steps/s` の表示幅を作成時に確保する。これより長い文字列は欄の端で切れることがある。TrainのPause／Resumeでも左端のメッセージ欄とLast Evalの区切りは同じ位置に保つ。背景評価の終了を待ってから、登録したObserver本体を解除する。
 
-補助launcherは第1引数、`GetAppDataDir()/last_workspace.txt`、`_default`の順でworkspaceを解決し、選択済み`runs/`だけをDOT/MP4/TensorBoard/MLflowへ渡す。既存workspace rootと`runs/`だけを解決条件とし、`config/_main.txt`は要求しない。launcherはworkspaceや`runs/`を生成しない。MLflow DBはADR 0022の限定例外として`<workspace>/runs/mlflow.db`に置く。
+補助launcherは第1引数、`GetAppDataDir()/last_workspace.txt`、`_default`の順でworkspaceを解決し、選択済み`runs/`だけをDOT/MP4/TensorBoard/MLflowへ渡す。既存workspace rootと`runs/`だけを解決条件とし、`config/_main.txt`は要求しない。launcherはworkspaceや`runs/`を生成しない。MLflow DBは[ADR 0022](../adr/0022-mlflow-database-lives-with-workspace-runs.md)の限定例外として`<workspace>/runs/mlflow.db`に置く。
 
 RunManagerの構築中はメインのイベントループで描画とログの書き出しを続ける。構築だけを`RunInitThread`へ移し、DefaultViewFactory、Trainer observer、ImageProviderManager、FrameのInitialize、Notifier一覧、学習スレッドの生成・開始はメインスレッドに残す。`IsRunInitialized()`はこの後半まで正常に完了した場合だけtrueとなる。起動の開始と完了をINFOに記録し、完了の`elapsed_sec`は構築開始直前からの実時間を小数点以下2桁で表す。status barのfield 0は構築開始時に`Initializing run...`とし、後半の完了時に`app.train_auto_start`に応じて`Training started`または`Run initialized`、構築後にRUNNINGでなければ`Run initialization failed`へ置き換える。この更新は完了通知を受けた経路だけで行い、強制Closeや`OnExit`での受領ではframeへ触れない。構築の取消や同期起動へ戻す切替は設けない。
 
@@ -379,13 +398,13 @@ sequenceDiagram
 - 初期化中（構築スレッド開始から結果受領まで）の拒否可能なCloseは一度だけ記憶して拒否し、構築後に初期化の後半と学習開始を省いて閉じる。RUNNINGなら学習前のAgentを保存できる。RUNNINGでなければ`Failed to initialize RunManager.`を出し、終了要求がなければウィンドウを残す。HeatMapは初期化までUpdate UIとhandlerで抑止する。
 - 初期化中の`Close(true)`は構築を待ってから既存のclose手順へ進む。構築失敗はその場で既存reporterへ渡し、保存せず閉じ、終了コード1とする。OS終了の問い合わせはRunnerAppの`OnQueryEndSession`でFrameの通常Closeと区別して受け、初期化中は同じ待機経路へ通して拒否しない。初期化後はwxの既定処理に委ねる。
 - OS終了確定の通知はwxの既定処理を保ち、Closeの道を足さない。wxWidgets 3.3.3では`CallOnExit()`がFrameと子パネルをCloseなしで削除してから`OnExit()`を呼び、その戻り値で`exit()`する。`OnExit()`は残る構築スレッドを待ってから出力を片付ける。未処理の構築失敗は表示・保存を省いて戻り値1へ反映する。LogPanelが先に削除された場合、ログチェーンのUI参照を切り離してファイル側だけへ排出する。通常完了通知、拒否できないClose、OnExit以外では構築を待たない。
-- Train panelのFPSは描画頻度だけを制御し、0またはTrain Viewの非表示中は描画timerを停止しても学習は継続する。表示状態と選択FPSは初期化前も保持し、再表示時は現在選択されているFPSで再開する。observerは表示切替で外さない。Eval panelのFPSはEvalRunnerを進めるGUI timer周期であり、Evalの実行速度そのものも変える。menuの選択肢はTrainが0 (Off)・0.1・0.5・1・5・10・15・30・60、Evalが0.1・0.5・1・5・10・15・30・60・120で、timer周期は1000/FPS msとする。実行時のFPS選択はconfig dumpへ書き戻さない。
-- 起動時とReset Layoutの主paneは`app.main_view`（`train`・`eval`・`both`、既定`train`）で決まる。昇格した主paneの元のdock位置をFrameが1組保持し、隠れていた占有者がCentre情報を保ってdockedで再表示されると復元する。Resetで位置の記憶を消す。主paneを隠す・floatできるのは相方が開いてdockedのときだけで、両方dockedなら両方をfloatできる。CentreのpaneはwxAUIがcaptionドラッグを始めないためcaptionのpinボタンで、側面のpaneはドラッグでもpinでも外せる。主paneのpinはFloatable・✕と同じ値で描き、UPDATE_UIの宣言が追いつく前のpin押下も基底の判定で止める。pin後の昇格も既存200ms UPDATE_UIで行う。Logs・Q-Values・Evaluation Trace・HeatMap・Conv2dもpinを持ち、toolbar paneは対象外。側面へdockしたpaneはそこに留まり、最後の主paneはpinも✕も無く動かせない。最大化中の開閉判定には一時非表示を除いた開閉状態を使う。menu・toolbarとEvalのStep・再開でpaneを開閉するときと、Reset Layoutでは、wxがdock付きの追加やdockへのdropで行うのと同じく先に最大化を解き、最大化したpaneの横に別のpaneを並べない。最大化paneの✕とpinはwxのrestore経路に任せる。floatしたpaneをdockへ落とすとwxはrestoreのイベントを出さずに最大化を解くので、既存200ms UPDATE_UIで解けたことを拾ってポリシーを当て直す。幅のLoadLayout往復は最大化中に行わない。
-- 両主paneが表示中でdockedで、一方がCentre、相方だけがLeft/Rightのdockにあるときは、その列以外の表示中の縦dockをclient幅から差し引いた主領域の幅を等分する。方向・layer・rowでdockを特定し、layer・rowの値自体は横の等分を制限しない。相方だけがTop/Bottomのdockにあり、表示中のLeft/Rightのdockのlayerがすべてその帯より大きいときは、Centreのpane.rectの高さとその帯の実dock_sizeの和を等分する。同じdockにLogsや補助paneが同居する列・帯と、左右の列と同じか内側のlayerを含むCentreより広い帯は対象外。横の最小幅200+200と補助列→Q-Values列の縮小順を保ち、縦の高さが200+200に足りないときは最小高でclampしてLogs・toolbarや左右の列を縮めない。既存の遷移とresizeに加え、200msのUPDATE_UIで主paneの置き場（方向・layer・row・位置・float・表示）が変わったときだけ当てる。起動・Resetの比較値は現在の置き場で、dock_sizeは比較しない。サッシで変えた幅・高さは次の遷移か置き場の変化まで保つ。表示中でdockedのCentreの主paneだけcaptionの末尾に半角スペースと`[Centre]`を付け、既存のTrace注記も保持する。float・側面・非表示の主paneと、ほかのpaneにはこの印を付けない。
+- Train panelのFPSは描画頻度だけを制御し、0またはTrain Viewの非表示中は描画timerを停止しても学習は継続する。表示状態と選択FPSは初期化前も保持し、再表示時は現在選択されているFPSで再開する。observerは表示切替で外さない。Eval panelのFPSはEvalRunnerを進めるGUI timer周期であり、Evalの実行速度そのものも変える。menuの選択肢はTrainが`Config`（設定の値）・0 (Off)・0.1・0.5・1・5・10・15・30・60、Evalが`Config`・0.1・0.5・1・5・10・15・30・60・120で、timer周期は1000/FPS msとする。実行時のFPS選択はconfig dumpへ書き戻さない。
+- 起動時とReset Layoutの主paneは`app.main_view`（`train`・`eval`・`both`、既定`train`）で決まる。昇格した主paneの元のdock位置をFrameが1組保持し、隠れていた占有者がCentre情報を保ってdockedで再表示されると復元する。Resetで位置の記憶を消す。主paneを隠す・floatできるのは相方が開いてdockedのときだけで、両方dockedなら両方をfloatできる。CentreのpaneはwxAUIがcaptionドラッグを始めないためcaptionのpinボタンで、側面のpaneはドラッグでもpinでも外せる。主paneのpinはFloatable・✕と同じ値で描き、UPDATE_UIの宣言が追いつく前のpin押下も基底の判定で止める。pin後の昇格も既存200ms UPDATE_UIで行う。Logs・Evaluation Actions・Evaluation Trace・HeatMap・Conv2dもpinを持ち、toolbar paneは対象外。側面へdockしたpaneはそこに留まり、最後の主paneはpinも✕も無く動かせない。最大化中の開閉判定には一時非表示を除いた開閉状態を使う。menu・toolbarとEvalのStep・再開でpaneを開閉するときと、Reset Layoutでは、wxがdock付きの追加やdockへのdropで行うのと同じく先に最大化を解き、最大化したpaneの横に別のpaneを並べない。最大化paneの✕とpinはwxのrestore経路に任せる。floatしたpaneをdockへ落とすとwxはrestoreのイベントを出さずに最大化を解くので、既存200ms UPDATE_UIで解けたことを拾ってポリシーを当て直す。幅のLoadLayout往復は最大化中に行わない。
+- 両主paneが表示中でdockedで、一方がCentre、相方だけがLeft/Rightのdockにあるときは、その列以外の表示中の縦dockをclient幅から差し引いた主領域の幅を等分する。方向・layer・rowでdockを特定し、layer・rowの値自体は横の等分を制限しない。相方だけがTop/Bottomのdockにあり、表示中のLeft/Rightのdockのlayerがすべてその帯より大きいときは、Centreのpane.rectの高さとその帯の実dock_sizeの和を等分する。同じdockにLogsや補助paneが同居する列・帯と、左右の列と同じか内側のlayerを含むCentreより広い帯は対象外。横の最小幅200+200と補助列→Evaluation Actions列の縮小順を保ち、縦の高さが200+200に足りないときは最小高でclampしてLogs・toolbarや左右の列を縮めない。既存の遷移とresizeに加え、200msのUPDATE_UIで主paneの置き場（方向・layer・row・位置・float・表示）が変わったときだけ当てる。起動・Resetの比較値は現在の置き場で、dock_sizeは比較しない。サッシで変えた幅・高さは次の遷移か置き場の変化まで保つ。表示中でdockedのCentreの主paneだけcaptionの末尾に半角スペースと`[Centre]`を付け、既存のTrace注記も保持する。float・側面・非表示の主paneと、ほかのpaneにはこの印を付けない。
 - Centreの印だけの変化はTrace注記と同じくcaptionの再描画と浮動frameのタイトル更新に留め、通常のTrace行移動ではAUI全体を組み直さない。許可済みの浮動paneのcloseでは、wxがframe参照を消す前にwindowを旧sizerから外し、遅延破棄前の再表示でも二重登録を防ぐ。メニューhideとVetoにはこの解放を行わない。
 - Panels toolbarは表示中のpaneの選択枠を操作可否と独立に維持する。最後の主paneのボタンが無効でもシステムの強調色で枠を描き、文字色と操作拒否は標準の無効状態を保つ。
 - Centreのdock寸法は伸縮領域の大きさなので、共通のdockサイズ同期で`pane.dock_size`へ書き戻さない。構造化スナップショットでもCentreはliveの記憶値を使い、昇格中に別paneを隠したり幅の往復をしても、元の側面dockへ戻る幅を保持する。
-- Q-Valuesの表はAction・Mean・Max・Min・Stdの順に並べ、ヒートマップの操作行はReset Rangeを左端に置く。行番号とAction列は文字幅に、数値列は見出しと`-0.000`の文字幅に合わせ（wxの自動幅と同じ余白10 DIP）、より長い値が出た列だけを文字数が増えたときに測って広げ、縮めない。縦スクロールの幅は、表示中に行が収まらないときだけ表の幅へ足す。paneの幅は表の幅＋ヒートマップ180で、最小幅と既定幅（起動・初期化・Reset Layout）を同じ値にし、表の幅が変わったら当て直す。floatした窓は利用者が直接大きさを決めるので、最小を表の幅と見出し＋1行の高さに緩め、残りの行は縦スクロールで見せる。wxはfloatにした時点の最小を窓へ写すため、置き場の変化（下記）でpane・panel・窓の最小を直し、全行の高さが画面より高いときは画面に収まる高さにする。dockへ戻ったら最小＝既定へ戻す。paneは、見出しと行動数×行の高さを最小の高さとfloat時の高さにし、伸び率（`dock_proportion`）を1にする。同じ列のほかのpaneへ余りを渡し、ひとりの列では列いっぱいになる。サッシで変えた伸び率はwxに任せ、起動時の初期化とReset Layoutだけが1へ戻す。新しい上下の帯はpaneが覚えた`dock_size`（左右の列にいたときの幅）の高さで作られるため、既存の200msのUPDATE_UIで表示中のQ-Valuesの置き場（方向・layer・row・位置・float）の変化を見て、ひとりで入った帯の高さを最小の高さへ当て直す。同居帯と、閉じて開き直しただけの場合は当て直さず、サッシで変えた高さを保つ。左右の列へ戻したときの幅はwxに任せる。
+- Evaluation Actionsの表はAction・Mean・Max・Min・Stdの順に並べ、ヒートマップの操作行はReset Rangeを左端に置く。行番号とAction列は文字幅に、数値列は見出しと`-0.000`の文字幅に合わせ（wxの自動幅と同じ余白10 DIP）、より長い値が出た列だけを文字数が増えたときに測って広げ、縮めない。縦スクロールの幅は、表示中に行が収まらないときだけ表の幅へ足す。paneの幅は表の幅＋ヒートマップ180で、最小幅と既定幅（起動・初期化・Reset Layout）を同じ値にし、表の幅が変わったら当て直す。floatした窓は利用者が直接大きさを決めるので、最小を表の幅と見出し＋1行の高さに緩め、残りの行は縦スクロールで見せる。wxはfloatにした時点の最小を窓へ写すため、置き場の変化（下記）でpane・panel・窓の最小を直し、窓が画面からはみ出すときは高さを抑える。dock時の最低高さは見出しと最大4行、既定高さは見出しと最大10行で、いずれも全行動数を上限とする。起動後とReset Layout後、左右の列を初めてほかのpaneと共有するときに、列の高さから既定高さに対応する伸び率（`dock_proportion`）を求める。最低高さと既定高さが同じなら伸び率1で余りをほかのpaneに渡す。単独の列では列いっぱいになる。上下の帯に単独で移したときは既定高さに枠とタイトルを加えた高さにする。表示行の変更や数値列の拡大では手動調整した比率を維持する。Auto Range の次のチェックボックス `Legal Only` は Live と Trace に共通で、切り替えると範囲をリセットする。行の見出しとクリックで送る番号は元の行動番号で、絞り込んでも dock の高さを変えず、縦スクロールの要否は表示行数で判定する。
 - Evalの`app.eval_panel.step_per_frame`は1以上のint値を起動時に検証する。`EvalPanel`は起動時configと独立した実行時値を持ち、`View > Eval Steps per Frame`のConfig・固定値（1・2・4・10・20・50・100）・Customから変更する。Custom入力は現在値から始め、1〜2,147,483,647の整数だけを確定する。キャンセルでは値・選択を維持し、固定値と同じ数を入力してもCustomの選択を保持する。実行時変更は次の自動評価更新とTraceの基準速度（現在のFPS×現在のstep数）へ反映し、起動時configとconfig dump、一時停止・Trace状態、手動Stepの1 step動作は変えない。Eval FPSとstep数のmenuからの変更は`EvalPanel::ReportSpeedChange()`でINFOへ記録し、`EvalPanel`が最後に出したresumed表示とfield 0が一致する間だけ、その表示を新しい値へ書き直す。setterは起動時の初期化とtestからも呼ばれるため、報告はmenuの経路だけが呼ぶ。初期選択はConfigで、初期化前は操作できない。
 - `DefaultDQNAgent::Save`はAgentのshared mutexをserialization全体で保持する。runtime SaveはLearnerのunique lockと排他し、UI側でTrainをpauseしない。`RunnerApp::SaveAgent`はopen、serialization、flush、closeの失敗段階をpath付き例外として通知し、RunnerFrameがUI継続可否を決める。不完全fileは自動削除しない。
 
@@ -408,10 +427,16 @@ sequenceDiagram
 
 ### 7.4 wikiと課題の保守
 
-- wikiは外の正本を束ね、書く部分の意味はエージェントが判断する。材料・取り込み・記録は[wikiの規約](../wiki/README.md)に従う。
+- `wiki_support.py headers` は、サマリと概念のページの YAML ヘッダを本文、フォルダ、目録、作業の記録から再生成する。すべての入力を検証してから変わるページだけに書き、手動で追加した欄を残す。サマリの題の次には一覧の種類別見出しへ戻る導線を作る。ページと作業の記録を書いたあとに実行する。
+- `wiki_support.py summaries` は、同じ入力の検証と値の計算を使い、材料の種類別に並べた[サマリの一覧](../wiki/summary/README.md)を作る。点検とブランチの取り込みで `headers` の直後に実行する。
+- `scan` は YAML ヘッダの欠落・不一致・入力不備と、サマリの導線の不一致や「主要な概念」から実在しない概念ページへのリンクを `warnings` に出す。警告は点検の起動条件に含めない。サマリの長さは YAML ヘッダと、題の直後から続く空行・導線の行を除いて数える。一覧ページはサマリとして数えない。`reports/` の置き場に外れた Markdown も警告する。
+- wikiは外の正本を束ね、書く部分の意味はエージェントが判断する。材料・取り込み・記録は[wikiの規約](../wiki/README.md)に従う。 サーベイ・論文解説・作業ノートをそれぞれ `reports/survey/`・`reports/paper/`・`reports/notes/` から読む。資料ごとのサマリはファイル名に `_summary` を付け、要約時の blob を記録する。概念のページは元の資料を直接引く。
 - 課題の正本はdocs/management/issues/の単票。解決・次版の状態と監理の項目は人が決め、それ以外の状態はグリルの開始や実装計画の保存などの工程の出来事に合わせてAIが書く。AIの判定は別の欄で持ち、判定が済みを示す課題の解決はコミットの準備で持ちかける。課題は種類（機能追加・機能改善・性能改善・リファクタリング・不具合・不整合・調査）と分類（domain）を持ち、rfd欄でその課題を直すRFDを1本だけ指す（課題とRFDはN:1）。parent・depends・rfdはObsidianのリンクで書く。新しいRFDは直下に保持し、rfdでそれを指す課題を1件以上伴う。
-- reports/tools/wiki_support.pyのscanは読み取りだけで材料・blob・リンクと実装済みのRFDの取り込み漏れを返す。RFDの実装済みは、そのRFDを指す課題の判定と状態から導き（解決の課題は済みとして数え、次版・対応しない・不要になったの課題が残るRFDは実装済みにしない）、取り込み済みかはパスとblobで突き合わせる。mapsはINDEX（表のあとの解決待ち・再開候補・課題の無いRFD・対応内容のある未着手の課題を含む）、トピック別まとめのファイル・RFD一覧と課題の目印の間を作り直す。全入力と目印の検証が済むまで出力せず、区画外とwikiログは保つ。RFD一覧はファイルに触れたコミットの件名から作るので、コミットの準備は予定のコミットの件名と対象ファイル（`--pending-subject`・`--pending-files`）を渡し、そのコミットの行を同じコミットに入れる。
+- reports/tools/wiki_support.pyのscanは読み取りだけで材料・blob・リンクと実装済みのRFDの取り込み漏れを返す。サマリがない場合や「元の材料」の blob が現在と合わない場合も pending に含める。原本が消えたサマリ、書式の不備、外から wiki へ入るリンク切れは warnings に挙げ、警告だけでは点検を開始しない。RFDの実装済みは、そのRFDを指す課題の判定と状態から導き（解決の課題は済みとして数え、次版・対応しない・不要になったの課題が残るRFDは実装済みにしない）、取り込み済みかはパスとblobで突き合わせる。mapsはINDEX（表のあとの解決待ち・再開候補・課題の無いRFD・対応内容のある未着手の課題を含む）、トピック別まとめのファイル・RFD一覧と課題の目印の間を作り直す。全入力と目印の検証が済むまで出力せず、区画外とwikiログは保つ。RFD一覧はファイルに触れたコミットの件名から作るので、コミットの準備は予定のコミットの件名と対象ファイル（`--pending-subject`・`--pending-files`）を渡し、そのコミットの行を同じコミットに入れる。
+- `maps` は、RFD の振り直しの行にコミットの名指しがある場合、そのコミットの旧い番号を振り直した RFD に当てる。マージ中は `HEAD` と `MERGE_HEAD` の両側の履歴を読み、マージのコミット前に一覧を作り直せる。書式は [memo の採番](../memo/README.md#採番)、衝突を解く手順は [RFD0204](../memo/0204_branch_merge_conflict_assist_10rfd.md) を参照する。
+- reports/tools/chat_utterances.pyは、会話の記録（Claude CodeとCodexの`*.jsonl`）から、開発者の発言の行だけを、語か期間（日本時間の日付で、両端の日を含む）で引く。読み取りだけで、発言ごとに日付・会話の識別子・次の発言までにAIが道具を使った回数を添え、最後に、どちらの形にも当たらず飛ばしたファイルと壊れた行の数を出す。道具の結果、環境が差し込んだ行、通知、サブエージェントの会話は返さない。質問欄への返答と、人の操作でない起動の会話（Codex の`source`が`exec`の会話、Claude Code の`entrypoint`が`sdk-`で始まる行）も返さない。見立てを作る・育てるときの手がかりと、会話からwikiを引く手順が呼ばれた割合の確かめに使う。残さないと断りのある会話を外す判定と、Plan Modeの会話かどうかの判定は、読む側が行う。
 - reports/tools/stage_issue_memos.pyは、課題の管理外のメモ（priority・memo・tags）の変更だけを、indexの中身を土台に欄の単位でindexへ載せる。作業ツリーとほかの欄・本文は変えないので、Obsidianでの手入れを、同じファイルにあるAIの作業の変更と分けてコミットできる。読めない課題が1件でもあれば何も載せない。テストはreports/tools/stage_issue_memos_test.py。
+- reports/tools/housekeeping_candidates.pyは、利用側のルートでreports/housekeeping/candidates.jsonを検査し、対象行の前提条件を順に判定する。結果をJSONで返し、予算に応じた選定と了承確認はanet-housekeepingが行う。テストはreports/tools/housekeeping_candidates_test.py。
 - .agents/hooks/commit_cue.pyは、Claude Code（.claude/settings.json）とCodex（.codex/hooks.json）のUserPromptSubmitのhookで、前の発言のあとに入ったコミットをAIへ知らせる。commitは人がAIの知らないところで行うので、AIの覚えている「未コミット」を古いまま言わせないためである。セッションごとに前に見たHEADを.git/anet-commit-cue/に覚え、新しいコミットがあったときだけ、件名を新しい順に3件まで出す。初めての発言、変化なし、resetで戻ったとき、失敗したときは何も出さない。Codexは、人が`/hooks`で信頼してから動く。テストは.agents/hooks/commit_cue_test.py。
 - .agents/hooks/search_guard.pyは、Claude Code（.claude/settings.json）とCodex（.codex/hooks.json）のPreToolUseのhookで、ディスク全体（`/`・`C:\`・ホームなど）を起点にした再帰の検索を、実行の前に止める。ツールの打ち切りや停止のあとも検索のプロセスが残り、端末全体が重くなったためである。コマンドをパイプや`;`で区切り、引用符の中は区切らずに、grep -r・rg・find・Get-ChildItem -Recurseなどの起点の引数を見る。読めないときや失敗したときは通す。Codexは、人が`/hooks`で信頼してから動く。テストは.agents/hooks/search_guard_test.py。
 - 一覧の既定は本版。依存とWSJFの継承は全件で計算し、アプリケーションの課題はareaに自身のkeyがあるものだけを出す。一覧の列は対象・工程・領域・分類・種類・RFDを持つ。INDEXとトピック別まとめの表は位置の番号の列を持たず、1件の増減や並べ替えでほかの行を書き換えない（コミットの差分を変わった課題の行だけにする）。統計は単票から状態・種類・分類・完了の理由を集計し、直下RFDの状態はそれを指す課題の状態から導く。過去の保管場所の集計は保持する。
@@ -419,7 +444,9 @@ sequenceDiagram
 
 ## 8. テストと変更時の確認事項
 
-- [RFD0122検証資材](../../src/core/base/testdata/rfd0122/README.md): windowを作らないQ-Values加工の単体テスト、Panelのキー転送の特性テスト、coreの9箇所の破壊検査と4環境の全scalar比較。GUIの表示・フォーカス・実キーの動作は人が確認する。
+- [LunarLander の GUI テスト](../../src/apps/runner/src/RunnerFrame_test.cpp)を `[eval_panel_end]` で単独実行する。自動再生・一時停止中の最新結果、狭い幅での Trace 往復、暗い背景・明るい背景の枠、消灯と購読解除を確認する。`ANET_TEST_EPISODE_BORDER_OFF=1` の別プロセスでは枠を無効にして同じ操作を検証する。[完了集計のテスト](../../src/core/base/src/episode_end_test.cpp)は同じタグで lane ごとと共有エピソードの報酬を確認する。
+
+- [RFD0122検証資材](../../src/core/base/testdata/rfd0122/README.md): windowを作らないQ値加工の単体テスト、Panelのキー転送の特性テスト、coreの9箇所の破壊検査と4環境の全scalar比較。GUIの表示・フォーカス・実キーの動作は人が確認する。
 
 - [RFD0114検証資材](../../src/core/base/testdata/rfd0114/README.md): issueからINDEX・トピック別まとめ・統計への公開CLI、依存とWSJF継承、不正入力時の全出力不変、同blobの実装済み検出、隔離したskill試走と移行の検証。
 
@@ -430,10 +457,11 @@ sequenceDiagram
 - [RFD0105検証資材](../../src/core/base/testdata/rfd0105/README.md): Traceモードの転送矢印、forcedの通知時点、並べ替えと再生順、ダンプの書式と実画面での表示時間、4環境の数値等価性。
 
 - [RFD0095検証資材](../../src/core/base/testdata/rfd0095/README.md): トピック別まとめ・blob・リンクの読み取りと、取り込み・点検・housekeepingの試走を確認する。
+- [RFD0202・RFD0203・RFD0219 検証資材](../../src/core/base/testdata/rfd0202/README.md) でサマリの鮮度、内外のリンク、概念の配置と点検条件、YAML ヘッダの生成と警告、サマリの一覧と導線を確かめる。会話の記録を引く道具は、2 つの環境の記録の見本で、返る発言、期間の端の日、飛ばした数、引数のエラーを確かめる。
 
 - [RFD0094検証資材](../../src/core/base/testdata/rfd0094/README.md): 列、時点、診断、再生、snapshot、5構成の数値等価性。表示・操作の変更では実wxWidgetの`AnetRLRunner-gui-test`で幅・配色・toggle・赤枠を確認し、UI処理の計測と実Runの速度を区別する。
 
-- Runner UI変更: Frame close順序、toolbarのdock/float/reset、pane/menu/toolbar連動、Train/Eval入力、model sync、FPS、status snapshot、theme変更時のSVG差し替えを確認する。 step数の変更は`AnetRLRunner-gui-test "[eval_steps]"`で設定検証・Trace保持を確認し、実RunnerAppのメニュー・Custom入力・キャンセル・自動評価・手動Stepは`AnetRLRunner-gui-test "[eval_steps_menu]"`を単独processで実行する。後者は通常スイートには含めない。Frame close時に背景評価の排水の後でtrain observerをDetachすることは、`AnetRLRunner-gui-test "[runner_close_drain]"`を単独processで実行して確認する。これも通常スイートには含めない。Logs paneは`AnetRLRunner-gui-test "[log_panel]"`で末尾の空行・時刻の形と色・選択と表示位置・未読の行数と`+N`の読み進め・Auto-scrollの自動解除と再開・設定からの既定・Wrap・Indent・検索・未確認の警告を確認する。Copy allは利用者のクリップボードを書き換えるため、`"[log_panel_clipboard]"`を明示したときだけ実行する。`"[log_panel_demo]"`はRunを起こさずに各levelの行を1秒ごとに足す窓を開き、閉じるまで手で操作を試せる（Panels toolbarの印はRunnerで確かめる）。
+- Runner UI変更: Frame close順序、toolbarのdock/float/reset、pane/menu/toolbar連動、Train/Eval入力、model sync、FPS、status snapshot、theme変更時のSVG差し替えを確認する。 step数の変更は`AnetRLRunner-gui-test "[eval_steps]"`で設定検証・Trace保持を確認し、実RunnerAppのメニュー・Custom入力・キャンセル・自動評価・手動Stepは`AnetRLRunner-gui-test "[eval_steps_menu]"`を単独processで実行する。後者は通常スイートには含めない。評価速度の表示順・幅、複数の評価Runnerの遷移数、`exp`の総遷移数、`eval`から学習を除外することは`AnetRLRunner-gui-test "[runner_step_status]"`を単独processで確認する。`[paused_step_status]`はPause中の現在値と保存値、背景評価の完走、Pause／Resume前後のメッセージ欄の位置と幅を、`[step_rate_window]`は3秒窓の失効と未計測・0の区別を確認する。Frame close時に背景評価の排水の後で`StepStatusObserver`をDetachすることは、`AnetRLRunner-gui-test "[runner_close_drain]"`を単独processで実行して確認する。これも通常スイートには含めない。Logs paneは`AnetRLRunner-gui-test "[log_panel]"`で末尾の空行・時刻の形と色・選択と表示位置・未読の行数と`+N`の読み進め・Auto-scrollの自動解除と再開・設定からの既定・Wrap・Indent・検索・未確認の警告を確認する。Copy allは利用者のクリップボードを書き換えるため、`"[log_panel_clipboard]"`を明示したときだけ実行する。`"[log_panel_demo]"`はRunを起こさずに各levelの行を1秒ごとに足す窓を開き、閉じるまで手で操作を試せる（Panels toolbarの印はRunnerで確かめる）。
 - Metrics Viewer backend変更: SQLite/source identity、ingest/LOD、range API、scheduler、query concurrencyの各integration testを実行する。
 - Metrics Viewer UI変更: `RunListPlaywrightTest`、`TagListPlaywrightTest`、`MetricsPlotPlaywrightTest`、`GraphInteractionPlaywrightTest`、`SignedLogPlaywrightTest`、`RunComparisonPlaywrightTest`で、Run/tag操作、設定表、範囲統計、オフライン描画、viewport精細化、LOD mode、遅着応答、Reload、Plotly状態、タッチ操作を確認する。
 - Optuna変更: dry-run、短いrun-trial、artifact/DB state、interrupt cleanupを確認する。
@@ -451,3 +479,17 @@ sequenceDiagram
 - [DQN系Agent](200_dqn_agents.jp.md)
 - [Metrics Viewer](210_metrics_viewer.jp.md)
 - [DropMerge Optuna利用ガイド](optuna.md)
+
+### ADR
+
+- [ADR 0016 RunnerFrame の dock サイズの保存と復元](../adr/0016-runnerframe-aui-layout-roundtrip.md) — §7.1
+- [ADR 0021 workspace フォルダによる Run の分類](../adr/0021-run-classification-by-workspace-folder.md) — §5.1
+- [ADR 0022 workspace ごとの MLflow DB](../adr/0022-mlflow-database-lives-with-workspace-runs.md) — §5.1
+- [ADR 0045 Run 終了時の背景評価の完走とキャンセル](../adr/0045-eval-session-drain-on-exit-wait-or-discard.md) — §7.1
+- [ADR 0056 wiki の要約と実験記録の正本](../adr/0056-wiki-is-derived-summary-and-readme-keeps-original-analysis.md) — §7.4
+- [ADR 0057 Evaluation Trace の列と読み取り時点](../adr/0057-eval-trace-columns-declared-apart-from-metrics-and-read-at-transition-time.md) — §3.4
+- [ADR 0066 主 pane による Centre の占有](../adr/0066-main-panes-occupy-centre-dynamically-and-no-flow-empties-centre.md) — §7.1
+- [ADR 0068 課題が持つ作業の状態と順序](../adr/0068-work-state-and-order-live-in-issues-prd-stays-an-instruction-document.md) — §7.4
+- [ADR 0069 課題と RFD の対応と実装済みの判定](../adr/0069-issues-point-to-prds-n-to-1-and-prd-completion-is-derived.md) — §7.4
+- [ADR 0081 課題の kind による成果物の区分](../adr/0081-issue-kind-splits-product-into-code-and-document.md) — §7.4
+- [ADR 0082 進行中の通知と Notifier の Detach](../adr/0082-notifier-detach-does-not-wait-for-in-flight-notifications.md) — §5.1・§8

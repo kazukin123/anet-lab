@@ -29,10 +29,13 @@ RunnerとAgentが環境固有実装へ依存せず、同じState、Action、Rese
 - `ActionSpec`: 離散Actionのラベル、または連続Actionの各次元
 - `reward_range`: Envが返すRewardの想定範囲
 - `info`: Env固有の追加メタデータ
+- `aux_spec`: Env が任意に宣言する補助データの仕様。鍵ごとに `TensorSpec` で形・型・要素のラベルを表す。JSON には宣言が空でも出す。観測・行動の一致判定には含めない。
 
 標準Observationキーは`vector`、`grid`、`action_mask`である。`action_mask`は合法手を表すメタデータであり、通常のNetwork入力とは分けて扱う。
 
-`BatchEnvSpec`は`num_envs`、`num_threads`、`episode_scope`を持つ。`episode_scope=PER_LANE`では各laneが一つのepisode group、`SHARED`ではbatch全体が一つのepisode groupである。JSON表記は`per_lane` / `shared`とする。
+離散行動数を A とすると、`action_mask` の `TensorSpec` は形 `[A]`、`num_classes = 0`、dtype は bool または整数とする。観測では `[B, A]` の 0 以外が合法を示す。`ReadActionMask` はこれを bool で返す。`done` が偽の局面は、打ち切り時の Reset 前の観測を含め、少なくとも一つの合法手を持つ。合法手を持たない局面は `done` を真にする。
+
+`BatchEnvSpec`は`num_envs`、`num_threads`、`episode_scope`を持つ。`episode_scope=PER_LANE`では各laneが一つのepisode group、`SHARED`ではbatch全体が一つのepisode groupである。JSON表記は`per_lane` / `shared`とする。 `GroupCount()` は group 数を返す。`LaneOfGroup()` と `EnvIndexOfGroup()` は group に対応する lane と通知用の Env index を、`GroupOfLane()` は lane が属する group を返す。
 
 ### 2.2 Reset・Stepと結果の所有
 
@@ -210,12 +213,14 @@ episode終了groupのReset時期や`episode_start`の扱いはbatch wrapperとRu
 
 ### 7.1 共通設定
 
+離散行動の BatchEnv は lane 0 の Env の宣言を全 lane に使う。Reset・Step（終端直後の Reset を含む）で観測キーの過不足、形・型の不一致、未定義の値、疎なテンソルがあれば、その行を写す前に ERROR になる。
+
 | キー | 意味 |
 |---|---|
 | `env.class_id` | 具象Env factoryのclass ID |
-| `env.worker_type` | `AUTO`、single-thread、thread-poolの選択 |
-| `env.worker_threads` | thread-poolのworker数。負値は定義済みの自動解決方式 |
-| `env.device` | Envが使用するdevice。`auto`、`cpu`、`cuda`、`cuda:N`を受け付け、既定は`cpu`。実効deviceは`json/env.json`に記録する |
+| `env.worker_type` | 単一 Env をまとめる場合、`0`（自動、既定）は 1 lane なら順次実行、複数ならスレッドプール。`1` は全 lane を順次実行。`2` はスレッドプールを選ぶが、1 lane は順次実行する |
+| `env.worker_threads` | プールのスレッド数。正の整数は指定本数。`-1`（既定）は lane 数と `max(1, 論理コア数 − 2)` の小さい方、`-2` は lane 数、`-3` は `max(1, 論理コア数 − 2)`、`-4` は論理コア数 |
+| `env.device` | Envが使用するdevice。`cpu`（既定）は CPU、`cuda` は現在の GPU、`cuda:N` は番号 N の GPU。`auto` は CUDA が使えれば現在の GPU、それ以外は CPU を選ぶ。実効deviceは`json/env.json`に記録する |
 | `run.train.num_envs` | 主Train Envのbatch size |
 
 Env固有設定は各factoryが同じConfigDataから読み取る。未知のclass ID、不正なworker設定、矛盾したspecは暗黙に補正せず失敗させる。
@@ -228,6 +233,8 @@ Env固有設定は各factoryが同じConfigDataから読み取る。未知のcla
 - EnvSpecは構築後の接続contractとして扱い、Run中にshapeやAction数を変更しない。
 
 ### 7.3 性能
+
+worker は担当する行だけに書く。BatchEnv の結果が CPU なら印と報酬を直接書き、CPU で連続した観測は担当の行に直接写す。非連続の観測や GPU では行のビューにコピーする。
 
 - `num_envs`が小さい、またはEnv Stepが軽量な場合、thread-poolの同期costが利益を上回ることがある。
 - Box2Dや画像decodeのようにlaneごとの処理が重い場合、並列化の効果を実測する。
@@ -257,13 +264,17 @@ LunarLanderViewは機体のまわりの矢印を3段で出す。中クリック�
 
 ### 7.6 DropMergeのNOOPへの罰
 
-`noop_penalty`は、選択された命令がその行動モードでNOOPとなる場合だけ、EnvのStepあたり1回加算する。`direct`にはNOOPがなく列0もDROPである。`direct_noop`・`move`・`move_fast`の行動0はNOOPとなる。`noop_override`でNOOPを移動へ変換しても罰を加算し、落下中などにDROPが実行されなくてもNOOPとは扱わない。Step報酬と現在のエピソード累積報酬に同じ罰を反映し、生スコアと物理遷移は変えない。
+`reward.noop`は、選択された命令がその行動モードでNOOPとなる場合だけ、EnvのStepあたり1回加算する。`direct`にはNOOPがなく列0もDROPである。`direct_noop`・`move`・`move_fast`の行動0はNOOPとなる。`noop_override`でNOOPを移動へ変換しても罰を加算し、落下中などにDROPが実行されなくてもNOOPとは扱わない。Step報酬と現在のエピソード累積報酬に同じ罰を反映し、生スコアと物理遷移は変えない。
 
 ## 8. テストと拡張時の確認事項
 
+- Reset と Step の両方で、全 lane の観測を BatchEnv の宣言に合わせる。違えば ERROR になる。エラーの Env 名と、過不足のあるキーの一覧、または名前順で最初に違ったキーの宣言と実際の値の情報を確認する。Debug と RelWithDebInfo では device の検査が先に失敗することがある。
+
+DropMerge の行動方式ごとの盤面・報酬・統計は [RFD0211 の検証資材](../../src/core/base/testdata/rfd0211/README.md)で確かめる。
+
 公開の拡張点は[フレームワーク全体概要の拡張点の表](010_framework_overview.jp.md#43-拡張点)を参照。
 
-DropMergeの`[noop_penalty]`テストは、同seed・同行動列の2個体で罰だけを変え、4行動モード、NOOP変換、未実行DROP、終了stepと累積報酬、複数物理stepを比較する。関連する[RFD0115検証資材](../../src/core/base/testdata/rfd0115/README.md)に実行条件をまとめる。
+DropMergeの`[reward_noop]`テストは、同seed・同行動列の2個体で罰だけを変え、4行動モード、NOOP変換、未実行DROP、終了stepと累積報酬、複数物理stepを比較する。関連する[RFD0115検証資材](../../src/core/base/testdata/rfd0115/README.md)に実行条件をまとめる。
 
 Envを追加・変更する場合は次を確認する。
 
@@ -290,6 +301,10 @@ GridMazeの盤面golden、到達可能性、座標検証、ログ件数、短い
 single具象Env testは`VectorizedDiscreteBatchEnv`を通る経路も含む。ImageCls testはnative batch、Dataset catalog/cache、eval window、worker方式を直接検証する。Envまたはwrapperを変更する場合は、必要なworker方式を明示して回帰testを追加する。
 
 採番単位・指定seed優先・並行初期化・構築し直し・RunManager経路・共通optional設定・設定値差分の検証手順は[RFD0102検証資材](../../src/core/base/testdata/rfd0102/README.md)を参照する。
+
+### DropMerge の終端ログとエピソード番号
+
+学習 lane ごとに、スポーン位置の閉塞、あふれ、合法な DROP の消失（即時または継続フレーム）、手数上限、無操作の終端または打ち切りの理由を VERBOSE に1行出す。Env 名に含まれる lane と `episode_count` を Learner の採用行の `source_lane`・`episode_count` に合わせると、その局の `episode_score`、`step_count` と落下位置 `x` を読める。
 
 ## 9. 関連文書
 

@@ -11,10 +11,9 @@
 #include "anet/gui.hpp"
 
 
-
-// =============================================================
+// ======================================================
 // LunarLanderData
-// =============================================================
+// ======================================================
 
 struct TerrainPoint {
     float x;
@@ -56,14 +55,13 @@ struct LunarLanderData {
 };
 
 
-// =============================================================
+// ======================================================
 // LunarLanderCanvas
-// =============================================================
+// ======================================================
 
 class LunarLanderPanel : public anet::rl::gui::Panel {
 public:
     explicit LunarLanderPanel(wxWindow* parent);
-
     void ApplyData(const LunarLanderData& data);
 protected:
     void OnPaint(wxPaintEvent& event);
@@ -87,9 +85,10 @@ private:
     // 最新のUIデータ（スナップショット）
     bool has_snapshot_ = false;
     LunarLanderData snapshot_;
-
+private:
     // 表示の段。中クリックで 1 段ずつ足し、最後の段の次は最初へ戻る。Panel ごとに保持し、データ更新では変えない
     enum class DrawLevel { kLander, kWind, kMotion };
+private:
     DrawLevel draw_level_ = DrawLevel::kWind;
 
     // world座標系の範囲
@@ -100,9 +99,9 @@ private:
 };
 
 
-// =============================================================
+// ======================================================
 // LunarLanderView
-// =============================================================
+// ======================================================
 
 class LunarLanderView final : public anet::rl::gui::ViewBase<LunarLanderData, LunarLanderPanel> {
 public:
@@ -111,20 +110,18 @@ public:
 };
 
 
-// =============================================================
+// ======================================================
 // LunarLanderViewCreator
-// =============================================================
+// ======================================================
 
 class LunarLanderViewCreator final : public anet::rl::gui::ViewCreator {
 public:
     LunarLanderViewCreator() = default;
-
     std::shared_ptr<anet::rl::gui::View> CreateView(
         wxWindow* parent, const anet::ConfigData& config_data, std::shared_ptr<anet::rl::Notifier> notifier) const
     {
         return std::make_shared<LunarLanderView>(parent);
     }
-
     std::string GetTargetClassId() const override
     {
         return "LunarLanderEnv";

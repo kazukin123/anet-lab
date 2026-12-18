@@ -1,4 +1,4 @@
-<!-- translated-from: 210_metrics_viewer.jp.md blob:f468bce7519636a35fb4b858171f50e94916e1d9 date:2026-11-23 progress:done -->
+<!-- translated-from: 210_metrics_viewer.jp.md blob:8d254c8ac265ee6ce82529223396858d9338113e date:2026-12-16 progress:done -->
 # Metrics Viewer
 
 > Primary perspective: concrete application (ingestion, cache DB, range queries, and browser rendering in processing order)
@@ -261,7 +261,7 @@ A one-second soft budget or a pending priority change, workspace switch, or shut
 | `GzipInputSessions` | Retains process-global gzip streams and unread 64KiB decoded buffers until completion, failure, removal, or shutdown |
 | `MetricsIngestor` | Finalizes one block's JSONL parsing, L0 writes, LOD appends, `TagStats`, and source position in one transaction |
 | `LodIngestWriter` / `LodBucket` | Append-only writer combining each 4 children into a parent in `scalars_lod`, and its bucket value |
-| `IngestScheduler` | Inspects every workspace and allocates actionable blocks at priority 3 : background 1; rotates background work across workspaces and Runs, and holds failed Runs until attributes change |
+| `IngestScheduler` | Process scheduler that performs lightweight checks across workspaces and allocates work to eligible Runs at a 3:1 priority-to-background ratio. Background work rotates through workspaces and Runs. Failed Runs wait for attribute changes before retrying. Appends to caught-up Runs are batched at intervals (§10.5) |
 | `LoadingThread` | Single writer thread running `WorkspaceManager.runIngestCycle()`; sleeps only when neither immediately actionable backlog nor a workspace switch remains |
 | `MetricsQueryCoordinator` | Integrates process-global fair permits, the latest sequence per query channel, live tickets, workspace epochs, and terminal shutdown; stops checkpoints and running SQL when superseded |
 | `MetricsRepository` | Opens one read snapshot per Run and resolves Run metadata and series queries |
@@ -271,6 +271,8 @@ A one-second soft budget or a pending priority change, workspace switch, or shut
 | `MetricsService` | Handles LoadingThread lifecycle, metrics body/header validation, coordinator execution, snapshot lease acquisition, and HTTP error conversion |
 | `MetricsViewerController` | Exposes Run, metrics, priority, configuration, and range statistics REST APIs |
 | `RunConfigService` / `ConfigTextReader` | Pins the working set, opens each Run's config TXT, reads it with the framework's line rules, and returns per-Run results |
+| `ScalarStatsAccumulator` | Updates count, mean, sum of squared deviations, minimum, maximum, and last value in the same order for ingestion and range statistics |
+| `LodExtremeOrder` | Selects the earliest ordinal among equal extrema when writing LOD buckets and aggregating a display range |
 | `RangeStatsQuery` | Scans L0 ordinal ranges within the same read snapshot and computes range statistics |
 | `WorkspaceController` | Exposes workspace listing/switching APIs and converts malformed JSON to 400 `invalid_request` only within this controller |
 | `TagSetStore` | Owns startup validation, initial-file copying, the in-memory list, and serialized file updates |
@@ -315,6 +317,7 @@ In each section heading row, place list operations left-aligned after the label.
 Only overflowing controls move to the next row (Runs' `Recolor` / `Auto Recolor`).
 Sidebar buttons have the same dimensions whether in heading rows, button rows, or global controls.
 Pressing a bulk action clears `Selected Only`. Text filters remain, and bulk actions apply only to matching rows. Filters for Run names, tag keys, and config keys split the input on JavaScript `\s` and keep rows in which every word matches as a case-insensitive substring. Runs' `Select All` adds matching Runs to the selection, and `Select Latest` selects only the latest matching Run. Tags' `Select All` and `Clear All` add or remove matching tags. The Runs search box sits below Recolor, and the Tags search box below the tag set; both sit directly above their lists. Runs and Tags filter text persists across workspace switches.
+Besides `Reload`, a manual Reload also runs on double-clicking a graph or on two consecutive clicks on the side panel's blank space or a heading. Side panel buttons, input fields, and `Workspace`, as well as Run rows and tag rows, have their own actions and are excluded. Repeated clicks on a Run row trigger solo selection. To treat mouse and touch alike, the side panel detects consecutive clicks by the interval between them.
 Disable immediate actions whose prerequisites are absent. Tag set `Save` and `Revert` require a selected set with changes. Disabled text and borders are weaker than `--control-border`.
 
 Indicate on/off only through pressed colors, not label text. Centralize state updates in `setToggleState()`
@@ -326,7 +329,7 @@ Control borders use one level, `--control-border` (`--control-border-hover` on h
 weaker than container borders such as `.section` using `--container-border`.
 ON colors use `--active-background` / `--active-accent` / `--active-text`.
 
-Tabs are fixed at the upper left of the main area. On screens too narrow to fit them on the same row as the upper-right controls, they move to the row below so both remain operable. Config shows the selected Runs as columns in the same order as the Run list. Keys are the union over successful columns, and rows whose values or key presence differ are highlighted. Keys and values wrap within cells; with many columns, only the table scrolls horizontally. The key column is fixed on the left. The search box and `Diff Only` stay outside the table. On narrow screens, Config moves the side panel above the table so the config table and controls use the screen width. The key column width fits the area available for the table. `Diff Only` and key filtering both apply. A cell without the key shows `(none)`, a column without a config file shows `設定なし` (no config), and errors and Runs absent from the working set show `⚠` carrying a message. Configuration is refetched when the selection changes or on manual Reload.
+Tabs are fixed at the upper left of the main area. On screens too narrow to fit them on the same row as the upper-right controls, they move to the row below so both remain operable. Config shows the selected Runs as columns in the same order as the Run list. Keys are the union over successful columns, and rows whose values or key presence differ are highlighted. Keys and values wrap within cells; with many columns, only the table scrolls horizontally. The key column is fixed on the left. The search box and `Diff Only` stay outside the table. On narrow screens, Config moves the side panel above the table so the config table and controls use the screen width. The key column width fits the area available for the table. `Diff Only` and key filtering both apply. A cell without the key shows `(none)`, a column without a config file shows the Japanese label for “no config”, and errors and Runs absent from the working set show `⚠` carrying a message. Configuration is refetched when the selection changes or on manual Reload.
 
 Hovering, clicking, right-clicking, or tapping a tag name in a graph opens the info panel. Browser text selection of tag names in graph headings is suppressed; the tag name in the panel remains selectable for copying. `All` is TagStats. When the horizontal axis includes all points, only `All` is shown. When zoom or pan narrows the visible range, `Viewing (start-end)` is added, and 200 ms after interaction stops, the closed interval of integer steps in the visible range is queried. Each set lists Count, Max, Mean, Min, Std (population standard deviation), and Last. The all-Runs row combines count, mean, and population variance weighted by count. All-Runs Last and cells awaiting ingestion or a query are blank; cells without points show `-`. If any Run in a set is unresolved, that set is also blank in the all-Runs row.
 
@@ -626,14 +629,14 @@ The upper bound for `cache-memory-mb` depends on `Runtime.maxMemory()`. Lowering
 | Key | Value | Intent |
 |---|---|---|
 | `server.port` | `8082` | Default Metrics Viewer port |
-| `server.compression.enabled` | `false` | Disable compression by default because response bodies already use Base64 binary |
+| `server.compression.enabled` | `false` | `false` leaves responses uncompressed. `true` compresses responses that meet the target MIME type and minimum size conditions |
 | `server.compression.mime-types` / `min-response-size` | JSON types / `512` | Targets when compression is enabled |
 | `server.tomcat.connection-timeout` | `600000` | Avoid disconnection while generating large range responses |
 | `server.tomcat.keep-alive-timeout` | `600000` | Same as above |
 | `server.tomcat.max-keep-alive-requests` | `1000` | Avoid reconnecting during repeated polling |
 | `spring.mvc.async.request-timeout` | `600000` | Same as above |
-| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | Fail fast on loosely typed input such as `"123"` |
-| `spring.jackson.deserialization.accept-float-as-int` | `false` | Fail fast on fractional steps and similar inputs |
+| `spring.jackson.mapper.allow-coercion-of-scalars` | `false` | `false` rejects a string such as `"123"` arriving in a numeric field. `true` accepts convertible strings as numbers |
+| `spring.jackson.deserialization.accept-float-as-int` | `false` | `false` rejects a fractional value arriving in an integer field such as step. `true` truncates the fractional part and reads it as an integer |
 | `logging.file.path` | `../../../data/logs` | Write logs to `data/logs` at the layout root under either launch method |
 
 Request bodies additionally capture unknown fields with `@JsonAnySetter`; any such field produces `invalid_request`.
@@ -662,6 +665,7 @@ Client constants not supplied by the server are defined at the beginning of [met
 | `INGEST_POLL_INTERVAL_MS` | 4,000 | Progress polling interval while any Run is being ingested |
 | `VIEWPORT_DEBOUNCE_MS` | 150 | Debounce before a range request after zoom/pan |
 | `RUN_SOLO_INTERVAL_MS` | 350 | Threshold treating repeated clicks on the same Run row as solo selection |
+| `SIDE_PANEL_RELOAD_INTERVAL_MS` | 350 | Threshold treating repeated clicks on the side panel's blank space or headings as Reload |
 | `HOVER_SCROLL_DELAY_MS` | 300 | Delay from hovering a Tag list entry to scrolling to its graph |
 | `GRAPH_SCROLL_LOCK_DRAG_THRESHOLD_PX` | 1 | Movement threshold for turning a mouse drag on a graph into vertical scrolling under scroll lock. Touch swipes are not handled in JS and are left to the browser's standard scrolling, with inertia after the finger lifts |
 | `RUN_INFO_SHOW_DELAY_MS` | 300 | Delay after hovering over a Run row. Moving to another row while the panel is open has no delay |
@@ -1036,6 +1040,9 @@ The response's `data` returns, in request order, `runId`, `tagKey`, `fromStep`, 
 
 - Ingestion parses streams in blocks of at most 1,000,000 lines, without intermediate Lists. A one-second budget or pending priority/switch/shutdown request ends a block at a complete-line boundary. Atomic listing, initialization, commit, and one long record may exceed the soft budget; phase timings record their costs. In either case, L0, LOD, `TagStats`, and source position share the same commit boundary.
 - Fully validated `ready` / `error` Runs retain source/cache attributes in process memory. Polling unchanged attributes avoids fingerprints, Metrics master contents, and SQLite connections. These observations disappear on Run removal or process restart; switching display snapshots preserves them.
+- Commit frequency drives write volume for growing Runs more than row volume does. L0 and LOD primary keys start with `tag_id`, so even a single additional point per tag rewrites a distinct 4 KiB page for each tag, once to the WAL and once to the database. Appends to caught-up Runs are therefore batched (§10.5).
+  On 2026-12-10, four minutes of appends arriving at about 81 KB/s for a 210-tag Run were replayed into a cache copy at different commit intervals. Process writes were 9.75 MB/s at 0.12 s (close to immediate ingestion), 4.28 MB/s at 1 s, 1.75 MB/s at 5 s, 1.09 MB/s at 10 s and 0.53 MB/s at 30 s. Keeping the connection open at 0.12 s gave 7.16 MB/s.
+  On the same day, two-minute trials at about 70 KB/s on a Run with a 1.5 GB Metrics master compared Viewer versions with and without batching. Writes fell from 4.67 to 1.61 MB/s for the selected Run and from 2.99 to 1.12 MB/s for an unselected Run. With batching, p95 time from row arrival to commit was 5.3 s for the selected Run and 9.9 s for the unselected Run.
 - Range query cost consists of step binary search, bucket reads, and partial-bucket reaggregation. Lower-level reads are needed for stored buckets crossing display Step bins and partial range edges or tails.
 - Edges whose step boundary lies outside the tag's step range (`min_step`–`max_step`) skip the binary search because the ordinal is fixed at 0 or the point count. Autorange windows extend one screen to the left and right, so in full-range display both edges take this path.
 - LOD pages are read in units of 1024 buckets and remain on the heap, including the tail page. The number of completed buckets per level is determined from the same snapshot's tag point count as `point count / 4^level` (rounded down), because a parent is written the moment its 4 children are complete.
@@ -1049,6 +1056,11 @@ The response's `data` returns, in request order, `runId`, `tagKey`, `fromStep`, 
 ### 10.5 All-Workspace Maintenance and Resource Budgets
 
 Inspect every workspace at startup and ten seconds after completing the previous full scan. Each segment handles at most 128 Runs or 50ms and resumes its remaining iterator next time. Directory listing is atomic and timed separately. Unchanged attributes avoid SQLite, fingerprints, and master contents. Initial or changed source/cache/WAL attributes trigger a short header read; old schemas are queued without interpreting old tables. Deletion and full validation happen only when work actually starts. Selected Run attributes are also probed at every block boundary. When a priority set exists, idle wait is at most one second, keeping admitted selected Runs responsive without shortening the ten-second global scan period.
+
+For a caught-up Run (`ready`), the next inspection picks up appends once five seconds have elapsed since the previous block ended. The selected Run gets additional checks every second, giving an ingestion interval of about 5–6 seconds. Other Runs use the workspace scan, roughly every 10 seconds. An append after a longer idle period is picked up on the next check.
+Data appended during a block follows the same interval. The observation retains the pre-read source attributes, so the next eligible inspection ingests remaining rows even if appends stop.
+`converting` Runs continue reading without delay. Attribute changes for `error` Runs, changes in Metrics master type, replacement or truncation, and cache deletion or replacement bypass the delay. So do cache-only or WAL-only changes when no appends are pending.
+Changes in cache or WAL attributes while appends are pending do not end the wait because closing a UI read connection can trigger a checkpoint. If appends remain after the interval, the next inspection ingests them and performs normal cache validation.
 
 Input uses 64KiB buffers; L0, LOD, and non-scalar INSERT batches are limited to 4096 rows. Non-scalar pending strings also flush at 1MiB (UTF-16 character count times two); a single longer record is handled alone. Successful completion flushes batches, statistics, and source metadata in one transaction. Exceptional close never flushes pending batches.
 
@@ -1120,8 +1132,9 @@ Tag sets are covered by `TagSetStoreTest`, `TagSetApiIntegrationTest`, and `TagS
 |---|---|
 | Cache DB format and discard/rebuild | `MetricsCacheDatabaseIntegrationTest`, `MetricsCacheIntegrationTest` |
 | Ingestion (blocks, gzip, errors, quarantine) | `MetricsIngestorIntegrationTest` |
+| Encoding numerical arrays into Base64 chunks | `MetricTraceEncoderTest` |
 | LOD construction and projection | `MetricsLodIntegrationTest`, `LodPageCacheTest` |
-| Scheduling / workspace lifetime | `IngestSchedulerTest`, `LoadingThreadTest`, `WorkspaceManagerTest`, `WorkspaceSnapshotIntegrationTest` |
+| scheduling / workspace lifetime | `IngestSchedulerTest`, `CacheMaintenanceTest`, `LoadingThreadTest`, `WorkspaceManagerTest`, `WorkspaceSnapshotIntegrationTest` |
 | Query planning and snapshots | `MetricsQueryPlannerTest`, `MetricsRepositorySnapshotIntegrationTest`, `MetricsRepositoryStepRangeIntegrationTest`, `MetricsQueryConcurrencyTest` |
 | HTTP API | `MetricsApiIntegrationTest`, `WorkspaceApiIntegrationTest`, `SeriesAvailabilityTest`, `HttpAccessLogFilterTest` |
 | Scanning and configuration | `RunScannerTest`, `MetricsViewerSettingsTest`, `ConfigTextReaderTest` |
