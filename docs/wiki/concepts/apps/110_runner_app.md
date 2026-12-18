@@ -13,7 +13,7 @@ aliases:
   - PerMonitorV2
   - GPU レンタル
 description: RunnerFrame・TrainPanel・EvalPanel・EvalActionPanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 # RunnerApp（110）
 
@@ -75,6 +75,7 @@ updated: 2026-12-17
 - 2026-12-01 Run の構築・評価・通知の処理を分け、episode group と lane の対応を BatchEnvSpec に集めた（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
 - 2026-12-05: Evaluation Trace のダンプに Env の仕様を渡し、`aux_spec` で宣言した補助データをラベルつきで出すようにした（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
 - 2026-12-13 キー操作と EvalActionPanel のクリックで、最初の操作から Env の `action_mask` を調べ、合法でない行動はステータス欄に知らせて評価を進めない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§7.7）。
+- 2026-12-18 Evaluation Actions に Legal Only の切り替えを足す仕様を定めた。入りでは、表示の Q を出した局面 s_t の `action_mask` で合法な行動の行（と、合法でなくてもハイライトする行動の行。Live では Agent が選んだ行動、Trace の写しでは実行した行動）だけを表とヒートマップに並べ、外しでは全行動を並べて合法でない行の背景色を変える（ハイライトの行はハイライトの色が先）。mask は通知の経験の今の状態（s_t の観測）から読み、Runner の口は足さない。[実装記録](../../../memo/0230_eval_actions_legal_only_view_20impl.md)（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D1〜D4・D8・D17・D19）。
 
 ## 選ばなかった形
 
@@ -163,6 +164,11 @@ updated: 2026-12-17
 - 終了待ちの期限を評価スロットごとに設ける — 不採用: 複数スロットの合計待ち時間に上限が効かず、定期評価の設定と Run の終了方針も混ざる（出典: [ADR 0045](../../../adr/0045-eval-session-drain-on-exit-wait-or-discard.md)、Considered Options）。
 - 方策の確率をRunnerのpanelで表示する形（PPO系のActorが行動の情報に確率を載せ、panelが読む） — 範囲外（非ゴール）: CartPoleの受入に要らず、毎stepのdeviceからCPUへの転送が増える。再開条件: GUIで方策を見たいとき（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§3.2 NG5・§11）。
 - 許されない強制行動を捨てて方策の行動を実行する形 — 不採用。利用者の操作が黙って無視される。（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§12）
+- Evaluation Actions の合法でない行動の印の mask を、評価の Runner が今の局面の mask を答える口から読む形 — 不採用: 通知のあと Runner が持つのは次の局面 s_{t+1} の観測で、表示の Q の局面 s_t と合わない（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D5）。
+- 同じ印の mask を、行動の aux の `action_mask` から読む形 — 不採用: Agent が `DropKeys` で mask を外した構成で印が出ない（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D1・§10 の 2）。
+- Legal Only の表示で、合法でない行を淡くする形・数値を空けて地の色にする形 — 不採用: 行が残るので、行動の数が多い Env で読めないまま（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D2）。
+- Legal Only の表示に、s_t と s_{t+1} の合法な行動の和を並べ、いつもクリックで選べるようにする形 — 不採用: 1 つの表に 2 つの局面が混ざる。時点のずれは RFD0176 の関心（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D3・§1.3 の NG2）。
+- Legal Only を外した表示のヒートマップにも背景色を重ねる形 — 不採用: ヒートマップは色で値を描くので、値が読めなくなる（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D4）。
 
 ## 変えるときの条件
 
@@ -201,6 +207,8 @@ updated: 2026-12-17
 - 学習のRunnerの通知を受ける3つのObserver（TrainPanel、EvalPanelが学習側のstep数を受けるObserver、RunnerFrameの状態表示用のObserver）は、学習スレッドからPanelかFrameを触る。窓を閉じる処理で、学習の停止と背景評価の排水より前に、これらを外したりPanelを壊したりしない（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§1.2・§5 D6）。
 - WARNの線引きを変えても、ログのレベルの名前、Runのログの`[W]`・`[I]`の書式、Logs paneの未確認の警告の数え方は変えない（出典: [RFD0117](../../../memo/0117_warn_policy_and_unread_config_10rfd.md)、§5.1）。
 - mask のない環境では従来どおり範囲内の強制行動を通す。（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§10、受入 12）
+- Evaluation Actions の表示の Q の局面を変える（RFD0176 の先読みなど）ときは、Legal Only の mask も同じ局面の観測から読む。表示の Q と mask の局面がずれると、合法な行動を隠すか、合法でない行動を出す（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D1・§7.5）。
+- 観測に `action_mask` が無い構成では、Evaluation Actions の表とヒートマップを今と同じに保つ。ヒートマップの加工に行の組を渡さない呼び方の結果を変えず、今の単体テストを書き換えずに通す（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§1.2 の G2・§4 D22）。
 
 ## 外の事例
 
@@ -329,6 +337,7 @@ updated: 2026-12-17
 - [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md) — Env の出来事ごとの報酬の設定を `reward` にそろえ、Atari で Life を失った step に報酬を足す RFD
 - [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md) — DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない RFD
 - [RFD0227](../../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) — RFD0227: 整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す
+- [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md) — RFD0230: Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える
 
 ## 課題
 
@@ -375,7 +384,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-15f115](../../../management/issues/issue-20261103-15f115.md) | 未着手 | 1.1 | — | コード | RFD | 110_runner_app, 319_gui | UI | 機能改善 | [RFD0113](../../../memo/0113_runner_per_monitor_dpi_10rfd.md) | 残件有り | Runner を Per-Monitor V2 の DPI 対応で動かす RFD（manifest の gdiScaling を外す） |
 | [issue-20261103-206933](../../../management/issues/issue-20261103-206933.md) | 未着手 | 1.1 | — | コード | RFD | 110_runner_app | 学習基盤 | 機能追加 | [RFD0175](../../../memo/0175_seed_population_early_stop_10rfd.md) | 残件有り | 多数の seed で打席を稼ぐ（条件付きの打ち切りで、火が付かなかった Run を早く止める） |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
-| [issue-20261212-6f14c1](../../../management/issues/issue-20261212-6f14c1.md) | 未着手 | 1.0 | — | コード | RFD | 110_runner_app, 324_dqn | UI | 機能改善 | — | 残件有り | Q の表示（EvalActionPanel・Evaluation Trace）が、観測の action_mask で合法でない行動を区別しない |
 | [issue-20261203-78c85a](../../../management/issues/issue-20261203-78c85a.md) | 未着手 | 0.9 | — | コード | その他 | 110_runner_app, 318_rl_core | 学習基盤 | 機能追加 | — | 残件有り | 走行中の Run に外から checkpoint の保存や評価を頼む口（REST などの API）が無く、Runner の画面の操作でしか頼めない |
 | [issue-20261103-53ed7a](../../../management/issues/issue-20261103-53ed7a.md) | 未着手 | 0.8 | — | コード | RFD | 110_runner_app, 319_gui | UI | 機能追加 | [RFD0186](../../../memo/0186_runner_theme_switch_10rfd.md) | 残件有り | 起動中の Runner を OS のテーマ（ライト／ダーク）の切替に追従させる |
 | [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | 未着手 | 1.4 | [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md), [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) | コード | RFD | 324_dqn, 321_agent_core, 318_rl_core, 322_env_individual, 110_runner_app | アルゴリズム | 機能追加 | [RFD0173](../../../memo/0173_intrinsic_reward_novelty_10rfd.md) | 残件有り | 内的報酬（NGU・E3B のエピソード内の新しさと RND）と方策の組 |
@@ -383,7 +391,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-6661d2](../../../management/issues/issue-20261103-6661d2.md) | 未着手 | 1.3 | [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md), [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) | コード | RFD | 318_rl_core, 324_dqn, 110_runner_app | 学習基盤 | 機能追加 | [RFD0136](../../../memo/0136_best_checkpoint_10rfd.md) | 残件有り | best checkpoint の自動保存（eval 自己ベスト更新時の重み保持） |
 | [issue-20261103-578986](../../../management/issues/issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 
-着手できる 41 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
+着手できる 40 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) — 999: train/eval mode 整理後の排他精査 RFD（草案）
 - 関連する課題: [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) — 設定ファイルの配置（Agent 全体・具象 Agent・機能 include・フォルダ）

@@ -2368,3 +2368,4 @@
 2026-12-18 query RFD から、その RFD を指す課題（元になった課題）をどう引くか → docs/management/issues/issue-20261218-54080d.md、docs/memo/0229_rfd_yaml_header_with_issues_10rfd.md（判定: 答えの種がある。根拠: なし）
 2026-12-18 query RFD にも YAML ヘッダを入れたい。RFD を読んでいて、どの課題が元になったかが分からなくなったのがきっかけ → docs/management/issues/issue-20261218-54080d.md、docs/memo/0229_rfd_yaml_header_with_issues_10rfd.md（判定: 発言。根拠: なし）
 2026-12-18 writeback docs/memo/0229_rfd_yaml_header_with_issues_10rfd.md blob:7020b6876b25e3b4629c8d8b30fa51918ec5791a → docs/wiki/summary/rfd/0229_rfd_yaml_header_with_issues_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
+2026-12-18 writeback docs/memo/0230_eval_actions_legal_only_view_10rfd.md blob:d2bdacb60cb9d2e691b809c2ab52d916a6d14579 → docs/wiki/summary/rfd/0230_eval_actions_legal_only_view_10rfd_summary.md、docs/wiki/concepts/apps/110_runner_app.md、docs/wiki/concepts/framework/324_dqn.md、docs/wiki/summary/README.md

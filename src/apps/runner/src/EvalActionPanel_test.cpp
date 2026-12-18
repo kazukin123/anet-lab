@@ -6,12 +6,152 @@
 #include <string>
 #include <vector>
 #include <wx/frame.h>
+#include "anet/env.hpp"
 #include "EvalActionPanel.hpp"
 
 // 入力8値の平均は-11/8、分散は527/64。Histogramの左端は平均-標準偏差となる。
 const float kRawHistogramMinimum = static_cast<float>(-11.0 / 8.0 - std::sqrt(527.0 / 64.0));
 
 const float kRawHistogramGuide = -kRawHistogramMinimum / (4.0f - kRawHistogramMinimum);
+
+TEST_CASE("Q rows retain the selected action without counting illegal values", "[rfd0230][qvalue_rows]")
+{
+    QValueData data{ .stats = {{}, {}, {}, {}}, .selected_action = 1, .width = 2, .height = 4,
+        .vv = {1, 2, 100, 101, 3, 4, -90, -80} };
+    auto check = [&](bool only, const QValueRowPlan& expected) {
+        const auto rows = PlanQValueRows(data, only);
+        CHECK(rows.actions == expected.actions);
+        CHECK(rows.shaded == expected.shaded);
+        CHECK(rows.counted == expected.counted);
+        CHECK(rows.highlight_row == expected.highlight_row);
+    };
+    for (bool only : {true, false}) check(only, {.actions = {0,1,2,3}, .shaded = {0,0,0,0}, .counted = {1,1,1,1}, .highlight_row = 1});
+    data.legal = {1,0,1,0};
+    data.selected_action = 2;
+    check(true, {.actions = {0,2}, .shaded = {0,0}, .counted = {1,1}, .highlight_row = 1});
+    data.selected_action = 1;
+    check(true, {.actions = {0,1,2}, .shaded = {0,0,0}, .counted = {1,0,1}, .highlight_row = 1});
+    check(false, {.actions = {0,1,2,3}, .shaded = {0,1,0,1}, .counted = {1,1,1,1}, .highlight_row = 1});
+    data.legal = {0,0,0,0};
+    data.selected_action = 3;
+    check(true, {.actions = {3}, .shaded = {0}, .counted = {0}, .highlight_row = 0});
+    data.selected_action = -1;
+    check(true, {});
+    data.selected_action = 4;
+    CHECK_THROWS(PlanQValueRows(data, true));
+    data.selected_action = -1;
+    data.legal.resize(3);
+    CHECK_THROWS(PlanQValueRows(data, true));
+}
+
+TEST_CASE("A single legal fractional Q keeps the histogram range finite", "[rfd0230][qvalue_single]")
+{
+    QValueData data{ .stats = {{}, {}}, .selected_action = 0, .width = 1, .height = 2,
+        .vv = {0.7f, 2.0f}, .legal = {1,0} };
+    auto plan = PlanQValueRows(data, true);
+    QValueHeatMapRequest request{ .histogram = true, .advantage = false, .log_scale = false,
+        .auto_range = true, .hist_bins = 5, .hist_range_k = 1.0f, .rows = &plan };
+    QValueHeatMapRangeState range;
+    for (int action : {0, 1}) {
+        data.selected_action = action;
+        data.legal = {1, static_cast<uint8_t>(action)};
+        plan = PlanQValueRows(data, true);
+        const auto result = ComputeQValueHeatMap(data, request, range);
+        CHECK(std::isfinite(range.minimum));
+        CHECK(std::isfinite(range.maximum));
+        CHECK(result.height == action + 1);
+    }
+}
+
+TEST_CASE("Q heatmap counts legal rows in every display mode", "[rfd0230][qvalue_heatmap]")
+{
+    QValueData data{ .stats = {{}, {}, {}, {}}, .selected_action = 2, .width = 2, .height = 4,
+        .vv = {-2, -1, 100, 101, 2, 4, -90, -80}, .legal = {1,0,1,0} };
+    const QValueData reduced{ .stats = {{}, {}}, .selected_action = 1, .width = 2, .height = 2,
+        .vv = {-2, -1, 2, 4} };
+    for (int flags = 0; flags < 16; ++flags) {
+        CAPTURE(flags);
+        QValueHeatMapRequest request{ .histogram = bool(flags & 1), .advantage = bool(flags & 2),
+            .log_scale = bool(flags & 4), .auto_range = bool(flags & 8), .hist_bins = 5, .hist_range_k = 1.0f };
+        QValueHeatMapRangeState reference;
+        const auto expected = ComputeQValueHeatMap(reduced, request, reference);
+        auto compare = [&](const QValueHeatMapResult& result, const QValueHeatMapResult& target,
+            const QValueHeatMapRangeState& range, const QValueHeatMapRangeState& target_range) {
+            CHECK(result.width == target.width);
+            CHECK(result.height == target.height);
+            CHECK(result.vv == target.vv);
+            CHECK(result.guide_line_ratio == target.guide_line_ratio);
+            CHECK(range.minimum == target_range.minimum);
+            CHECK(range.maximum == target_range.maximum);
+        };
+        QValueHeatMapRangeState all_range;
+        const auto all = ComputeQValueHeatMap(data, request, all_range);
+        REQUIRE(all.height == 4);
+        data.selected_action = 2;
+        data.legal = {1,0,1,0};
+        auto rows = PlanQValueRows(data, true);
+        request.rows = &rows;
+        QValueHeatMapRangeState range;
+        const auto filtered = ComputeQValueHeatMap(data, request, range);
+        compare(filtered, expected, range, reference);
+
+        data.selected_action = 1;
+        rows = PlanQValueRows(data, true);
+        range = {};
+        auto selected = ComputeQValueHeatMap(data, request, range);
+        REQUIRE(selected.height == 3);
+        REQUIRE(selected.vv.size() == 3 * expected.width);
+        for (int i = expected.width; i < 2 * expected.width; ++i) {
+            CHECK(selected.vv[i] >= 0);
+            CHECK(selected.vv[i] <= 1);
+        }
+        selected.vv.erase(selected.vv.begin() + expected.width, selected.vv.begin() + 2 * expected.width);
+        --selected.height;
+        compare(selected, expected, range, reference);
+        rows = PlanQValueRows(data, false);
+        range = {};
+        const auto unfiltered = ComputeQValueHeatMap(data, request, range);
+        compare(unfiltered, all, range, all_range);
+
+        data.legal = {0,0,0,0};
+        data.selected_action = 3;
+        rows = PlanQValueRows(data, true);
+        CHECK(ComputeQValueHeatMap(data, request, range).height == 0);
+        rows = {};
+        CHECK(ComputeQValueHeatMap(data, request, range).height == 0);
+        for (auto actions : std::vector<std::vector<int>>{{2,0}, {0,4}, {1,1}, {-1,1}}) {
+            rows = {.actions = actions, .shaded = {0,0}, .counted = {1,1}};
+            CHECK_THROWS(ComputeQValueHeatMap(data, request, range));
+        }
+        rows = {.actions = {0,2}, .shaded = {0,0}, .counted = {1}};
+        CHECK_THROWS(ComputeQValueHeatMap(data, request, range));
+        rows = {.actions = {0,2}, .shaded = {0}, .counted = {1,1}};
+        CHECK_THROWS(ComputeQValueHeatMap(data, request, range));
+    }
+}
+
+TEST_CASE("Q rows read lane zero from the decision state", "[rfd0230][qvalue_legal]")
+{
+    using namespace anet::rl;
+    constexpr auto key = ObsKeys::kActionMask;
+    const auto flags = torch::zeros({2}, torch::kBool);
+    const BatchState next{anet::TensorDict{{key, torch::tensor({{0,1,0,1}, {1,0,0,1}})}}, flags, flags, flags};
+    auto action = std::make_shared<BatchActionInfo>(torch::zeros({2}, torch::kInt64));
+    auto read = [&](const anet::TensorDict& obs) {
+        const BatchState state{obs, flags, flags, flags};
+        const BatchExperience experience{state, action, torch::zeros({2}), next};
+        auto result = std::make_shared<PlainBatchStepResult>(experience.reward, next, next, 2, 0, std::vector<AuxData>(2));
+        const UpdateEvent update{.experience = experience};
+        const TrainEvent event{update, {}, result, action};
+        return ReadQValueLegalActions(event, 4);
+    };
+    const std::vector<uint8_t> expected{1,0,1,0};
+    CHECK(read(anet::TensorDict{{key, torch::tensor({{1,0,2,0}, {0,1,1,1}})}}) == expected);
+    CHECK(read({}).empty());
+    for (auto mask : {torch::ones({2,5}, torch::kBool), torch::ones({3,4}, torch::kBool), torch::ones({2,4})}) {
+        CHECK_THROWS_WITH(read(anet::TensorDict{{key, mask}}), Catch::Matchers::ContainsSubstring("action_mask"));
+    }
+}
 
 static QValueData UnitQValueData(const std::vector<float>& values)
 {

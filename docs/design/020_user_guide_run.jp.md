@@ -461,7 +461,7 @@ Runner画面はwxAUIのpaneで構成される。
 
 - `Train View`: Train RunnerのEnv固有Viewを見るときは、Panelsの`Train View`または`View > Train View`で表示する。隠すときも同じ項目かpaneの✕を使う。隠している間も学習は続く。
 - `Evaluation View`: 既定ではこのViewだけが中央に表示される。Trainとは別のEval Envを手動またはtimerで進める。両方の主Viewを表示し、一方が中央、もう一方が左右どちらかの主Viewだけの列にあるとき、ほかの縦の列を除いた幅を等分する。上下に並べ、帯の幅が中央と同じで主Viewだけの帯のときは高さを等分する。Logsや補助paneと同居する帯は等分しない。窓の縁へ落として左右の列の下まで広がる帯は等分しない。落とした直後も等分になる。中央のViewはcaptionをドラッグしても動かない。外すにはcaptionのpinボタンを押す。側面のViewはドラッグでもpinでも外せる。Trainを外すとEvalが中央に広がる。外したTrainを左の縁へ落とすと左の列に留まり、中央はEvalのまま。最後の主Viewはpinも✕も無く、移動できず、表示トグルはチェック付きで無効になる。
-- `Evaluation Actions`: Eval Actorの出力を表示し、Actionを手動指定できる。表はAction・Mean・Max・Min・Stdの順で、paneは表とヒートマップの入る既定の幅より狭くならない。floatした窓は、表が見える幅と1行の高さまで縮められる。ヒートマップの範囲は操作行の左端の`Reset Range`で戻す。同じ列にほかのpaneがあると行動数ぶんの高さだけを取り、ひとりの列では列いっぱいに広がる。サッシで広げた高さは閉じて開き直しても残り、`Reset Layout`で行動数ぶんに戻る。上下の帯にひとりで置いたときも、帯の高さは行動数ぶんになる。
+- `Evaluation Actions`: Eval Actorの出力を表示し、Actionを手動指定できる。表はAction・Mean・Max・Min・Stdの順で、paneは表とヒートマップの入る既定の幅より狭くならない。floatした窓は、表が見える幅と1行の高さまで縮められる。ヒートマップの範囲は操作行の左端の`Reset Range`で戻す。同じ列にほかのpaneがあると行動数ぶんの高さだけを取り、ひとりの列では列いっぱいに広がる。サッシで広げた高さは閉じて開き直しても残り、`Reset Layout`で行動数ぶんに戻る。上下の帯にひとりで置いたときも、帯の高さは行動数ぶんになる。`Legal Only` は既定でオン。観測に `action_mask` があると、表とヒートマップには合法な行動とハイライトする行動（Live では Agent が選んだ行動、Trace では実行した行動）が並ぶ。オフにすると全行動が並び、表の非合法行は背景が灰色がかる。ハイライトの色が優先される。マスクがないときは切り替えが無効になり、全行動が並ぶ。
 - `Logs`: 実行ログを表示し、Error、Warn、Info、Verboseを切り替える。起動時の表示levelは`app.log_panel.level`、操作帯のAuto-scroll・Wrap・Indentの既定は`app.log_panel.auto_scroll`・`app.log_panel.wrap`・`app.log_panel.indent`（いずれも既定`true`）で指定する。
 - `HeatMap` / `Conv2d`: `View`メニューから追加する補助pane。
 
@@ -498,7 +498,7 @@ Run制御ツールバーの`Train`を選ぶとTrainをpause/resumeする。Train
 | Run操作ツールバーの`Save Checkpoint` | Trainが走行中ならまずpauseし、Run directoryと`agent_<exp_step>.anet`を既定に、任意pathへAgentを保存する |
 | Run操作ツールバーの`Open Run Folder` | 現在のRun directoryをExplorerで開く |
 
-Action数はEnvごとに異なる。Evaluation Actions paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
+Action数はEnvごとに異なる。Evaluation Actions paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。マスクがある場合は `Legal Only` を外して全行動の範囲を確認する。オンでは合法な行動とハイライトする行動だけが並ぶ。
 
 矢印・テンキー・Evaluation Actionsの行のクリックで強制行動を実行すると、ステータス欄0に`Forced action: 2:UP`のように番号と名前が表示される。`Ctrl`とツールバーのStepではこの通知は出ない。
 

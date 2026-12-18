@@ -61,8 +61,18 @@ public:
     int width;
     int height;
     std::vector<float> vv;
-    //wxImage heatmap_image;
+    std::vector<uint8_t> legal; ///< 行動ごとの合法手。マスクが無い場合は空。
 };
+
+struct QValueRowPlan {
+    std::vector<int> actions;
+    std::vector<uint8_t> shaded;
+    std::vector<uint8_t> counted;
+    int highlight_row = -1;
+};
+
+std::vector<uint8_t> ReadQValueLegalActions(const anet::rl::TrainEvent& event, int64_t action_count);
+QValueRowPlan PlanQValueRows(const QValueData& data, bool legal_only);
 
 
 // ======================================================
@@ -78,6 +88,7 @@ struct QValueHeatMapRequest {
     int hist_bins;
     float hist_range_k;
     std::span<const float> hist_weights; ///< 呼び出し元の重みを、この同期呼び出し中だけ借用する。
+    const QValueRowPlan* rows = nullptr; ///< 呼び出し元の行の組を同期処理中だけ借用。未指定なら全行。
 };
 
 struct QValueHeatMapRangeState {
@@ -153,7 +164,7 @@ private:
 private:
     // 表とヒートマップの表示
     std::optional<QValueData> CreateData(const anet::rl::TrainEvent& event);
-    void UpdateGrid(const QValueData& data);
+    void UpdateGrid(const QValueData& data, const QValueRowPlan& plan);
     void RenderHeatMap(const QValueHeatMapResult& data);
     void ResetRange();
     void SyncHeatMapScroll(bool refresh_grid);
@@ -174,6 +185,7 @@ private:
     wxCheckBox* adv_check_;
     wxCheckBox* log_scale_check_;
     wxCheckBox* auto_range_check_;
+    wxCheckBox* legal_only_check_;
     wxButton* reset_range_button_;
     wxPanel* header_panel_;
     QValueHeatMapPanel* heatmap_panel_;
@@ -195,7 +207,8 @@ private:
     wxStaticText* no_data_label_ = nullptr;
     std::vector<float> hist_weights_;
     std::atomic<bool> update_pending_{ false };  ///< Update()のCallAfter予約中フラグ(多重予約防止)
-    int last_selected_row_ = -1;                 ///< 前回ハイライト表示した行(差分更新用)
+    std::vector<int> displayed_actions_;
+    std::vector<wxColour> row_backgrounds_;
 private:
     // ペインと表のサイズ管理
     std::function<void()> dock_size_handler_;    ///< 推奨の幅が変わったときの通知先

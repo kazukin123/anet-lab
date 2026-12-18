@@ -1865,6 +1865,70 @@ TEST_CASE("Evaluation Actions keeps its default width as the minimum and follows
     ui.CheckNoMainPaneFallback();
 }
 
+TEST_CASE("Legal Only sends the displayed action", "[.][rfd0230][eval_action_legal]")
+{
+    MainPaneFixture ui;
+    ui.Start();
+    ui.Settle();
+    ui.Toggle("Evaluation Actions", true);
+    ui.Settle();
+    auto* panel = dynamic_cast<EvalActionPanel*>(ui.Manager().GetPane("EvalActionPanel").window);
+    REQUIRE(panel);
+    auto* legal = dynamic_cast<wxCheckBox*>(wxWindow::FindWindowByLabel("Legal Only", panel));
+    REQUIRE(legal);
+    CHECK(legal->GetValue());
+    CHECK_FALSE(legal->IsEnabled());
+    wxGrid* grid = nullptr;
+    for (auto* child : panel->GetChildren()) {
+        if (auto* candidate = dynamic_cast<wxGrid*>(child)) grid = candidate;
+    }
+    REQUIRE(grid);
+    const int height = panel->GetPreferredDockHeight();
+    QValueData data{ .stats = {{}, {}}, .selected_action = 1, .width = 1, .height = 2,
+        .vv = {0, 1}, .legal = {0, 1} };
+    auto show = [&](int action) {
+        data.selected_action = action;
+        panel->ApplyData(data);
+        ui.Settle();
+    };
+    auto toggle = [&](bool on) {
+        legal->SetValue(on);
+        wxCommandEvent event(wxEVT_CHECKBOX, legal->GetId());
+        event.SetEventObject(legal);
+        event.SetInt(on);
+        legal->ProcessWindowEvent(event);
+    };
+    show(1);
+    CHECK(legal->IsEnabled());
+    REQUIRE(grid->GetNumberRows() == 1);
+    CHECK(grid->GetRowLabelValue(0) == "1");
+    constexpr auto kActionName = "left";
+    CHECK(grid->GetCellValue(0, 0) == kActionName);
+    CHECK(panel->GetPreferredDockHeight() == height);
+    toggle(false);
+    REQUIRE(grid->GetNumberRows() == 2);
+    CHECK(grid->GetRowLabelValue(0) == "0");
+    CHECK(grid->GetRowLabelValue(1) == "1");
+    const auto bg = grid->GetDefaultCellBackgroundColour();
+    const auto mix = [](int channel) { return (84 * channel + 16 * 128) / 100; };
+    const wxColour shade(mix(bg.Red()), mix(bg.Green()), mix(bg.Blue()));
+    const auto highlight = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT);
+    CHECK(grid->GetCellBackgroundColour(0, 0) == shade);
+    CHECK(grid->GetCellBackgroundColour(1, 0) == highlight);
+    show(0);
+    CHECK(grid->GetCellBackgroundColour(0, 0) == highlight);
+    CHECK(grid->GetCellBackgroundColour(1, 0) == bg);
+    show(1);
+    CHECK(grid->GetCellBackgroundColour(0, 0) == shade);
+    toggle(true);
+    REQUIRE(grid->GetNumberRows() == 1);
+    wxGridEvent click(grid->GetId(), wxEVT_GRID_CELL_LEFT_CLICK, grid, 0, 0);
+    grid->ProcessWindowEvent(click);
+    const auto status = ui.frame->GetStatusBar()->GetStatusText(0);
+    CHECK(status.StartsWith("Forced action: 1:"));
+    CHECK(status.Contains(kActionName));
+}
+
 TEST_CASE("FPS menus offer rates below one", "[.][fps_menu]")
 {
     MainPaneFixture ui;

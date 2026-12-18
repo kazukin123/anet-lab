@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <numeric>
 #include <utility>
 #include <wx/weakref.h>
 #include <wx/dcbuffer.h>
@@ -21,6 +22,7 @@ static constexpr bool kHistDefaultCheck = true;
 static constexpr bool kAdvDefaultCheck = true;
 static constexpr bool kLogScaleDefaultCheck = false;
 static constexpr bool kAutoRangeDefaultCheck = true;
+static constexpr bool kLegalOnlyDefaultCheck = true;
 
 
 // ======================================================
@@ -219,6 +221,11 @@ void EvalActionPanel::InitLayout()
     auto_range_check_->SetValue(kAutoRangeDefaultCheck);
     auto_range_check_->Bind(wxEVT_CHECKBOX, &EvalActionPanel::OnCheck, this);
     header_sizer->Add(auto_range_check_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 0);
+    legal_only_check_ = new wxCheckBox(header_panel_, wxID_ANY, "Legal Only");
+    legal_only_check_->SetValue(kLegalOnlyDefaultCheck);
+    legal_only_check_->Enable(false);
+    legal_only_check_->Bind(wxEVT_CHECKBOX, &EvalActionPanel::OnCheck, this);
+    header_sizer->Add(legal_only_check_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 0);
 
     // ヘッダパネルを追加
     header_panel_->SetSizer(header_sizer);
@@ -302,6 +309,8 @@ void EvalActionPanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manag
     // アクション名
     auto action_spec = runner->GetBatchEnv()->GetSpec().action_spec;
     action_names_.insert(action_names_.begin(), action_spec.value_labels.begin(), action_spec.value_labels.end());
+    displayed_actions_.resize(action_names_.size());
+    std::iota(displayed_actions_.begin(), displayed_actions_.end(), 0);
     BuildRows();
 
 	// Observer生成&登録
@@ -323,11 +332,29 @@ void EvalActionPanel::Initialize(std::shared_ptr<anet::rl::RunManager> run_manag
     no_data_label_ = new wxStaticText(this, wxID_ANY, "no data for this step");
     GetSizer()->Add(no_data_label_, 0, wxALL, 8);
     no_data_label_->Hide();
+    // 接続前に届いたデータは行動名がそろってから描く。
+    if (latest_data_) Update();
 }
 
 void EvalActionPanel::SetActionHandler(std::function<void(int64_t)> action_handler)
 {
     action_handler_ = std::move(action_handler);
+}
+
+std::vector<uint8_t> ReadQValueLegalActions(const anet::rl::TrainEvent& event, int64_t action_count)
+{
+    ANET_PROFILE_FUNC();
+    // 行動を選ぶ前の観測から、表示する Q と同じ lane 0 の行を写す。
+    const auto mask = anet::rl::ReadActionMask(event.experience.state.obs, action_count);
+    if (!mask) return {};
+    const auto lanes = event.action_info->GetAction().size(0);
+    if (mask->size(0) != lanes) {
+        ANET_SYSTEM_ERROR("Expected " << anet::rl::ObsKeys::kActionMask
+            << " rows to match action lanes. rows=" << mask->size(0) << " lanes=" << lanes);
+    }
+    const auto first = (*mask)[0].contiguous();
+    const auto* values = first.data_ptr<bool>();
+    return std::vector<uint8_t>(values, values + action_count);
 }
 
 std::optional<QValueData> EvalActionPanel::CreateData(const anet::rl::TrainEvent& event)
@@ -410,6 +437,7 @@ std::optional<QValueData> EvalActionPanel::CreateData(const anet::rl::TrainEvent
     // データ設定
     data.width = width;
     data.height = n_actions;
+    data.legal = ReadQValueLegalActions(event, n_actions);
 
     return data;
 }
@@ -449,18 +477,67 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     const size_t radius = weights.size() / 2;
 
     // 共有snapshotは変更せず、加工用の格子値だけを1回写す。
-    QValueHeatMapResult data{ .width = input.width, .height = input.height,
-        .vv = input.vv, .guide_line_ratio = -1.0f };
+    const auto* rows = request.rows;
+    QValueHeatMapResult data{ .width = input.width, .height = input.height, .guide_line_ratio = -1.0f };
+    if (rows) {
+        // 集計対象が空でも、不正な行番号や印の数は先に検出する。
+        const auto size = rows->actions.size();
+        if (rows->shaded.size() != size || rows->counted.size() != size) {
+            ANET_SYSTEM_ERROR("Expected equal row counts. actions=" << size
+                << " shaded=" << rows->shaded.size() << " counted=" << rows->counted.size());
+        }
+        int previous = -1;
+        for (int action : rows->actions) {
+            if (action <= previous || action >= input.height) {
+                ANET_SYSTEM_ERROR("Expected strictly increasing actions in [0," << input.height
+                    << "). previous=" << previous << " action=" << action);
+            }
+            previous = action;
+        }
+        // 数える行がなければ画像を消す。あれば表示順に必要な行だけを写す。
+        if (std::find(rows->counted.begin(), rows->counted.end(), 1) == rows->counted.end()) return {};
+        data.height = static_cast<int>(size);
+        data.vv.reserve(size * input.width);
+        for (int action : rows->actions) {
+            const auto first = input.vv.begin() + static_cast<size_t>(action) * input.width;
+            data.vv.insert(data.vv.end(), first, first + input.width);
+        }
+    } else {
+        data.vv = input.vv;
+    }
     const bool is_hist = request.histogram;
     const bool is_adv = request.advantage;
     const bool is_log = request.log_scale;
 
-    double sum = std::accumulate(data.vv.begin(), data.vv.end(), 0.0);
-    double global_mean = sum / data.vv.size();
+    // ハイライトだけの行にも変換は施すが、平均と色の範囲には含めない。
+    double sum = 0.0;
+    double sq_sum = 0.0;
+    size_t count = 0;
+    for (int row = 0; row < data.height; ++row) {
+        if (rows && !rows->counted[row]) continue;
+        const auto first = data.vv.begin() + static_cast<size_t>(row) * data.width;
+        sum = std::accumulate(first, first + data.width, sum);
+        sq_sum = std::inner_product(first, first + data.width, first, sq_sum);
+        count += data.width;
+    }
+    double global_mean = sum / count;
+    // 1値だけのときなどに、float の積の丸めで分散がわずかに負になり得る。
+    const double variance = sq_sum / count - global_mean * global_mean;
+    const double global_stdev = std::sqrt(std::max(variance, 0.0));
 
-    // 分散・標準偏差計算
-    double sq_sum = std::inner_product(data.vv.begin(), data.vv.end(), data.vv.begin(), 0.0);
-    double global_stdev = std::sqrt(sq_sum / data.vv.size() - global_mean * global_mean);
+    // Histogram への変換で幅と格子値が変わるので、呼び出した時点の値を使う。
+    const auto extrema = [&]() {
+        float low = std::numeric_limits<float>::max();
+        float high = std::numeric_limits<float>::lowest();
+        for (int row = 0; row < data.height; ++row) {
+            if (rows && !rows->counted[row]) continue;
+            const auto first = data.vv.begin() + static_cast<size_t>(row) * data.width;
+            const auto bounds = std::minmax_element(first, first + data.width);
+            low = std::min(low, *bounds.first);
+            high = std::max(high, *bounds.second);
+        }
+        return std::pair{low, high};
+    };
 
 
     // --------------------------------------------------------
@@ -493,9 +570,9 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
         float current_max = static_cast<float>(global_mean + range_k * global_stdev);
 
         // Min/Maxも考慮してデータが存在する範囲を含める
-        auto mm = std::minmax_element(data.vv.begin(), data.vv.end());
-        if (current_min > *mm.first) current_min = *mm.first;
-        if (current_max < *mm.second) current_max = *mm.second;
+        auto mm = extrema();
+        if (current_min > mm.first) current_min = mm.first;
+        if (current_max < mm.second) current_max = mm.second;
 
         bool is_auto_range = request.auto_range;
         float shrink_rate = is_auto_range ? 0.05f : 0.0f;
@@ -559,11 +636,11 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
         float inv_range = 1.0f / (hist_max - hist_min);
 
         for (size_t i = 0; i < data.vv.size(); ++i) {
-            int action_idx = static_cast<int>(i / data.width); // vvは行優先格子なので行番号=Action
+            int action_idx = static_cast<int>(i / data.width);
             float val = data.vv[i];
 
             float norm = (val - hist_min) * inv_range;
-            int center_bin_idx = static_cast<int>(std::floor(norm * n_bins));
+            int center_bin_idx = static_cast<int>(std::floor(std::clamp(norm, 0.0f, 1.0f) * n_bins));
 
             // Clamp (画面外の値を両端に寄せる)
             if (center_bin_idx < 0) center_bin_idx = 0;
@@ -607,6 +684,7 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
 
         // データ構造は [Action0のBin0..N, Action1のBin0..N, ...]
         for (int i = 0; i < data.vv.size(); ++i) {
+            if (rows && !rows->counted[i / n_bins]) continue;
             int bin_idx = i % n_bins;
             // 両端のビンは無視
             if (bin_idx == 0 || bin_idx == n_bins - 1) continue;
@@ -618,8 +696,8 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
 
         // もし中央にデータが全くない場合は、全体の最大値を使う（真っ黒回避）
         if (max_val_in_center < 1e-6) {
-            auto mm = std::minmax_element(data.vv.begin(), data.vv.end());
-            max_val_in_center = *mm.second;
+            auto mm = extrema();
+            max_val_in_center = mm.second;
         }
 
         disp_max = max_val_in_center;
@@ -632,14 +710,14 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     } else {
         // Raw / Advantage (変更なし)
         if (is_adv) {
-            auto mm = std::minmax_element(data.vv.begin(), data.vv.end());
-            float abs_max = std::max(std::abs(*mm.first), std::abs(*mm.second));
+            auto mm = extrema();
+            float abs_max = std::max(std::abs(mm.first), std::abs(mm.second));
             disp_min = -abs_max;
             disp_max = abs_max;
         } else {
-            auto mm = std::minmax_element(data.vv.begin(), data.vv.end());
-            disp_min = *mm.first;
-            disp_max = *mm.second;
+            auto mm = extrema();
+            disp_min = mm.first;
+            disp_max = mm.second;
         }
     }
 
@@ -659,91 +737,94 @@ QValueHeatMapResult ComputeQValueHeatMap(const QValueData& input,
     return data;
 }
 
+QValueRowPlan PlanQValueRows(const QValueData& data, bool legal_only)
+{
+    ANET_PROFILE_FUNC();
+    // 行動番号で参照する前に、統計とマスクの長さ、選択の範囲を確かめる。
+    const auto count = static_cast<int64_t>(data.stats.size());
+    if (!data.legal.empty() && data.legal.size() != data.stats.size()) {
+        ANET_SYSTEM_ERROR("Expected empty legal or one entry per action. legal=" << data.legal.size() << " actions=" << count);
+    }
+    if (data.selected_action < -1 || data.selected_action >= count) {
+        ANET_SYSTEM_ERROR("Expected selected_action=-1 or in [0," << count << "). selected_action=" << data.selected_action);
+    }
+    // 絞り込み中も選択行は残す。表示する行とは別に、背景と集計対象を決める。
+    QValueRowPlan plan;
+    for (int action = 0; action < count; ++action) {
+        const bool legal = data.legal.empty() || data.legal[action];
+        const bool selected = action == data.selected_action;
+        if (legal_only && !legal && !selected) continue;
+        if (selected) plan.highlight_row = static_cast<int>(plan.actions.size());
+        plan.actions.push_back(action);
+        plan.shaded.push_back(!legal_only && !legal);
+        plan.counted.push_back(!legal_only || legal);
+    }
+    return plan;
+}
+
 void EvalActionPanel::Update()
 {
     ANET_PROFILE_FUNC();
+    // Initialize 前には見出しに対応する行動名がまだない。
+    if (!runner_) return;
     const auto data_opt = data_store_.Get();
     const auto selected = trace_mode_ ? trace_data_ : (data_opt ? *data_opt : nullptr);
+    legal_only_check_->Enable(selected && !selected->legal.empty());
     if (!selected || selected->vv.empty()) return;
+    if (selected->stats.size() != action_names_.size()) {
+        ANET_SYSTEM_ERROR("Expected one Q statistic per action. stats=" << selected->stats.size()
+            << " actions=" << action_names_.size());
+    }
+    const auto plan = PlanQValueRows(*selected, legal_only_check_->GetValue());
 
     // モードと設定を1回読み、表の更新・配列の加工・描画を順に進める。
     const QValueHeatMapRequest request{
         .histogram = IsHistogram(), .advantage = IsAdvantage(), .log_scale = IsLogScale(),
         .auto_range = auto_range_check_->GetValue(), .hist_bins = config_->hist_bins,
-        .hist_range_k = config_->hist_range_k, .hist_weights = hist_weights_ };
-    UpdateGrid(*selected);
+        .hist_range_k = config_->hist_range_k, .hist_weights = hist_weights_,
+        .rows = selected->legal.empty() ? nullptr : &plan };
+    UpdateGrid(*selected, plan);
     const auto result = ComputeQValueHeatMap(*selected, request, heatmap_range_);
     RenderHeatMap(result);
 }
 
-void EvalActionPanel::UpdateGrid(const QValueData& data)
+void EvalActionPanel::UpdateGrid(const QValueData& data, const QValueRowPlan& plan)
 {
     ANET_PROFILE_FUNC();
-    // --------------------------------------------------------
-    // Grid更新 (Advantage対応)
-    // --------------------------------------------------------
-    // 行と行動名は Initialize で作り、ここでは数値と選択行だけを更新する
-    const int rows = grid_->GetNumberRows();
-
-    // 最大のMeanを持つアクションを特定する
-    //float max_mean_val = -std::numeric_limits<float>::infinity();
-    //int max_mean_idx = -1;
-
-    //for (int i = 0; i < rows; ++i) {
-    //    // 統計データが揃っていない場合のガード
-    //    if (i < data.stats.size()) {
-    //        if (data.stats[i].mean > max_mean_val) {
-    //            max_mean_val = data.stats[i].mean;
-    //            max_mean_idx = i;
-    //        }
-    //    }
-    //}
-
-    // 選択されたアクションを特定
-    int64_t selected_idx = data.selected_action;
-
-    grid_->BeginBatch();
-
-    // Grid表示用のオフセット値 ★混乱するので無効化
-    float grid_offset = 0.0f;// is_adv ? static_cast<float>(global_mean) : 0.0f;
-
-    // 数値セルを毎回更新し、今までより長い値が出た列だけ広げる
-    bool widened = false;
-    for (int i = 0; i < rows; ++i) {
-        // AdvantageONなら、平均値を引いた値を表示して確認できるようにする
-        // Std(ばらつき)はシフトしても変わらないのでそのまま
-        const std::pair<int, float> values[] = {
-            {kMeanCol, data.stats[i].mean - grid_offset},
-            {kMaxCol, data.stats[i].max - grid_offset},
-            {kMinCol, data.stats[i].min - grid_offset},
-            {kStdCol, data.stats[i].std_dev},
-        };
-        for (const auto& [col, value] : values) {
-            const auto text = wxString::Format("%.3f", value);
-            widened |= FitValueColumn(col, text);
-            grid_->SetCellValue(i, col, text);
-        }
+    // 行動の並びが同じなら、行と見出しをそのまま使う。
+    if (displayed_actions_ != plan.actions) {
+        displayed_actions_ = plan.actions;
+        BuildRows();
     }
 
-    // 選択行ハイライト (毎回全行を塗り直すとattr更新が支配的になるため、変化した行だけ差分更新)
-    const int selected_row = static_cast<int>(selected_idx);
-    if (selected_row != last_selected_row_) {
-        if (last_selected_row_ >= 0 && last_selected_row_ < rows) {
-            for (int col = 0; col < kColumnCount; ++col) {
-                // wxNullColourでリセット（システムデフォルトに戻る）
-                grid_->SetCellBackgroundColour(last_selected_row_, col, wxNullColour);
-                grid_->SetCellTextColour(last_selected_row_, col, wxNullColour);
-            }
+    const auto bg = grid_->GetDefaultCellBackgroundColour();
+    const auto blend = [](int channel) { return (84 * channel + 16 * 128) / 100; };
+    const wxColour shaded(blend(bg.Red()), blend(bg.Green()), blend(bg.Blue()));
+    const auto highlight = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT);
+    const auto text = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHTTEXT);
+    grid_->BeginBatch();
+    bool widened = false;
+    // 数値は毎回更新し、今までより長い値が出た列だけ広げる。
+    for (int row = 0; row < grid_->GetNumberRows(); ++row) {
+        const auto& stats = data.stats[plan.actions[row]];
+        const std::pair<int, float> values[] = {
+            {kMeanCol, stats.mean}, {kMaxCol, stats.max}, {kMinCol, stats.min}, {kStdCol, stats.std_dev},
+        };
+        for (const auto& [col, value] : values) {
+            const auto formatted = wxString::Format("%.3f", value);
+            widened |= FitValueColumn(col, formatted);
+            grid_->SetCellValue(row, col, formatted);
         }
-        if (selected_row >= 0 && selected_row < rows) {
-            const wxColour kHighlightBg = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT);
-            const wxColour kHighlightText = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHTTEXT);
-            for (int col = 0; col < kColumnCount; ++col) {
-                grid_->SetCellBackgroundColour(selected_row, col, kHighlightBg);
-                grid_->SetCellTextColour(selected_row, col, kHighlightText); // 文字色も合わせる
-            }
+
+        // 選択行の色を優先し、属性の更新は色が変わった行に限る。
+        const bool selected = row == plan.highlight_row;
+        const auto colour = selected ? highlight : (plan.shaded[row] ? shaded : bg);
+        if (row_backgrounds_[row] == colour) continue;
+        row_backgrounds_[row] = colour;
+        for (int col = 0; col < kColumnCount; ++col) {
+            grid_->SetCellBackgroundColour(row, col, colour);
+            grid_->SetCellTextColour(row, col, selected ? text : wxNullColour);
         }
-        last_selected_row_ = selected_row;
     }
 
     grid_->EndBatch();
@@ -757,13 +838,17 @@ void EvalActionPanel::UpdateGrid(const QValueData& data)
 void EvalActionPanel::RenderHeatMap(const QValueHeatMapResult& data)
 {
     ANET_PROFILE_FUNC();
+    if (data.height == 0) {
+        heatmap_panel_->UpdateHeatMap(wxImage{}, 0, 0, -1.0f);
+        return;
+    }
     // 描画 (vvは行優先格子なのでSetGridValuesの一括設定パスを使う)
     uint32_t flags = anet::HeatMapFlags::HM_SumMode | anet::HeatMapFlags::HM_FlipY;
     anet::HeatMap heat_map(data.width, data.height, 0, data.width, 0, data.height, 0, flags);
     heat_map.SetGridValues(data.vv.data(), data.width, data.height);
     auto heatmap_image = heat_map.Render();
 
-    int total_rows = static_cast<int>(action_names_.size());
+    const int total_rows = data.height;
     int target_height = total_rows * config_->row_height;
     heatmap_panel_->UpdateHeatMap(heatmap_image, 0, target_height, data.guide_line_ratio);
     SyncHeatMapScroll(false);
@@ -807,22 +892,26 @@ void EvalActionPanel::SetDockSizeHandler(std::function<void()> handler)
 
 void EvalActionPanel::BuildRows()
 {
-    // 行動名は Initialize 後に変わらないので、行と行番号・行動名はここで一度だけ作る
-    const int rows = static_cast<int>(action_names_.size());
+    const int rows = static_cast<int>(displayed_actions_.size());
     grid_->BeginBatch();
-    grid_->AppendRows(rows);
+    // 前の行を入れ替え、見出しと行動名をクリックと同じ行動番号に対応させる。
+    if (grid_->GetNumberRows()) grid_->DeleteRows(0, grid_->GetNumberRows());
+    if (rows) grid_->AppendRows(rows);
     for (int row = 0; row < rows; ++row) {
-        grid_->SetRowLabelValue(row, wxString::Format("%d", row));
-        grid_->SetCellValue(row, kActionCol, action_names_[row]);
+        const int action = displayed_actions_[row];
+        grid_->SetRowLabelValue(row, wxString::Format("%d", action));
+        grid_->SetCellValue(row, kActionCol, action_names_[action]);
     }
     grid_->EndBatch();
+    row_backgrounds_.assign(rows, wxNullColour);
+    // 初期化時の全行動で幅を決め、絞り込みで幅を変えない。
+    if (rows != action_names_.size()) return;
     // 行動名の列と行番号は文字幅に合わせる (wx の自動幅と同じ余白)
     grid_->AutoSizeColumn(kActionCol, false);
     if (rows > 0) {
         grid_->SetRowLabelSize(MeasureTextWidth(wxString::Format("%d", rows - 1), grid_->GetLabelFont())
             + grid_->FromDIP(10));
     }
-    last_selected_row_ = -1;
     ApplyGridWidth();
 }
 
@@ -909,6 +998,7 @@ void EvalActionPanel::RefreshLayoutChildren()
     if (adv_check_) adv_check_->Refresh(true);
     if (log_scale_check_) log_scale_check_->Refresh(true);
     if (auto_range_check_) auto_range_check_->Refresh(true);
+    if (legal_only_check_) legal_only_check_->Refresh(true);
     if (reset_range_button_) reset_range_button_->Refresh(true);
 
     if (grid_) {
@@ -925,6 +1015,7 @@ void EvalActionPanel::RefreshLayoutChildren()
     if (adv_check_) adv_check_->Update();
     if (log_scale_check_) log_scale_check_->Update();
     if (auto_range_check_) auto_range_check_->Update();
+    if (legal_only_check_) legal_only_check_->Update();
     if (reset_range_button_) reset_range_button_->Update();
     if (grid_) {
         grid_->Update();
@@ -958,7 +1049,8 @@ void EvalActionPanel::OnCheck(wxCommandEvent& event)
     bool current_hist = IsHistogram();
     bool current_log = IsLogScale();
 
-    if (current_adv != last_is_adv_ || current_hist != last_is_hist_ || current_log != last_is_log_) {
+    if (event.GetEventObject() == legal_only_check_ || current_adv != last_is_adv_
+        || current_hist != last_is_hist_ || current_log != last_is_log_) {
         ResetRange();
         last_is_adv_ = current_adv;
         last_is_hist_ = current_hist;
@@ -979,9 +1071,9 @@ void EvalActionPanel::OnResetRangeClick(wxCommandEvent& event)
 void EvalActionPanel::OnGridActionClick(wxGridEvent& event)
 {
     int row = event.GetRow();
-    if (!runner_ || row < 0 || row >= static_cast<int>(action_names_.size())) return;
+    if (!runner_ || row < 0 || row >= static_cast<int>(displayed_actions_.size())) return;
 
-    int64_t action = static_cast<int64_t>(row);
+    const int64_t action = displayed_actions_[row];
     if (action_handler_) {
         action_handler_(action);
     } else {
@@ -1064,6 +1156,7 @@ std::shared_ptr<const anet::rl::gui::TraceSnapshot> EvalActionPanel::CreateTrace
 void EvalActionPanel::ShowTraceSnapshot(std::shared_ptr<const anet::rl::gui::TraceSnapshot> snapshot)
 {
     trace_mode_ = true;
+    legal_only_check_->Enable(false);
     trace_data_.reset();
     grid_->Show(static_cast<bool>(snapshot));
     heatmap_panel_->Show(static_cast<bool>(snapshot));
