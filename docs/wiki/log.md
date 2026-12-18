@@ -2324,6 +2324,10 @@
 2026-12-15 writeback docs/memo/0227_embedding_lookup_and_token_mask_10rfd.md blob:950c375695abb68bcc6c7f914e160e5556f199bb → docs/wiki/summary/rfd/0227_embedding_lookup_and_token_mask_10rfd_summary.md, docs/wiki/concepts/framework/315_nn.md（グリルとレビューを終えた。未実装）
 2026-12-15 ingest docs/adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling.md blob:20fc91a7bed54a8229c8fb6aa3574dd3e66fa869 → docs/wiki/summary/adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling_summary.md, docs/wiki/concepts/framework/315_nn.md
 2026-12-15 ingest reports/notes/token_mask_and_pooling.md blob:cb88c491bd8f91c52e8be9a5e032d75f75cba92f → docs/wiki/summary/reports/notes/token_mask_and_pooling_summary.md, docs/wiki/concepts/framework/315_nn.md
+2026-12-16 query wiki を別リポジトリ（サブモジュール）にして、コミットの時機と管理の水準を分けるのはどうか → docs/management/issues/issue-20261216-3e29b1.md（判定: 無い。根拠: なし）
+2026-12-16 query 会話だけでも wiki が更新されるので、コミット漏れと、どのセッションの変更か分からなくなることが起きやすい。wiki だけ定期のコミットや自動コミットを許したい → docs/management/issues/issue-20261216-3e29b1.md（判定: 発言。根拠: なし）
+2026-12-16 query 人がステージを管理したまま、リポジトリを分けずに wiki だけを自動コミットできるか → docs/management/issues/issue-20261216-3e29b1.md（判定: 無い。根拠: なし）
+2026-12-16 query 自動のコミットが積み重なると戻すのが面倒になりうる。ただし wiki に変な内容が入ったことは無い → docs/management/issues/issue-20261216-3e29b1.md（判定: 発言。根拠: なし）
 2026-12-16 ingest docs/adr/0072-make-action-inputs-are-passed-per-call-through-runner-step-not-registered.md blob:cfa8a4b99448f7f9fa68d655df4dca0f4079fb7b → docs/wiki/summary/adr/0072-make-action-inputs-are-passed-per-call-through-runner-step-not-registered_summary.md
 2026-12-16 ingest docs/adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md blob:1e6bdde80bc135078f3882d1ede1f3c2a7fada8d → docs/wiki/summary/adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action_summary.md
 2026-12-16 ingest docs/adr/0084-forwarder-is-common-interface-and-chain-serves-requests-named-by-input-and-product.md blob:a57968e624fcb2cc3f0f0a5c7a57e79f573c5de6 → docs/wiki/summary/adr/0084-forwarder-is-common-interface-and-chain-serves-requests-named-by-input-and-product_summary.md
@@ -2361,3 +2365,6 @@
 2026-12-17 writeback docs/memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md blob:ba8a5f142d441c640fc2894d32177c0ac78fbe11 → docs/wiki/summary/rfd/0228_batched_row_writes_for_many_observation_keys_10rfd_summary.md, docs/wiki/concepts/framework/314_tensor.md, docs/wiki/concepts/framework/318_rl_core.md, docs/wiki/concepts/framework/320_env_core.md（グリルとレビューを終えた。未実装）
 2026-12-17 fix RunnerApp の目録と課題のパネル名を EvalActionPanel に統一し、RFD 一覧は原題に合わせた → docs/wiki/concepts/apps/110_runner_app.md
 2026-12-17 fix RFD0225 が範囲外にした、束ねる Agent と 2 人対戦・手番・役の仕組みの項目に、起票した課題への参照を足した → docs/wiki/concepts/framework/318_rl_core.md
+2026-12-18 query RFD から、その RFD を指す課題（元になった課題）をどう引くか → docs/management/issues/issue-20261218-54080d.md、docs/memo/0229_rfd_yaml_header_with_issues_10rfd.md（判定: 答えの種がある。根拠: なし）
+2026-12-18 query RFD にも YAML ヘッダを入れたい。RFD を読んでいて、どの課題が元になったかが分からなくなったのがきっかけ → docs/management/issues/issue-20261218-54080d.md、docs/memo/0229_rfd_yaml_header_with_issues_10rfd.md（判定: 発言。根拠: なし）
+2026-12-18 writeback docs/memo/0229_rfd_yaml_header_with_issues_10rfd.md blob:7020b6876b25e3b4629c8d8b30fa51918ec5791a → docs/wiki/summary/rfd/0229_rfd_yaml_header_with_issues_10rfd_summary.md（暫定の起票。概念のページは実装の前なので書き足さない）
