@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
-updated: 2026-12-13
+updated: 2026-12-20
 ---
 # アプリケーションとツール
 
@@ -16,11 +16,11 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:4a4b0ea64ed3769dea1362c376d2e06b09e75f10
+[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:337b96b555aa3059bf110739245a6b84247e5d84
 
 ## 要点
 
-- 手動操作と QValuePanel は初回の Reset を済ませて lane 0 の合法性を調べ、実行できない操作を止める。
+- 手動操作と EvalActionPanel は初回の Reset を済ませて lane 0 の合法性を調べ、実行できない操作を止める。
 - Runner、Metrics Viewer、Optuna の共通の受け渡し先は Run ディレクトリである。
 - Runner が設定から学習・評価を開始し、Evaluation Trace や Logs を画面に表示する。
 - Viewer は Run の記録を読み、表示範囲に必要なデータをブラウザへ返す。
@@ -82,6 +82,9 @@ wiki の材料にはサーベイ・論文解説・作業ノートがあり、作
 - EvalPanel の終端表示を新設した。lane 0 のエピソードの終わりに View の外側へ約 0.5 秒の枠を出し（`app.eval_panel.episode_end_border` で無効化）、ステータスバーに直近の結果（長さ・合計報酬・終了理由）を出す。
 - Trace のダンプは、`EnvSpec.aux_spec` にラベルが宣言された補助データを `step_result.aux.<鍵>.<ラベル>=値` で出す。
 - `wiki_support.py summaries` がサマリの一覧を作り、`headers` がサマリの導線を作るようになった。検証資材に RFD0219 が加わった。
+
+- Evaluation Actions の表とヒートマップは、表示する局面の合法手と強調行をそろえる。強制行動の可否はクリック時に改めて調べる。手動で変えた高さは Reset Layout で戻す。
+- `housekeeping_candidates.py` は利用側が登録した候補を検査して前提条件の結果を JSON で返す。予算に応じた選定は housekeeping が行う。
 
 ## 主要な概念
 

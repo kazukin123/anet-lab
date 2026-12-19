@@ -6,7 +6,7 @@ material_kind: RFD
 concepts:
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-12-18
+updated: 2026-12-20
 ---
 # Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える
 

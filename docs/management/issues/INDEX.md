@@ -23,21 +23,29 @@
 | [issue-20261103-955e50](issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261103-23d185](issue-20261103-23d185.md) | 対応中 | 0.9 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0187](../../memo/0187_issue_list_views_10rfd.md) | 残件有り | issue の一覧の見せ方（依存のツリー、スプレッドシート、見やすい表） |
 | [issue-20261205-6727bc](issue-20261205-6727bc.md) | 対応中 | 0.8 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能追加 | [RFD0219](../../memo/0219_wiki_summary_list_page_10rfd.md) | 残件有り | wiki のサマリを一覧するページが無く、Obsidian を使わない読み手がサマリを題名で探せない |
+| [issue-20261220-b56fd0](issue-20261220-b56fd0.md) | 未着手 | 8.0 | — | コード | 監査 | 315_nn | 基盤 | 不具合 | — | 未確認 | TransformerEncoder の tf.nhead に 0 を指定すると構築時の検査でゼロ除算になる |
 | [issue-20261201-fe9b95](issue-20261201-fe9b95.md) | 未着手 | 6.0 | — | コード | 監査 | 110_runner_app, 319_gui | UI | 不具合 | — | 残件有り | Runner の Close 後に予約済みのレイアウト処理が AUI 管理解除済みの frame に届く |
 | [issue-20261213-ab6180](issue-20261213-ab6180.md) | 未着手 | 6.0 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | 課題メモの部分ステージで桁の足りない ID が複数の課題に一致する |
 | [issue-20261213-ca9b61](issue-20261213-ca9b61.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor | 基盤 | 不整合 | — | 残件有り | 設計155の GetAll の説明から空のときの例外と保存領域を再利用した後の扱いが抜けている |
 | [issue-20261123-abb245](issue-20261123-abb245.md) | 未着手 | 5.0 | — | ハーネス | 監査 | — | 開発 | 機能改善 | — | 判定不能 | docs/StampFly.md（約 100 KB）が 2026-08-23 から 3 か月、Git に追跡されないまま作業ツリーで書き足されている |
 | [issue-20261213-073c53](issue-20261213-073c53.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 残件有り | View を登録していない Env で Runner を起動すると、TrainPanel と EvalPanel が nullptr の View を触って落ちる（View が無ければ WARN を出して続けたい） |
-| [issue-20261220-24ec89](issue-20261220-24ec89.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 未確認 | Runner の起動中に Shift か画面の左クリックで学習の一時停止を切り替えると、アクセス違反で落ちる |
-| [issue-20261217-5ea80a](issue-20261217-5ea80a.md) | 未着手 | 4.7 | — | コード | その他 | 315_nn | 基盤 | 機能改善 | — | 未確認 | ネットの設定で、出力につながらない branch があっても知らせが出ない |
+| [issue-20261220-166ad0](issue-20261220-166ad0.md) | 未着手 | 5.0 | — | 文書 | 監査 | 110_runner_app | UI | 不整合 | — | 未確認 | Runner の主画面は配布設定で Train、app.main_view 省略時は Eval になるが、設計 160 は既定を Train とだけ書いている |
+| [issue-20261220-24ec89](issue-20261220-24ec89.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 残件有り | Runner の起動中に Shift か画面の左クリックで学習の一時停止を切り替えると、アクセス違反で落ちる |
+| [issue-20261220-751aaa](issue-20261220-751aaa.md) | 未着手 | 5.0 | — | 文書 | 監査 | 324_dqn | アルゴリズム | 不整合 | — | 未確認 | 設計 200 の合法手の説明から、行動選択と学習で空のマスクを別に扱う理由をたどれない |
+| [issue-20261220-b4ed7f](issue-20261220-b4ed7f.md) | 未着手 | 5.0 | — | 文書 | 監査 | 315_nn | 基盤 | 不整合 | — | 未確認 | 設計 130 の token マスクの説明から block ごとの扱いを決めた ADR 0111 にたどれない |
+| [issue-20261220-e2c99e](issue-20261220-e2c99e.md) | 未着手 | 5.0 | — | コード | 監査 | 110_runner_app | UI | 不具合 | — | 未確認 | Runner の自動一時停止と Close が重なるとステータス欄の更新と学習終了が互いを待ち得る |
+| [issue-20261220-e68c2f](issue-20261220-e68c2f.md) | 未着手 | 5.0 | — | 文書 | 監査 | 321_agent_core | 学習基盤 | 不整合 | — | 未確認 | 設計 110 の有効な行の説明から、受け手に検査を任せた ADR 0109 にたどれない |
+| [issue-20261217-5ea80a](issue-20261217-5ea80a.md) | 未着手 | 4.7 | — | コード | その他 | 315_nn | 基盤 | 機能改善 | — | 残件有り | ネットの設定で、出力につながらない branch があっても知らせが出ない |
 | [issue-20261202-580f5d](issue-20261202-580f5d.md) | 未着手 | 4.3 | — | コード | 実装 | 311_dev_tools, 316_config | 開発 | 不具合 | — | 残件有り | 既定キー監査が Metrics Viewer の Python 代入 4 行を設定として誤検出する |
 | [issue-20261123-6b991d](issue-20261123-6b991d.md) | 未着手 | 4.0 | — | 文書 | 監査 | 311_dev_tools, 321_agent_core | 開発 | 調査 | — | 残件有り | 状態が中身と合わない課題が 3 件ある（対応中なのに実装計画も最近の作業も無い 23d185・52ffba、RFD が着手しないと書くのに未着手の 6f6c73） |
 | [issue-20261125-fe014b](issue-20261125-fe014b.md) | 未着手 | 4.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の行動選択の診断（extrinsic_q_gap など）が、IQN の UQE では平均の Q ではなく risk の τ（全分布の問い合わせがあれば risk と全範囲を混ぜた τ）の平均で作られる |
 | [issue-20261201-254e13](issue-20261201-254e13.md) | 未着手 | 4.0 | — | コード | 監査 | 315_nn, 324_dqn, 325_muzero, 326_ppo | 学習基盤 | リファクタリング | — | 残件有り | NN 構造図の同じ8設定を4つの Agent がそれぞれ列挙して読む |
 | [issue-20261213-3a3761](issue-20261213-3a3761.md) | 未着手 | 4.0 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | 課題の area を検証するたびに分類ファイルを読み直して全パターンを組み立てる |
 | [issue-20261213-ae1793](issue-20261213-ae1793.md) | 未着手 | 4.0 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | 課題メモの部分ステージで準備中に別途ステージされた本文が消える場合がある |
+| [issue-20261220-af6f49](issue-20261220-af6f49.md) | 未着手 | 4.0 | — | コード | 監査 | 110_runner_app | UI | 不具合 | — | 未確認 | Evaluation Actions のヒストグラムで表示行数とビン数の積が int の上限を超える |
 | [issue-20261123-b73a41](issue-20261123-b73a41.md) | 未着手 | 3.7 | — | ハーネス | 監査 | — | 開発 | 機能改善 | — | 残件有り | 実験記録の本文に名前の出る学習 Run のうち、実効 config が複製されていないものがある（KFM の RND 誤差の記録で 13 本、LunarLander の TempoRL の記録で 12 本ほか） |
 | [issue-20261213-52f01c](issue-20261213-52f01c.md) | 未着手 | 3.7 | — | コード | RFD | 324_dqn, 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 写しを持つ Actor の Trace の採点が、ロックを取らずに学習側の内的報酬スケーラを読む |
+| [issue-20261220-bfbc4b](issue-20261220-bfbc4b.md) | 未着手 | 3.7 | — | コード | 監査 | 321_agent_core, 324_dqn | アルゴリズム | 不具合 | — | 未確認 | DQN の学習回数を数える値が単精度で増減しなくなり、更新が始まらないかループを抜けられない |
 | [issue-20261111-9e6e27](issue-20261111-9e6e27.md) | 未着手 | 3.6 | — | コード | RFD | 110_runner_app | UI | 機能改善 | — | 残件有り | 無人で走るRun（番号付きbat）でWARNに気づけない |
 | [issue-20261123-7bc755](issue-20261123-7bc755.md) | 未着手 | 3.5 | — | 文書 | 監査 | 110_runner_app, 319_gui | 開発 | 調査 | — | 残件有り | Logs の折り返し整列テストの失敗を 2 件の課題が扱い、調査中の 61ad60 は原因未特定のまま、RFD0113 の 15f115 が同じ失敗の原因と直す場所を特定している |
 | [issue-20261123-ad7829](issue-20261123-ad7829.md) | 未着手 | 3.5 | — | コード | 監査 | 318_rl_core, 317_metrics | 学習基盤 | リファクタリング | — | 残件有り | Runner の counts と scalar の鍵に、一度も進まない sim_step と、reward・reward_ema と同じ値を返す別名 train_reward・train_reward_ema が残る |
@@ -45,11 +53,14 @@
 | [issue-20261125-3cb74a](issue-20261125-3cb74a.md) | 未着手 | 3.5 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の split（feature_gradient=split）で勾配ノイズの指標を購読すると、内的の Head の state が外的の optimizer に無いため Adam 版が常に未成立になり、ERROR も WARN も無く tag が欠ける |
 | [issue-20261201-a79486](issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 残件有り | Env 別の設定記録で浮動小数点数の有効桁が失われる |
 | [issue-20261213-5a25bc](issue-20261213-5a25bc.md) | 未着手 | 3.5 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | 部分ステージ後に同じ行を直すと統計の変更行数が二重に積み上がる |
+| [issue-20261220-61a5db](issue-20261220-61a5db.md) | 未着手 | 3.5 | — | 文書 | 監査 | 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 設計 150 から上書き後の抽選範囲と履歴開始を決めた ADR にたどれず、旧容量式に改訂の注記が無い |
+| [issue-20261220-9a29ca](issue-20261220-9a29ca.md) | 未着手 | 3.5 | — | コード | 監査 | 120_metrics_viewer | UI | 不具合 | — | 未確認 | Metrics Viewer で初回の取得に失敗すると Auto Reload が成功しても Error 表示が消えない |
 | [issue-20261115-e5a0eb](issue-20261115-e5a0eb.md) | 未着手 | 3.4 | — | コード | RFD | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 性能改善 | — | 残件有り | 可塑性メトリクスの計算が、500 learn step ごとにメインスレッドで約 2 秒走り、その間は学習が止まる |
 | [issue-20261103-1beaf9](issue-20261103-1beaf9.md) | 未着手 | 3.3 | — | コード | 監査 | 318_rl_core | 学習基盤 | 不具合 | — | 残件有り | PipelineTrainRunnerのイベントで、経験と学習結果が1 stepずれた組になる |
 | [issue-20261123-c455b5](issue-20261123-c455b5.md) | 未着手 | 3.3 | — | コード | 実装 | 311_dev_tools, 110_runner_app | 開発 | 不具合 | — | 判定不能 | 既定のスイートの batchrun_fatal_error_handling_test が、前の Run の重みを読む段を持つキューを既定にした bat で、重みが無い段を失敗に数えて落ちる |
 | [issue-20261125-16374e](issue-20261125-16374e.md) | 未着手 | 3.3 | — | コード | 監査 | 321_agent_core, 318_rl_core | 学習基盤 | 不具合 | — | 残件有り | checkpoint の読み込みが parameter の device と形を今の Network と突き合わせず、CUDA で保存したものを agent.device=cpu で読むと Network が CUDA に載ったままになる（最初の forward で落ちる見込み） |
 | [issue-20261201-b5b576](issue-20261201-b5b576.md) | 未着手 | 3.3 | — | コード | 監査 | 317_metrics | 学習基盤 | 不具合 | — | 残件有り | 異なる画像タグが同じファイル名に変換され、PNG・動画・設定が衝突する |
+| [issue-20261220-28302b](issue-20261220-28302b.md) | 未着手 | 3.3 | — | コード | 監査 | 324_dqn | 学習基盤 | 不具合 | — | 未確認 | ImageCls の CutMix が同じデバイス上の経験の画像を書き換え、学習後の通知に混合後の画像が渡る |
 | [issue-20261103-3e1cf6](issue-20261103-3e1cf6.md) | 未着手 | 3.0 | — | コード | RFD | 322_env_individual | Env | 機能追加 | [RFD0085](../../memo/0085_dropmerge_eval_score_axes_10rfd.md) | 残件有り | DropMerge の評価スコア（本家互換スコアほか複数の軸） |
 | [issue-20261103-c8fb06](issue-20261103-c8fb06.md) | 未着手 | 3.0 | — | コード | RFD | 312_util, 110_runner_app | 基盤 | 機能改善 | [RFD0071](../../memo/0071_uncaught_fatal_visibility_10rfd.md) | 残件有り | RFD0071: 捕まらない fatal の可視化（worker catch・set_terminate・エラーログ write-through） |
 | [issue-20261111-006d9a](issue-20261111-006d9a.md) | 未着手 | 3.0 | — | コード | 監査 | 320_env_core | 学習基盤 | リファクタリング | — | 残件有り | env.cpp で lane 1 本分の Reset・Step の結果を書き込む処理が 4 か所に写され、GetAuxDataList も 3 つあり、数え方と範囲の外の扱いが食い違っている |
@@ -60,8 +71,11 @@
 | [issue-20261201-e77032](issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 残件有り | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
 | [issue-20261202-bc977d](issue-20261202-bc977d.md) | 未着手 | 3.0 | — | コード | RFD | 317_metrics, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | メトリクスの設定の @full の Q の最大の tag が 11_qmax_mean で、@baseline の 11_q_max_mean と表記が食い違う |
 | [issue-20261207-3a0171](issue-20261207-3a0171.md) | 未着手 | 3.0 | — | コード | その他 | 324_dqn, 316_config | 学習基盤 | 不具合 | — | 残件有り | 楽観ターゲットのとき、設定の写しにターゲットの方策の spatial.enabled = true と行動側の段々の値が載るが、実際は段々を切って動く |
-| [issue-20261216-6d8842](issue-20261216-6d8842.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn | 基盤 | リファクタリング | — | 未確認 | 割引収益を目標に使う機能の前提の検査 3 つが、DefaultDQN の設定のコンストラクタに SAIL 項用と上位エピソード記憶用の 2 組で直に書かれている |
-| [issue-20261216-9ca620](issue-20261216-9ca620.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 321_agent_core | 基盤 | リファクタリング | — | 未確認 | SAIL 項と上位エピソード記憶の設定キー 22 件の読み取りが、DefaultDQN と Rainbow の設定に同じ並びで 2 つあり、キーを足すたびに両方を直している |
+| [issue-20261216-6d8842](issue-20261216-6d8842.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn | 基盤 | リファクタリング | — | 残件有り | 割引収益を目標に使う機能の前提の検査 3 つが、DefaultDQN の設定のコンストラクタに SAIL 項用と上位エピソード記憶用の 2 組で直に書かれている |
+| [issue-20261216-9ca620](issue-20261216-9ca620.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 321_agent_core | 基盤 | リファクタリング | — | 残件有り | SAIL 項と上位エピソード記憶の設定キー 22 件の読み取りが、DefaultDQN と Rainbow の設定に同じ並びで 2 つあり、キーを足すたびに両方を直している |
+| [issue-20261220-1c0a18](issue-20261220-1c0a18.md) | 未着手 | 3.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 210 の問い合わせの分離・自動配色・タグセット・設定表に対応する ADR へのリンクが無い |
+| [issue-20261220-b2f458](issue-20261220-b2f458.md) | 未着手 | 3.0 | — | コード | 監査 | 110_runner_app | UI | 不具合 | — | 未確認 | Evaluation Actions のヒストグラムで大きな一定の Q 値が NaN のビン番号を生む |
+| [issue-20261220-fff6bc](issue-20261220-fff6bc.md) | 未着手 | 3.0 | — | コード | 監査 | 318_rl_core | 学習基盤 | 不具合 | — | 未確認 | PER の優先度を更新した後に、並行して読んだ古い可視化データが新しい版のキャッシュに戻る |
 | [issue-20261103-9df5c5](issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
 | [issue-20261107-16ffd8](issue-20261107-16ffd8.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 322_env_individual, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | ERROR のログを出したあとも Run を止めずに続ける箇所（Env・Agent の作成失敗、DropMerge の果物の範囲外）が Fail-Fast 原則と合わない |
 | [issue-20261111-15ba39](issue-20261111-15ba39.md) | 未着手 | 2.7 | — | コード | 監査 | 110_runner_app | UI | リファクタリング | — | 残件有り | EvalPanel のモデル同期が mode を文字列のまま step ごとに解釈し直し、EvalTracePanel は pane の開閉から導ける active_ を 4 通りの問い合わせで合わせている |
@@ -70,7 +84,9 @@
 | [issue-20261111-6c0bf1](issue-20261111-6c0bf1.md) | 未着手 | 2.7 | — | コード | 監査 | 322_env_individual | Env | リファクタリング | — | 残件有り | GridMazeEnv が毎 step 変わらない盤面を 1 マスずつ tensor へ書き直し、成功と穴落ちを報酬の値と設定の値が等しいかで判定している |
 | [issue-20261111-c90df5](issue-20261111-c90df5.md) | 未着手 | 2.7 | — | コード | 監査 | 319_gui | UI | リファクタリング | — | 残件有り | ForwardedMouseEvent と ForwardedKeyEvent、Panel::OnMouse と OnKey が、型の名前だけ違う写しになっている |
 | [issue-20261111-cdc102](issue-20261111-cdc102.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 315_nn, 324_dqn | 基盤 | リファクタリング | — | 残件有り | WeightInitConfig などの設定の部品に読み取りの口が無く、使う側が 1 キーずつ読むので、同じ 6〜8 行が十数か所にあり、読み方も食い違っている |
-| [issue-20261216-93602f](issue-20261216-93602f.md) | 未着手 | 2.7 | — | コード | 監査 | 324_dqn | 学習基盤 | リファクタリング | — | 未確認 | 偽の行がある経験で、DefaultDQN が、観測だけ有効な行に詰め、報酬や開始の印は全行のままの BatchExperience を作り、内的報酬の処理へ渡している |
+| [issue-20261216-93602f](issue-20261216-93602f.md) | 未着手 | 2.7 | — | コード | 監査 | 324_dqn | 学習基盤 | リファクタリング | — | 残件有り | 偽の行がある経験で、DefaultDQN が、観測だけ有効な行に詰め、報酬や開始の印は全行のままの BatchExperience を作り、内的報酬の処理へ渡している |
+| [issue-20261220-04b4e0](issue-20261220-04b4e0.md) | 未着手 | 2.7 | — | コード | 監査 | 321_agent_core, 324_dqn | 学習基盤 | リファクタリング | — | 未確認 | DQN の PER 設定 9 件を DefaultDQN と Rainbow がそれぞれ列挙して読む |
+| [issue-20261220-ed770e](issue-20261220-ed770e.md) | 未着手 | 2.7 | — | コード | 監査 | 318_rl_core | 学習基盤 | 不具合 | — | 未確認 | PER で有限の優先度を α 乗すると float の範囲を超え、抽選確率と重要度重みが NaN になり得る |
 | [issue-20261108-06a3f0](issue-20261108-06a3f0.md) | 未着手 | 2.6 | — | コード | その他 | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari.txt の本流（サンプル効率優先・実時間優先）が Run プロファイル 11〜14 個の連結と本体の A2 の行と bat の引数の重ね合わせで定義され、人が読んで構成を理解できない |
 | [issue-20261108-f0f243](issue-20261108-f0f243.md) | 未着手 | 2.6 | — | コード | RFD | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari の Run プロファイルの整理（本流を 1 つの平らなプロファイルにする） |
 | [issue-20261103-b2a0b1](issue-20261103-b2a0b1.md) | 未着手 | 2.5 | — | コード | 監査 | 318_rl_core | 学習基盤 | 不具合 | — | 残件有り | ActionSpec::GetShapeが連続行動で次元数ぶんの1を並べた形を返す |
@@ -78,6 +94,7 @@
 | [issue-20261123-6bb71d](issue-20261123-6bb71d.md) | 未着手 | 2.5 | — | コード | 監査 | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 不整合 | — | 残件有り | コードの名前・エラー文・メトリクスの tag に CONTEXT.md の避ける語（feature key・mean Q・action churn）が残り、エラー文は実在しない設定キー名 feature_key を示す |
 | [issue-20261123-a45289](issue-20261123-a45289.md) | 未着手 | 2.5 | — | 文書 | 監査 | 316_config, 322_env_individual | 基盤 | 調査 | — | 残件有り | RFD0118（Atari の Run プロファイルの整理）を指す課題が、題材の 06a3f0 と RFD の仕事の f0f243 の 2 件あり、範囲が同じで重なっている |
 | [issue-20261123-b25c2b](issue-20261123-b25c2b.md) | 未着手 | 2.5 | — | 文書 | 監査 | — | アルゴリズム | 調査 | — | 残件有り | docs/memo.txt にアルゴリズムの思いつき 2 件が、課題にも wiki にも載らないまま 2026-05 から置かれている |
+| [issue-20261220-bfdee6](issue-20261220-bfdee6.md) | 未着手 | 2.5 | — | コード | 監査 | 120_metrics_viewer | UI | 不具合 | — | 未確認 | Metrics Viewer で取得中に Workspace の切り替えに失敗すると読み込み表示が残る |
 | [issue-20261118-dc5de3](issue-20261118-dc5de3.md) | 未着手 | 2.4 | — | コード | その他 | 317_metrics, 110_runner_app | 基盤 | 機能改善 | — | 残件有り | Atari の Run の列ごとにメトリクスの組と tag がずれ、本線・Taiga 寄せ・易しいゲームの Run どうしを Viewer で重ねて比べられない |
 | [issue-20261120-7ac5fa](issue-20261120-7ac5fa.md) | 未着手 | 2.4 | — | コード | 実装 | 110_runner_app, 324_dqn | UI | 不具合 | — | 残件有り | IQN の学習中に HeatMap を既定の選択で開くと taus の不足で Run が停止する |
 | [issue-20261103-e6dbb4](issue-20261103-e6dbb4.md) | 未着手 | 2.3 | — | コード | 監査 | 317_metrics | UI | リファクタリング | — | 残件有り | HeatMapとTimeHeatMapのRenderRawが値レンジ・サンプル配置・画像生成を重複して持ち、既に食い違っている |
@@ -93,6 +110,8 @@
 | [issue-20261213-9798ca](issue-20261213-9798ca.md) | 未着手 | 2.3 | — | コード | 実装 | 311_dev_tools, 324_dqn | 開発 | 調査 | — | 残件有り | DQN の actor_beta テストで外的報酬だけの行動と内的報酬を含む行動が全 64 行で一致し、検査が失敗することがある |
 | [issue-20261213-e51fdd](issue-20261213-e51fdd.md) | 未着手 | 2.3 | — | ハーネス | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | 定点統計で課題数と RFD の状態を別々に単票から読み直している |
 | [issue-20261217-d0a575](issue-20261217-d0a575.md) | 未着手 | 2.3 | — | コード | その他 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 観測の正規化の running が 32 ビットの入力を前提にし、16 ビットの観測では Release で結果がずれ、Debug では止まる |
+| [issue-20261220-3b5515](issue-20261220-3b5515.md) | 未着手 | 2.3 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 未確認 | Metrics Viewer の軸の変更と凡例の操作で、表示範囲とグラフの再描画をそれぞれ組み立てている |
+| [issue-20261220-dbcadd](issue-20261220-dbcadd.md) | 未着手 | 2.3 | — | コード | 監査 | 324_dqn | 学習基盤 | 不具合 | — | 未確認 | ImageCls の混合相手が同じラベルでも target_prob_mix_norm の分母が異なるラベル用のままになる |
 | [issue-20261103-2d66d2](issue-20261103-2d66d2.md) | 未着手 | 2.2 | — | コード | RFD | 324_dqn, 321_agent_core, 325_muzero, 315_nn | 学習基盤 | 調査 | [RFD0134](../../memo/0134_network_lock_audit_10rfd.md) | 残件有り | 999: train/eval mode 整理後の排他精査 RFD（草案） |
 | [issue-20261103-5addea](issue-20261103-5addea.md) | 未着手 | 2.2 | — | コード | RFD | 311_dev_tools, 318_rl_core, 315_nn, 312_util, 317_metrics, 321_agent_core, 319_gui, 316_config, 322_env_individual, 324_dqn, 110_runner_app, 325_muzero, 313_profiling | 開発 | リファクタリング | [RFD0079](../../memo/0079_cpp_internal_linkage_convention_10rfd.md) | 残件有り | RFD0079: .cpp の内部リンケージと namespace インデント規約 |
 | [issue-20261103-cdac7c](issue-20261103-cdac7c.md) | 未着手 | 2.2 | — | コード | RFD | 321_agent_core | アルゴリズム | 機能改善 | [RFD0148](../../memo/0148_target_update_step_axis_10rfd.md) | 残件有り | target network 更新の step 軸正規化（`soft_update_tau` / `hard_update_interval`） |
@@ -145,7 +164,7 @@
 | [issue-20261124-707776](issue-20261124-707776.md) | 未着手 | 1.4 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | リファクタリング | [RFD0199](../../memo/0199_agents_md_split_by_situation_10rfd.md) | 残件有り | AGENTS.md の全文を毎回読み、ビルド・Run・コミットメッセージなど状況ごとの決まりまで読み込む |
 | [issue-20261202-5c367d](issue-20261202-5c367d.md) | 未着手 | 1.4 | — | コード | 監査 | 324_dqn, 321_agent_core | 基盤 | 不整合 | — | 残件有り | RND を切った Run では RND の設定キーを読まず値域も確かめないので、ADR 0091 の「休止中のキーは値域を検証する」と食い違う |
 | [issue-20261211-a698e1](issue-20261211-a698e1.md) | 未着手 | 1.4 | — | コード | RFD | 315_nn, 324_dqn, 318_rl_core, 321_agent_core, 326_ppo | アルゴリズム | 機能追加 | — | 残件有り | 再帰（LSTM などの RNN 系）のネットワークで学ぶ仕組みが無く、frame stack より長い履歴に依る判断（エピソード内の新しさのボーナス、周期の長い仕掛け）を価値に反映できない |
-| [issue-20261219-cb1300](issue-20261219-cb1300.md) | 未着手 | 1.4 | — | コード | 実装 | 324_dqn | アルゴリズム | 調査 | — | 未確認 | TBO 有効時に Actor の近似初期優先度と Learner の TD 優先度の差がテストの許容誤差を超える |
+| [issue-20261219-cb1300](issue-20261219-cb1300.md) | 未着手 | 1.4 | — | コード | 実装 | 324_dqn | アルゴリズム | 調査 | — | 判定不能 | TBO 有効時に Actor の近似初期優先度と Learner の TD 優先度の差がテストの許容誤差を超える |
 | [issue-20261103-71c4f4](issue-20261103-71c4f4.md) | 未着手 | 1.3 | — | コード | RFD | 315_nn, 317_metrics, 321_agent_core | 学習基盤 | 機能追加 | [RFD0135](../../memo/0135_nn_block_metrics_10rfd.md) | 残件有り | NN ブロック別 勾配メトリクス — 背景・目的・基本方針（暫定） |
 | [issue-20261103-b4e5c9](issue-20261103-b4e5c9.md) | 未着手 | 1.3（引継ぎ） | — | コード | RFD | 316_config, 110_runner_app | 基盤 | リファクタリング | [RFD0155](../../memo/0155_config_root_ownership_alignment_10rfd.md) | 残件有り | 設定 root の所有整合(`train.` / `app.run_name` 等の階層ずれ棚卸し) |
 | [issue-20261103-b68e49](issue-20261103-b68e49.md) | 未着手 | 1.3 | — | コード | RFD | 110_runner_app, 318_rl_core, 322_env_individual | UI | 機能追加 | [RFD0159](../../memo/0159_input_mapping_joystick_10rfd.md) | 残件有り | 操作入力の Joystick 対応と操作マッピングの設定化（EvalPanel） |
@@ -170,7 +189,7 @@
 | [issue-20261116-cc5942](issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
 | [issue-20261201-582789](issue-20261201-582789.md) | 未着手 | 1.1 | — | 文書 | 監査 | 326_ppo, 318_rl_core | アルゴリズム | 調査 | [RFD0209](../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md) | 残件有り | PPO 系の暫定仕様を実装結果と照らして再グリルする |
 | [issue-20261215-6da261](issue-20261215-6da261.md) | 未着手 | 1.1 | — | コード | RFD | 315_nn | アルゴリズム | 調査 | — | 残件有り | 空きの token を注意とまとめから外すことの、成績への効き目を測っていない |
-| [issue-20261217-8c0e5c](issue-20261217-8c0e5c.md) | 中断中 | 1.1 | — | コード | その他 | 315_nn | 基盤 | 機能追加 | — | 未確認 | 同じ block の定義を 2 つの branch で使うと重みが別々になり、branch をまたいで重みを共有できない |
+| [issue-20261217-8c0e5c](issue-20261217-8c0e5c.md) | 中断中 | 1.1 | — | コード | その他 | 315_nn | 基盤 | 機能追加 | — | 残件有り | 同じ block の定義を 2 つの branch で使うと重みが別々になり、branch をまたいで重みを共有できない |
 | [issue-20261103-6f6c73](issue-20261103-6f6c73.md) | 未着手 | 1.0 | — | コード | RFD | 321_agent_core | アルゴリズム | 機能追加 | [RFD0183](../../memo/0183_temporl_skip_followups_10rfd.md) | 残件有り | TempoRL の後続（長い j の不確かさ・閉ループの割り込み・全 k の一括学習） |
 | [issue-20261103-c16aab](issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 | [issue-20261105-f4b870](issue-20261105-f4b870.md) | 未着手 | 1.0 | — | コード | その他 | 311_dev_tools, 315_nn | アルゴリズム | 調査 | — | 判定不能 | LLM が NN の重みを直接読み書きする試み（Weight-Space Programming）を anet で試す |
@@ -184,7 +203,7 @@
 | [issue-20261103-f33167](issue-20261103-f33167.md) | 未着手 | 0.9 | — | コード | RFD | 324_dqn, 321_agent_core, 315_nn | アルゴリズム | 機能追加 | [RFD0107](../../memo/0107_noisy_gain_lane_ladder_10rfd.md) | 残件有り | 学習の Actor の lane ごとに NoisyNet のノイズの強さを変える（ノイズのラダー） |
 | [issue-20261103-f40ae8](issue-20261103-f40ae8.md) | 未着手 | 0.9 | — | コード | RFD | 317_metrics, 314_tensor, 318_rl_core | UI | 性能改善 | [RFD0056](../../memo/0056_timehistogram_fine_grid_10rfd.md) | 残件有り | TimeHistogram fine-bin保持・描画時集約 |
 | [issue-20261203-78c85a](issue-20261203-78c85a.md) | 未着手 | 0.9 | — | コード | その他 | 110_runner_app, 318_rl_core | 学習基盤 | 機能追加 | — | 残件有り | 走行中の Run に外から checkpoint の保存や評価を頼む口（REST などの API）が無く、Runner の画面の操作でしか頼めない |
-| [issue-20261217-b747ce](issue-20261217-b747ce.md) | 未着手 | 0.9 | — | コード | その他 | 318_rl_core | 学習基盤 | 機能追加 | — | 未確認 | Runner が 1 つの Run に Agent を 1 つしか持てず、席ごとに別の Agent を当てる対局と、評価だけ相手を替えることを、Runner の設定では組めない |
+| [issue-20261217-b747ce](issue-20261217-b747ce.md) | 未着手 | 0.9 | — | コード | その他 | 318_rl_core | 学習基盤 | 機能追加 | — | 残件有り | Runner が 1 つの Run に Agent を 1 つしか持てず、席ごとに別の Agent を当てる対局と、評価だけ相手を替えることを、Runner の設定では組めない |
 | [issue-20261103-322a83](issue-20261103-322a83.md) | 未着手 | 0.8 | — | コード | RFD | 315_nn | アルゴリズム | 機能追加 | [RFD0150](../../memo/0150_residual_alpha_gate_10rfd.md) | 残件有り | 標準 Spectral Normalization と residual identity 開始を両立する α ゲート |
 | [issue-20261103-53ed7a](issue-20261103-53ed7a.md) | 未着手 | 0.8 | — | コード | RFD | 110_runner_app, 319_gui | UI | 機能追加 | [RFD0186](../../memo/0186_runner_theme_switch_10rfd.md) | 残件有り | 起動中の Runner を OS のテーマ（ライト／ダーク）の切替に追従させる |
 | [issue-20261103-afe841](issue-20261103-afe841.md) | 未着手 | 0.8 | — | コード | RFD | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 機能追加 | [RFD0145](../../memo/0145_staged_batch_replay_schedule_10rfd.md) | 残件有り | DefaultDQN Staged Batch / Replay Schedule |
@@ -221,7 +240,7 @@
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 | [issue-20261215-bcc177](issue-20261215-bcc177.md) | 未着手 | 0.6 | [issue-20261215-6da261](issue-20261215-6da261.md) | コード | RFD | 315_nn | 基盤 | 機能追加 | — | 残件有り | token の並びのまとめ方が平均と先頭の token に限られ、学習するまとめと、先頭の token を除いた平均が無い |
 
-着手できる 204 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
+着手できる 223 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 
@@ -229,9 +248,9 @@ AI の判定が「残件無し」で、解決でない課題。解決にする�
 
 | ID | 状態 | AIの判定 | 判定日 | 課題 |
 |---|---|---|---|---|
-| [issue-20261103-785e68](issue-20261103-785e68.md) | 未着手 | 残件無し | 2026-12-13 | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261107-949e8a](issue-20261107-949e8a.md) | 対応中 | 残件無し | 2026-12-13 | AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない |
-| [issue-20261117-eedd0c](issue-20261117-eedd0c.md) | 調査中 | 残件無し | 2026-12-13 | Evaluation Trace の単一行選択テストが合成ドラッグ後に失敗する |
+| [issue-20261103-785e68](issue-20261103-785e68.md) | 未着手 | 残件無し | 2026-12-20 | anet-core の外で実装する拡張点とコード配置の規約 |
+| [issue-20261117-eedd0c](issue-20261117-eedd0c.md) | 調査中 | 残件無し | 2026-12-20 | Evaluation Trace の単一行選択テストが合成ドラッグ後に失敗する |
 
 ## 再開候補
 

@@ -11,7 +11,7 @@ aliases:
   - RAMメトリクス
   - distinct_seen
 description: 共通Env contract上のCartPole、GridMaze、LunarLander、DropMerge、ImageCls、Atariなどの具象環境の所在をまとめる。
-updated: 2026-12-13
+updated: 2026-12-20
 ---
 # 322 Env個別実装
 
@@ -71,6 +71,7 @@ updated: 2026-12-13
 - 2026-12-11: LunarLander の `obs_include_action`（env が観測に直前の行動を足す入れ方）を、Agent の並びの部品（`PrevAction`）へ移して、env のフラグを消すと決めた。DropMerge の `obs_include_prev_action` は残す。移す前との一致を確かめられるのは、ReplayBuffer が一周するまでである（一周したあとは、抽出できる位置が lane ごとに 1 つ減る。開発者が受け入れた）。RND を使う Run プロファイル（`run.@rnd`）は書き換えず、env のフラグを消すと、RND の入力は、観測と直前の行動の 12 次元から、観測だけの 8 次元になる（2026-12-12）。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§5.4 D36〜D39・D47）。
   - LunarLander は8値の観測を返し、既定の DQN は `PrevAction` から4つの直前行動を受ける。（出典: [設計文書](../../../design/020_user_guide_run.jp.md)）
 - 2026-12-11: Atari の Life 喪失時の報酬を追加し、DropMerge・GridMaze と出来事ごとの報酬の名前をそろえた。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§7）
+- 2026-12-17: 観測の書き込みを変える際、CartPole を BatchEnv 経由で動かす回帰テストを加えた（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§7.4・§8 A6）。
 
 ## 選ばなかった形
 
@@ -154,6 +155,7 @@ updated: 2026-12-13
 - 今ある 8 語の意味、値なしの規則、集計の単位は変えず、`_count` の語は毎フレームの値を前のフレームと比べるままにする（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§5.1 の D19）。
 - `.metrics` の行の読み取りと、評価側の上書きを読まない決まりは変えない（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.1）。
 - 報酬のキーを移すときも DropMerge と GridMaze の既存テストの期待値を変えない。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§10）
+- CartPole は VectorizedDiscreteBatchEnv で Reset から終端をまたぐ Step まで流して確かめる（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§8 A6）。
 
 ## 外の事例
 

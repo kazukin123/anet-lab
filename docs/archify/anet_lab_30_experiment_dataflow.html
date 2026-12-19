@@ -5463,7 +5463,7 @@
         </div>
         <ul>
           <li>&bull; metrics.jsonl（.gz）と config/ が正本。Viewer が Run フォルダに置く metrics_cache.db は作り直せる cache</li>
-          <li>&bull; 画像は images/、動画は videos/*.mkv、NN と Perception の図は dot/。範囲の統計は cache の scalars から引く</li>
+          <li>&bull; 任意購読の q_update は online Q の全更新前後の差と比を記録する。画像は images/、動画は videos/、構造図は dot/。</li>
         </ul>
       </div>
 
@@ -5473,7 +5473,7 @@
           <h3>device・process・観測の加工</h3>
         </div>
         <ul>
-          <li>&bull; Env の State・Experience と ReplayBuffer は CPU。Actor と Learner が device へ移し、Viewer・bridge・inspect_run は別 process でファイルを読む</li>
+          <li>&bull; Actor と Learner が必要なデータを実行先の device に移す。Viewer、bridge、inspect_run は別プロセスでファイルを読む。</li>
           <li>&bull; Actor は直近の履歴、ReplayBuffer は抽選した履歴を使い、Forwarder が系列の束を Perception に変換する。DropKeys で外した観測キーは Frame に入れない。</li>
         </ul>
       </div>

@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 320_env_core
 description: SingleDiscreteEnvとBatchEnv、spec・state・Reset・Step、factoryとBuilderの共通契約を扱う。
-updated: 2026-12-17
+updated: 2026-12-20
 ---
 # 320 Env 共通基盤
 
@@ -45,6 +45,7 @@ updated: 2026-12-17
 - 2026-12-05: Env の仕様に、補助データの鍵ごとの形と要素のラベルを宣言する `aux_spec` を足した（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
 - 2026-12-05: 補助データの要素のラベルは、Env の仕様で宣言する（出典: [ADR 0105](../../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md)、本文）。
 - 2026-12-17: 1 本の Env が返した観測のキー・形・型が、BatchEnv の宣言（lane 0 の Env の宣言）と違えば、最初の Reset か Step で止める仕様を決めた。観測と 3 つの印を BatchEnv の結果の 1 行へ書く処理は、関数 1 つにまとめる（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D3・D14・§6.4）。
+- 2026-12-19: Env テストで優先抽選を使うときの初期優先度の指定を Replay の新しい設定に移した（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§7）。
 
 ## 選ばなかった形
 

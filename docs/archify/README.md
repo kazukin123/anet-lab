@@ -19,7 +19,7 @@ Metricsマスタ、Metrics Viewer）を使います。
 
 ## 生成根拠の Git revision
 
-d9f13809daa5239d4942d98e4376efa5f5156b02 のソースと構築定義を確認した。システム構成、学習ステップの呼び出し順序、実験データの流れの 3 図に、DropKeys で外した観測キーを Frame と履歴に入れないことと、有効な行だけを学習に使うことを反映した。Run 実行ワークフローと runtime の状態遷移の 2 図は、起動・構築・実行・終了・Metrics Viewer のコードに変更がなく、DQN の合法手の説明も今の動作に合うので、内容を照合したうえで前の版のまま残した。
+89076d83d2d2c25045bac54869a19138d8ee3fd4 のソースと構築定義を確認した。構成図では BatchEnv の観測検査、実行図では Evaluation Actions の表示、学習ステップ図では Replay への書き込み順と重要度重みの正規化、データフロー図では Q の更新量の記録を追える。起動・一時停止・終了の状態遷移は引き続き同じである。
 
 ## Evidence gap
 
@@ -39,6 +39,9 @@ d9f13809daa5239d4942d98e4376efa5f5156b02 のソースと構築定義を確認し
 - Metrics の書き手: [metrics_logger.hpp](../../src/core/base/include/anet/metrics_logger.hpp) の `LogScalar`・`LogTrace`、[metrics_logger.cpp](../../src/core/base/src/metrics_logger.cpp) の `Log(tag, ConfigData)`（`config/<tag>.txt`）。読み手: [MetricsIngestor.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/MetricsIngestor.java)、[RunConfigService.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RunConfigService.java)、[RangeStatsQuery.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RangeStatsQuery.java)、[metrics_source.py](../../apps/tools/metrics_source.py)。cache の置き場所: [MetricsCacheDatabase.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/infra/MetricsCacheDatabase.java)、扱い: [ADR0015](../adr/0015-metrics-cache-disposable-derivative.md)。 [IngestScheduler.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/IngestScheduler.java) の `defersAppend` は、読み込みが追いついた後に追記だけを見つけた場合、次の取り込み時刻まで待つ。
 
 - PPO の登録と学習は [ppo.cpp](../../src/algo/ppo/src/ppo.cpp) と [ppo_learner.cpp](../../src/algo/ppo/src/ppo_learner.cpp) の ComputeGae 呼び出しを参照。上位エピソードの抽選元は [dqn_learner.cpp](../../src/algo/dqn/src/dqn_learner.cpp) の SetupReplayBuffer と [混合 Replay の決定](../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md) を参照。Env の補助データの仕様は [rl.hpp](../../src/core/base/include/anet/rl.hpp) の `EnvSpec::aux_spec` と、[gui.cpp](../../src/core/base/src/gui.cpp) の Trace の列の組み立てを参照。
+- 評価行動の表示は [EvalActionPanel.cpp](../../src/apps/runner/src/EvalActionPanel.cpp#L740) の `PlanQValueRows` で決まる。合法手に絞っても強調行は残る。表示行とクリック先の行動番号は区別する。
+- [Replay の書き込みと抽選](../../src/core/base/src/replay_buffer_impl.cpp) は、割引収益を計算してから打ち切りの終端行を書き、抽選時に補完行も含めて重みを求める。`learner.per.is_weight_norm_mode` は最大値で割る `max` が既定で、平均で割る `mean` と割らない `none` も使える。
+- [Learner の更新量計測](../../src/algo/dqn/src/dqn_learner.cpp#L3203) は [任意購読](../../apps/runner/config/metrics_scalar.txt#L403) の対象ステップで動く。更新前後の差の L2 ノルムと、それを更新前のノルムで割った比を記録する。
 
 ## doc/code drift
 

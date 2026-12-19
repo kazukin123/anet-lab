@@ -28,7 +28,7 @@ aliases:
   - hook
   - compact_cue
 description: 開発・検証、分析ツール、探索harnessとCIの関係を引く
-updated: 2026-12-18
+updated: 2026-12-20
 ---
 # 開発プロセス・開発ツール・テスト基盤（311）
 
@@ -104,6 +104,7 @@ updated: 2026-12-18
 - 2026-12-12: 系列の保管を共通化し、従来の stacker を廃止した。（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§6）
 - 2026-12-11: 報酬の設定名の移行に合わせ、既存の設定との比較を受入に加えた。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§10）
 - 2026-12-18: housekeeping に、使う側のリポジトリが `reports/housekeeping/candidates.json` に書いた候補の行を足す口の仕様を決めた（未実装）。行は skill の名前と前提条件のコマンド（引数の並び）を持つ。検査と起動は `reports/tools/housekeeping_candidates.py` が行い、終了値 0 で選び、1 で選ばず（標準エラーがあれば報告）、それ以外はその行だけ外して報告する。ファイルの誤りは実行案の前に全体を止める（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§4）。
+- 2026-12-19: 現用の検証スクリプトの起動引数を新しい PER 設定に移し、過去の比較資料を残した（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§7）。
 
 ## 選ばなかった形
 
@@ -304,6 +305,7 @@ updated: 2026-12-18
 - 設定の診断を追加するときは、値を読み取った置き場の完全キーを示す。読んでいない設定を完全キーで名指す経路を作らない（出典: [RFD0194](../../../memo/0194_config_key_full_names_in_messages_10rfd.md)、§6.2・§7）
 - DropMerge と GridMaze は既存テストの期待値を保ち、移行した設定の値を照合する。（出典: [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md)、§10）
 - housekeeping の組み込みの候補を足すか名前を変えるときは、使う側の `candidates.json` の行と名前が重なると実行案の前に止まることを踏まえる。前提条件のコマンドの終了値は、0＝選ぶ、1＝選ばない、それ以外＝失敗の約束を保つ（出典: [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md)、§5.2・§5.3）。
+- 検証スクリプトの起動引数を移すときも、過去の比較資料は当時の設定のまま残す（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§7）。
 
 ## 外の事例
 

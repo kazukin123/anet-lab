@@ -13,7 +13,7 @@ aliases:
   - PerMonitorV2
   - GPU レンタル
 description: RunnerFrame・TrainPanel・EvalPanel・EvalActionPanelを通してRunの起動、学習とGUI、専用評価の接続をまとめる
-updated: 2026-12-18
+updated: 2026-12-20
 ---
 # RunnerApp（110）
 
@@ -76,6 +76,7 @@ updated: 2026-12-18
 - 2026-12-05: Evaluation Trace のダンプに Env の仕様を渡し、`aux_spec` で宣言した補助データをラベルつきで出すようにした（出典: [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md)、§7.3）。
 - 2026-12-13 キー操作と EvalActionPanel のクリックで、最初の操作から Env の `action_mask` を調べ、合法でない行動はステータス欄に知らせて評価を進めない（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§7.7）。
 - 2026-12-18 Evaluation Actions に Legal Only の切り替えを足す仕様を定めた。入りでは、表示の Q を出した局面 s_t の `action_mask` で合法な行動の行（と、合法でなくてもハイライトする行動の行。Live では Agent が選んだ行動、Trace の写しでは実行した行動）だけを表とヒートマップに並べ、外しでは全行動を並べて合法でない行の背景色を変える（ハイライトの行はハイライトの色が先）。mask は通知の経験の今の状態（s_t の観測）から読み、Runner の口は足さない。[実装記録](../../../memo/0230_eval_actions_legal_only_view_20impl.md)（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D1〜D4・D8・D17・D19）。
+- 2026-12-19: Runner の現用設定を `learner.per.*` に移し、Q の更新量を任意購読に加えた（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§7）。
 
 ## 選ばなかった形
 
@@ -209,6 +210,7 @@ updated: 2026-12-18
 - mask のない環境では従来どおり範囲内の強制行動を通す。（出典: [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md)、§10、受入 12）
 - Evaluation Actions の表示の Q の局面を変える（RFD0176 の先読みなど）ときは、Legal Only の mask も同じ局面の観測から読む。表示の Q と mask の局面がずれると、合法な行動を隠すか、合法でない行動を出す（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§4 D1・§7.5）。
 - 観測に `action_mask` が無い構成では、Evaluation Actions の表とヒートマップを今と同じに保つ。ヒートマップの加工に行の組を渡さない呼び方の結果を変えず、今の単体テストを書き換えずに通す（出典: [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md)、§1.2 の G2・§4 D22）。
+- 実行体と設定は同じ版にそろえ、従来の学習条件では最大重みで割る設定を維持する（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§3 D1・§4）。
 
 ## 外の事例
 
@@ -353,13 +355,17 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261201-fe9b95](../../../management/issues/issue-20261201-fe9b95.md) | 未着手 | 6.0 | — | コード | 監査 | 110_runner_app, 319_gui | UI | 不具合 | — | 残件有り | Runner の Close 後に予約済みのレイアウト処理が AUI 管理解除済みの frame に届く |
 | [issue-20261213-073c53](../../../management/issues/issue-20261213-073c53.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 残件有り | View を登録していない Env で Runner を起動すると、TrainPanel と EvalPanel が nullptr の View を触って落ちる（View が無ければ WARN を出して続けたい） |
-| [issue-20261220-24ec89](../../../management/issues/issue-20261220-24ec89.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 未確認 | Runner の起動中に Shift か画面の左クリックで学習の一時停止を切り替えると、アクセス違反で落ちる |
+| [issue-20261220-166ad0](../../../management/issues/issue-20261220-166ad0.md) | 未着手 | 5.0 | — | 文書 | 監査 | 110_runner_app | UI | 不整合 | — | 未確認 | Runner の主画面は配布設定で Train、app.main_view 省略時は Eval になるが、設計 160 は既定を Train とだけ書いている |
+| [issue-20261220-24ec89](../../../management/issues/issue-20261220-24ec89.md) | 未着手 | 5.0 | — | コード | その他 | 110_runner_app | UI | 不具合 | — | 残件有り | Runner の起動中に Shift か画面の左クリックで学習の一時停止を切り替えると、アクセス違反で落ちる |
+| [issue-20261220-e2c99e](../../../management/issues/issue-20261220-e2c99e.md) | 未着手 | 5.0 | — | コード | 監査 | 110_runner_app | UI | 不具合 | — | 未確認 | Runner の自動一時停止と Close が重なるとステータス欄の更新と学習終了が互いを待ち得る |
+| [issue-20261220-af6f49](../../../management/issues/issue-20261220-af6f49.md) | 未着手 | 4.0 | — | コード | 監査 | 110_runner_app | UI | 不具合 | — | 未確認 | Evaluation Actions のヒストグラムで表示行数とビン数の積が int の上限を超える |
 | [issue-20261111-9e6e27](../../../management/issues/issue-20261111-9e6e27.md) | 未着手 | 3.6 | — | コード | RFD | 110_runner_app | UI | 機能改善 | — | 残件有り | 無人で走るRun（番号付きbat）でWARNに気づけない |
 | [issue-20261123-7bc755](../../../management/issues/issue-20261123-7bc755.md) | 未着手 | 3.5 | — | 文書 | 監査 | 110_runner_app, 319_gui | 開発 | 調査 | — | 残件有り | Logs の折り返し整列テストの失敗を 2 件の課題が扱い、調査中の 61ad60 は原因未特定のまま、RFD0113 の 15f115 が同じ失敗の原因と直す場所を特定している |
 | [issue-20261123-c455b5](../../../management/issues/issue-20261123-c455b5.md) | 未着手 | 3.3 | — | コード | 実装 | 311_dev_tools, 110_runner_app | 開発 | 不具合 | — | 判定不能 | 既定のスイートの batchrun_fatal_error_handling_test が、前の Run の重みを読む段を持つキューを既定にした bat で、重みが無い段を失敗に数えて落ちる |
 | [issue-20261103-c8fb06](../../../management/issues/issue-20261103-c8fb06.md) | 未着手 | 3.0 | — | コード | RFD | 312_util, 110_runner_app | 基盤 | 機能改善 | [RFD0071](../../../memo/0071_uncaught_fatal_visibility_10rfd.md) | 残件有り | RFD0071: 捕まらない fatal の可視化（worker catch・set_terminate・エラーログ write-through） |
 | [issue-20261111-585e60](../../../management/issues/issue-20261111-585e60.md) | 未着手 | 3.0 | — | コード | 監査 | 318_rl_core, 321_agent_core, 315_nn, 110_runner_app | 基盤 | リファクタリング | — | 残件有り | 名前やコメントが実際の動きと合わない関数・クラス・設定項目がある（BatchState の IsDone、DefaultAgentFactory、NetworkGraphVizConfig の 2 項目、Runner の 4 関数） |
 | [issue-20261202-bc977d](../../../management/issues/issue-20261202-bc977d.md) | 未着手 | 3.0 | — | コード | RFD | 317_metrics, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | メトリクスの設定の @full の Q の最大の tag が 11_qmax_mean で、@baseline の 11_q_max_mean と表記が食い違う |
+| [issue-20261220-b2f458](../../../management/issues/issue-20261220-b2f458.md) | 未着手 | 3.0 | — | コード | 監査 | 110_runner_app | UI | 不具合 | — | 未確認 | Evaluation Actions のヒストグラムで大きな一定の Q 値が NaN のビン番号を生む |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
 | [issue-20261107-16ffd8](../../../management/issues/issue-20261107-16ffd8.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 322_env_individual, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | ERROR のログを出したあとも Run を止めずに続ける箇所（Env・Agent の作成失敗、DropMerge の果物の範囲外）が Fail-Fast 原則と合わない |
 | [issue-20261111-15ba39](../../../management/issues/issue-20261111-15ba39.md) | 未着手 | 2.7 | — | コード | 監査 | 110_runner_app | UI | リファクタリング | — | 残件有り | EvalPanel のモデル同期が mode を文字列のまま step ごとに解釈し直し、EvalTracePanel は pane の開閉から導ける active_ を 4 通りの問い合わせで合わせている |
@@ -393,7 +399,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-6661d2](../../../management/issues/issue-20261103-6661d2.md) | 未着手 | 1.3 | [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md), [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) | コード | RFD | 318_rl_core, 324_dqn, 110_runner_app | 学習基盤 | 機能追加 | [RFD0136](../../../memo/0136_best_checkpoint_10rfd.md) | 残件有り | best checkpoint の自動保存（eval 自己ベスト更新時の重み保持） |
 | [issue-20261103-578986](../../../management/issues/issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 
-着手できる 41 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
+着手できる 45 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) — 999: train/eval mode 整理後の排他精査 RFD（草案）
 - 関連する課題: [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) — 設定ファイルの配置（Agent 全体・具象 Agent・機能 include・フォルダ）

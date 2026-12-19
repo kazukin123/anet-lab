@@ -5529,7 +5529,7 @@
         </div>
         <ul>
           <li>&bull; DefaultDQN の直列更新。Actor は履歴から観測や直前の行動を取り出す。Pipeline は学習を別スレッドに渡す。</li>
-          <li>&bull; Env と Runner は BatchState::active を設定せず、全行が有効になる。</li>
+          <li>&bull; Replay は有効行をキーごとに書く。割引収益の計算後に打ち切りの終端行を追加する。</li>
         </ul>
       </div>
 
@@ -5539,7 +5539,7 @@
           <h3>条件つきの呼び出し</h3>
         </div>
         <ul>
-          <li>&bull; Sample は更新可能で credit がある時だけ。次状態に合法手がなければ次の価値を 0 とする。PPO は rollout から GAE を計算する。</li>
+          <li>&bull; 更新可能で credit があれば Sample を呼ぶ。PER の重みは通常 Replay の抽選ごとに正規化し、別記憶との合流後には割り直さない。</li>
           <li>&bull; 無効な行は学習に使わず、履歴を読む Actor やほかの Agent では停止する。</li>
         </ul>
       </div>

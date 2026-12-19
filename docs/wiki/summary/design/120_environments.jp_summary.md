@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/subjects/gridmaze.md|GridMaze]]"
   - "[[docs/wiki/concepts/subjects/dropmerge.md|DropMerge]]"
-updated: 2026-12-13
+updated: 2026-12-20
 ---
 # 環境
 
@@ -17,7 +17,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[環境](../../../design/120_environments.jp.md) blob:5aef7295cd584054f33420d74f99494d7884564f
+[環境](../../../design/120_environments.jp.md) blob:ac649323e585f3a3ada89768587a8eaec0b3088f
 
 ## 要点
 
@@ -63,6 +63,8 @@ updated: 2026-12-13
 
 - EnvSpec に、Env が任意に宣言する補助データの仕様 `aux_spec` が加わった（鍵ごとの形・型・要素のラベル。観測・行動の一致判定には含めない）。
 - `env.worker_type`・`env.worker_threads`・`env.device` の説明を、値ごとに何が起きるかの書き方へ改めた。
+
+- 離散行動の BatchEnv は lane 0 の宣言を全 lane に使う。終端後の Reset を含め、キーの過不足、形や型の違い、未定義・疎な観測をコピー前に検出する。worker は担当行だけに書き、連続した CPU 観測は直接写す。
 
 ## 主要な概念
 

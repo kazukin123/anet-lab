@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-12-17
+updated: 2026-12-20
 ---
 # 314 テンソル処理
 

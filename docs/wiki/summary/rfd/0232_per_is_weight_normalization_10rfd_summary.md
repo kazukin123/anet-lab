@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/prioritized_replay.md|優先度付き経験再生（PER）]]"
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 # PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
 

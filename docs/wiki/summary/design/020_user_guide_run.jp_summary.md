@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/316_config.md|316 設定管理]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
-updated: 2026-12-13
+updated: 2026-12-20
 ---
 # Run実行ユーザーガイド
 
@@ -16,7 +16,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[Run実行ユーザーガイド](../../../design/020_user_guide_run.jp.md) blob:56c69565aefe4442567437b9bead2df551598528
+[Run実行ユーザーガイド](../../../design/020_user_guide_run.jp.md) blob:8eb85dd5e7555381307a2d2bbf457533ad874fa3
 
 ## 要点
 
@@ -59,7 +59,7 @@ updated: 2026-12-13
 ### 6. 操作方法
 
 - Run制御ツールバーの`Train`を選ぶとTrainをpause/resumeする。Train/Eval View上の左クリックと`Shift`も同じ操作として併存する。`app.train_auto_start=false`で起動した場合も同じ操作で開始できる。pause時はmetrics、stdout/stderr、text logを明示的にflushする。Trainが停止して再開不能になった後はツールが無効になる。
-- Action数はEnvごとに異なる。QValue paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
+- Action数はEnvごとに異なる。Evaluation Actions paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
 - 初期化中に閉じたいときもCloseを1回選び、ログの終了要求を確認してウィンドウが閉じるまで待つ。押し直す必要はない。初期化中にログオフ・シャットダウンを要求した場合も、終了するまで待つ。Windowsに終了を妨げているアプリとして表示された場合、強制終了を選ぶとRunログの末尾が欠ける場合がある。
 
 ### 7. 成果物
@@ -86,6 +86,9 @@ checkpoint 引き継ぎでは互換性のある新規 Run の設定に Agent 固
 - 設定の表（`app.*`、`agent.class_id`、`env.worker_type`、device 指定など）を、値ごとに何が起きるかの書き方へ改めた。
 - ステータスバーの速度欄に `eval` の steps/s が加わった。全評価タグの定期評価と EvalPanel の Live 再生・手動 Step で進めた `exp_step` の合計速度である。
 - Env 固有の主な値（300〜349）に Atari のゲーム得点と残機があり、`run.@montezuma_columns` を連鎖の末尾に足すと 330 `room` と 340 `x` を表示できる。
+
+- DQN の PER は実行体と同じ版の設定を使い、CLI も `learner.per.*` にそろえる。`is_weight_norm_mode` は最大値で割る `max` が既定で、`mean` は平均を 1 にする。
+- Evaluation Actions は `Legal Only` が既定でオン。マスクがあると合法手と強調する行動を表示し、オフなら全行動を表示する。初期表示は最大 10 行、手動で 4 行（全行動がそれ未満ならその数）まで縮められ、合法手数が変わっても調整した高さを保つ。
 
 ## 主要な概念
 

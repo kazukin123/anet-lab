@@ -10,7 +10,7 @@
     ],
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "d9f13809daa5239d4942d98e4376efa5f5156b02"
+      "revision": "89076d83d2d2c25045bac54869a19138d8ee3fd4"
     }
   },
   "components": [
@@ -160,6 +160,10 @@
         {
           "path": ".claude/skills/README.md",
           "line": 3
+        },
+        {
+          "path": ".agents/skills/anet-housekeeping/SKILL.md",
+          "line": 44
         }
       ]
     },

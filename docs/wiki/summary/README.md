@@ -137,7 +137,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## 作業ノート
 
-11 本。
+13 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -151,6 +151,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [行動選択の履歴と Replay の保存](reports/notes/recent_history_and_replay_storage_summary.md) | [recent_history_and_replay_storage](../../../reports/notes/recent_history_and_replay_storage.md) | 2026-12-13 |
 | [作業ノート：強化学習実験向けの GPU レンタル](reports/notes/rl_experiment_gpu_rental_summary.md) | [rl_experiment_gpu_rental](../../../reports/notes/rl_experiment_gpu_rental.md) | 2026-12-04 |
 | [作業ノート: 自己模倣の記憶の持ち方の事例](reports/notes/self_imitation_memory_summary.md) | [self_imitation_memory](../../../reports/notes/self_imitation_memory.md) | 2026-12-05 |
+| [同じ重みを複数の枝で使うときの登録と更新](reports/notes/shared_weights_summary.md) | [shared_weights](../../../reports/notes/shared_weights.md) | 2026-12-20 |
 | [作業ノート: 系列の空きを表すマスクの運び方と、まとめ方の事例](reports/notes/token_mask_and_pooling_summary.md) | [token_mask_and_pooling](../../../reports/notes/token_mask_and_pooling.md) | 2026-12-15 |
 | [作業ノート: 交代で行動する複数 agent の Env の口の事例](reports/notes/turn_based_multi_agent_api_summary.md) | [turn_based_multi_agent_api](../../../reports/notes/turn_based_multi_agent_api.md) | 2026-12-16 |
 
@@ -383,11 +384,11 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [BatchState に行ごとのフラグを足し、DefaultDQN を、手を決めない行の混ざった観測と経験に対応させる](rfd/0225_active_rows_in_batch_state_and_default_dqn_10rfd_summary.md) | [0225_active_rows_in_batch_state_and_default_dqn_10rfd](../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) | 2026-12-16 |
 | [DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない](rfd/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd_summary.md) | [0226_dropkeys_drops_keys_from_frame_at_intake_10rfd](../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) | 2026-12-16 |
 | [整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す](rfd/0227_embedding_lookup_and_token_mask_10rfd_summary.md) | [0227_embedding_lookup_and_token_mask_10rfd](../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) | 2026-12-16 |
-| [観測キーが多いときに遅い Replay の Push と Env の結果の書き込みを、キーごとにまとめて書く形に変える](rfd/0228_batched_row_writes_for_many_observation_keys_10rfd_summary.md) | [0228_batched_row_writes_for_many_observation_keys_10rfd](../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 2026-12-17 |
+| [観測キーが多いときに遅い Replay の Push と Env の結果の書き込みを、キーごとにまとめて書く形に変える](rfd/0228_batched_row_writes_for_many_observation_keys_10rfd_summary.md) | [0228_batched_row_writes_for_many_observation_keys_10rfd](../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) | 2026-12-20 |
 | [RFD の先頭に YAML ヘッダを置き、その RFD を指す課題を道具が写す案](rfd/0229_rfd_yaml_header_with_issues_10rfd_summary.md) | [0229_rfd_yaml_header_with_issues_10rfd](../../memo/0229_rfd_yaml_header_with_issues_10rfd.md) | 2026-12-18 |
-| [Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える](rfd/0230_eval_actions_legal_only_view_10rfd_summary.md) | [0230_eval_actions_legal_only_view_10rfd](../../memo/0230_eval_actions_legal_only_view_10rfd.md) | 2026-12-18 |
+| [Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える](rfd/0230_eval_actions_legal_only_view_10rfd_summary.md) | [0230_eval_actions_legal_only_view_10rfd](../../memo/0230_eval_actions_legal_only_view_10rfd.md) | 2026-12-20 |
 | [housekeeping に、使う側のリポジトリが自分の候補の行を足せる口を作る](rfd/0231_housekeeping_consumer_candidates_10rfd_summary.md) | [0231_housekeeping_consumer_candidates_10rfd](../../memo/0231_housekeeping_consumer_candidates_10rfd.md) | 2026-12-18 |
-| [PER の重要度重みの正規化を選び、Q ネットの更新幅を測る](rfd/0232_per_is_weight_normalization_10rfd_summary.md) | [0232_per_is_weight_normalization_10rfd](../../memo/0232_per_is_weight_normalization_10rfd.md) | 2026-12-19 |
+| [PER の重要度重みの正規化を選び、Q ネットの更新幅を測る](rfd/0232_per_is_weight_normalization_10rfd_summary.md) | [0232_per_is_weight_normalization_10rfd](../../memo/0232_per_is_weight_normalization_10rfd.md) | 2026-12-20 |
 
 ## 設計文書
 
@@ -395,22 +396,22 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
-| [ANET フレームワーク全体概要](design/010_framework_overview.jp_summary.md) | [010_framework_overview.jp](../../design/010_framework_overview.jp.md) | 2026-12-16 |
+| [ANET フレームワーク全体概要](design/010_framework_overview.jp_summary.md) | [010_framework_overview.jp](../../design/010_framework_overview.jp.md) | 2026-12-20 |
 | [ソース配置とライブラリの境界](design/011_source_layout.jp_summary.md) | [011_source_layout.jp](../../design/011_source_layout.jp.md) | 2026-12-13 |
-| [Run実行ユーザーガイド](design/020_user_guide_run.jp_summary.md) | [020_user_guide_run.jp](../../design/020_user_guide_run.jp.md) | 2026-12-13 |
+| [Run実行ユーザーガイド](design/020_user_guide_run.jp_summary.md) | [020_user_guide_run.jp](../../design/020_user_guide_run.jp.md) | 2026-12-20 |
 | [Run分析ユーザーガイド](design/030_user_guide_analysis.jp_summary.md) | [030_user_guide_analysis.jp](../../design/030_user_guide_analysis.jp.md) | 2026-12-16 |
 | [ANET 開発環境構築ガイド](design/040_development_environment.jp_summary.md) | [040_development_environment.jp](../../design/040_development_environment.jp.md) | 2026-12-13 |
 | [実行基盤と設定](design/100_runtime_and_configuration.jp_summary.md) | [100_runtime_and_configuration.jp](../../design/100_runtime_and_configuration.jp.md) | 2026-12-13 |
 | [Agentと学習](design/110_agents_and_learning.jp_summary.md) | [110_agents_and_learning.jp](../../design/110_agents_and_learning.jp.md) | 2026-12-16 |
 | [方策ベースの学習の共通部品](design/115_on_policy_learning.jp_summary.md) | [115_on_policy_learning.jp](../../design/115_on_policy_learning.jp.md) | 2026-12-13 |
-| [環境](design/120_environments.jp_summary.md) | [120_environments.jp](../../design/120_environments.jp.md) | 2026-12-13 |
+| [環境](design/120_environments.jp_summary.md) | [120_environments.jp](../../design/120_environments.jp.md) | 2026-12-20 |
 | [ニューラルネットワーク](design/130_neural_networks.jp_summary.md) | [130_neural_networks.jp](../../design/130_neural_networks.jp.md) | 2026-12-16 |
 | [Forwarder と Perception](design/135_forwarder_and_perception.jp_summary.md) | [135_forwarder_and_perception.jp](../../design/135_forwarder_and_perception.jp.md) | 2026-12-16 |
 | [可観測性](design/140_observability.jp_summary.md) | [140_observability.jp](../../design/140_observability.jp.md) | 2026-12-13 |
-| [ReplayBuffer](design/150_replay_buffer.jp_summary.md) | [150_replay_buffer.jp](../../design/150_replay_buffer.jp.md) | 2026-12-16 |
-| [LaneTimeTensorStore](design/155_lane_time_tensor_store.jp_summary.md) | [155_lane_time_tensor_store.jp](../../design/155_lane_time_tensor_store.jp.md) | 2026-12-13 |
-| [アプリケーションとツール](design/160_applications_and_tools.jp_summary.md) | [160_applications_and_tools.jp](../../design/160_applications_and_tools.jp.md) | 2026-12-13 |
-| [DQN系Agent](design/200_dqn_agents.jp_summary.md) | [200_dqn_agents.jp](../../design/200_dqn_agents.jp.md) | 2026-12-16 |
+| [ReplayBuffer](design/150_replay_buffer.jp_summary.md) | [150_replay_buffer.jp](../../design/150_replay_buffer.jp.md) | 2026-12-20 |
+| [LaneTimeTensorStore](design/155_lane_time_tensor_store.jp_summary.md) | [155_lane_time_tensor_store.jp](../../design/155_lane_time_tensor_store.jp.md) | 2026-12-20 |
+| [アプリケーションとツール](design/160_applications_and_tools.jp_summary.md) | [160_applications_and_tools.jp](../../design/160_applications_and_tools.jp.md) | 2026-12-20 |
+| [DQN系Agent](design/200_dqn_agents.jp_summary.md) | [200_dqn_agents.jp](../../design/200_dqn_agents.jp.md) | 2026-12-20 |
 | [Metrics Viewer](design/210_metrics_viewer.jp_summary.md) | [210_metrics_viewer.jp](../../design/210_metrics_viewer.jp.md) | 2026-12-16 |
 | [RND による新しさの評価と内的報酬](design/212_rnd_lifelong_novelty.jp_summary.md) | [212_rnd_lifelong_novelty.jp](../../design/212_rnd_lifelong_novelty.jp.md) | 2026-12-16 |
 | [外的と内的の価値の分解](design/214_value_decomposition.jp_summary.md) | [214_value_decomposition.jp](../../design/214_value_decomposition.jp.md) | 2026-12-13 |

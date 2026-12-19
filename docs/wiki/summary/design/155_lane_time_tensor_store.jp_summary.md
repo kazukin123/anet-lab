@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
-updated: 2026-12-13
+updated: 2026-12-20
 ---
 # LaneTimeTensorStore
 
@@ -16,7 +16,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[LaneTimeTensorStore](../../../design/155_lane_time_tensor_store.jp.md) blob:6c8f2743005a6232320bb1bccb85909c62a23f2d
+[LaneTimeTensorStore](../../../design/155_lane_time_tensor_store.jp.md) blob:d0d37d63e6ca73121534bf9b1e5415d2639b1c3a
 
 ## 要点
 
@@ -26,6 +26,8 @@ updated: 2026-12-13
 - 開始より前を先頭の値か定数で埋める。開始を見つける前に未記入・上書き済みの位置に達したら失敗する。
 - MakeSeriesSpecs は束の仕様を、MakeStartSeries は単一観測から開始直後の束を作る。
 - テストは上書き、lane 別の差し替え、列の追加、開始時の束の一致を確かめる。
+
+- `AppendRows` は指定順に各 lane の次の時刻へ 1 行ずつ書く。番号の重複・範囲外や列の仕様違反は書く前に拒否し、空なら時刻も仕様も変えない。
 
 ## 主要な概念
 

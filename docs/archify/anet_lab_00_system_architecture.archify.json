@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "d9f13809daa5239d4942d98e4376efa5f5156b02"
+      "revision": "89076d83d2d2c25045bac54869a19138d8ee3fd4"
     }
   },
   "components": [
@@ -251,7 +251,7 @@
       "id": "batch_env",
       "type": "backend",
       "label": "BatchEnv",
-      "sublabel": "Reset / Step を CPU で",
+      "sublabel": "lane ごとに Reset / Step",
       "tag": "anet-env-*",
       "pos": [
         760,
@@ -264,12 +264,12 @@
       "sources": [
         {
           "path": "src/core/base/include/anet/env.hpp",
-          "line": 402,
+          "line": 403,
           "label": "BatchEnvBuilder"
         },
         {
           "path": "src/core/base/src/env.cpp",
-          "line": 891,
+          "line": 894,
           "label": "ThreadPoolDiscreteEnv::Step"
         },
         {
@@ -296,7 +296,7 @@
       "sources": [
         {
           "path": "src/algo/dqn/src/dqn_learner.cpp",
-          "line": 1008,
+          "line": 1011,
           "label": "Learner::SetupReplayBuffer（上位エピソード記憶）"
         },
         {
@@ -495,8 +495,8 @@
       "dot": "violet",
       "title": "thread・device・観測の加工",
       "items": [
-        "TrainThread が行動・Step・学習・通知を順に呼ぶ。Pipeline では学習だけ LearnThread へ移る。Env と ReplayBuffer は CPU",
-        "DefaultDQN では Actor と ReplayBuffer が別々に Frame の履歴を保持し、各 Forwarder が必要な系列の範囲を答える。DropKeys で外した観測キーは、どちらの履歴にも入らない。"
+        "直列では行動・Step・学習・通知の順。Pipeline は学習を LearnThread に渡す。BatchEnv は担当する行ごとに観測を検査して写す。",
+        "DefaultDQN の Actor と ReplayBuffer は別々に Frame の履歴を持つ。DropKeys で外したキーはどちらにも入らない。"
       ]
     },
     {

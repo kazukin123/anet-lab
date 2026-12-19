@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/314_tensor.md|314 テンソル処理]]"
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/framework/320_env_core.md|320 Env 共通基盤]]"
-updated: 2026-12-17
+updated: 2026-12-20
 ---
 # 観測キーが多いときに遅い Replay の Push と Env の結果の書き込みを、キーごとにまとめて書く形に変える
 

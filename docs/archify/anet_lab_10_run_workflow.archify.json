@@ -204,8 +204,8 @@
       "dot": "emerald",
       "title": "反復と評価",
       "items": [
-        "RunnerThread が DoUpdateFrame(1) を呼ぶ。DQN は最新行のマスクから合法手を選び、合法手がなければ選択を中止する。",
-        "interval>0 の評価タグだけが LearnEvent で発火し、offset と warmup_count で発火を遅らせる"
+        "RunnerThread が DoUpdateFrame(1) を呼ぶ。Evaluation Actions はマスクがあれば既定で合法手と強調行を表示する。",
+        "評価タグは interval が正のとき LearnEvent で判定し、offset と warmup_count で開始を遅らせる。"
       ]
     },
     {

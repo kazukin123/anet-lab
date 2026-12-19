@@ -282,7 +282,7 @@
       "title": "引き渡し",
       "items": [
         "commit・push は人間だけ。anet-prepare-commit は文案と選ばれたときのステージまで。",
-        "push 後の CI は俯瞰図と表 1 が持つ。定常整備は anet-housekeeping から。"
+        "定常整備は組み込みと利用側の候補を調べ、人間が対象と順序を了承してから実行する。"
       ]
     }
   ]

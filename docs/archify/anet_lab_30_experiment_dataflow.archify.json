@@ -242,14 +242,14 @@
       "title": "正本と導出物",
       "items": [
         "metrics.jsonl（.gz）と config/ が正本。Viewer が Run フォルダに置く metrics_cache.db は作り直せる cache",
-        "画像は images/、動画は videos/*.mkv、NN と Perception の図は dot/。範囲の統計は cache の scalars から引く"
+        "任意購読の q_update は online Q の全更新前後の差と比を記録する。画像は images/、動画は videos/、構造図は dot/。"
       ]
     },
     {
       "dot": "violet",
       "title": "device・process・観測の加工",
       "items": [
-        "Env の State・Experience と ReplayBuffer は CPU。Actor と Learner が device へ移し、Viewer・bridge・inspect_run は別 process でファイルを読む",
+        "Actor と Learner が必要なデータを実行先の device に移す。Viewer、bridge、inspect_run は別プロセスでファイルを読む。",
         "Actor は直近の履歴、ReplayBuffer は抽選した履歴を使い、Forwarder が系列の束を Perception に変換する。DropKeys で外した観測キーは Frame に入れない。"
       ]
     },

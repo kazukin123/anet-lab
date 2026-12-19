@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-16
+updated: 2026-12-20
 ---
 # ANET フレームワーク全体概要
 
@@ -19,7 +19,7 @@ updated: 2026-12-16
 
 ## 元の材料
 
-[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:b6abb285c4ec79420720805ed30fe4a2b9c924f4
+[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:d54237605f051f82dd290c8253ea2ef7395e992e
 
 ## 要点
 
@@ -77,6 +77,8 @@ updated: 2026-12-16
 
 - 拡張点の表の ReplayBuffer の行に `ReplayBufferConfig::episode_discounted_return` が加わった。
 - §3 の State の説明に `BatchState::active` が加わった。受け取った Agent が扱う行を示し、未定義なら全行が有効である。
+
+- 各 lane の Reset・Step が返す観測は BatchEnv の宣言とキー・形・型をそろえる。Replay の抽選には `ReplayPerConfig` を渡し、重要度重みの正規化は既定で通常 Replay の抽選ごとの最大値を使う。
 
 ## 主要な概念
 

@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-12-16
+updated: 2026-12-20
 ---
 # DQN系Agent
 
@@ -19,7 +19,7 @@ updated: 2026-12-16
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:b03c445a0d21c617bdaded120e73dc768d4364a8
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:6fa37cddab5cfee6dae02b10db754d271d937af0
 
 ## 要点
 
@@ -39,7 +39,7 @@ updated: 2026-12-16
 - Double DQN、N-step、PER、勾配clip、AMPなどはLearner設定で組み合わせる。すべての組合せを「Rainbow」という名称だけから暗黙に仮定せず、Runの解決済み設定を確認する。
 - DefaultDQNのActorは、観測をdeviceへ移し、CPU上の`episode_start`を加えて行動選択用Forwarderに渡す。得たPerceptionをPolicy呼出しと補助情報の付与に使う。RainbowのActorでは観測をdevice転送してからPolicyを呼ぶ。PolicyはLearnerへ依存せず、NetworkとRNGでActionを決定する。
 - PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ項目の名前や用途にかかわらず、Agentが作るすべてのActorは既存forwardからDQN固有の`float32[B,5]` hintを作る。列は選んだ行動の score、状態価値（通常は最大 score、Munchausen 時は soft value）、実空間の Munchausen bonus、内的 Q_sa、内的 V_s の順。combined では末尾2列が0で、分解時は先頭3列に外的 Head の値を使う。
-- 内側の Learner は、成分ごとの割引率の設定が定数か schedule かで `needs_return_recompute` を決め、schedule の成分だけ抽選時に収益を作り直す。QR・IQN の PER に書き戻す優先度は、current と target の分位点の平均の差の絶対値に `per_eps` を足した値から作る（§2.5）。
+- 内側の Learner は、成分ごとの割引率の設定が定数か schedule かで `needs_return_recompute` を決め、schedule の成分だけ抽選時に収益を作り直す。QR・IQN の PER に書き戻す優先度は、current と target の分位点の平均の差の絶対値に `per.eps` を足した値から作る（§2.5）。
 
 ### 3. コンポーネント定義
 
@@ -47,7 +47,7 @@ updated: 2026-12-16
 - `IntrinsicRewardCoordinator` — DefaultDQNのprivateな入れ子。内的報酬の採点、β、補助学習、診断、保存・読込、Evaluation Traceの採点と写しをまとめる。
 - `RainbowAgent` — DQN 系の共通部品の責務分担を確かめる2つ目の Agent。Run では使わない。
 - `DqnComponentAssembler` — 具象 Agent の設定型を受け取らず、Head・方策・Actor・Learner の生成と値の振り分けを共通化する。
-- `DqnLearner` は `learn_step` と PER の `per_beta` を所有する。
+- `DqnLearner` は `learn_step` と PER の `per.beta` を所有する。
 - `NetworkModel` — online/target Network、target更新、保存・読込をまとめるResource。
 - `SpatialLadderSchedule` — 両端の時間の値と並べ方を所有し、laneのTensorと統計を保持する。
 - `TDLearner` — 通常Qのとき選ばれる具象型。上書きを持たず、ReplayBufferとoptimizerを準備する。target・誤差・forward・TBOの変換は基底の`dqn::Learner`が担当する。
@@ -61,7 +61,7 @@ updated: 2026-12-16
 
 - 共有Networkを使うActorはLearner更新との競合を避けるためshared lock内でPolicyを呼ぶ。clone Actorはprivate Networkを使い、forward中にsource Networkを参照しない。
 - DefaultDQNは外側AgentでRewardをscaleし、ObservationNormalizerの統計を更新してから生Observationとscale済みRewardを内側へ渡す。Rainbowはこの前処理を持たず、同じinner Learner contractへ直接委譲する。
-- Munchausen 有効時の Learner の target 計算では、hard action 選択を呼ばない。IQNはcurrent N本、target M本、必要ならfresh online N本の順にtauを生成する。target modeのbonusはM本、他modeはN本を使う。Munchausen 無効時の forward 順とRNG消費は維持する。target modeのplasticity captureはskip無効時`[2B,F]`、有効時`[3B,F]`を検証し、通常nextに対応するB〜2B行を返す。
+- Munchausen の target は hard action を選ばない。IQN は current、target、必要なら新たな online の順に τ を引く。無効時は forward 順と乱数消費を維持する。target の plasticity は skip の有無に応じて 3B 行か 2B 行を検査し、通常 next の B 行を返す。
 - `Sync()`はstepを受け取らないため、強制同期後に最初に呼ばれたactionの`train_step`をage 0の基準にする。shared Actorと`sync_interval.*`未宣言のActorは定期snapshotを持たない。
 - `learner.skip.sample_weight=uniform`が既定で、`kmax`では行ごとのskip lossへ`max_lengths / mean(max_lengths)`を掛ける。重みの和はBで、IS重みと積にする。TD値自体は変えない。PERは`|δQ| + learner.skip.priority_lambda * |δskip| + ε`で、係数の既定は0。同じIS重みを両lossへ掛ける。
 
@@ -70,7 +70,7 @@ updated: 2026-12-16
 - Policy — `DefaultDQNAgent`はActorカタログとLearner targetを個別構成。epsilon-greedy、UQE、Thompson Sampling。`RainbowAgent`はActorごとのepsilon-greedyとLearner target用greedy。
 - `intrinsic.enabled = false` では RND の Network・optimizer・統計を生成しない。分解と内的報酬スケーラの認識した設定値は無効時も型・列挙・値域を検証する。分解や内的スケーラの設定で、現行の診断対象に当たる未使用の明示的な非既定値は対象ごとに 1 回 WARN する。既知の診断キーは無効時も保持して NaN を返す。DQN は `intrinsic.hpp` の Factory を使う。
 - IQN専用lossはcurrent側Nをsum、target側Mをmeanし、Huber項を`kappa`で除算する。`N = 1`では分散の不偏推定を使わず、`q_std`を明示的に0とする。分位数を持たない`quantile_mode=none`では`q_std`が成立しないため`NaN`を返し、0へ偽装しない。
-- 通常/Fused AdamW は Noisy ON のとき σ 専用 group を使い、`learner.noisy_weight_decay=0` が既定。OFF は従来の単一 group と順序を維持する。μ-only の current は σ の gradient を作らず、σ を更新・decay しない。sample で成立した σ gradient は既存の全体 norm/clip に含まれる。checkpoint と snapshot の parameter に σ を含め、ε・時計・RNG は保存しない。checkpoint 引き継ぎ時は σ 専用 group にも現在の optimizer 設定を適用し、weight_decay は learner.noisy_weight_decay で決める。
+- NoisyNet の σ は AdamW の専用 group で扱い、`learner.noisy_weight_decay` は既定 0。μ だけを使うときは σ を更新せず、標本から得た σ の勾配は全体の norm と clip に含める。checkpoint と snapshot に σ を含め、ε・時計・RNG は保存しない。引き継ぎには現在の optimizer 設定を使う。
 
 ### 8. lifetime・同期・保存読込
 
@@ -108,6 +108,8 @@ updated: 2026-12-16
 - §2.4 に「有効な行を指定する場合」を新設した。DefaultDQN は無効な行だけ合法手マスクを全部真に差し替え、全 lane で推論と探索を行う。過去の行を読む Perception、スキップ、ノイズのエピソード保持を使う Actor と、Rainbow、step 診断は無効な行で止まる。
 - 学習は有効な行だけで検査・統計・報酬スケーラ・内的報酬・Replay を進め、更新回数の加算量に「有効な行数 ÷ lane 数」を掛ける。
 - `DropKeys` で `action_mask` を外すと Replay にも保存しない（§6.1）。attention エントロピーは有効な token の数で見る（§9.9）。
+
+- `learner.per.is_weight_norm_mode` は `max`・`mean`・`none`。`metrics.scalar.@q_update` で全更新前後の online Q の差の L2 ノルムと更新前に対する比を測れる。共有部は一度だけ数え、分母 0 なら比だけが NaN。
 
 ## 主要な概念
 

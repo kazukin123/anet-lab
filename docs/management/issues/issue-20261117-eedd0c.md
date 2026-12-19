@@ -11,7 +11,7 @@ area:
 type: 不具合
 domain: UI
 ai_judge: 残件無し
-ai_judged: 2026-12-13
+ai_judged: 2026-12-20
 docs:
   - docs/memo/0170_nn_trace_capture_unification_20impl.md
   - docs/design/160_applications_and_tools.jp.md

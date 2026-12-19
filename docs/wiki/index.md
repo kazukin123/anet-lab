@@ -85,7 +85,7 @@
 - [318 強化学習 共通基盤](concepts/framework/318_rl_core.md) — ReplayBufferのExperience、N-step、PER、stack履歴、転送とprefetchの共通契約を引く。RunnerとObserverの実行・通知の所在もまとめる。（別名: 318_rl_core, Notifier, eval_schedule, 強制行動, ForcedActions, MakeActionOptions, 有効な行, BatchState::active）。
 - [317 可視化・メトリクス](concepts/framework/317_metrics.md) — eventからscalar、trace、画像、動画、GraphVizとartifactへ変換し、値の取得と保存の境界をまとめる。（別名: 317_metrics, HeatMap, TimeHistogram, Histgram, SweepedHeatMap, wxImage）。
 - [316 設定管理](concepts/framework/316_config.md) — ConfigDataに設定を集約し、ConfigResolverがinclude・selection・Run・CLI・継承とprofileを解決する。（別名: 316_config, 読まれない設定キー, 在庫, 完全キー）。
-- [315 ニューラルネットワーク](concepts/framework/315_nn.md) — TensorDictから設定でNetworkを構築し、Bodyのbranch DAGとHead、forward、clone/sync、可視化の境界をまとめる。（別名: 315_nn, ForwardCapture, stack軸, Embedding, tokenのマスク, token_mask_key）。
+- [315 ニューラルネットワーク](concepts/framework/315_nn.md) — TensorDictから設定でNetworkを構築し、Bodyのbranch DAGとHead、forward、clone/sync、可視化の境界をまとめる。（別名: 315_nn, 重み共有, 二重登録, ForwardCapture, stack軸, Embedding, tokenのマスク, token_mask_key）。
 - [314 テンソル処理](concepts/framework/314_tensor.md) — device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。（別名: 314_tensor, LaneTimeTensorStore, tensor_store, Forwarder, ForwarderBuilder, Perception, FrameStack, 観測の加工）。
 - [313 プロファイリング](concepts/framework/313_profiling.md) — ProfileRangeとmacroで関数・処理phaseをCPU/GPU profilerへ安定名で記録する。（別名: 313_profiling）。
 - [312 ユーティリティ](concepts/framework/312_util.md) — 設定からRunを組み立てる実行基盤のうち、初期化、seed、schedule、log、application共通処理の所在を引く。（別名: 312_util, warn_once）。
