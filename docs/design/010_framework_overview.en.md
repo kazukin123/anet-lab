@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:cf1fc754c23a46406235f59ca3f56ac6e025138e date:2026-12-17 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:d54237605f051f82dd290c8253ea2ef7395e992e date:2026-12-19 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -166,7 +166,7 @@ flowchart TB
 | NN module | `NetworkModule` | Base type visible in `anet/nn_head.hpp` | Internal module registration point | No, because the registration point is not public | Linear module |
 | Forwarder modules | `ForwarderModule`, `ForwarderModuleFactory` | `SpecForwarder`, `ForwarderModule::GetRequiredSeries` and `MakePassThroughForwarder` in `anet/forwarder.hpp` and `SeriesRange` in `anet/tensor_store.hpp` | `RegisterForwarderModuleFactory` | Yes | FrameStack, PrevAction, Series, SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`, `anet/observers.hpp` | `Notifier::Attach` | Yes, when attached in code | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_return` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
+| ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_return`, `ReplayPerConfig` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
 
 Observation keys, shapes and dtypes returned by Reset and Step in every lane must match the [BatchEnv spec](120_environments.en.md#71-shared-settings).
 
@@ -182,7 +182,7 @@ Section 5.1 organizes shared framework features by function and corresponds one-
 | Shared reinforcement learning infrastructure | Contracts and shared implementations for Env, Agent, Actor, Learner, Runner, and Event | [6.2](#62-shared-reinforcement-learning-infrastructure) |
 | Shared Env features | Env specifications, batching single Envs, parallel Step execution with worker threads | [6.3](#63-shared-env-features) |
 | Shared Agent features | Actor/Learner creation, State/Resource ownership, observation and reward scalers, schedules, seed management | [6.4](#64-shared-agent-features) |
-| ReplayBuffer | Experience storage and sampling, N-step, PER, frame stacks, prefetch and device transfer | [6.5](#65-replaybuffer) |
+| ReplayBuffer | Experience storage and sampling, N-step, PER sampling and importance weight normalization, frame stacks, prefetch and device transfer | [6.5](#65-replaybuffer) |
 | Neural networks | Configuration-based construction of NetworkModel, modules and heads, initialization, optimizer | [6.6](#66-neural-networks) |
 | Run management | TrainRunner, EvalRunner, serial execution, pipeline execution overlapping learning and Env processing | [6.7](#67-run-management) |
 | Metrics | Per-Run recording of scalars, images, videos, GraphViz, and configuration | [6.8](#68-metrics) |
@@ -248,6 +248,8 @@ See [Agents and Learning](110_agents_and_learning.en.md) for ownership and share
 ### 6.5 ReplayBuffer
 
 ReplayBuffer stores Experiences passed from Runner to Learner in per-lane ring storage and samples minibatches from eligible indices. Shared components provide N-step returns, frame stacks, PER priorities and generation-aware keys, CPU/CUDA transfers, and 1-deep prefetch. Each concrete Agent decides whether to use ReplayBuffer and how to integrate it into learning updates.
+
+Pass a `ReplayPerConfig` in `ReplayBufferConfig::per`. DQN agents select importance weight normalization with `learner.per.is_weight_norm_mode`. The default, `max`, divides by the maximum weight in each draw from regular Replay.
 
 See [ReplayBuffer](150_replay_buffer.en.md) for public contracts, internal structure, lifetimes, and concurrency.
 

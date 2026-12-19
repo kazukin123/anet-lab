@@ -107,7 +107,7 @@ A2.learner.use_rb_prefetch = true
 #A2.perception.block.[stack].count = 4
 A2.perception.block.[stack].count = 1
 
-A2.learner.use_per = true
+A2.learner.per.enabled = true
 
 #A2.learner.replay_batch_size = 2
 
@@ -138,8 +138,8 @@ A1.actor.[train].policy.uqe.epsilon.type = linear # 200K
 A1.actor.[train].policy.uqe.epsilon.steps = 200,000
 A1.actor.[train].policy.uqe.tau.type = linear # 400K
 A1.actor.[train].policy.uqe.tau.steps = 400,000
-A1.learner.per_beta.type = linear # 100K
-A1.learner.per_beta.steps = 100,000
+A1.learner.per.beta.type = linear # 100K
+A1.learner.per.beta.steps = 100,000
 
 
 # ==============================================================================
@@ -178,10 +178,10 @@ A1.learner.replay_capacity = 524,288
 A1.learner.replay_batch_size = 128            # 256 学習が重めなのので少し下げる
 A1.learner.grad_clip_tau = 0.5                # ★厳しめ（報酬を変えたら要調整）
 A1.learner.update_warmup_steps = 2,560        # 256(replay-sample) * 10step
-#A1.learner.per_alpha = 0.6                   # デフォルト 0.6
-#A1.learner.per_beta.start = 0.4  # 0.6       # デフォルト 0.4
-A1.learner.per_prio_clip_value = 50           # 30
-A1.learner.use_per_prio_clip = true           # 優先度をクリッピングするか
+#A1.learner.per.alpha = 0.6                   # デフォルト 0.6
+#A1.learner.per.beta.start = 0.4  # 0.6       # デフォルト 0.4
+A1.learner.per.priority_clip.value = 50           # 30
+A1.learner.per.priority_clip.enabled = true           # 優先度をクリッピングするか
 
 A1.reward_scaler.use_dynamic_scaling = true
 A1.reward_scaler.use_auto_post_scale = true

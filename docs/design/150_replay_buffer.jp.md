@@ -78,6 +78,8 @@ Sample の直前行動は基準点の 1 行前までの行動である。打ち�
 ### 2.4 PER
 
 Prioritized Experience Replayでは、priorityに応じてindexをsampleし、確率からImportance Sampling weightを計算する。
+有効件数を N、各行の抽選確率を P とし、要求時の β から `w = (N P)^(-β)` を求める。試行上限に達して一様抽選で補った行は w = 1 とする。`max`（既定）は全行の最大値、`mean` は算術平均で各 w を割り、`none` は w をそのまま返す。分母には補完行と重複した行をすべて数える。平均で割ると 1 を超える行もある。β = 0 または全行補完なら全方式で 1 となる。先読みでも抽選ごとに完結し、上位エピソード記憶の行（重み 1）との合流後には割り直さない。
+
 初期sourceは`fixed_initial`、`max_initial`、`actor_initial`、学習後は`learner_updated`、無効slotは`none`である。priority値0と無効化はsourceで区別する。Actor近似modeでは開始stepの初期priority hintをopaqueな行としてN-step確定まで運び、ready化境界でbootstrap hintと組み合わせる。共通層は列の意味を解釈せず、注入された`InitialPriorityEstimator`がschema検証と推定を行う。true terminalではbootstrap spanを空にし、truncatedは開始hintを検証してからmax初期化へfallbackする。nonfinite hintまたは推定値はDebug buildでfail-fastし、`NDEBUG` buildではmax初期化へfallbackする。成分ごとの収益と割引も推定器へ渡す。DQNのschemaと推定式は[DQN系Agent](200_dqn_agents.jp.md)を参照する。
 
 LearnerはTD error等から新しいpriorityを作り、sample時に返されたkeyへ`UpdatePriorities(item_keys, priorities)`する。更新はbatch全体をpreflightし、負key、generation 0/future、長さ不一致、負またはnonfinite priorityでは部分適用しない。過去generationだけは要素単位で棄却し、戻り値の`ReplayPriorityUpdateResult`がapplied/stale件数とActor初期priority・Learner更新priorityの比較統計を返す。同一keyの重複は入力順のlast-winsである。
@@ -280,15 +282,18 @@ futureを起動する前の`Push`はinnerへ同期委譲する。prefetch中の`
 | replay capacity | 全laneを合わせた要求容量。実容量はlane数の倍数へ切り下げる |
 | `reward_component_count` / `needs_return_recompute` | 成分数（既定1）と、その数のboolフラグ。真の成分は`FinalizeReturns`で抽選・消費時のγから収益を作り直す。長さが成分数と違う構成はERROR。いずれかが真ならstep報酬snapshotを保持する |
 | `n_step` | target return の将来長。1 以上。0 以下は ReplayBuffer の構築時に拒否する |
-| sampler type | DQN の `learner.use_per = false` は抽選可能な遷移から一様に引く。`true` は優先度に応じた確率で引く |
-| `per_alpha` | priorityをsample確率へ反映する強さ |
-| `per_initial_priority` | 新規transitionの初期priority |
-| `per_initial_priority_mode` | `fixed` は `per_initial_priority` の値、`max` は最大優先度で新しい遷移を登録する。`actor_approx` は Actor の Q 値などを使って TD 誤差を近似し、初期優先度を決める |
+| sampler type | DQN の `learner.per.enabled = false` は抽選可能な遷移から一様に引く。`true` は優先度に応じた確率で引く |
+| `per.alpha` | priorityをsample確率へ反映する強さ |
+| `per.initial_priority.fixed.value` | 新規transitionの初期priority |
+| `per.initial_priority.mode` | `fixed` は `per.initial_priority.fixed.value` の値、`max` は最大優先度で新しい遷移を登録する。`actor_approx` は Actor の Q 値などを使って TD 誤差を近似し、初期優先度を決める |
+| `per.is_weight_norm_mode` | `ReplayImportanceWeightNormMode` の `MAX`、`MEAN`、`NONE`。`ReplayBufferConfig::per` は `ReplayPerConfig` で、α の既定は 0.5。DQN は設定した α（既定 0.6）を渡す |
 | stack count / keys | stackする過去frame数とObservation key |
 | MuZero unroll steps | sample時に前方へ取り出す追加step数 |
 | prefetch decorator | sampleとtarget device転送の1-deep先読み |
 
 具体的な外部keyは具象Agent ConfigとRun内設定成果物を基準とする。
+
+`CreateReplayBuffer` は `sampler_type`、初期優先度の方式、正規化方式の列挙値と、α・固定値が有限かつ非負であることを検査する。一様抽選を直接指定するなら初期優先度は `fixed` とする。優先抽選の `actor_approx` には推定器を渡す。
 
 ### 7.2 storage lifetime
 
@@ -367,6 +372,8 @@ DQN の内側 Learner は、Agent の基の seed と `plasticity_probe`・`polic
 Prefetching版は既存probeと同じFIFO待機を行い、受理済みPushとprefetchをsettleしてから委譲する。次回の通常batchは保持する。DQN の群抽出 RNG は、内側 Learner が Agent の基の seed と `replay_fit_probe` の名前から構築時に作って所有し、購読の再設定でも保持する。
 
 ## 8. テストと拡張時の確認事項
+
+`replay_buffer_test.cpp` では、各方式の行別の重み、一部または全行の補完、合流後の重み、構築時の不正値の拒否を確認する。
 
 一括書き込みの保存値と抽選の基準値・実行方法は [Replay の比較手順](../../src/core/base/testdata/rfd0228/README.md) を参照。
 

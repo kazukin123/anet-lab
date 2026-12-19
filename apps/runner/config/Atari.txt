@@ -115,9 +115,9 @@ run.@rainbow_like : DefaultDQNAgent.learner.replay_capacity = 1,000,000
 run.@rainbow_like : DefaultDQNAgent.learner.replay_batch_size = 32
 run.@rainbow_like : DefaultDQNAgent.learner.replay_ratio = 8
 run.@rainbow_like : DefaultDQNAgent.learner.update_warmup_steps = 20,000
-run.@rainbow_like : DefaultDQNAgent.learner.per_alpha = 0.5
-run.@rainbow_like : DefaultDQNAgent.learner.per_beta.start = 0.5
-run.@rainbow_like : DefaultDQNAgent.learner.per_beta.end = 0.5
+run.@rainbow_like : DefaultDQNAgent.learner.per.alpha = 0.5
+run.@rainbow_like : DefaultDQNAgent.learner.per.beta.start = 0.5
+run.@rainbow_like : DefaultDQNAgent.learner.per.beta.end = 0.5
 run.@rainbow_like : DefaultDQNAgent.learner.use_double_dqn = false
 run.@rainbow_like : DefaultDQNAgent.learner.use_grad_clip = false
 run.@rainbow_like : DefaultDQNAgent.learner.learning_rate = 6.25e-5
@@ -310,7 +310,7 @@ backend.$ = backend.@non-deterministic    # 高速化
 # ステップ数 依存設定
 # ==============================================================================
 
-# 現状、per_beta.steps は「予算の半分」が最良。演算機能は無いので定数 2 つで書く。
+# 現状、per.beta.steps は「予算の半分」が最良。演算機能は無いので定数 2 つで書く。
 # ターゲットstep数を動かすときは必ずこのペアを一緒に動かすこと。
 #@vars : max_exp_step  =     100,000    # Atari-100k(AtariEnv.@100k とセット。eps_decay/warmup も要見直し)
 #@vars : half_exp_step =      50,000
@@ -330,8 +330,8 @@ backend.$ = backend.@non-deterministic    # 高速化
 #@vars : half_exp_step = 100,000,000
 
 app.online.exp_pause_step = ${@vars.max_exp_step}
-A1.learner.per_beta.type = linear
-A1.learner.per_beta.steps = ${@vars.half_exp_step}
+A1.learner.per.beta.type = linear
+A1.learner.per.beta.steps = ${@vars.half_exp_step}
 
 app.batchrun.exp_exit_step = 2,500,000
 #app.batchrun.exp_exit_step = 100,000       # Atari-100k 予算
@@ -441,7 +441,7 @@ run.@skip : metrics.scalar.[50_agent_skip/23_greedy_length_rate.[09]] = skip_ses
 run.@skip : metrics.scalar.[50_agent_skip/23_greedy_length_rate.[10]] = skip_session_length_rate.[10] $eval.[greedy] $actor @session_end
 
 # RR は再現プロファイルが A3 に書くので、上書きも A3 で行う(A2 では届かない)。
-# half_exp_step は据え置き。per_beta.steps だけが依存するので、打ち切り Run が 100M 参照 Run の prefix になる。
+# half_exp_step は据え置き。per.beta.steps だけが依存するので、打ち切り Run が 100M 参照 Run の prefix になる。
 # 観測の縮小だけを面積平均へ切り替える。
 run.@pixel_area : AtariEnv.resize_mode = pixel_area
 
@@ -479,7 +479,7 @@ run.@to_30m  : @vars.max_exp_step  = 30,000,000
 run.@to_30m  : @vars.half_exp_step = 15,000,000
 
 
-# per_beta を 0.2 固定にして half_exp_step の消費者が消えたので、
+# per.beta を 0.2 固定にして half_exp_step の消費者が消えたので、
 # 100M Run の前半 50M は同設定 50M Run の厳密な prefix になる。
 run.@to_100m : @vars.max_exp_step  = 100,000,000
 run.@to_100m : @vars.half_exp_step =  50,000,000
@@ -684,9 +684,9 @@ run.@nz_reference_off : metrics.scalar.$ = metrics.scalar.@baseline > metrics.sc
 
 # --- 再訪予定の群 ---
 
-run.@aainit : A2.learner.per_initial_priority_mode = actor_approx
+run.@aainit : A2.learner.per.initial_priority.mode = actor_approx
 
-run.@alpha06 : A2.learner.per_alpha = 0.6
+run.@alpha06 : A2.learner.per.alpha = 0.6
 
 run.@cap512k : A2.learner.replay_capacity = 524,288
 
@@ -779,7 +779,7 @@ DefaultDQNAgent.@iqn1024 : net.$ = net.@iqn1024
 DefaultDQNAgent.@iqn7744 : quantile_mode = iqn
 DefaultDQNAgent.@iqn7744 : net.$ = net.@iqn7744
 DefaultDQNAgent.@nature : head.use_dueling = false
-DefaultDQNAgent.@nature : learner.use_per = false
+DefaultDQNAgent.@nature : learner.per.enabled = false
 DefaultDQNAgent.@nature : learner.use_double_dqn = false
 DefaultDQNAgent.@nature : learner.n_step = 1
 DefaultDQNAgent.@nature : learner.gamma = 0.99                    # discount factor
@@ -841,11 +841,11 @@ A1.learner.replay_ratio = 8                    # ★ samples/insert。古典 DQN
 A1.learner.use_rb_prefetch = true
 
 # --- PER ---
-A1.learner.per_alpha = 0.2                     # BTR Table D6。Rainbow 値は 0.5
+A1.learner.per.alpha = 0.2                     # BTR Table D6。Rainbow 値は 0.5
 #   beta_end=1.0 は p^0 = 一様サンプリング等価。つまり PER の勾配バイアスを自分で打ち消していた。
-A1.learner.per_beta.start = 0.2
-A1.learner.per_beta.end = 0.2
-A1.learner.per_initial_priority_mode = max     # 文献の max-priority 初期化
+A1.learner.per.beta.start = 0.2
+A1.learner.per.beta.end = 0.2
+A1.learner.per.initial_priority.mode = max     # 文献の max-priority 初期化
 
 # --- target ---
 A1.model.soft_update_tau = 0.001

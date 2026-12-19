@@ -491,6 +491,7 @@ updated: 2026-12-18
 - [RFD0219](../../../memo/0219_wiki_summary_list_page_10rfd.md) — RFD0219: wiki のサマリの一覧のページを道具が作り、点検のときに作り直す RFD
 - [RFD0220](../../../memo/0220_atari_stall_metrics_and_ram_conditions_10rfd.md) — Atari のメトリクスに、最後の報酬からの長さと、RAM の滞在・条件・今の値・初めての時点の畳み方を足す RFD
 - [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md) — Env の出来事ごとの報酬の設定を `reward` にそろえ、Atari で Life を失った step に報酬を足す RFD
+- [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
 
 ## 課題
 

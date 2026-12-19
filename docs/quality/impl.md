@@ -145,7 +145,7 @@ Tensor を組み合わせる処理では、入力と出力の rank・各軸の�
 設定キー、メトリクスの tag、クラス・関数・メンバ・引数、層（block）、プロファイルの名前は、次に従って付ける。RFD で付ける名前も同じである。
 
 1. 設定の階層は、その値を読む持ち主（Agent・Learner・Head・Actor・Env などの概念）に合わせて入れ子にする（`head.init.*`、`spatial.epsilon.*`）。同じ部品の役割の違いは、設定キーの名前ではなく役割の階層で表す（`learner.current.nn_forward_key` と `learner.target.nn_forward_key`）。
-2. 1 つの名前に 2 つの意味を持たせない（時間の両端は `start`／`end`、ラダーの両端は `first`／`last`）。ほかの意味で使っている語は避け、既存の表記に揃える（Munchausen の α・`per_alpha` と紛れる `alpha` ではなく `learning_rate`）。
+2. 1 つの名前に 2 つの意味を持たせない（時間の両端は `start`／`end`、ラダーの両端は `first`／`last`）。ほかの意味で使っている語は避け、既存の表記に揃える（Munchausen の α・`per.alpha` と紛れる `alpha` ではなく `learning_rate`）。
 3. 同じものは既存の語と形に揃える（`q`／`q_dist` に対して `skip_q`／`skip_q_dist`。参照キーは `<thing>_key`）。論文の語は、比べる軸が合うときだけ使い、合わなければ軸の合う一般の語にする（`action_out`／`action_in`）。
 4. モードや選択のキーは、何のモードかが分かる名にし、上の階層の名・値の語・ほかのキーとぶつけない（`skip.network_mode`。`skip.mode` は何のモードかを言わず、`net_mode` は root の `net` と紛れる）。10 の形でモードのためにスコープを切ったときは、スコープの名が何のモードかを言うので、`mode` でよい（`rnd.error_norm.mode`）。
 5. 形が 1 つしか無いものに、列挙の値を持つキーを作らない。2 つ目が要るときに足す（`head.use_dueling` は bool）。

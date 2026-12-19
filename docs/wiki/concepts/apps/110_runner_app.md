@@ -338,6 +338,7 @@ updated: 2026-12-18
 - [RFD0222](../../../memo/0222_dqn_action_mask_10rfd.md) — DQN の行動選択と学習で、観測の action_mask が許さない行動を使わない RFD
 - [RFD0227](../../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) — RFD0227: 整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す
 - [RFD0230](../../../memo/0230_eval_actions_legal_only_view_10rfd.md) — RFD0230: Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える
+- [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
 
 ## 課題
 

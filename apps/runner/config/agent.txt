@@ -325,16 +325,16 @@ DefaultDQNAgent.@baseline : learner.update_warmup_steps ?= 8192  # 1000　exp_st
 DefaultDQNAgent.@baseline : learner.update_interval ?= 1         # 環境何ステップ毎にUpdateするか。replay_rationが正なら使われない
 DefaultDQNAgent.@baseline : learner.replay_ratio ?= 4            # 環境1ステップあたり平均何回のUpdateするか。負数ではupdate_interval側を使う
 DefaultDQNAgent.@baseline : learner.n_step ?= 3
-DefaultDQNAgent.@baseline : learner.per_alpha ?= 0.6             # 優先度の反映度合い (0.0:ランダム選択, 1.0:優先度のみ考慮して選択)
-DefaultDQNAgent.@baseline : learner.per_beta.start ?= 0.4 # 「beta」の初期値 β：同じ行動を選び続けないように優先度補正する強度
-DefaultDQNAgent.@baseline : learner.per_beta.end ?= 1.0 # 「beta」の収束値 β：同じ行動を選び続けないように優先度補正する強度
-DefaultDQNAgent.@baseline : learner.per_beta.type ?= linear # 10M betaを収束値まで線形変化させるexpステップ数（初期は当てにならないので補正を弱める）
-DefaultDQNAgent.@baseline : learner.per_beta.steps ?= 10,000,000
-DefaultDQNAgent.@baseline : learner.per_eps ?= 1e-6              # 優先度加算用微小値
-DefaultDQNAgent.@baseline : learner.per_initial_priority ?= 1.0  # 新規データの初期優先度
-DefaultDQNAgent.@baseline : learner.per_initial_priority_mode ?= fixed # fixed max actor_approx
-DefaultDQNAgent.@baseline : learner.use_per_prio_clip ?= true    # 優先度をクリッピングするか
-DefaultDQNAgent.@baseline : learner.per_prio_clip_value ?= 20.0  # 優先度の上限値
+DefaultDQNAgent.@baseline : learner.per.alpha ?= 0.6             # 優先度の反映度合い (0.0:ランダム選択, 1.0:優先度のみ考慮して選択)
+DefaultDQNAgent.@baseline : learner.per.beta.start ?= 0.4 # 「beta」の初期値 β：同じ行動を選び続けないように優先度補正する強度
+DefaultDQNAgent.@baseline : learner.per.beta.end ?= 1.0 # 「beta」の収束値 β：同じ行動を選び続けないように優先度補正する強度
+DefaultDQNAgent.@baseline : learner.per.beta.type ?= linear # 10M betaを収束値まで線形変化させるexpステップ数（初期は当てにならないので補正を弱める）
+DefaultDQNAgent.@baseline : learner.per.beta.steps ?= 10,000,000
+DefaultDQNAgent.@baseline : learner.per.eps ?= 1e-6              # 優先度加算用微小値
+DefaultDQNAgent.@baseline : learner.per.initial_priority.fixed.value ?= 1.0  # 新規データの初期優先度
+DefaultDQNAgent.@baseline : learner.per.initial_priority.mode ?= fixed # fixed max actor_approx
+DefaultDQNAgent.@baseline : learner.per.priority_clip.enabled ?= true    # 優先度をクリッピングするか
+DefaultDQNAgent.@baseline : learner.per.priority_clip.value ?= 20.0  # 優先度の上限値
 DefaultDQNAgent.@baseline : learner.quantile_huber_kappa ?= 1.0  # Huber Loss の閾値 kappa
 DefaultDQNAgent.@baseline : learner.iqn.current_taus.sample_mode ?= random
 DefaultDQNAgent.@baseline : learner.iqn.current_taus.num_taus ?= 32   # N
@@ -347,7 +347,8 @@ DefaultDQNAgent.@baseline : learner.munchausen.alpha ?= 0.9
 DefaultDQNAgent.@baseline : learner.munchausen.entropy_tau ?= 0.03
 DefaultDQNAgent.@baseline : learner.munchausen.clip_value_min ?= -1
 DefaultDQNAgent.@baseline : learner.use_n_step ?= true
-DefaultDQNAgent.@baseline : learner.use_per ?= true
+DefaultDQNAgent.@baseline : learner.per.enabled ?= true
+DefaultDQNAgent.@baseline : learner.per.is_weight_norm_mode ?= max
 DefaultDQNAgent.@baseline : learner.use_tbo ?= false            # Transformed Bellman OperatorでBellmanターゲットを圧縮するか
 DefaultDQNAgent.@baseline : learner.tbo_epsilon ?= 0.01         # TBO変換関数hの正則化項
 DefaultDQNAgent.@baseline : learner.use_amp ?= false
@@ -403,14 +404,14 @@ DefaultDQNAgent.@baseline : qr.num_quantiles ?= 51         # QR-DQNの分位数 
 # ==============================================================================
 
 
-# ■per_alpha
-#  α（0≦α≦1）はExperienceサンプリングのランダム度合い。
-#  α=0でランダムサンプリングと同一、α=1.0でGreedyに優先度を反映させる。
-# ■per_beta
+# ■per.alpha
+#  αは優先度を抽選確率に反映する強さ。0以上の有限値を指定する。
+#  α=0なら一様に抽選し、α=1なら優先度に比例する確率で抽選する。
+# ■per.beta
 #  優先度に応じてサンプリングを行うと同じExperienceを何度も学習して学習安定性を損なう恐れがあるため、
 #  TD誤差に対してサンプリング確率に応じた補正を行う。（サンプリング優先度が高いほどQ値への反映度合いを抑える）
-#  学習初期はTD誤差が安定していないため、per_betaを小さくして上記補正を抑制する。
-# 　per_beta=0　→ 補正無し、 per_beta=1.0 →完全補正
+#  学習初期はTD誤差が安定していないため、per.betaを小さくして上記補正を抑制する。
+# 　per.beta=0　→ 補正無し、 per.beta=1.0 →完全補正
 
 
 # TempoRL: baselineの共通既定と小さなMLP配線。env/CLIの設定キーで上書きする。
@@ -475,20 +476,21 @@ RainbowAgent.@baseline : learner.top_episode.margin.loss_weight ?= 1.0
 RainbowAgent.@baseline : learner.update_warmup_steps ?= 1000  # 1000
 RainbowAgent.@baseline : learner.update_interval ?= 5         #
 RainbowAgent.@baseline : learner.n_step ?= 3
-RainbowAgent.@baseline : learner.per_alpha ?= 0.6             # 優先度の反映度合い (0:uniform, 1:full)
-RainbowAgent.@baseline : learner.per_beta.start ?= 0.4 # IS重みの補正度合い「beta」の初期値
-RainbowAgent.@baseline : learner.per_beta.end ?= 1.0 # IS重みの補正度合い「beta」の収束値
-RainbowAgent.@baseline : learner.per_beta.type ?= linear # 20K betaを収束値まで線形変化させるステップ数
-RainbowAgent.@baseline : learner.per_beta.steps ?= 20000
-RainbowAgent.@baseline : learner.per_eps ?= 1e-6              # 優先度加算用微小値
-RainbowAgent.@baseline : learner.per_initial_priority ?= 1.0  # 新規データの初期優先度
-RainbowAgent.@baseline : learner.per_initial_priority_mode ?= fixed
-RainbowAgent.@baseline : learner.use_per_prio_clip ?= true    # 優先度をクリッピングするか
-RainbowAgent.@baseline : learner.per_prio_clip_value ?= 20.0  # 優先度の上限値
+RainbowAgent.@baseline : learner.per.alpha ?= 0.6             # 優先度の反映度合い (0:uniform, 1:full)
+RainbowAgent.@baseline : learner.per.beta.start ?= 0.4 # IS重みの補正度合い「beta」の初期値
+RainbowAgent.@baseline : learner.per.beta.end ?= 1.0 # IS重みの補正度合い「beta」の収束値
+RainbowAgent.@baseline : learner.per.beta.type ?= linear # 20K betaを収束値まで線形変化させるステップ数
+RainbowAgent.@baseline : learner.per.beta.steps ?= 20000
+RainbowAgent.@baseline : learner.per.eps ?= 1e-6              # 優先度加算用微小値
+RainbowAgent.@baseline : learner.per.initial_priority.fixed.value ?= 1.0  # 新規データの初期優先度
+RainbowAgent.@baseline : learner.per.initial_priority.mode ?= fixed
+RainbowAgent.@baseline : learner.per.priority_clip.enabled ?= true    # 優先度をクリッピングするか
+RainbowAgent.@baseline : learner.per.priority_clip.value ?= 20.0  # 優先度の上限値
 RainbowAgent.@baseline : learner.quantile_huber_kappa ?= 1.0  # Huber Loss の閾値 kappa
 RainbowAgent.@baseline : learner.use_double_dqn ?= true       # Double DQN 有効化フラグ（trueで有効）
 RainbowAgent.@baseline : learner.use_n_step ?= true
-RainbowAgent.@baseline : learner.use_per ?= true
+RainbowAgent.@baseline : learner.per.enabled ?= true
+RainbowAgent.@baseline : learner.per.is_weight_norm_mode ?= max
 RainbowAgent.@baseline : use_dueling_net ?= true       #
 RainbowAgent.@baseline : num_quantiles ?= 51           # 分位数 N (デフォルト51)
 RainbowAgent.@baseline : use_qr ?= true                # QR-DQN 有効化フラグ

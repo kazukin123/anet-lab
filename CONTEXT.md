@@ -204,11 +204,11 @@ ReplayBufferからsampleした時点の優先度sourceが`fixed_initial`、`max_
 _Avoid_: 初回sample, 初回minibatch, initial priority投入
 
 **raw priority**:
-`per_alpha`適用前の非負優先度。Learnerと近似Actorでは`abs(TD error) + per_eps`へ必要なclipを適用した値を指す。
+指数 α を適用する前の非負の優先度。Learner と近似 Actor では TD 誤差の絶対値に ε を足し、必要に応じて上限を適用した値を指す。
 _Avoid_: leaf priority, sampling probability, TD error
 
 **SumTree leaf priority**:
-raw priorityへ`per_alpha`を適用した、SumTreeに保存されサンプリング質量として使われる値。最大優先度初期化とActor/Learner比較はこの空間を扱う。
+raw priority を α 乗し、SumTree に保存して抽選の質量に使う値。最大優先度初期化と Actor/Learner の比較にはこの値を使う。
 _Avoid_: raw priority, TD error, sampling probability
 
 **replay item key**:

@@ -2,12 +2,13 @@
 
 > 2026-12-19 起票。グリルで決定。計測と検証の細部は推奨案を採用した。
 > 起点は [課題 8e8678　PER のバッチ最大値による重みの縮みとばらつき](../management/issues/issue-20261219-8e8678.md)。既定は `max`。設定名と共通 Replay の公開メンバは一括移行する。
+> 2026-12-19 改訂。§4.1・§8 の定数 β の指定を [ADR 0064](../adr/0064-profiledvalue-bare-scalar-reads-as-value-field.md) に合わせた。§1・§3・§9 に、選択機能を残し、既存の実験では max を維持して効果比較を行わない決定と、将来の比較の扱いを記した。
 
 ## 1. 問題とゴール
 
 優先度付き経験再生（PER）は、よく選ばれる経験ほど損失に掛ける重要度重みを小さくする。現在は、抽選したバッチの最大重みで全行を割る。大きな重みが一つあると他の行まで小さくなる。バッチごとに倍率が変わるので、優先度の効き方を変えたときに、抽選と更新幅のどちらが学習に効いたのか分かりにくい。
 
-同じ抽選結果に対して、行間の比を保ちつつ平均を 1 にする方式と、正規化を省く方式を選べるようにする。従来の計算を既定に保ち、既存の PER 設定をまとめ、更新後に Q ネットが実際にどれだけ動いたかを Run に記録できるようにする。§8 の受入でこの課題の実装範囲を覆い、学習効果は §9 で別に評価する。
+同じ抽選結果に対して、行間の比を保ちつつ平均を 1 にする方式と、正規化を省く方式を選べるようにする。従来の計算を既定に保ち、既存の PER 設定をまとめ、更新後に Q ネットが実際にどれだけ動いたかを Run に記録できるようにする。実装の受入は §8 で行う。学習効果は今回は評価せず、比較方法を §9 に残す。
 
 ### 1.1 現状と根拠
 
@@ -62,8 +63,8 @@
 | D6 | Run で任意に Q ネットの更新前後の差を測る。全更新後に共有部を一度数える。 | P2・P6・P14。更新の相殺も含めて測り、skip の有無をまたいで比較する。 |
 | D7 | q_param_update_norm と q_param_update_ratio を公開する。比の分母が 0 なら比は NaN。 | D6・P15・P16。Q のパラメータと明示し、変化と元の大きさを分離する。 |
 | D8 | §5 の任意購読を追加する。既定の Run には加えない。 | P4・P21。記録時に限り費用を払い、勾配ノイズスケールと測定点を合わせられる。 |
-| D9 | §8 で受入を判定し、§9 の効果検証は別の実験とする。 | P5・P17。固定入力での正しさを、学習の経過とは独立に確かめる。 |
-| D10 | 4 群で比較し、終盤の成績と安定性を保つ場合は途中の成績向上も改善に数える。 | P17・P18・P19。優先度なしの対照を置き、学習の早さと到達点を見る。 |
+| D9 | §8 で受入を判定する。開発者の決定により §9 の効果比較は行わない。 | P5・P17。固定入力での正しさを、学習の経過とは独立に確かめる。 |
+| D10 | 将来 §9 の設計で比較する場合は 4 群を使い、終盤の成績と安定性を保つ場合は途中の成績向上も改善に数える。 | P17・P18・P19。優先度なしの対照を置き、学習の早さと到達点を見る。 |
 
 ## 4. 利用者向け仕様
 
@@ -91,7 +92,7 @@ RainbowAgent.@baseline : learner.per.is_weight_norm_mode ?= max
 run.@per_mean : A2.learner.per.is_weight_norm_mode = mean
 ```
 
-末尾は A2 を読む構成での上書き例。新しい Run プロファイルを配布する要件はない。β は定数の指定と既存の子キー、各 phase を含め、接頭辞だけを移す。constant は value、他の単一区間は start と end を使う。linear、cosine、cosine_restart は正の整数 steps、cosine_restart は有限の正の cycle_mult、exponential は有限の正の time_constant が必要。phased は既存の区間名・順序・重複検査を適用し、各区間は phased 以外、正の整数 steps が必要。選択した型が使う値を [現行の検査](../../src/core/base/include/anet/schedule.hpp#L118)で確認する。時刻 0 の値で始め、更新末尾の exp step で次の要求用の値を決める。[先読みの順序](../design/200_dqn_agents.jp.md#L285)も維持する。
+末尾は A2 を読む構成での上書き例。新しい Run プロファイルを配布する要件はない。β は定数の指定と既存の子キー、各 phase を含め、接頭辞だけを移す。単一区間の constant は `learner.per.beta = 0.4` のように書く。名前付き区間の定数だけは `learner.per.beta.phase.[name].value` に置く。他の単一区間は start と end を使う。linear、cosine、cosine_restart は正の整数 steps、cosine_restart は有限の正の cycle_mult、exponential は有限の正の time_constant が必要。phased は既存の区間名・順序・重複検査を適用し、各区間は phased 以外、正の整数 steps が必要。選択した型が使う値を [現行の検査](../../src/core/base/include/anet/schedule.hpp#L118)で確認する。時刻 0 の値で始め、更新末尾の exp step で次の要求用の値を決める。[先読みの順序](../design/200_dqn_agents.jp.md#L285)も維持する。
 
 ### 4.2 検査と組み合わせ
 
@@ -200,12 +201,14 @@ A1〜A8 の全項を満たしたら実装の受入を終える。比較実験の
 4. **A4　補完と合流**。[全行補完テスト](../../src/core/base/src/replay_buffer_test.cpp#L3461)を 3 方式に広げる。複数回の不足で既存の警告は同じ Run に 1 回、全行補完は全重み 1。部分補完は補完前の重みと補った 1 を使い §4.3 の 4 行の例も確認する。通常と上位記憶を混ぜ、上位行は常に 1、通常行の値と per_is_weight_mean は合流前と一致し、通常行だけが通常 Replay の優先度更新対象になる。
 5. **A5　実更新**。同じ初期の Q、optimizer 状態、バッチと乱数から各方式で 1 学習更新を行い、学習前後の全パラメータをテスト側でも読み、§5 の両値と照合する。TD・QR・IQN、両 Agent で対応する構成を使う。通常と Fused AdamW、NoisyNet、skip と価値分解の各 split についても対応する経路で確認する。共有部の相殺、skip 専用の変化、変化なし、FP16 の更新見送りは全更新後の Q の実差を使う。例えば θ₀＝(3,4)、差＝(0.3,0.4) は幅 0.5、比 0.1。元が全て 0 なら幅は実差、比だけ NaN。
 6. **A6　購読**。未購読と購読で同一の固定入力に対し Q の更新後の値・損失・次の抽選が一致する。片側だけ、両方、間隔 2 と 3 の組み合わせで、加算前 learn step 0〜6 の各鍵の記録点が既存の間隔判定と一致する。[既存のテスト用プロファイラ](../../src/algo/dqn/src/dqn_fixture_test.hpp#L259)で、更新前の保存と差分集計の各処理全体に付けた識別可能な計測区間を数える。1 学習更新につき少なくとも一方の記録点なら両区間がそれぞれ 1 回、両方不要な点では各 0 回。学習休止中に購読しても各 0 回で両値は NaN。非有限のパラメータがあって結果が返る場合も両値は NaN。未購読、間隔外、比の未成立は当該値が NaN、未知の鍵は未定義。PER 無効でも単独購読できる。
-7. **A7　短い Run**。DropMerge の [run.@iqn32_repro](../../apps/runner/config/DropMerge.txt#L670) を土台に、Agent の完全キーで下記の値を CLI から上書きし、同じ 1 seed で max・mean・none 各 1 Run。各 Run の `config/config_data.txt` で `DefaultDQNAgent.learner.per.enabled=true`、`DefaultDQNAgent.learner.per.alpha=0.6`、`DefaultDQNAgent.learner.per.beta.type=constant`、`DefaultDQNAgent.learner.per.beta.value=0.4`、`DefaultDQNAgent.learner.per.is_weight_norm_mode` が各方式、`DefaultDQNAgent.learner.replay_batch_size=256` を確認する。§5 の両 tag と既存の `39_agent_per/74_is_weight_mean` を train の @learn、$learn_step、$update_result、interval:1 で選ぶ。`json/config_resolution.json` の選択記録と `metrics.jsonl` の `metrics.scalar.defs` で確認。最初の学習更新から連続 10 回の learn step で各 tag の有限値が 1 個ずつあり、幅と比は非負、平均重みは正、max は 1 以下、mean は 1。Run の両判定にも §8 冒頭の許容誤差を適用し、max は 1＋1.1e-5 以下、mean は 1 との差の絶対値が 1.1e-5 以下とする。10 回に達しない、異常終了、値が欠ける場合は未合格。方式間の成績差を要求しない。
+7. **A7　短い Run**。DropMerge の [run.@iqn32_repro](../../apps/runner/config/DropMerge.txt#L670) を土台に、Agent の完全キーで下記の値を CLI から上書きし、同じ 1 seed で max・mean・none 各 1 Run。各 Run の `config/config_data.txt` で `DefaultDQNAgent.learner.per.enabled=true`、`DefaultDQNAgent.learner.per.alpha=0.6`、`DefaultDQNAgent.learner.per.beta.type=constant`、`DefaultDQNAgent.learner.per.beta=0.4`、`DefaultDQNAgent.learner.per.is_weight_norm_mode` が各方式、`DefaultDQNAgent.learner.replay_batch_size=256` を確認する。§5 の両 tag と既存の `39_agent_per/74_is_weight_mean` を train の @learn、$learn_step、$update_result、interval:1 で選ぶ。`json/config_resolution.json` の選択記録と `metrics.jsonl` の `metrics.scalar.defs` で確認。最初の学習更新から連続 10 回の learn step で各 tag の有限値が 1 個ずつあり、幅と比は非負、平均重みは正、max は 1 以下、mean は 1。Run の両判定にも §8 冒頭の許容誤差を適用し、max は 1＋1.1e-5 以下、mean は 1 との差の絶対値が 1.1e-5 以下とする。10 回に達しない、異常終了、値が欠ける場合は未合格。方式間の成績差を要求しない。
 8. **A8　回帰と文書**。変更した共通基盤・DQN のテスト、両 Agent の設定読込、現用の起動例の解決が成功する。設定由来の未読キー一覧に移行したキーが出ない。§7 の現行文書の日英両版で構成例・値・制約と対応する公開 API が一致する。旧名を入力する新たな回帰テストや過去のファイルを書き換えた期待値は使わない。
 
 ## 9. 後続の効果検証と終わり方
 
-仮説は「バッチ最大値の揺れによる重みの縮みを抑えると、実際の更新が安定し、同じ経験数で学習が早くなる」。平均が 1 になることは数式の確認にすぎず、仮説の実証には学習 Run が要る。以下は合意した実験の設計であり、実行結果はまだない。
+仮説は「バッチ最大値の揺れによる重みの縮みを抑えると、実際の更新が安定し、同じ経験数で学習が早くなる」。平均が 1 になることは数式の確認にすぎず、仮説の実証には学習 Run が要る。
+
+開発者は max・mean・none の選択機能を残し、既存の学習実験では max を維持して mean と none を採用しないと決めた。§8 の短い Run では 3 方式の動作を確認する。本節の DropMerge 12 Run による効果比較は実施しない。以下の設計は参考として残し、将来の比較を開始する条件は定めない。
 
 - DropMerge、バッチ 256 で、α＝0.6 の max（基準）・mean・none、α＝0 の max（対照）の 4 群。全群 PER 有効。β は exp step で 0.4 から 1 へ線形に上げ、1 に達した後も測る。実験開始前に共通の学習予算、到達 step、評価間隔と seed 3 個を固定する。各 seed の 4 本で方式と α 以外の設定をそろえる。計 12 Run。対照は優先度による偏りを除いた比較で、α を変えた差には補正の変化も含まれる。
 - 更新幅・更新比率、per_is_weight_mean、[勾配ノイズスケール](../../apps/runner/config/metrics_scalar.txt#L403)を同じ learn step 間隔 503 で選ぶ。FP32 または BF16、バッチを割り切る小バッチ数 8 とする。勾配ノイズスケールは grad_noise_scale_adam、信号、分散も併記し、未成立を 0 にしない。grad_norm、grad_clip_ratio、β の経過と照合し、重み・更新幅の平均とばらつき、クリップ頻度、非有限値や発散を群別に示す。計測点の値は毎回の更新の平均を表すとは限らない。

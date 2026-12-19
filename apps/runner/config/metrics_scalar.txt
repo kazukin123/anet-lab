@@ -399,6 +399,10 @@ metrics.scalar.@noisy : [47_agent_noisy/09_q_abs_diff] ?= noisy_q_abs_diff @lear
 metrics.scalar.@noisy : [47_agent_noisy/10_action_disagreement_ratio] ?= noisy_action_disagreement_ratio @learn $learn_step $update_result interval:503
 metrics.scalar.@noisy : [47_agent_noisy/11_action_entropy] ?= noisy_action_entropy @learn $learn_step $update_result interval:503
 
+# online Q の学習前後の更新幅と更新比率（任意購読）
+metrics.scalar.@q_update : [37_agent_qtd/26_q_param_update_norm] ?= q_param_update_norm @learn $learn_step $update_result interval:503
+metrics.scalar.@q_update : [37_agent_qtd/27_q_param_update_ratio] ?= q_param_update_ratio @learn $learn_step $update_result interval:503
+
 # 勾配ノイズスケール（購読時だけ更新自身の損失を測定する）
 metrics.scalar.@gradnoise : [49_agent_gradnoise/01_scale_adam] ?= grad_noise_scale_adam @learn $learn_step $update_result interval:503
 metrics.scalar.@gradnoise : [49_agent_gradnoise/02_scale_adam_feature] ?= grad_noise_scale_adam_feature @learn $learn_step $update_result interval:503

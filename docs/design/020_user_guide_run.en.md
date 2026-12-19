@@ -1,4 +1,4 @@
-<!-- translated-from: 020_user_guide_run.jp.md blob:dc8d4971a7b6e816de40bcc50b32f824de8ad942 date:2026-12-18 progress:done -->
+<!-- translated-from: 020_user_guide_run.jp.md blob:8eb85dd5e7555381307a2d2bbf457533ad874fa3 date:2026-12-19 progress:done -->
 # Run Execution User Guide
 
 > Primary perspective: workflow (configuration, startup, operation, shutdown, and artifact inspection)
@@ -127,7 +127,7 @@ This chapter explains only the syntax and precedence needed to read and write fi
 | Selection chain | A declaration such as `X.$ = A > B` that merges each term's final values from left to right as differences to build X's base | `DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2` |
 | Final selection values | The set of values and keys after applying the selection source's own base, partial selections, explicit assignments, Run, and CLI settings. Each chain term contributes this set | The final values of `@iqn` include its configuration keys and the result of its own `.$` |
 | Catalog | A set of component definitions identified by `[key]` and referenced by name | `net.block.[Linear_120]`, `run.eval.[test1]`, `metrics.scalar.@baseline.[21_eval/01_target_reward]` |
-| Override layer | An ordinary prefix for differences placed at the end of a chain in an Env-specific file. A1/A2/A3 target Agent, E1 targets Env, M1/M2 target Metrics, and P1 targets app; larger numbers indicate more temporary settings | `A2.learner.per_alpha = 0.2` |
+| Override layer | An ordinary prefix for differences placed at the end of a chain in an Env-specific file. A1/A2/A3 target Agent, E1 targets Env, M1/M2 target Metrics, and P1 targets app; larger numbers indicate more temporary settings | `A2.learner.per.alpha = 0.2` |
 | Run profile | A named set of selections and values characterizing a Run, declared as `run.@<name>` and selected with `run.$` | `run.@repro` |
 | Explicit assignment | Value assigned directly to the key with `=`. Overrides the base | `E1.enable_wind = true` |
 | Default key | A default written with `?=`, overridden only when that configuration's base supplies the same key | `AtariEnv.game ?= pong` |
@@ -145,8 +145,8 @@ This chapter explains only the syntax and precedence needed to read and write fi
 | `Owner.sub.$ = …` | `run.eval.[test1].env.$ = LunarLanderEnv.@test1` | Partial selection: a base for only part of the subtree |
 | `[key].leaf`, `[key].$` | `net.block.[Linear_120].type ?= Linear`, `net.block.[MLP_FC1].$ = net.block.[Linear_120] > net.block.FC1` | Definition of a catalog item and its base |
 | Metrics definition and selection | `metrics.scalar.@baseline : [21_eval/01_target_reward] ?= mean.episode_return $runner @session_end $eval.[eval_target]`, `metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1` | Catalog whose `[key]` is a tag; selection uses a chain |
-| Override layer | `A2.learner.per_alpha = 0.2`, `app.$ = app.online > P1` | Differences in an Env-specific file, placed at the end of the chain |
-| `run.@name : key = v` | `run.@iqn32_stratified : A2.learner.per_alpha = 0.2` | Run profile configuration key |
+| Override layer | `A2.learner.per.alpha = 0.2`, `app.$ = app.online > P1` | Differences in an Env-specific file, placed at the end of the chain |
+| `run.@name : key = v` | `run.@iqn32_stratified : A2.learner.per.alpha = 0.2` | Run profile configuration key |
 | `run.@name : Owner.$ = …` | `run.@repro : backend.$ = backend.@deterministic` | Chain replacement by a Run profile |
 | `run.$ = …` | `#run.$ = run.@repro` (file), `run.$=run.@v5_iqn_impala_x2>run.@a5>run.@a5_apex>run.@va_base` (bat/CLI) | Run selection |
 | `$include <file>` | `$include <common.txt>` | Include. The `"path"` form is also supported |
@@ -373,6 +373,8 @@ apps\runner\bin\Release\AnetRLRunner.exe --workspace atari-03 AtariEnv.game=brea
 run.@breakout : E1.game = breakout
 run.@breakout : app.run_name = run_{t}_breakout
 ```
+
+For PER in DQN agents, use matching versions of Runner and its configuration files. Update CLI and personal settings to `learner.per.*`. For example, enable PER with `DefaultDQNAgent.learner.per.enabled=true` and set `DefaultDQNAgent.learner.per.is_weight_norm_mode=mean` for a mean of one. Keep the default `max` to divide by the maximum as before. To fix β at 0.4, specify `DefaultDQNAgent.learner.per.beta.type=constant` and `DefaultDQNAgent.learner.per.beta=0.4`.
 
 ### 3.8 Verification and Common Errors
 

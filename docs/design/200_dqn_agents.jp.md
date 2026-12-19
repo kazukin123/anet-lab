@@ -36,7 +36,7 @@ Agent共通contractは[Agentと学習](110_agents_and_learning.jp.md)、ReplayBu
 | Double DQN | bootstrapする行動の選択と価値の評価を分け、最大値による過大評価を抑える | 両Agentの`learner.use_double_dqn` | [Double DQN (2015/09)][paper-double-dqn] |
 | Dueling Network | 状態価値Vと行動間のadvantage Aを分けてQ値を表す | 両AgentのHeadで選択可能 | [Dueling (2015/11)][paper-dueling] |
 | N-step return | 複数stepの報酬をまとめ、後の状態の推定値につなぐ | 両Agentの`learner.use_n_step`と`learner.n_step` | [Rainbow (2017/10), Multi-step learning][paper-rainbow] |
-| Prioritized Experience Replay（PER） | priorityに応じて経験の抽選頻度を変え、重要度サンプリング重みで抽選の偏りを補正する | 両Agentの`learner.use_per`。保存・抽選は共通ReplayBuffer | [PER (2015/11)][paper-per] |
+| Prioritized Experience Replay（PER） | priorityに応じて経験の抽選頻度を変え、重要度サンプリング重みで抽選の偏りを補正する | 両Agentの`learner.per.enabled`。保存・抽選は共通ReplayBuffer | [PER (2015/11)][paper-per] |
 | NoisyNet | 学習可能なノイズ付き重みにより、Networkの出力を変動させて探索する | DefaultDQNのHead射影とNN実行設定（[7.3節](#73-defaultdqn-の-noisy-実行設定)） | [NoisyNet (2017/06)][paper-noisy] |
 | Rainbow | DQNの6つの拡張を組み合わせる | `RainbowAgent`は共通部品の責務分担を確かめるために残す。Run では使わない。原論文との相違は[2.1.3節](#213-rainbowの構成要素) | [Rainbow (2017/10)][paper-rainbow] |
 | QR-DQN | 固定した分位レベルごとの収益を学び、収益分布を表す | 両Agentの`QRLearner` | [QR-DQN (2017/10)][paper-qr] |
@@ -282,7 +282,7 @@ PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ
 
 通常Q/QRでは既存の平均Q、IQN+UQEでは行動選択と同じrisk-biased action scoreからhintを作る。`uqe.use_tail_mean=true`はupper-tail mean、`false`は`Zτ`であり、full queryを有効にしてもActor Qヒントへfull分布平均は使わない。Munchausen ONでも追加forwardは行わず、この既存scoreのsoft化による近似である。強制行動がある場合も、Actor は行動を確定してから、その行動の Q と bonus をヒントに入れる。`ActorActionValueConfig` は共通の `MunchausenConfig`、TBO、割引率、価値の分解と β の設定を持つ。`ActorQHintConfig` はヒントを出すかと、分解時に外的価値の bootstrap に使う方策を持つ。`munchausen.enabled` は Munchausen の計算、`ActorQHintConfig::enabled` はヒントの出力を制御する。共通設定の`log_policy_mode`はLearner専用でActorは参照しない。Rainbow は Munchausen を無効にし、PER が有効で初期優先度が `actor_approx` のときは同じ5列のヒントを出す。 `action_mask` があれば状態の値と soft 価値は合法手だけで計算し、強制後の再計算も行動の aux にある同じ mask を使う。
 
-学習側の `learning_rate`・`weight_decay`・`gamma`・`munchausen.alpha`・`munchausen.entropy_tau` と `model.soft_update_tau` は、`UpdateFromBatch`の先頭で`exp_step`から評価する。warmup中も評価し、全optimizer groupのlrと通常groupのdecayへ反映する。σ専用groupのdecayは固定の `noisy_weight_decay` を維持する。soft updateはその時点のτを受け取る。`per_beta`だけはstep 0の値で始め、各更新末尾に評価して次の抽選要求へ渡す。prefetchを含む抽選の要求順序は変えない。
+学習側の `learning_rate`・`weight_decay`・`gamma`・`munchausen.alpha`・`munchausen.entropy_tau` と `model.soft_update_tau` は、`UpdateFromBatch`の先頭で`exp_step`から評価する。warmup中も評価し、全optimizer groupのlrと通常groupのdecayへ反映する。σ専用groupのdecayは固定の `noisy_weight_decay` を維持する。soft updateはその時点のτを受け取る。`per.beta`だけはstep 0の値で始め、各更新末尾に評価して次の抽選要求へ渡す。prefetchを含む抽選の要求順序は変えない。
 
 `MunchausenConfig`は時間の値の宣言、`MunchausenValues`は評価済みの値である。Actorも自身の`exp_step`でγ・α・entropy_tauを評価し、`DQNActionInfo`へ保持する。`To` はこの値を引き継ぐ。強制行動は方策の出力と同じ device で反映する。step診断は既存の`GetScalar`でこれらを受け取り、現在のヒント、収益、bootstrap割引を計算する。schedule γでは完成待ちの報酬列も保持し、bootstrap時のγと揃える。
 
@@ -290,7 +290,7 @@ PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ
 
 内側の`dqn::Learner`は、共通ReplayBufferを組むときに、成分ごとの割引率の設定が定数かscheduleかで`needs_return_recompute`を決める。scheduleの成分だけ、抽選時に保存したstep報酬から収益を作り直す。定数の成分は、Push時に保存した収益をそのまま使う。
 
-QR・IQNでPERに書き戻す優先度は、currentの分位点の平均とtargetの分位点の平均の差の絶対値に`per_eps`を足した値から作る。分位点の組ごとの誤差の絶対値の平均ではない。
+QR・IQNでPERに書き戻す優先度は、currentの分位点の平均とtargetの分位点の平均の差の絶対値に`per.eps`を足した値から作る。分位点の組ごとの誤差の絶対値の平均ではない。
 
 ## 3. コンポーネント定義
 
@@ -670,7 +670,9 @@ DefaultDQNでは`quantile_mode`の既定が`qr`、`qr.num_quantiles`の既定が
 
 IQN専用lossはcurrent側Nをsum、target側Mをmeanし、Huber項を`kappa`で除算する。`N = 1`では分散の不偏推定を使わず、`q_std`を明示的に0とする。分位数を持たない`quantile_mode=none`では`q_std`が成立しないため`NaN`を返し、0へ偽装しない。
 
-`per_initial_priority_mode`は`fixed`、`max`、`actor_approx`を受け付ける。`max`と`actor_approx`はPER有効を要求し、priority、epsilon、clip値、profile構造などはConfig構築時に検証する。不正な組合せを暗黙に既定値へ戻さない。
+両 Agent の `learner.per.enabled` は既定で true。false なら一様抽選し、初期優先度の推定器を作らない。`per.initial_priority.mode` は `fixed`（既定）、`max`、`actor_approx` から選ぶ。`per.initial_priority.fixed.value`（既定 1）は固定値で、クリップ対象外。`per.priority_clip.enabled` が true なら Learner と近似 Actor が作る生の優先度に `per.priority_clip.value` を上限として適用する。コードの既定は無効・50、配布する両 `@baseline` は有効・20。
+
+`per.alpha`（既定 0.6）、`per.eps`（既定 1e-6）、固定値、クリップ上限は有限かつ非負とし、`per.beta` は 0〜1 とする。β のコード既定は定数 0.4。配布設定では 0.4 から 1 まで DefaultDQNAgent は 1,000 万、RainbowAgent は 2 万 exp step で線形に変化する。PER 無効時や学習休止時も各値と方式を検査する。`per.is_weight_norm_mode` の `max`、`mean`、`none` は[共通 Replay](150_replay_buffer.jp.md#24-per) の抽選ごとに適用する。既定は `max`。
 
 ### 7.3 DefaultDQN の Noisy 実行設定
 
@@ -779,7 +781,7 @@ lower_std = sqrt(mean_{i=0..h-1}((median - z[i])^2))
 
 Policyの`policy_upper_truncated_std`と`policy_lower_truncated_std`は最終実行actionの幅をbatch平均する。`lower_risk_full_q_argmax_disagreement`は`mean(z)`と`mean(z)-lower_std`のargmax不一致率、`quantile_crossing_ratio`は全batch・action・隣接tauにおける`z[i] > z[i+1]`の割合である。`policy_selected_crossing_depth_p90_ratio`は最終実行actionについて`d[i]=max(z[i]-z[i+1],0)`をaction内rangeで正規化し、positive crossingだけのnearest-rank p90をlaneごとに求めてbatch平均する。crossingなし、またはrangeが0のlaneは`0`とする。QRは既存`q_quantiles`、IQNはfixedな`full_q_quantiles`だけを使う。5値はper-action幅、detached full quantile alias、global診断を共有payloadに保持し、最初のscalar参照時に最終actionをgatherして1本だけCPU materializeする。percentile sortもこの初回参照時だけ行う。強制行動を指定した場合も、Actor が確定した行動をこの参照で使う。
 
-Learnerの`upper_tail_priority_spearman`は、経験actionのcurrent quantileから得たsample単位`upper_std`と、clip後かつ`per_alpha`適用前のraw PER priorityの平均順位Spearman相関である。QRはquantile index順、IQNは`current_taus`の昇順permutationをquantileにも適用する。tail値はPER有効時だけ既存priority readbackの末尾へ同梱し、pack先頭、clip件数、Replay更新順序、新しいwait境界なしという契約を維持する。PER無効、batch sizeが2未満、どちらかの順位列が定数、または`K < 2`では`NaN`とする。Policy側も必要なfull distributionがない場合と`K < 2`は`NaN`である。crossing深度p90はrangeで正規化した無次元量だが、TBO有効時は他のtail診断と同じくh空間内で算出し、real-spaceへ逆変換しない。すべてfloat32で学習graphからdetachする。
+Learnerの`upper_tail_priority_spearman`は、経験actionのcurrent quantileから得たsample単位`upper_std`と、clip後かつ`per.alpha`適用前のraw PER priorityの平均順位Spearman相関である。QRはquantile index順、IQNは`current_taus`の昇順permutationをquantileにも適用する。tail値はPER有効時だけ既存priority readbackの末尾へ同梱し、pack先頭、clip件数、Replay更新順序、新しいwait境界なしという契約を維持する。PER無効、batch sizeが2未満、どちらかの順位列が定数、または`K < 2`では`NaN`とする。Policy側も必要なfull distributionがない場合と`K < 2`は`NaN`である。crossing深度p90はrangeで正規化した無次元量だが、TBO有効時は他のtail診断と同じくh空間内で算出し、real-spaceへ逆変換しない。すべてfloat32で学習graphからdetachする。
 
 現在のsnapshot metricは[metrics_scalar.txt](../../apps/runner/config/metrics_scalar.txt)の`metrics.scalar.@full`へ登録し、baselineには含めない。Event、step軸、targetの一般contractは[可観測性](140_observability.jp.md)を参照する。
 
@@ -876,7 +878,15 @@ captureへ`TransformerEncoder/attention_entropy/`を要求し、実行順の各m
 
 `intrinsic.value_mode=decomposed`のHead、結合、2成分の目標値・損失・PER、merge/split、内的スケーラ、Actor診断とTraceの契約は[214 価値の分解](214_value_decomposition.jp.md)を正本とする。`metrics.scalar.@value_decomposition`の任意の群`77_agent_value`は、Head別のloss・Q・勾配norm、内的Qの割合とスケーラ倍率、学習Actorのlane平均、eval/eval_targetのsession累積を公開する。既定の購読には含めない。
 
+### 9.11 Q ネットの更新量
+
+`metrics.scalar.@q_update` は両 Agent の任意購読（間隔 503）。`@learn $learn_step $update_result` で加算前の学習ステップを使う。`q_param_update_norm` は最初の更新前から全更新後までの online Q パラメータの差の L2 ノルム、`q_param_update_ratio` はそれを更新前の L2 ノルムで割った値。共有部と NoisyNet の σ は一度ずつ数え、target、skip 専用ネット、RND は除く。PER 無効時も使える。
+
+分母 0 なら比だけが NaN。未購読・間隔外の指標、学習休止時や更新前後のパラメータが非有限の場合は NaN。両方不要なら保存も差分計算も行わない。
+
 ## 10. テストと拡張時の確認事項
+
+`[rfd0232]` と `[q_update]` で両 Agent の設定と更新量を確認する。購読間隔を変えても学習結果と次の抽選が変わらないことを検査する。
 
 報酬スケーラの出力と clip の統計は [RFD0211 の検証資材](../../src/core/base/testdata/rfd0211/README.md)で確かめる。
 

@@ -126,7 +126,7 @@ RNDのtarget/predictorを設定し、`run.@rnd`を選んだDefaultDQNの構成�
 | 選択チェーン | `X.$ = A > B`の形で、各項の最終値を左から右へ差分合成してXのベースを作る指定 | `DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2` |
 | 選択の最終値 | 選択元自身のベース・部分指定・個別指定・Run・CLIまで反映した値とキーの集合。チェーンの各項はこれを持ち込む | `@iqn`の最終値は、`@iqn`が持つ設定キーと`@iqn`自身の`.$`の結果 |
 | カタログ | `[key]`をidentityとして名前で参照される部品定義群 | `net.block.[Linear_120]`、`run.eval.[test1]`、`metrics.scalar.@baseline.[21_eval/01_target_reward]` |
-| 上書き層 | 環境別ファイルでチェーンの末尾に置く差分用の通常prefix。A1/A2/A3はAgent、E1はEnv、M1/M2はMetrics、P1はappで、番号が大きいほど一時的 | `A2.learner.per_alpha = 0.2` |
+| 上書き層 | 環境別ファイルでチェーンの末尾に置く差分用の通常prefix。A1/A2/A3はAgent、E1はEnv、M1/M2はMetrics、P1はappで、番号が大きいほど一時的 | `A2.learner.per.alpha = 0.2` |
 | Runプロファイル | 1つのRunを特徴づける選択と値の組を`run.@<name>`で命名したもの。`run.$`で選ぶ | `run.@repro` |
 | 個別指定 | `=`でその設定キーに直接与える値。ベースより強い | `E1.enable_wind = true` |
 | 既定キー | `?=`で書く既定値。その設定のベースが同じキーを供給するときだけ負ける | `AtariEnv.game ?= pong` |
@@ -144,8 +144,8 @@ RNDのtarget/predictorを設定し、`run.@rnd`を選んだDefaultDQNの構成�
 | `Owner.sub.$ = …` | `run.eval.[test1].env.$ = LunarLanderEnv.@test1` | 部分選択。配下の一部だけのベース |
 | `[key].leaf`、`[key].$` | `net.block.[Linear_120].type ?= Linear`、`net.block.[MLP_FC1].$ = net.block.[Linear_120] > net.block.FC1` | カタログ項目の定義と、その項目のベース |
 | metrics定義と選択 | `metrics.scalar.@baseline : [21_eval/01_target_reward] ?= mean.episode_return $runner @session_end $eval.[eval_target]`、`metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1` | tagが`[key]`のカタログ。選択はチェーン |
-| 上書き層 | `A2.learner.per_alpha = 0.2`、`app.$ = app.online > P1` | 環境別ファイルの差分。チェーンの末尾に置く |
-| `run.@name : key = v` | `run.@iqn32_stratified : A2.learner.per_alpha = 0.2` | Runプロファイルの設定キー |
+| 上書き層 | `A2.learner.per.alpha = 0.2`、`app.$ = app.online > P1` | 環境別ファイルの差分。チェーンの末尾に置く |
+| `run.@name : key = v` | `run.@iqn32_stratified : A2.learner.per.alpha = 0.2` | Runプロファイルの設定キー |
 | `run.@name : Owner.$ = …` | `run.@repro : backend.$ = backend.@deterministic` | Runプロファイルによるチェーンの置き換え |
 | `run.$ = …` | `#run.$ = run.@repro`(ファイル)、`run.$=run.@v5_iqn_impala_x2>run.@a5>run.@a5_apex>run.@va_base`(bat・CLI) | Runの選択 |
 | `$include <file>` | `$include <common.txt>` | 取り込み。`"path"`形も使える |
@@ -372,6 +372,8 @@ apps\runner\bin\Release\AnetRLRunner.exe --workspace atari-03 AtariEnv.game=brea
 run.@breakout : E1.game = breakout
 run.@breakout : app.run_name = run_{t}_breakout
 ```
+
+DQN 系の PER を設定するときは、Runner と設定ファイルを同じ版にそろえ、CLI や個人の設定も `learner.per.*` に合わせる。例えば `DefaultDQNAgent.learner.per.enabled=true` で有効にし、`DefaultDQNAgent.learner.per.is_weight_norm_mode=mean` で平均を 1 にする。従来の最大値で割る場合は既定の `max` を使う。β を 0.4 に固定するには `DefaultDQNAgent.learner.per.beta.type=constant` と `DefaultDQNAgent.learner.per.beta=0.4` を指定する。
 
 ### 3.8 確認方法とよくあるエラー
 

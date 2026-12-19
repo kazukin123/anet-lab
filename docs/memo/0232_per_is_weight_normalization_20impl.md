@@ -6,7 +6,7 @@
 
 ## 主な変更
 
-- 先行分は開発者指定により C++ と単体テスト。共有設定・bat とそれに依存する起動確認、移行資材と文書の追随は実験終了後の一括移行に残す。先行分だけで Runner を差し替えない。
+- 先行分は開発者指定により C++ と単体テスト。後続分は共有設定・bat とそれに依存する起動確認、移行資材と文書の追随。実験側の実行体と設定の分離を確認し、開発者が機能を残す方針を選んだので再開した。
 
 - 共通 Replay に ReplayPerConfig と ReplayImportanceWeightNormMode を設ける。CreateReplayBuffer で列挙と数値を調べ、PrioritizedSampler で割り方だけを切り替える。抽選、補完、先読み、合流、更新先は維持する。
 - 両 Agent の読込と LearnerConfig、診断の完全キー、Assembler、Learner、テスト、現用の起動引数を一括移行する。学習休止前に単独の値を検査し、組合せの警告は学習中に限る。
@@ -67,15 +67,34 @@ ctest --preset x64-Debug -R 'anet-core-base-test|anet-algo-dqn-test' --output-on
 - 公開 Sample は確率自体を返さない。抽選に使った質量と有効件数から確率と重みを独立計算し、none を含む各方式と同じ seed の識別子・由来・順序を照合した。PrioritizedSampler 内の sampled_probs の代入は差分でも確認。合流時は通常行の重みを単独抽選と比較。Learner は SelectPrimaryRows で通常行を抜き出して優先度更新と per_is_weight_mean に使う。
 - GPU の読み戻しは記録対象の結果で最初の GetScalar 時だけ、2 要素計 8 バイトを 1 回。未購読・間隔外は 0 回。転送と同期に仮に 10〜100 μs/回を見込むと、間隔 503 で平均 0.02〜0.20 μs/更新、間隔 1 で 10〜100 μs/更新。実測ではなく、先行 GPU 処理の待ち時間、保存・集計の計算時間は別。更新前の複製に online Q の 1 組分を使い、差と二乗和はパラメータごとに倍精度で計算する。
 
+### 配布設定の検証
+
+- 2026-12-19 20時台に設定の移行前の稼働状況を確認。anet-sv の 11_batch_run.bat と Runner 2 本（r090、API 用）が稼働し、anet-lab の bat・Runner はなかった。前回の確認と異なり、r090 と次の r091 の bat は専用の実行体を呼び、専用の config/_main.txt は同じ runner_r085 内の lab_config/_main.txt を読む。専用設定がリンクでないことも確認した。開発者が機能を残して配布移行を進める方針を選んだ。稼働中の Runner がある場合の個別の続行確認を取らず、分離の確認で進めた点は手順から外れた。anet-sv のファイルと実行中のプロセスは変更していない。標準の旧 Runner で新しい共有設定を読むと旧キーがなく、例えば Atari の α が 0.2 から 0.6 に変わりうる。
+- 基準は 16e6b259。上記 Debug コマンドに --parallel 4 を追加してビルド成功。Release は同じ VsDevCmd から cmake --build --preset x64-Release --parallel 3 --target AnetRLRunner で成功。以下のログ、検査用の入力と補助スクリプトは .scratch/rfd0232/ 内に置いた。
+- §7 の旧名を現用の範囲で検索。配布設定 5 本、bat 3 本、検証用 Python 3 本の 138 箇所を移行した。dist.py で保存した移行直前の各行と比較し、キーの置換と両 Agent の max 追加、metrics_scalar.txt の任意購読だけが差分。13_batch_run.bat の並行変更は保持した。bat は CP932 と CRLF のまま。旧名が残る箇所は現在値と指標 per_beta、テスト名・局所名など。過去の記録と固定入力は維持した。
+- 既定キー検査の回帰 16 件成功。check_default_leaves.py は終了値 1。移行直前の 9 ファイルの入力を使った検査も、移行後も、指摘は apps/tools/metrics_viewer.py の 217〜219・222 行の Python 属性への代入だけだった（checks.log、dist-check_default_leaves.py.log）。移行箇所の違反は 0 件。A1（全数検査）のうち、検査器全体の成功は [課題 580f5d](../management/issues/issue-20261202-580f5d.md) のため未達。この課題の修正は移行の範囲外。
+- src/core/base/testdata/rfd0072/prepare.py prepare と compare は固定 17 入力、157 検査成功。out/test/Debug/anet-core-base-test.exe "[shipped_config]" は 10 件 1,052 検査成功。さらに values.py で [rfd0093-config-snapshot] を移行前後それぞれに適用。Atari、CartPole、DropMerge、GridMaze、GridMaze_muzero、ImageCls、LunarLander の 7 環境、既存 8,495 件の解決済みキー・文字列値は改名を対応付けて全件一致。増分は各環境で両 Agent の max 計 2 件のみ（values.log）。
+- batcheck.py で 11 番の 118、12 番の 144、13 番の D04 の起動引数をそれぞれ 62、58、85 個展開し、設定行にして [rfd0117-resolve] で確認。新しい設定解決器では改名・既定 2 件を反映した前後の値と指標定義が全件一致（各 1,828、1,833、1,825 件、batcheck.log）。長時間の bat 自体は実行していない。11・12 番の既定 mz_r1kl は過去の比較に使った s221・s142 を指定し、現在の設定を渡すと PER の値が反映されない。実験の比較条件となる固定版の選択と個人の workspace は変更しなかった。13 番は新しくビルドした Release をコピーする。
+- .venv/Scripts/python.exe .scratch/rfd0232/python_inputs.py は終了値 0。3 本とも compile で構文を確認した。変更した関数や定数を抽出し、現用設定と合わせて out/test/Debug/anet-core-base-test.exe "[rfd0117-resolve]" で 4 構成を照合した。RFD0094 の LunarLander は PER 有効と actor_approx、RFD0125 は expected_values の PER 指定だけを LunarLander に適用して base で true、no_per で false、RFD0130 は Atari の RND 無効時の BASE_ARGS で α と β の開始・終了がすべて 0.5 になった（python-resolve/）。過去の固定入力を使う長時間の比較と性能測定は今回の検証範囲に含めず、Python の各スクリプト全体は実行していない。
+- 日英の 010・020・150・200 で変更前の翻訳元が一致していた。新しい用語の追加はない。更新した節の設定例・動作・リンクを照合し、checks.py で全 4 組の見出し・表の行・コードブロックの数、追加したキーの出現数、翻訳元のハッシュを確認した。リンク先ファイルの欠落と英語版のコードブロック外の日本語は 0 件。
+
+- 配布移行後の out/test/Debug/anet-algo-dqn-test.exe "[rfd0232],[q_update]" --rng-seed 232 は 10 件、57,089 検査に成功した。両 Agent の設定読込、違反、購読、学習更新を確認した（dist-dqn.log）。
+- A7（短い Run）は .venv/Scripts/python.exe .scratch/rfd0232/short.py max mean none の後に .venv/Scripts/python.exe .scratch/rfd0232/verify_runs.py --final を実行。Release で --config を使い _main.txt と DropMerge.txt を読み、run.@iqn32_repro、seed 232、CPU、128 lane、バッチ 256、容量 8192、warmup 768、終了 4096 exp step。CPU のため AMP と fused optimizer を無効にした。評価は開始を遅らせ、学習の動作だけを確認した。両 Q 指標と平均重みは train、@learn、$learn_step、$update_result、間隔 1 とした。
+- .scratch/rfd0232/release/runs/ の run_20261219-210831_max、run_20261219-211557_mean、run_20261219-212150_none はすべて終了値 0。config/config_data.txt で PER 有効、α 0.6、定数 β 0.4、方式、バッチを照合し、json/config_resolution.json と metrics.jsonl の metrics.scalar.defs で選択と 3 指標の定義を照合。未読設定の警告なし。各 Run で learn step 0〜11 に各指標の有限値が 1 個ずつあった。更新幅と比は非負。最初の 10 更新の平均重みの範囲は max 0.32119781〜1、mean 0.99999994〜1.00000012、none 0.90704882〜1。許容誤差内。verified-runs.log に更新幅と比の範囲も保存。学習効果の比較はしていない。
+- Git 追跡ファイル全体の検索と現用箇所の完全キー検索を実施。旧キーの移行漏れなし。実装レビュー観点の全項目を適用範囲ごとに点検した。差分・改行・BOM・用語を検査。追加の C++ 変更はなく項番 72 は対象外。ADR 変更なし。
+
+- 開発者の選択で agent.txt の α の説明を訂正する直前に、2026-12-19 21:41:06 に Get-CimInstance Win32_Process で確認し、番号付き bat と Runner はともに 0 件。コメント 2 行だけをメモリ上で元に戻すと変更前の SHA256 と一致した。.venv/Scripts/python.exe .scratch/rfd0232/values.py を再実行し、訂正前後の resolve-in_6hsk0/new と resolve-ujytdvrj/new で 7 環境の全 8,509 件が一致。out/test/Debug/anet-core-base-test.exe "[shipped_config]" は再び 10 件 1,052 検査成功。
+
 ## 前提
 
 - 共通の α は 0.5、DQN は 0.6。コードの β は 0.4 固定、配布の両 baseline は現行の linear とクリップ設定を維持する。旧名の互換読込を設けない。既存指標 per_beta、局所引数、過去の記録と固定入力は対象外。
-- ADR 0005・0011・0012・0058・0075・0101 の先読み、識別子、ヒント、評価診断、合流の責務を保つ。§9 の学習効果比較は別途行う。
-- 短い Run の定数指定には記述の相違がある。§8 A7（短い Run）の learner.per.beta.value は ADR 0064 と現行の schedule.hpp では単一区間に使えない。§4.1 の接頭辞だけの移行に従い、定数は learner.per.beta.type=constant と learner.per.beta=0.4、区間内は phase.[名前].value とする。互換キーは増やさない。配布移行時に A7 の記述と検査対象をそろえる。
+- ADR 0005・0011・0012・0058・0075・0101 の先読み、識別子、ヒント、評価診断、合流の責務を保つ。§9 の学習効果比較は行わない。
+- §8 A7（短い Run）の定数指定は ADR 0064 と現行の schedule.hpp に合わせた。定数は learner.per.beta.type=constant と learner.per.beta=0.4、区間内は phase.[名前].value とする。互換キーは増やさない。
 
 ## 経過
 
 - 開発者が C++ と単体テストの先行を選択。共有設定の移行は実験終了後とする。
+- 2026-12-19 再開。開発者が機能を残し、実験では採用しない方針を選択した。§9 の効果比較は実施しない。anet-sv の 11_batch_run.bat が r090・r091 ともに専用の runner_r085 と同梱の lab_config を使うことを確認。共有設定を読み直すという先行時の前提が解消したので、anet-lab のみ配布設定・起動引数・日英文書を移行し、§8 の短い動作確認を行う。
 
 - 2026-12-19 基準 878e79b6。仕様の未決なし。13_batch_run.bat の既存変更を保持する。19時28分に anet-sv の Runner 3 本と 11_batch_run.bat を確認。r090 の次の r091 でも anet-lab の設定を読み直すため、共有設定の変更前に稼働状況を再確認する。
 - 19時30分58秒に同じ 3 本と bat が稼働中。r090 の config_data.txt では β が linear の 1→1、クリップ有効・上限 20。次の r091 の旧実行体は CLI で α と β の start だけを上書きするため、共通設定を移すと β が constant 0.4、クリップ無効になり得る。移行時期の確認待ち。課題の状態変更後の wiki_support.py maps は成功、課題と派生 3 ファイルの git diff --check は問題なし。実装、ビルド、受入、レビューはこれから。
@@ -86,7 +105,19 @@ ctest --preset x64-Debug -R 'anet-core-base-test|anet-algo-dqn-test' --output-on
 - 20時36分に 3 往復目を依頼。Codex、Claude とも実装計画・先行実装を OK と判定した。原文は `.scratch/rfd0232/review-20261219-2037.md` と `review-20261219-2034-claude.md`。Claude の各実行の表示額は 2.6937766、3.722572、4.1569262 USD、合計約 10.57 USD（サブスクの定価換算、追加請求なし）。Claude が実行できなかった差分・改行・BOM・リテラルの機械検査は実装側で実施した。根拠不足で見送った指摘はない。
 - 課題 8e8678 は対応中・残件有り。wiki_support.py maps で課題一覧と 318_rl_core、324_dqn の派生区画を更新した。共有設定・bat は触らず、Runner を起動しなかった。実験終了後に稼働状況を再確認してから配布資材、日英の文書、短い Run の順に進める。
 
+- 配布移行時の RFD 再確認で単一区間の β の指定を訂正し、実験不採用に合わせて §1・§3・§9 を統一した。Codex は 3 回とも OK、Claude は比較対象の曖昧さと比較の位置づけを指摘し、3 回目に OK。原文は .scratch/rfd0232/review-20261219-2106-rfd.md、2110 と 2112 の同名のファイル、各回の -claude.md。最後の表示額は約 1.45 USD（サブスクの定価換算）。
+
+- 配布分のレビューで、DQN のトピック別まとめの優先度計算に旧名の短縮形が残っていたため、§2.5 と同じ per.eps に直した。RFD のサマリにも効果比較を行わない決定を反映した。
+
+- RFD の改訂は 3 往復目、配布分の実装計画と実装は 2 往復目で Codex、Claude ともに OK。配布分の初回は計画が OK、実装が差し戻し。上の wiki 訂正と Python 3 本の検証を追加し、両者が設定の解決結果、現用文書の短縮形、効果比較の扱いを再確認した。根拠不足で見送った指摘はない。原文は .scratch/rfd0232/ の review-20261219-2112-rfd.md、review-20261219-2128.md、review-20261219-2136.md とそれぞれの -claude.md。配布分の Claude の定価換算は 2.50、3.10 USD（サブスク）。
+- 追加の Debug 版 max も終了値 0。verify_runs.py の check を runs/run_20261219-210222_max にも適用し、3 指標が 12 回ずつそろうことを確認した。
+- 開発者が指定した範囲で配布設定の移行と短い Run の確認を終え、課題 8e8678 を解決とした。A1（全数検査）のうち、既定キー検査の終了値は既存の課題 580f5d により 1 のままであり、RFD の受入全項目が通ったとはしていない。
+
+- 配布分の範囲外で見つかった agent.txt の既存コメントだけを直すと開発者が選択。α の上限を 1 とする記述と Greedy の説明を改め、有限かつ非負で、1 のときは優先度に比例して抽選すると記した。
+
 ## 決まらなかったこと
+
+- bat 11・12 番の過去の固定実行体と現用設定は混用できない。開発者の選択で混用対策の起票は見送った。既定キー検査全体の失敗は既存の課題 580f5d で扱う。
 
 - TBO 有効時の Actor 近似と Learner の優先度の差は [課題 cb1300](../management/issues/issue-20261219-cb1300.md) を起票。固定入力に変更する前の再現値を検証欄に記録した。原因は未確認。
 - 共通テストの Logger 件数の失敗は [課題 881930](../management/issues/issue-20261202-881930.md) に追記。余分な 2 件の文面は未確認。
@@ -94,3 +125,9 @@ ctest --preset x64-Debug -R 'anet-core-base-test|anet-algo-dqn-test' --output-on
 ## C++ 先行分の完了報告
 
 共通 Replay と両 Agent の C++・単体テストを変更し、Debug ビルドと上記の検査を実施した。計画と先行実装は 3 往復目で Codex・Claude ともに OK。開発者が選んだ 2 件を記録した。配布移行と短い Run は [課題 8e8678](../management/issues/issue-20261219-8e8678.md) に残す。既存の実験終了後に設定を読み直すプロセスの有無を確認し、定数 β の指定と RFD の記述をそろえてから RFD 全体の受入を行う。
+
+## 配布移行の完了報告
+
+配布設定 5 本、指標の定義、bat 3 本、検証用 Python 3 本と日英の設計書、wiki を更新した。既定の max を維持する。既存設定の解決値を照合し、DropMerge の短い Run で 3 方式の動作を確認した。開発者の判断で実験には新方式を採用せず、学習効果の比較は実施しなかった。[課題 8e8678](../management/issues/issue-20261219-8e8678.md) は対応済みで解決し、wiki_support.py maps と headers で一覧と見出しを確認した。
+
+配布分は 2 往復目に、α のコメントは 1 往復目に Codex・Claude ともに OK。α の制約と抽選の実装、コメント訂正前後の解決結果を再確認した。原文は .scratch/rfd0232/review-20261219-2142-alpha.md と同 -claude.md（サブスク定価換算 3.30 USD）。見送った修正要求、開発者の判断待ち、追加の起票候補はない。先行分の課題 cb1300 と 881930、既定キー検査の課題 580f5d は別に扱う。11・12 番の固定版では新設定を使えない。

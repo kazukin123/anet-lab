@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:1e0a375ed0467886c3afa455239055d7d3482ef4 date:2026-12-17 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:201aae087b25e324232e2c4068d9a138de7f1b01 date:2026-12-19 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -79,6 +79,8 @@ The previous action sequence in a Sample ends one row before the reference point
 ### 2.4 PER
 
 Prioritized Experience Replay samples indices according to priorities and computes Importance Sampling weights from their probabilities.
+For N eligible items and row probability P, use β from the sampling request to compute `w = (N P)^(-β)`. Assign w = 1 to rows filled uniformly after the retry limit. Divide each w by the maximum (`max`, default) or arithmetic mean (`mean`) over all rows, including each duplicate and fallback row. `none` returns w unchanged. Mean normalization permits weights above one. All modes return ones when β = 0 or every row falls back. Each draw is independent, including during prefetch. Merging rows from top episode memory (weight one) does not renormalize the weights.
+
 Initial sources are `fixed_initial`, `max_initial`, or `actor_initial`; after learning, `learner_updated`; invalid slots use `none`. Sources distinguish zero priority from invalidation. Actor approximation mode carries the starting step's initial-priority hint as an opaque row until N-step finalization, then combines it with a bootstrap hint at the ready boundary. The shared layer does not interpret columns; an injected `InitialPriorityEstimator` validates the schema and estimates priority. True terminals use an empty bootstrap span. Truncation validates the starting hint before falling back to max initialization. Nonfinite hints or estimates fail fast in Debug builds and fall back to max initialization in `NDEBUG` builds. Component returns and discounts are also passed to the estimator. See [DQN Agents](200_dqn_agents.en.md) for DQN's schema and formula.
 
 Learner computes new priorities from TD errors or similar values and calls `UpdatePriorities(item_keys, priorities)` with sampled keys. The entire update batch is preflighted: negative keys, generation 0/future generations, length mismatches, or negative/nonfinite priorities prevent partial application. Only past generations are rejected per element. `ReplayPriorityUpdateResult` returns applied/stale counts and comparison statistics between Actor initial and Learner-updated priorities. Duplicate keys use input-order last-wins semantics.
@@ -281,15 +283,18 @@ Before any future starts, `Push` delegates synchronously to the inner buffer. Du
 | Replay capacity | Requested total capacity across lanes, rounded down to a multiple of lane count |
 | `reward_component_count` / `needs_return_recompute` | Component count (default 1) and that many bool flags. Components whose flag is true have their returns rebuilt by `FinalizeReturns` with the γ at sampling/consumption time. A configuration whose length differs from the component count is an ERROR. If any flag is true, step-reward snapshots are retained |
 | `n_step` | Future horizon of target returns. Must be at least 1. Values below 1 fail at ReplayBuffer construction |
-| Sampler type | DQN's `learner.use_per = false` draws uniformly from sampleable transitions. `true` draws with probabilities based on priority |
-| `per_alpha` | Strength of priority influence on sampling probability |
-| `per_initial_priority` | Initial priority of new transitions |
-| `per_initial_priority_mode` | `fixed` registers new transitions with the value of `per_initial_priority`, and `max` with the maximum priority. `actor_approx` approximates the TD error using values such as the Actor's Q values to set the initial priority |
+| Sampler type | DQN's `learner.per.enabled = false` draws uniformly from sampleable transitions. `true` draws with probabilities based on priority |
+| `per.alpha` | Strength of priority influence on sampling probability |
+| `per.initial_priority.fixed.value` | Initial priority of new transitions |
+| `per.initial_priority.mode` | `fixed` registers new transitions with the value of `per.initial_priority.fixed.value`, and `max` with the maximum priority. `actor_approx` approximates the TD error using values such as the Actor's Q values to set the initial priority |
+| `per.is_weight_norm_mode` | `MAX`, `MEAN` or `NONE` from `ReplayImportanceWeightNormMode`. `ReplayBufferConfig::per` holds a `ReplayPerConfig` with default α of 0.5. DQN passes its configured α (default 0.6) |
 | Stack count / keys | Number of past frames and Observation keys to stack |
 | MuZero unroll steps | Additional future steps extracted during sampling |
 | Prefetch decorator | One-deep prefetch of sampling and target-device transfer |
 
 Concrete Agent Configs and Run configuration artifacts are authoritative for external keys.
+
+`CreateReplayBuffer` validates the sampler, initial priority and normalization enums and requires finite, nonnegative α and fixed priority. Direct uniform sampling requires `fixed` initialization. Pass an estimator for prioritized sampling with `actor_approx`.
 
 ### 7.2 Storage Lifetimes
 
@@ -368,6 +373,8 @@ DQN's inner Learner constructs and owns independent `RandomGenerator` Resources 
 The Prefetching version uses the same FIFO wait as existing probes, settling accepted Push and prefetch operations before delegation while retaining the next ordinary batch. For DQN group extraction, the inner Learner constructs and owns its RNG at construction from the Agent's base seed and name `replay_fit_probe`, retaining it across subscription reconfiguration.
 
 ## 8. Tests and Extension Checks
+
+`replay_buffer_test.cpp` checks weights per row in all modes, partial and full fallback, weights after merging, and rejection of invalid construction parameters.
 
 See the [Replay comparison procedure](../../src/core/base/testdata/rfd0228/README.md) for the reference values and sampling checks for batched writes.
 

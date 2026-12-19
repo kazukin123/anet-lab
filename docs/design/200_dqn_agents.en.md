@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:b03c445a0d21c617bdaded120e73dc768d4364a8 date:2026-12-16 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:6fa37cddab5cfee6dae02b10db754d271d937af0 date:2026-12-19 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -37,7 +37,7 @@ This section first outlines learning and exploration methods; [Section 2.2](#22-
 | Double DQN | Separate bootstrap action selection from value evaluation to reduce maximization bias | `learner.use_double_dqn` in both Agents | [Double DQN (2015/09)][paper-double-dqn] |
 | Dueling Network | Represent Q through separate state value V and action advantage A | Selectable in both Agents' Heads | [Dueling (2015/11)][paper-dueling] |
 | N-step return | Combine rewards over multiple steps and bootstrap from a later state | `learner.use_n_step` and `learner.n_step` in both Agents | [Rainbow (2017/10), Multi-step learning][paper-rainbow] |
-| Prioritized Experience Replay (PER) | Change sampling frequency by priority and correct sampling bias with importance weights | `learner.use_per` in both Agents; shared ReplayBuffer stores and samples experience | [PER (2015/11)][paper-per] |
+| Prioritized Experience Replay (PER) | Change sampling frequency by priority and correct sampling bias with importance weights | `learner.per.enabled` in both Agents; shared ReplayBuffer stores and samples experience | [PER (2015/11)][paper-per] |
 | NoisyNet | Explore by varying Network outputs through learnable noisy weights | DefaultDQN Head projections and NN execution settings ([Section 7.3](#73-defaultdqn-noisy-execution-settings)) | [NoisyNet (2017/06)][paper-noisy] |
 | Rainbow | Combine six DQN extensions | `RainbowAgent` remains to check shared component responsibilities and is not used for Runs; differences from the paper are in [Section 2.1.3](#213-rainbow-components) | [Rainbow (2017/10)][paper-rainbow] |
 | QR-DQN | Represent a return distribution by learning returns at fixed quantile levels | `QRLearner` in both Agents | [QR-DQN (2017/10)][paper-qr] |
@@ -283,7 +283,7 @@ Shared ReplayBuffer transports opaque rows; only DQN's `InitialPriorityEstimator
 
 Ordinary Q and QR use the existing mean Q for hints. IQN with UQE uses the same risk-biased action score as action selection. `uqe.use_tail_mean=true` uses the upper-tail mean and `false` uses `Zτ`. Even with full queries, the Actor Q hint does not use the full-distribution mean. Munchausen approximates the soft value from this score without another forward pass. Even for forced actions, the Actor finalizes the action before writing its Q and bonus into the hint. `ActorActionValueConfig` holds the shared `MunchausenConfig`, TBO, discount, value decomposition and β settings. `ActorQHintConfig` controls hint output and the policy for extrinsic bootstrapping under decomposition. `munchausen.enabled` controls the Munchausen calculation and `ActorQHintConfig::enabled` controls hint emission. Only the Learner uses the shared `log_policy_mode`. Rainbow disables Munchausen and emits the same five columns when PER uses `actor_approx` initial priorities. With `action_mask`, state and soft values use only legal actions. Recomputation after forcing uses the same mask in the action's aux data.
 
-Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `munchausen.entropy_tau`, and `model.soft_update_tau` are evaluated from `exp_step` at the start of `UpdateFromBatch`, including during warmup. They update lr in all optimizer groups and decay in ordinary groups; σ groups retain fixed `noisy_weight_decay`. Soft updates receive the current τ. Only `per_beta` starts with its step-0 value and is evaluated at the end of each update for the next sampling request. Sampling-request order, including prefetch, is unchanged.
+Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `munchausen.entropy_tau`, and `model.soft_update_tau` are evaluated from `exp_step` at the start of `UpdateFromBatch`, including during warmup. They update lr in all optimizer groups and decay in ordinary groups; σ groups retain fixed `noisy_weight_decay`. Soft updates receive the current τ. Only `per.beta` starts with its step-0 value and is evaluated at the end of each update for the next sampling request. Sampling-request order, including prefetch, is unchanged.
 
 `MunchausenConfig` declares time-varying values; `MunchausenValues` holds evaluated values. Actor also evaluates γ, α, and entropy_tau at its own `exp_step`, retaining them in `DQNActionInfo`; `To` carries them forward. Forced actions are applied on the same device as the policy output. Step diagnostics obtain these values through existing `GetScalar` calls to compute current hints, returns, and bootstrap discounts. Scheduled γ also retains reward sequences pending completion and matches the γ at bootstrapping.
 
@@ -291,7 +291,7 @@ Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `mun
 
 The internal `dqn::Learner` sets `needs_return_recompute` for each component when it constructs the shared ReplayBuffer, based on whether that component's discount is constant or scheduled. At sampling time, it reconstructs returns from the stored per-step rewards for scheduled components. Constant components use the returns stored at Push.
 
-For QR and IQN, the priority written back to PER is the absolute difference between the mean current and target quantiles plus `per_eps`. It does not average the absolute errors of individual quantile pairs.
+For QR and IQN, the priority written back to PER is the absolute difference between the mean current and target quantiles plus `per.eps`. It does not average the absolute errors of individual quantile pairs.
 
 ## 3. Component Definitions
 
@@ -674,7 +674,9 @@ DefaultDQN defaults to `quantile_mode` set to `qr` and `qr.num_quantiles` set to
 
 The IQN-specific loss sums over current-side N, averages over target-side M, and divides the Huber term by `kappa`. For `N = 1`, it does not use an unbiased variance estimate and explicitly sets `q_std` to 0. With `quantile_mode=none`, there are no quantiles, so `q_std` is unavailable and returns `NaN`, without disguising it as 0.
 
-`per_initial_priority_mode` accepts `fixed`, `max`, and `actor_approx`. `max` and `actor_approx` require PER. Priority, epsilon, clip values, and profile structure are validated during Config construction. Invalid combinations do not silently revert to defaults.
+Both agents default to `learner.per.enabled=true`. With false, sampling is uniform and no initial priority estimator is built. Choose `fixed` (default), `max` or `actor_approx` for `per.initial_priority.mode`. The fixed value `per.initial_priority.fixed.value` (default 1) is exempt from clipping. With `per.priority_clip.enabled=true`, `per.priority_clip.value` caps raw priorities from the Learner and approximate Actor. Code defaults to disabled with a limit of 50. Both shipped `@baseline` profiles enable clipping at 20.
+
+`per.alpha` (default 0.6), `per.eps` (default 1e-6), fixed priority and the clip limit must be finite and nonnegative. `per.beta` must be in [0, 1]. The code defaults to constant β of 0.4. Shipped profiles increase it linearly from 0.4 to 1 over 10 million exp steps for DefaultDQNAgent and 20,000 for RainbowAgent. Values and modes are checked even with PER or learning disabled. `per.is_weight_norm_mode` applies `max` (default), `mean` or `none` to each draw from [shared Replay](150_replay_buffer.en.md#24-per).
 
 ### 7.3 DefaultDQN Noisy Execution Settings
 
@@ -783,7 +785,7 @@ lower_std = sqrt(mean_{i=0..h-1}((median - z[i])^2))
 
 Policy metrics `policy_upper_truncated_std` and `policy_lower_truncated_std` average the final executed action's widths across the batch. `lower_risk_full_q_argmax_disagreement` is the argmax disagreement rate between `mean(z)` and `mean(z)-lower_std`. `quantile_crossing_ratio` is the fraction of adjacent taus with `z[i] > z[i+1]` across all batches and actions. For the final executed action, `policy_selected_crossing_depth_p90_ratio` normalizes `d[i]=max(z[i]-z[i+1],0)` by that action's range, computes nearest-rank p90 over positive crossings per lane, and averages across the batch. A lane without crossings or with zero range contributes `0`. QR uses existing `q_quantiles`; IQN uses only fixed `full_q_quantiles`. The five values retain per-action widths, a detached full-quantile alias, and global diagnostics in a shared payload. The first scalar access gathers the final action and materializes one Tensor on CPU. Percentile sorting also occurs only at this first access. With forced actions too, this access uses the action finalized by Actor.
 
-Learner metric `upper_tail_priority_spearman` is the average-rank Spearman correlation between per-sample `upper_std` from current quantiles for the experienced action and raw PER priority after clipping but before `per_alpha`. QR uses quantile index order; IQN also applies the ascending `current_taus` permutation to the quantiles. Tail values are appended to the existing priority readback only with PER enabled, preserving the pack prefix, clip counts, Replay update order, and absence of new wait boundaries. It is `NaN` when PER is disabled, batch size is below 2, either rank sequence is constant, or `K < 2`. Policy values are also `NaN` when the required full distribution is absent or `K < 2`. Crossing-depth p90 is dimensionless after range normalization, but with TBO it is calculated in h-space like other tail diagnostics, without inverse transformation to real space. All values use float32 and are detached from the training graph.
+Learner metric `upper_tail_priority_spearman` is the average-rank Spearman correlation between per-sample `upper_std` from current quantiles for the experienced action and raw PER priority after clipping but before `per.alpha`. QR uses quantile index order; IQN also applies the ascending `current_taus` permutation to the quantiles. Tail values are appended to the existing priority readback only with PER enabled, preserving the pack prefix, clip counts, Replay update order, and absence of new wait boundaries. It is `NaN` when PER is disabled, batch size is below 2, either rank sequence is constant, or `K < 2`. Policy values are also `NaN` when the required full distribution is absent or `K < 2`. Crossing-depth p90 is dimensionless after range normalization, but with TBO it is calculated in h-space like other tail diagnostics, without inverse transformation to real space. All values use float32 and are detached from the training graph.
 
 Current snapshot metrics are registered in `metrics.scalar.@full` in [metrics_scalar.txt](../../apps/runner/config/metrics_scalar.txt), not in baseline. See [Observability](140_observability.en.md) for general Event, step-axis, and target contracts.
 
@@ -880,7 +882,15 @@ Each value averages over a layer's heads, queries, and samples and normalizes by
 
 [214 Value Decomposition](214_value_decomposition.en.md) defines the Heads, combination, component targets/losses/PER, merge/split, intrinsic scaler, Actor diagnostics, and Trace contracts for `intrinsic.value_mode=decomposed`. The optional `77_agent_value` group selected by `metrics.scalar.@value_decomposition` publishes per-Head loss, Q, gradient norms, intrinsic-Q share and scaler multiplier, training-Actor lane means, and eval/eval_target session aggregates. Default subscriptions do not include it.
 
+### 9.11 Q Network Updates
+
+Both agents support optional `metrics.scalar.@q_update` subscriptions (interval 503). `@learn $learn_step $update_result` uses the learning step before increment. `q_param_update_norm` is the L2 norm of the change in online Q parameters from before the first update to after all updates. `q_param_update_ratio` divides it by the initial L2 norm. Count shared parameters and NoisyNet σ once. Exclude the target, skip-only network and RND. Both metrics work with PER disabled.
+
+A zero denominator makes only the ratio NaN. Unsubscribed metrics and steps outside their intervals return NaN, as do paused learning and nonfinite parameters before or after the update. When neither metric is due, the Learner skips the snapshot and difference calculation.
+
 ## 10. Tests and Extension Checklist
+
+Use `[rfd0232]` and `[q_update]` to verify configuration and updates for both agents. Check that changing subscription intervals preserves the learning result and next draw.
 
 Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check reward scaler outputs and clipping statistics.
 

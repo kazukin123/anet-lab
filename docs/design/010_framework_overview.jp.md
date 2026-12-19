@@ -165,7 +165,7 @@ flowchart TB
 | NN module | `NetworkModule` | `anet/nn_head.hpp` に見える基底型 | 内部の module 登録口 | 登録口が非公開のため書けない | Linear module |
 | Forwarder の部品 | `ForwarderModule`、`ForwarderModuleFactory` | `anet/forwarder.hpp` の `SpecForwarder`、`ForwarderModule::GetRequiredSeries`、`MakePassThroughForwarder` と `anet/tensor_store.hpp` の `SeriesRange` | `RegisterForwarderModuleFactory` | 書ける | FrameStack、PrevAction、Series、SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`、`anet/observers.hpp` | `Notifier::Attach` | コードで付けるなら書ける | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController`、`ReplayBufferConfig::episode_discounted_return` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
+| ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController`、`ReplayBufferConfig::episode_discounted_return`、`ReplayPerConfig` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
 
 各 lane の Reset・Step が返す観測のキー・形・型を [BatchEnv の宣言](120_environments.jp.md#71-共通設定)に合わせる。
 
@@ -181,7 +181,7 @@ flowchart TB
 | 強化学習共通基盤 | Env、Agent、Actor、Learner、Runner、Event の契約と共通実装 | [6.2](#62-強化学習共通基盤) |
 | Env共通 | Env の仕様表現、単体 Env の batch 化、worker thread による並列 Step | [6.3](#63-env共通) |
 | Agent共通 | Actor/Learner生成、State/Resource所有権、観測・報酬のscaler、schedule、seed管理 | [6.4](#64-agent共通) |
-| ReplayBuffer | Experienceの蓄積とsample、N-step、PER、frame stack、prefetchとdevice転送 | [6.5](#65-replaybuffer) |
+| ReplayBuffer | Experienceの蓄積とsample、N-step、PER の抽選と重要度重みの正規化、frame stack、prefetchとdevice転送 | [6.5](#65-replaybuffer) |
 | ニューラルネットワーク | 設定ベースの NetworkModel 構築、各種 module・head、初期化、optimizer | [6.6](#66-ニューラルネットワーク) |
 | Run管理 | TrainRunner、EvalRunner、直列実行、学習と Env 処理を重ねる pipeline 実行 | [6.7](#67-run管理) |
 | メトリクス | scalar、画像、動画、GraphViz、設定情報を Run 単位で記録 | [6.8](#68-メトリクス) |
@@ -247,6 +247,8 @@ Agent共通機能は、Train/Eval用ActorとLearnerの生成、具象Agentごと
 ### 6.5 ReplayBuffer
 
 ReplayBufferは、RunnerからLearnerへ渡されたExperienceをlane別のring storageへ蓄積し、学習可能なindexからminibatchをsampleします。N-step return、frame stack、PERのpriorityとgeneration-aware key、CPU/CUDA間の転送、1-deep prefetchを共通部品として提供します。利用するかどうかと学習更新への組込み方は具象Agentが決めます。
+
+`ReplayBufferConfig::per` に抽選用の `ReplayPerConfig` を渡します。DQN 系では `learner.per.is_weight_norm_mode` で重要度重みの正規化を選びます。既定の `max` は、通常 Replay の抽選ごとに最大値で割ります。
 
 公開contract、内部構造、lifetime、並行性は[ReplayBuffer](150_replay_buffer.jp.md)を参照してください。
 
