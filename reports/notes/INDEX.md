@@ -13,4 +13,5 @@
 | 2026-12-13 | [turn_based_multi_agent_api.md](turn_based_multi_agent_api.md) | 交代で行動する複数 agent の Env の口の事例 | [issue-20261213-edb222](../../docs/management/issues/issue-20261213-edb222.md) |
 | 2026-12-15 | [token_mask_and_pooling.md](token_mask_and_pooling.md) | 系列の空きを表すマスクの運び方と、まとめ方の事例 | [RFD0227](../../docs/memo/0227_embedding_lookup_and_token_mask_10rfd.md) |
 | 2026-12-18 | [shared_weights.md](shared_weights.md) | 1 つの重みを複数の所で使うときの、書き方と数え方の事例 | [issue-20261217-8c0e5c](../../docs/management/issues/issue-20261217-8c0e5c.md) |
+| 2026-12-19 | [per_importance_weight_normalization.md](per_importance_weight_normalization.md) | PERの重要度重みを何で割るか | [優先度付き経験再生（PER）](../../docs/wiki/concepts/methods/prioritized_replay.md) |
 | 2026-10-10 | [metrics_viewer_resolution_investigation_2026-10-10.md](metrics_viewer_resolution_investigation_2026-10-10.md) | Metrics Viewer の複数 Run 表示粒度の再現調査 | [Metrics Viewer の設計](../../docs/design/210_metrics_viewer.jp.md) |

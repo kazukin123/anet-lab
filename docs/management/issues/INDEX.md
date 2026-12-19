@@ -22,6 +22,7 @@
 | [issue-20261126-56483f](issue-20261126-56483f.md) | 対応中 | 1.3 | — | ハーネス | その他 | 311_dev_tools | 開発 | 機能追加 | [RFD0204](../../memo/0204_branch_merge_conflict_assist_10rfd.md) | 判定不能 | ブランチをまたぐマージの衝突（番号の重なり・wiki の追記・生成物）を、両側の内容と文脈を読んで解く AI の支援が無い |
 | [issue-20261103-955e50](issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261103-23d185](issue-20261103-23d185.md) | 対応中 | 0.9 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0187](../../memo/0187_issue_list_views_10rfd.md) | 残件有り | issue の一覧の見せ方（依存のツリー、スプレッドシート、見やすい表） |
+| [issue-20261219-8e8678](issue-20261219-8e8678.md) | 調査中 | 0.9 | — | コード | その他 | 318_rl_core, 324_dqn | アルゴリズム | 機能改善 | [RFD0232](../../memo/0232_per_is_weight_normalization_10rfd.md) | 未確認 | PER の重要度重みを batch 内の最大で割るので、α と β が大きいほど勾配が縮み、batch ごとに大きさがぶれて、実効の学習率が下がる |
 | [issue-20261205-6727bc](issue-20261205-6727bc.md) | 対応中 | 0.8 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能追加 | [RFD0219](../../memo/0219_wiki_summary_list_page_10rfd.md) | 残件有り | wiki のサマリを一覧するページが無く、Obsidian を使わない読み手がサマリを題名で探せない |
 | [issue-20261201-fe9b95](issue-20261201-fe9b95.md) | 未着手 | 6.0 | — | コード | 監査 | 110_runner_app, 319_gui | UI | 不具合 | — | 残件有り | Runner の Close 後に予約済みのレイアウト処理が AUI 管理解除済みの frame に届く |
 | [issue-20261213-ab6180](issue-20261213-ab6180.md) | 未着手 | 6.0 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | 課題メモの部分ステージで桁の足りない ID が複数の課題に一致する |
@@ -219,7 +220,7 @@
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 | [issue-20261215-bcc177](issue-20261215-bcc177.md) | 未着手 | 0.6 | [issue-20261215-6da261](issue-20261215-6da261.md) | コード | RFD | 315_nn | 基盤 | 機能追加 | — | 残件有り | token の並びのまとめ方が平均と先頭の token に限られ、学習するまとめと、先頭の token を除いた平均が無い |
 
-着手できる 202 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
+着手できる 203 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 

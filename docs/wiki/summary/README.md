@@ -147,6 +147,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [合法でない行動を選択と目標から外す方法](reports/notes/invalid_action_masking_summary.md) | [invalid_action_masking](../../../reports/notes/invalid_action_masking.md) | 2026-12-13 |
 | [MetricsViewer 複数 Run の表示粒度: 再現調査と対応方針](reports/notes/metrics_viewer_resolution_investigation_2026-10-10_summary.md) | [metrics_viewer_resolution_investigation_2026-10-10](../../../reports/notes/metrics_viewer_resolution_investigation_2026-10-10.md) | 2026-11-28 |
 | [作業ノート：Montezuma's Revenge のゲームの仕組み](reports/notes/montezuma_game_mechanics_summary.md) | [montezuma_game_mechanics](../../../reports/notes/montezuma_game_mechanics.md) | 2026-12-05 |
+| [作業ノート: PERの重要度重みを何で割るか](reports/notes/per_importance_weight_normalization_summary.md) | [per_importance_weight_normalization](../../../reports/notes/per_importance_weight_normalization.md) | 2026-12-19 |
 | [行動選択の履歴と Replay の保存](reports/notes/recent_history_and_replay_storage_summary.md) | [recent_history_and_replay_storage](../../../reports/notes/recent_history_and_replay_storage.md) | 2026-12-13 |
 | [作業ノート：強化学習実験向けの GPU レンタル](reports/notes/rl_experiment_gpu_rental_summary.md) | [rl_experiment_gpu_rental](../../../reports/notes/rl_experiment_gpu_rental.md) | 2026-12-04 |
 | [作業ノート: 自己模倣の記憶の持ち方の事例](reports/notes/self_imitation_memory_summary.md) | [self_imitation_memory](../../../reports/notes/self_imitation_memory.md) | 2026-12-05 |
@@ -386,6 +387,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [RFD の先頭に YAML ヘッダを置き、その RFD を指す課題を道具が写す案](rfd/0229_rfd_yaml_header_with_issues_10rfd_summary.md) | [0229_rfd_yaml_header_with_issues_10rfd](../../memo/0229_rfd_yaml_header_with_issues_10rfd.md) | 2026-12-18 |
 | [Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える](rfd/0230_eval_actions_legal_only_view_10rfd_summary.md) | [0230_eval_actions_legal_only_view_10rfd](../../memo/0230_eval_actions_legal_only_view_10rfd.md) | 2026-12-18 |
 | [housekeeping に、使う側のリポジトリが自分の候補の行を足せる口を作る](rfd/0231_housekeeping_consumer_candidates_10rfd_summary.md) | [0231_housekeeping_consumer_candidates_10rfd](../../memo/0231_housekeeping_consumer_candidates_10rfd.md) | 2026-12-18 |
+| [PER の重要度重みの正規化を選び、Q ネットの更新幅を測る](rfd/0232_per_is_weight_normalization_10rfd_summary.md) | [0232_per_is_weight_normalization_10rfd](../../memo/0232_per_is_weight_normalization_10rfd.md) | 2026-12-19 |
 
 ## 設計文書
 

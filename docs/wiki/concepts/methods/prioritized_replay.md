@@ -7,7 +7,7 @@ aliases:
   - TD 誤差
   - 初期優先度
 description: TD 誤差で遷移を選ぶと、予測できない誤差にも抽出が偏る。優先度の初期値・更新方法・重要度重みをそろえる必要がある。
-updated: 2026-11-27
+updated: 2026-12-19
 ---
 # 優先度付き経験再生（PER）
 
@@ -21,11 +21,16 @@ TD 誤差で遷移を選ぶと、予測できない誤差にも抽出が偏る�
 
 ### anet の知見
 
+- 抽選後の重みに共通の倍率を掛けても行間の比は保たれる。別に抽選した上位エピソードの行は重み 1 で後から合流するため、通常の行と合わせた損失全体には同じ倍率が掛かるとは限らない。学習が進むと TD 誤差を通じて次の優先度も変わり得る。正規化だけの影響を調べるには、同じ記憶と乱数からの抽選と、独立に学習した Run の比較を区別する（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§2 の P3・P17、§4.3）。
+
 - DropMerge の replay ratio 1・固定初期優先度1.0の定常時の速報では、Learner がまだ更新していない遷移が抽選の約0.73、優先度総量の約0.74を占めた。追い出された遷移のうち未抽選だった割合は約0.26だった。初期優先度を下げると未抽選の追い出しが増え、最大優先度で初期化しても未更新の遷移への集中は解消しなかった。（出典: [RFD0132 の旧草案](../../../memo/dropped/0132_actor_priority_per_10rfd.md)、Problem Statement・Further Notes、[正式採番後の RFD0035](../../../memo/done/0035_approx_actor_priority_per_10rfd.md)、問題）。
 - anet の `per_initial_priority_mode = max` は、Learner が更新した優先度の最大値で、新しい遷移を初期化する。最大値を押し上げるのは、実際に適用された有限な Learner の優先度だけである。DropMerge の `dmfb_47b_scr_ctl`（2026-11-01。DropMerge の TempoRL（scratch 第 1 弾）と、対照の新旧の差の探索履歴）の実効設定では `fixed`、Atari の Montezuma の `mz_n10_lr3e4_s1`（2026-11-22。Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen））と LunarLander の `ll_rnd_s3`（2026-11-08。RNDの害の確認とpredictorの周期リセット）の実効設定では `max` だった（出典: [RFD0035](../../../memo/done/0035_approx_actor_priority_per_10rfd.md)、実装上の決定 1・6；[2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、参照 Run；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DefaultDQNAgent.learner.per_initial_priority_mode = fixed`；[2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、目的と比較条件；[run_20261122-174627_mz_n10_lr3e4_s1.txt](../../../experiments/default-dqn/atari/config/run_20261122-174627_mz_n10_lr3e4_s1.txt)、`DefaultDQNAgent.learner.per_initial_priority_mode = max`；[2026-11-08_rnd-harm-check-and-predictor-reset.md](../../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md)、Runと実効config；[run_20261108-070626_ll_rnd_s3.txt](../../../experiments/default-dqn/lunarlander/config/run_20261108-070626_ll_rnd_s3.txt)、`DefaultDQNAgent.learner.per_initial_priority_mode = max`）。
 
 ### 外の事例
 
+- PER 原論文の最大重みで割る目的は、各行に掛ける倍率を 1 以下に抑えること。Dopamine の JAX Rainbow は優先抽選した確率に 1e-10 を足した値の平方根の逆数を、バッチ内の最大値で割る。一様抽選では重みを 1 にする。PFRL はバッチ内か記憶全体の最小確率を基準にでき、正規化を外しても抽選確率と記憶の件数による補正が残る（出典: [PERの重要度重みを何で割るか](../../../../reports/notes/per_importance_weight_normalization.md)、§1・§2）。
+- LaBER の MinAtar で候補数を学習バッチの 4 倍にした比較では、LaBER-max は LaBER-mean と LaBER-lazy に劣った。LaBER-mean が平均するのは再抽選前の候補の勾配ノルムの近似値であり、抽選後の重要度重みをバッチ平均で割る効果はこの比較からは分からない（出典: [PERの重要度重みを何で割るか](../../../../reports/notes/per_importance_weight_normalization.md)、§3）。
+- PER の正規化を比べるとき、更新幅が 0.1 で同じでも重みのノルムが 10 から 20 になれば比は 0.01 から 0.005 に下がる。全体の比は差分と更新前の重みのノルムをそれぞれ全体で求めてから割る。層ごとの比の二乗和からは復元できない。Composer は Adam の状態などから求めた更新と重みのノルムを別々に報告し、Karras らは拡散モデルで重みの増大が相対的な更新幅に及ぼす影響を論じた。これらは PER の比較結果ではない（出典: [PERの重要度重みを何で割るか](../../../../reports/notes/per_importance_weight_normalization.md)、§4）。
 - 確認した BTR の `max_prio` は一度観測した最大値を維持する。大きな TD 誤差を持つ遷移がバッファから消えた後も、新規遷移がその優先度を継承する（出典: [Code Reading: BTR 公開実装](../../../../reports/survey/btr_code_reading_2026-08-31.md)、3. 新規に判明した点「3.1 PER 初期優先度は「単調非減少の過去最高水位」」）。
 - 公開実装のコードコメントでは重要度重みの指数に β の代わりに α を使うことが意図しない実装だと記されていた。論文本文の説明だけで再実装するとこの点が一致しない（出典: [Survey: BTR (Beyond The Rainbow)](../../../../reports/survey/btr_hyperparams_survey_2026-08-26.md)、11. 批判・懸念）。
 - ReLo の7×7格子では一様乱数の報酬を置いた状態への遷移に PER の抽出が集中し、序盤に本来のゴールを学べなかった。予測できない TD 誤差の大きさと追加学習の価値が一致しない例である（出典: [Survey: PER の優先度の弱点と代替](../../../../reports/survey/per_priority_weaknesses_survey_2026-11-18.md)、2. TD 誤差の優先度の弱点「2.1 確率的な報酬と張り付き」）。
