@@ -445,66 +445,69 @@ torch::Tensor anet::rl::dqn::GenerateTaus(
     return lower + positions * (tau_max - lower);
 }
 
+constexpr char kPerMax[] = "max";
+constexpr char kPerFixed[] = "fixed";
+constexpr char kPerActorApprox[] = "actor_approx";
+constexpr char kPerMean[] = "mean";
+constexpr char kPerNone[] = "none";
+
 anet::rl::ReplayInitialPriorityMode anet::rl::dqn::ParseReplayInitialPriorityMode(const LearnerConfig& config)
 {
     // 文字列表現をReplayBufferへ渡す内部modeへ変換し、未知値は設定ミスとして停止する。
-    if (config.per_initial_priority_mode == "fixed") {
+    if (config.per.initial_priority.mode == kPerFixed) {
         return ReplayInitialPriorityMode::FIXED;
-    } else if (config.per_initial_priority_mode == "max") {
+    } else if (config.per.initial_priority.mode == kPerMax) {
         return ReplayInitialPriorityMode::MAX;
-    } else if (config.per_initial_priority_mode == "actor_approx") {
+    } else if (config.per.initial_priority.mode == kPerActorApprox) {
         return ReplayInitialPriorityMode::ACTOR_APPROX;
     }
 
-    ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_initial_priority_mode")
-        << "='" << config.per_initial_priority_mode
-        << "'. Expected one of: fixed, max, actor_approx.");
+    ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.initial_priority.mode")
+        << "='" << config.per.initial_priority.mode
+        << "'. Expected one of: " << kPerFixed << ", " << kPerMax << ", " << kPerActorApprox << ".");
     return ReplayInitialPriorityMode::FIXED; // ANET_SYSTEM_ERROR後のMSVC制御経路警告を抑止する。
+}
+
+anet::rl::ReplayImportanceWeightNormMode anet::rl::dqn::ParseReplayImportanceWeightNormMode(const LearnerConfig& config)
+{
+    const auto& mode = config.per.is_weight_norm_mode;
+    if (mode == kPerMax) return ReplayImportanceWeightNormMode::MAX;
+    if (mode == kPerMean) return ReplayImportanceWeightNormMode::MEAN;
+    if (mode == kPerNone) return ReplayImportanceWeightNormMode::NONE;
+    ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.is_weight_norm_mode")
+        << "='" << mode << "'. Expected one of: " << kPerMax << ", " << kPerMean << ", " << kPerNone << ".");
 }
 
 void anet::rl::dqn::ValidateReplayPriorityConfig(
     const LearnerConfig& config, ReplayInitialPriorityMode initial_priority_mode)
 {
-    // modeを切り替えても同じconfigを再利用できるよう、関連する数値設定を一括検証する。
-    if (!std::isfinite(config.per_initial_priority) || config.per_initial_priority < 0.0f) {
-        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_initial_priority")
-            << '=' << config.per_initial_priority << ". Expected a finite value >= 0; use "
-            << config.full_keys.GetFullKey("per_initial_priority_mode") << "=max for maximum initialization.");
-    }
-    if (!std::isfinite(config.per_eps) || config.per_eps < 0.0f) {
-        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_eps")
-            << '=' << config.per_eps << ". Expected a finite value >= 0.");
-    }
-    if (config.use_per && config.per_eps == 0.0f) {
-        const auto per_eps = config.full_keys.GetFullKey("per_eps");
-        LOG::warn_once() << per_eps << "=0 is allowed with " << config.full_keys.GetFullKey("use_per")
+    // 値域は ValidateTrainingValues で確認済み。学習時の組み合わせだけを警告する。
+    if (!config.per.enabled) return;
+    if (config.per.eps == 0.0f) {
+        const auto per_eps = config.full_keys.GetFullKey("per.eps");
+        LOG::warn_once() << per_eps << "=0 is allowed with " << config.full_keys.GetFullKey("per.enabled")
             << "=true, but zero-TD-error transitions may receive zero sampling priority. Set "
             << per_eps << " to a finite value > 0 to keep a positive priority floor.";
     }
-    if (config.use_per && initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX && config.per_alpha == 0.0f) {
-        const auto per_alpha = config.full_keys.GetFullKey("per_alpha");
-        LOG::warn_once() << config.full_keys.GetFullKey("per_initial_priority_mode")
-            << "=actor_approx with " << per_alpha << "=0 is allowed, but Actor priority does not affect sampling. Set "
+    if (initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX && config.per.alpha == 0.0f) {
+        const auto per_alpha = config.full_keys.GetFullKey("per.alpha");
+        LOG::warn_once() << config.full_keys.GetFullKey("per.initial_priority.mode")
+            << "=" << kPerActorApprox << " with " << per_alpha << "=0 is allowed, but Actor priority does not affect sampling. Set "
             << per_alpha << " to a finite value > 0 to enable prioritized sampling.";
     }
-    if (config.use_per_prio_clip) {
-        if (!std::isfinite(config.per_prio_clip_value) || config.per_prio_clip_value < 0.0f) {
-            ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_prio_clip_value")
-                << '=' << config.per_prio_clip_value << ". Expected a finite value >= 0 when "
-                << config.full_keys.GetFullKey("use_per_prio_clip") << "=true.");
-        }
-        if (config.per_prio_clip_value == 0.0f) {
-            const auto use_clip = config.full_keys.GetFullKey("use_per_prio_clip");
-            const auto clip_value = config.full_keys.GetFullKey("per_prio_clip_value");
+    if (config.per.priority_clip.enabled) {
+        if (config.per.priority_clip.value == 0.0f) {
+            const auto use_clip = config.full_keys.GetFullKey("per.priority_clip.enabled");
+            const auto clip_value = config.full_keys.GetFullKey("per.priority_clip.value");
             LOG::warn_once() << use_clip << "=true with " << clip_value
                 << "=0 is allowed, but all PER priorities are clipped to zero. Set " << clip_value
                 << " to a finite value > 0 or disable " << use_clip << '.';
-        } else if (config.per_prio_clip_value <= config.per_eps) {
-            const auto clip_value = config.full_keys.GetFullKey("per_prio_clip_value");
-            const auto per_eps = config.full_keys.GetFullKey("per_eps");
-            LOG::warn_once() << clip_value << '=' << config.per_prio_clip_value
-                << " <= " << per_eps << '=' << config.per_eps << " may collapse priority differences. Set "
-                << clip_value << " > " << per_eps << " or disable " << config.full_keys.GetFullKey("use_per_prio_clip") << '.';
+        } else if (config.per.priority_clip.value <= config.per.eps) {
+            const auto clip_value = config.full_keys.GetFullKey("per.priority_clip.value");
+            const auto per_eps = config.full_keys.GetFullKey("per.eps");
+            LOG::warn_once() << clip_value << '=' << config.per.priority_clip.value
+                << " <= " << per_eps << '=' << config.per.eps << " may collapse priority differences. Set "
+                << clip_value << " > " << per_eps << " or disable " << config.full_keys.GetFullKey("per.priority_clip.enabled") << '.';
         }
     }
 }
@@ -607,8 +610,8 @@ namespace {
 class DqnInitialPriorityEstimator final : public anet::rl::InitialPriorityEstimator {
 public:
     explicit DqnInitialPriorityEstimator(const LearnerConfig& config)
-        : use_tbo_(config.use_tbo), tbo_epsilon_(config.tbo_epsilon), per_eps_(config.per_eps)
-        , use_clip_(config.use_per_prio_clip), clip_value_(config.per_prio_clip_value)
+        : use_tbo_(config.use_tbo), tbo_epsilon_(config.tbo_epsilon), per_eps_(config.per.eps)
+        , use_clip_(config.per.priority_clip.enabled), clip_value_(config.per.priority_clip.value)
         , decomposed_(config.intrinsic.decomposed), priority_lambda_(config.intrinsic.priority_lambda)
     {
     }

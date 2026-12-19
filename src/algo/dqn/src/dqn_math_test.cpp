@@ -65,8 +65,8 @@ TEST_CASE("DQN initial priority estimator completes a one-step bootstrap", "[dqn
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.use_tbo = false;
-    config.per_eps = 0.1f;
-    config.use_per_prio_clip = false;
+    config.per.eps = 0.1f;
+    config.per.priority_clip.enabled = false;
     auto estimator = dqn::CreateInitialPriorityEstimator(config);
 
     const std::array<float, dqn::kActorQHintColumnCount> start_hint{ 4.0f, 5.0f, 0.0f };
@@ -88,8 +88,8 @@ TEST_CASE("DQN initial priority estimator distinguishes n-step bootstrap and tru
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.use_tbo = false;
-    config.per_eps = 0.0f;
-    config.use_per_prio_clip = false;
+    config.per.eps = 0.0f;
+    config.per.priority_clip.enabled = false;
     auto estimator = dqn::CreateInitialPriorityEstimator(config);
     const std::array<float, dqn::kActorQHintColumnCount> start_hint{ 4.0f, 99.0f, 0.0f };
     const std::array<float, dqn::kActorQHintColumnCount> bootstrap_hint{ 88.0f, 3.0f, 0.0f };
@@ -122,8 +122,8 @@ TEST_CASE("DQN initial priority estimator applies TBO to QR mean Q hints", "[dqn
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.use_tbo = true;
     config.tbo_epsilon = 1.0e-2f;
-    config.per_eps = 0.05f;
-    config.use_per_prio_clip = false;
+    config.per.eps = 0.05f;
+    config.per.priority_clip.enabled = false;
     auto estimator = dqn::CreateInitialPriorityEstimator(config);
 
     const float actor_q_sa = torch::tensor({ 2.0f, 4.0f }).mean().item<float>();
@@ -144,9 +144,9 @@ TEST_CASE("DQN initial priority estimator applies TBO to QR mean Q hints", "[dqn
         config.tbo_epsilon);
     const float expected = dqn::MakePerRawPriority(
         target - actor_q_sa,
-        config.per_eps,
-        config.use_per_prio_clip,
-        config.per_prio_clip_value);
+        config.per.eps,
+        config.per.priority_clip.enabled,
+        config.per.priority_clip.value);
     REQUIRE(priority.has_value());
     CHECK(*priority == Catch::Approx(expected).epsilon(1.0e-6f).margin(1.0e-6f));
 }
@@ -156,8 +156,8 @@ TEST_CASE("DQN initial priority estimator preserves zero and clip boundaries", "
     const std::array<float, dqn::kActorQHintColumnCount> start_hint{ 2.0f, 0.0f, 0.0f };
 
     dqn::LearnerConfig zero_config = WithDefaultLearnerForwardConfig();
-    zero_config.per_eps = 0.0f;
-    zero_config.use_per_prio_clip = false;
+    zero_config.per.eps = 0.0f;
+    zero_config.per.priority_clip.enabled = false;
     auto zero_estimator = dqn::CreateInitialPriorityEstimator(zero_config);
     const auto zero_priority = zero_estimator->Estimate(rl::InitialPriorityEstimateInput{
         .start_hint = start_hint,
@@ -171,9 +171,9 @@ TEST_CASE("DQN initial priority estimator preserves zero and clip boundaries", "
     CHECK(*zero_priority == 0.0f);
 
     dqn::LearnerConfig clip_config = WithDefaultLearnerForwardConfig();
-    clip_config.per_eps = 0.1f;
-    clip_config.use_per_prio_clip = true;
-    clip_config.per_prio_clip_value = 0.5f;
+    clip_config.per.eps = 0.1f;
+    clip_config.per.priority_clip.enabled = true;
+    clip_config.per.priority_clip.value = 0.5f;
     auto clip_estimator = dqn::CreateInitialPriorityEstimator(clip_config);
     const auto clipped_priority = clip_estimator->Estimate(rl::InitialPriorityEstimateInput{
         .start_hint = start_hint,
@@ -230,18 +230,24 @@ TEST_CASE("DQN initial priority estimator matches scalar learner TD priority", "
         config.use_fused_optimizer = false;
         config.use_grad_clip = false;
         config.use_td_clip = false;
-        config.use_per = false;
+        config.per.enabled = false;
         config.replay_capacity = 8;
         config.replay_batch_size = 1;
         config.gamma.value = 0.9f;
         config.use_tbo = use_tbo;
         config.tbo_epsilon = 1.0e-2f;
-        config.per_eps = 0.05f;
-        config.use_per_prio_clip = true;
-        config.per_prio_clip_value = 10.0f;
+        config.per.eps = 0.05f;
+        config.per.priority_clip.enabled = true;
+        config.per.priority_clip.value = 10.0f;
 
         auto env_spec = MakeLearnerEnvSpec();
         TestNetworkModel model;
+        // テスト順による初期化の差を除く。バイアスなしの線形モデルで両入力の Q を固定する。
+        {
+            torch::NoGradGuard guard;
+            for (auto& p : model.GetOnlineNetwork()->parameters()) p.fill_(0.125f);
+            model.GetOnlineNetwork()->CopyTo(*model.GetTargetNetwork());
+        }
         rl::BatchEnvSpec batch_env_spec{ 1, 1 };
         auto target_policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
         dqn::TDLearner learner(
@@ -278,6 +284,8 @@ TEST_CASE("DQN initial priority estimator matches scalar learner TD priority", "
         REQUIRE(result->td_error.numel() == 1);
         REQUIRE(result->q_sa.numel() == 1);
 
+        CHECK(result->q_sa.item<float>() == 0.375f);
+        CHECK(bootstrap_state_value == 0.875f);
         const std::array<float, dqn::kActorQHintColumnCount> start_hint{ result->q_sa.item<float>(), 0.0f, 0.0f };
         const std::array<float, dqn::kActorQHintColumnCount> bootstrap_hint{ 0.0f, bootstrap_state_value, 0.0f };
         auto estimator = dqn::CreateInitialPriorityEstimator(config);
@@ -291,9 +299,9 @@ TEST_CASE("DQN initial priority estimator matches scalar learner TD priority", "
         });
         const float learner_priority = dqn::MakePerRawPriority(
             result->td_error.detach(),
-            config.per_eps,
-            config.use_per_prio_clip,
-            config.per_prio_clip_value).item<float>();
+            config.per.eps,
+            config.per.priority_clip.enabled,
+            config.per.priority_clip.value).item<float>();
 
         REQUIRE(actor_priority.has_value());
         CHECK(*actor_priority == Catch::Approx(learner_priority).epsilon(2.0e-5f).margin(5.0e-6f));

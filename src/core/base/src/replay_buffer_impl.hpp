@@ -305,7 +305,7 @@ namespace anet::rl {
     public:
         struct Config {
             ReplayInitialPriorityMode mode = ReplayInitialPriorityMode::FIXED; ///< 初期優先度の決定方式
-            float fixed_raw_priority = 1.0f; ///< FIXEDで適用するper_alpha変換前の優先度
+            float fixed_raw_priority = 1.0f; ///< FIXEDで適用するper.alpha変換前の優先度
             int n_step = 1;                  ///< sampleable判定に使う未来観測幅
             int unroll_steps = 0;            ///< sampleable判定に使う未来系列幅
         };

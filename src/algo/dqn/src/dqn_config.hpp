@@ -376,19 +376,26 @@ namespace anet::rl::dqn {
 
             int n_step = 3;
 
-            float per_alpha = 0.6f;            ///< 優先度の反映度合い (0:uniform, 1:full)
-            anet::ProfiledValueConfig<float> per_beta{ .value = 0.4f,
-                .start = 0.4f, .end = 1.0f, .steps = 100000, .min_value = 0.0f, .max_value = 1.0f };
-            float per_eps = 1e-6f;             ///< 優先度加算用微小値
-            float per_initial_priority = 1.0f; ///< 新規データの初期優先度
-            std::string per_initial_priority_mode = "fixed"; ///< fixed / max / actor_approx
-            bool use_per_prio_clip = false;    ///< 優先度をクリッピングするか
-            float per_prio_clip_value = 50.0f; ///< 優先度の上限値
+            struct {
+                bool enabled = true;
+                float alpha = 0.6f; ///< 優先度の反映度合い。
+                anet::ProfiledValueConfig<float> beta{ .value = 0.4f,
+                    .start = 0.4f, .end = 1.0f, .steps = 100000, .min_value = 0.0f, .max_value = 1.0f };
+                float eps = 1e-6f; ///< 誤差に加える微小値。
+                struct {
+                    std::string mode = "fixed";
+                    struct { float value = 1.0f; } fixed;
+                } initial_priority;
+                struct {
+                    bool enabled = false;
+                    float value = 50.0f; ///< α 乗する前の上限。
+                } priority_clip;
+                std::string is_weight_norm_mode = "max";
+            } per;
 
             bool use_double_dqn = true;   ///< Double DQN 有効化フラグ
             MunchausenConfig munchausen;
             bool use_n_step = true;       ///< N-STEPを使用するか
-            bool use_per = true;          ///< PERを使用するか
 
             bool use_tbo = false;         ///< Transformed Bellman Operatorを使用するか
             float tbo_epsilon = 1e-2f;    ///< TBO変換関数hの正則化項

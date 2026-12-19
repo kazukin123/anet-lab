@@ -387,6 +387,7 @@ updated: 2026-12-16
 - [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) — RFD0225: BatchState に行ごとのフラグを足し、DefaultDQN を、手を決めない行の混ざった観測と経験に対応させる
 - [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) — RFD0226: DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない
 - [RFD0227](../../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) — RFD0227: 整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す
+- [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
 
 ## 課題
 

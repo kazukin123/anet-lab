@@ -79,6 +79,19 @@ namespace anet::rl {
         bool include_truncated = false; ///< 打ち切りも終端として書き戻す。
     };
 
+    /// 抽選した重要度重みを何で割るか。
+    enum class ReplayImportanceWeightNormMode { MAX, MEAN, NONE };
+
+    /// 優先度付き抽選の構築時の指定。
+    struct ReplayPerConfig {
+        float alpha = 0.5f;
+        struct {
+            ReplayInitialPriorityMode mode = ReplayInitialPriorityMode::FIXED;
+            struct { float value = 1.0f; } fixed; ///< α 乗する前の初期優先度。
+        } initial_priority;
+        ReplayImportanceWeightNormMode is_weight_norm_mode = ReplayImportanceWeightNormMode::MAX;
+    };
+
     struct ReplayBufferConfig {
 
         std::shared_ptr<const SampleWindowRule> window_rule; ///< 未指定なら追加の窓を抽出しない。
@@ -94,9 +107,7 @@ namespace anet::rl {
         std::vector<bool> needs_return_recompute{false};
 
         // PER系
-        float per_alpha = 0.5f;
-        float per_initial_priority = 1.0f; ///< FIXEDで使うraw初期優先度
-        ReplayInitialPriorityMode per_initial_priority_mode = ReplayInitialPriorityMode::FIXED; ///< 初期優先度の決定方式
+        ReplayPerConfig per;
 
         std::vector<SeriesRange> series_ranges; ///< Sample の各基準点から取り出す系列。
 

@@ -44,6 +44,15 @@ namespace anet::rl::dqn {
         { .index = IqnMetric::FirstQuantileLossNorm, .key = "iqn_first_quantile_loss_norm" },
     }});
 
+    struct QUpdateMetric {
+        enum : size_t { Norm, Ratio, Count };
+    };
+
+    inline constexpr auto kQUpdateMetricKeys = MakeDiagnosticMetricKeys<QUpdateMetric::Count>({{
+        {.index = QUpdateMetric::Norm, .key = "q_param_update_norm"},
+        {.index = QUpdateMetric::Ratio, .key = "q_param_update_ratio"},
+    }});
+
     struct PlasticityWeightNormMetric {
         enum : size_t { Feature, Readout, FeatureEffective, ReadoutEffective, SpectralSigmaFeature, SpectralSigmaReadout, Count, OnlineInvalidCount = Count, TargetInvalidCount, PackCount };
     };
@@ -220,6 +229,8 @@ namespace anet::rl::dqn {
         // grad/loss/td
         std::optional<GradientNoiseMetrics> grad_noise;
         torch::Tensor grad_norm_tensor;
+        torch::Tensor q_update_metrics;
+        mutable torch::Tensor q_update_metrics_cpu;
         torch::Tensor top_episode_metrics;
         torch::Tensor replay_sail_metrics;
         mutable torch::Tensor replay_sail_metrics_cpu;
@@ -664,6 +675,7 @@ namespace anet::rl::dqn {
             std::array<anet::GradientNoiseEstimator, 4> estimators;
             std::vector<anet::GradientNoiseParameter> parameters;
         } grad_noise_;
+        DiagnosticDemandTable<kQUpdateMetricKeys.size()> q_update_demand_{kQUpdateMetricKeys};
         struct NoisyDiagnosticState {
             DiagnosticDemandTable<kNoisyMetricKeys.size()> demand{kNoisyMetricKeys};
             std::shared_ptr<anet::nn::NetworkForwardExecutor> sample_forward;

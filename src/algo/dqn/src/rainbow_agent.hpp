@@ -83,17 +83,18 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.update_warmup_steps);
             ANET_READ_CONFIG(config_data, learner.update_interval);
             ANET_READ_CONFIG(config_data, learner.n_step);
-            ANET_READ_CONFIG(config_data, learner.per_alpha);
-            ANET_READ_CONFIG(config_data, learner.per_beta);
-            ANET_READ_CONFIG(config_data, learner.per_eps);
-            ANET_READ_CONFIG(config_data, learner.per_initial_priority);
-            ANET_READ_CONFIG(config_data, learner.per_initial_priority_mode);
-            ANET_READ_CONFIG(config_data, learner.use_per_prio_clip);
-            ANET_READ_CONFIG(config_data, learner.per_prio_clip_value);
+            ANET_READ_CONFIG(config_data, learner.per.alpha);
+            ANET_READ_CONFIG(config_data, learner.per.is_weight_norm_mode);
+            ANET_READ_CONFIG(config_data, learner.per.beta);
+            ANET_READ_CONFIG(config_data, learner.per.eps);
+            ANET_READ_CONFIG(config_data, learner.per.initial_priority.fixed.value);
+            ANET_READ_CONFIG(config_data, learner.per.initial_priority.mode);
+            ANET_READ_CONFIG(config_data, learner.per.priority_clip.enabled);
+            ANET_READ_CONFIG(config_data, learner.per.priority_clip.value);
             ANET_READ_CONFIG(config_data, learner.quantile_huber_kappa);
             ANET_READ_CONFIG(config_data, learner.use_double_dqn);
             ANET_READ_CONFIG(config_data, learner.use_n_step);
-            ANET_READ_CONFIG(config_data, learner.use_per);
+            ANET_READ_CONFIG(config_data, learner.per.enabled);
 
             ANET_READ_CONFIG(config_data, num_quantiles);
             ANET_READ_CONFIG(config_data, use_dueling_net);
@@ -147,6 +148,7 @@ namespace anet::rl::dqn {
         std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override;
 
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
+        void ConfigureScalarMetricSubscriptions(const std::vector<ScalarMetricSubscription>& subscriptions) override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override;
     private:

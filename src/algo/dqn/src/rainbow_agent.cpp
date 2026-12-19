@@ -14,6 +14,7 @@
 #include "anet/config.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/profile.hpp"
+#include "dqn_learner.hpp"
 
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
@@ -94,6 +95,17 @@ std::optional<anet::TensorDictFunction> RainbowAgent::GetTensorDictFunction(cons
         };
 
     return wrapped_fn;
+}
+
+void RainbowAgent::ConfigureScalarMetricSubscriptions(const std::vector<ScalarMetricSubscription>& subscriptions)
+{
+    // DefaultDQN 専用の診断は従来どおり無効にし、解除時には空の購読を渡す。
+    std::vector<ScalarMetricSubscription> q_updates;
+    for (const auto& subscription : subscriptions) {
+        if (ParseDiagnosticMetric(subscription.source_key, kQUpdateMetricKeys)) q_updates.push_back(subscription);
+    }
+    std::unique_lock<std::shared_mutex> lock(*mutex_);
+    learner_->ConfigureScalarMetricSubscriptions(q_updates);
 }
 
 std::optional<float> RainbowAgent::GetScalar(const std::string& key, int64_t index) const

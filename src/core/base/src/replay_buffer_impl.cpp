@@ -443,7 +443,7 @@ void InitialPriorityCompleter::CompleteReady(
             ANET_SYSTEM_ERROR("actor_approx estimator returned a negative priority. value=" << *raw_priority);
         }
 
-        // per_alpha適用前のraw値として保存し、sourceをactor_initialへ遷移させる。
+        // per.alpha適用前のraw値として保存し、sourceをactor_initialへ遷移させる。
         priority_store.SetRawInitialPriority(
             entry.flat_slot_index, *raw_priority, ReplayPrioritySource::ACTOR_INITIAL);
         ++stats_.success_count;
@@ -459,8 +459,8 @@ std::unique_ptr<InitialPriorityCompleter> anet::rl::CreateInitialPriorityComplet
 
     return std::make_unique<InitialPriorityCompleter>(
         InitialPriorityCompleter::Config{
-            .mode = config.per_initial_priority_mode,
-            .fixed_raw_priority = config.per_initial_priority,
+            .mode = config.per.initial_priority.mode,
+            .fixed_raw_priority = config.per.initial_priority.fixed.value,
             .n_step = config.n_step,
             .unroll_steps = config.muzero.unroll_steps,
         },
@@ -1094,11 +1094,12 @@ void anet::rl::FillActorLearnerComparison(
 
 class PrioritizedSampler : public ReplayExperienceSampler, public ReplayPriorityStore, public anet::RandomHolder {
 public:
-    PrioritizedSampler(int64_t capacity, float alpha, std::optional<anet::seed_t> seed)
+    PrioritizedSampler(int64_t capacity, const ReplayPerConfig& config, std::optional<anet::seed_t> seed)
         : anet::RandomHolder(seed)
         , tree_(capacity)
         , sources_(static_cast<size_t>(capacity), ReplayPrioritySource::NONE)
-        , alpha_(alpha)
+        , alpha_(config.alpha)
+        , norm_mode_(config.is_weight_norm_mode)
         , gen_(rnd_->GetTorchGenerator(torch::kCPU))
         , opt_long_(torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU))
         , opt_float_(torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCPU))
@@ -1168,7 +1169,12 @@ public:
         auto weights_t = torch::tensor(sampled_weights, opt_float_).to(idx_device);
         auto source_t = torch::tensor(sampled_sources, torch::TensorOptions().dtype(torch::kInt8).device(torch::kCPU));
 
-        weights_t /= weights_t.max(); // 正規化
+        // 不足を補った行も含め、この抽選で返す行だけで分母を決める。
+        if (norm_mode_ == ReplayImportanceWeightNormMode::MEAN) {
+            weights_t /= weights_t.mean(torch::kDouble);
+        } else if (norm_mode_ == ReplayImportanceWeightNormMode::MAX) {
+            weights_t /= weights_t.max();
+        }
 
         return { indices_t, probs_t, weights_t, source_t };
     }
@@ -1266,6 +1272,7 @@ private:
     std::vector<ReplayPrioritySource> sources_;
     std::array<double, 5> source_mass_{};
     const float alpha_;
+    const ReplayImportanceWeightNormMode norm_mode_;
     const torch::Generator gen_;
     const torch::TensorOptions opt_long_;
     const torch::TensorOptions opt_float_;
@@ -1955,7 +1962,7 @@ void DefaultReplayBuffer::ProcessQueue(
                 .flat_slot_index = env_idx * capacity_per_env_ + time_idx,
                 .target_return = exp.target_return,
                 // discountを使うactor_approxだけγ^nを計算する。他方式では未使用なので0を保持する。
-                .discount = config_.per_initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX
+                .discount = config_.per.initial_priority.mode == ReplayInitialPriorityMode::ACTOR_APPROX
                     ? static_cast<float>(std::pow(gammas.front(), exp.actual_n_steps)) : 0.0f,
                 .extra_component_returns = exp.extra_component_returns,
                 .extra_component_discounts = {},
@@ -1964,7 +1971,7 @@ void DefaultReplayBuffer::ProcessQueue(
                 .actual_n_steps = exp.actual_n_steps,
                 .start_hint = seq.front().replay_initial_priority_hint,
             });
-            if (config_.per_initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX) {
+            if (config_.per.initial_priority.mode == ReplayInitialPriorityMode::ACTOR_APPROX) {
                 for (size_t component = 1; component < gammas.size(); ++component)
                     completion_entries.back().extra_component_discounts.push_back(std::pow(gammas[component], exp.actual_n_steps));
             }
@@ -3288,17 +3295,40 @@ std::shared_ptr<EpisodeReplayBuffer> anet::rl::CreateReplayBuffer(
             << " num_envs=" << num_envs << " capacity_per_env=" << capacity_per_env
             << " required_min=" << required_capacity_per_env);
     }
-    if (!std::isfinite(config.per_initial_priority) || config.per_initial_priority < 0.0f) {
-        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_initial_priority") << ": value=" << config.per_initial_priority
-            << " expected finite value >= 0; use " << config.full_keys.GetFullKey("per_initial_priority_mode") << "=max for maximum initialization");
+    // 抽選方法にかかわらず、指定単独で判定できる誤りを先に検出する。
+    if (config.sampler_type != ReplaySamplerType::UNIFORM && config.sampler_type != ReplaySamplerType::PRIORITIZED) {
+        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("sampler_type") << "="
+            << static_cast<int>(config.sampler_type) << "; expected UNIFORM or PRIORITIZED.");
+    }
+    const auto initial = config.per.initial_priority.mode;
+    if (initial != ReplayInitialPriorityMode::FIXED && initial != ReplayInitialPriorityMode::MAX
+        && initial != ReplayInitialPriorityMode::ACTOR_APPROX) {
+        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.initial_priority.mode") << "="
+            << static_cast<int>(initial) << "; expected FIXED, MAX or ACTOR_APPROX.");
+    }
+    const auto norm = config.per.is_weight_norm_mode;
+    if (norm != ReplayImportanceWeightNormMode::MAX && norm != ReplayImportanceWeightNormMode::MEAN
+        && norm != ReplayImportanceWeightNormMode::NONE) {
+        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.is_weight_norm_mode") << "="
+            << static_cast<int>(norm) << "; expected MAX, MEAN or NONE.");
+    }
+    if (!std::isfinite(config.per.alpha) || config.per.alpha < 0.0f) {
+        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.alpha") << "="
+            << config.per.alpha << "; expected finite value >= 0.");
+    }
+    if (!std::isfinite(config.per.initial_priority.fixed.value) || config.per.initial_priority.fixed.value < 0.0f) {
+        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.initial_priority.fixed.value") << ": value=" << config.per.initial_priority.fixed.value
+            << " expected finite value >= 0; use " << config.full_keys.GetFullKey("per.initial_priority.mode") << "=max for maximum initialization");
     }
     if (config.sampler_type == ReplaySamplerType::UNIFORM
-        && config.per_initial_priority_mode != ReplayInitialPriorityMode::FIXED) {
-        ANET_SYSTEM_ERROR(config.full_keys.GetFullKey("per_initial_priority_mode") << " requires prioritized replay when mode is not fixed.");
+        && config.per.initial_priority.mode != ReplayInitialPriorityMode::FIXED) {
+        const auto mode = initial == ReplayInitialPriorityMode::MAX ? "max" : "actor_approx";
+        ANET_SYSTEM_ERROR(config.full_keys.GetFullKey("per.initial_priority.mode") << "=" << mode
+            << "; expected fixed for " << config.full_keys.GetFullKey("sampler_type") << "=UNIFORM.");
     }
-    if (config.per_initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX
+    if (config.per.initial_priority.mode == ReplayInitialPriorityMode::ACTOR_APPROX
         && !initial_priority_estimator) {
-        ANET_SYSTEM_ERROR(config.full_keys.GetFullKey("per_initial_priority_mode") << "=actor_approx requires InitialPriorityEstimator.");
+        ANET_SYSTEM_ERROR(config.full_keys.GetFullKey("per.initial_priority.mode") << "=actor_approx requires InitialPriorityEstimator.");
     }
     if (capacity_per_env * num_envs != config.capacity) {
         LOG::info() << "ReplayBuffer capacity adjusted to be divisible by num_envs."
@@ -3316,7 +3346,7 @@ std::shared_ptr<EpisodeReplayBuffer> anet::rl::CreateReplayBuffer(
         sampler = std::make_shared<UniformSampler>(seed);
         priority_store = nullptr;
     } else {
-        auto per = std::make_shared<PrioritizedSampler>(actual_capacity, config.per_alpha, seed);
+        auto per = std::make_shared<PrioritizedSampler>(actual_capacity, config.per, seed);
         sampler = per;
         priority_store = per;
     }

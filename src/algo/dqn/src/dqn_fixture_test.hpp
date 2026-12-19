@@ -1156,7 +1156,7 @@ dqn::LearnerConfig MakeDeterminismLearnerConfig()
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.use_rb_prefetch = true;
-    config.use_per = true;
+    config.per.enabled = true;
     config.use_n_step = true;
     config.n_step = 3;
     config.replay_batch_size = 8;
@@ -1164,12 +1164,12 @@ dqn::LearnerConfig MakeDeterminismLearnerConfig()
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
-    config.per_beta.start = 0.4f;
-    config.per_beta.end = 1.0f;
-    config.per_beta.type = "linear";
-    config.per_beta.steps = 128;
-    config.use_per_prio_clip = true;
-    config.per_prio_clip_value = 10.0f;
+    config.per.beta.start = 0.4f;
+    config.per.beta.end = 1.0f;
+    config.per.beta.type = "linear";
+    config.per.beta.steps = 128;
+    config.per.priority_clip.enabled = true;
+    config.per.priority_clip.value = 10.0f;
     return config;
 }
 
@@ -1740,7 +1740,7 @@ anet::ConfigData MakeRfd0104ConfigData()
     data.Set("DefaultDQNAgent.actor.[eval_target].skip.max_length_mode", "single");
     data.Set("DefaultDQNAgent.actor.[train].policy.epsilon", 1.0f);
     data.Set("DefaultDQNAgent.learner.use_amp", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
     data.Set("DefaultDQNAgent.learner.use_fused_optimizer", false);
     data.Set("DefaultDQNAgent.learner.use_rb_prefetch", false);
@@ -1900,7 +1900,7 @@ dqn::LearnerConfig MakeNoisyOptimizerLearnerConfig(const anet::ConfigData& data)
     config.replay_ratio = -1.0f;
     config.gamma.value = 0.0f;
     config.use_n_step = false;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_rb_prefetch = false;
     config.use_amp = false;
     config.use_grad_clip = false;

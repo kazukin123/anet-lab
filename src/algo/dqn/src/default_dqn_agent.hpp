@@ -510,13 +510,14 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.replay_ratio);
             ANET_READ_CONFIG(config_data, learner.use_rb_prefetch);
             ANET_READ_CONFIG(config_data, learner.n_step);
-            ANET_READ_CONFIG(config_data, learner.per_alpha);
-            ANET_READ_CONFIG(config_data, learner.per_beta);
-            ANET_READ_CONFIG(config_data, learner.per_eps);
-            ANET_READ_CONFIG(config_data, learner.per_initial_priority);
-            ANET_READ_CONFIG(config_data, learner.per_initial_priority_mode);
-            ANET_READ_CONFIG(config_data, learner.use_per_prio_clip);
-            ANET_READ_CONFIG(config_data, learner.per_prio_clip_value);
+            ANET_READ_CONFIG(config_data, learner.per.alpha);
+            ANET_READ_CONFIG(config_data, learner.per.is_weight_norm_mode);
+            ANET_READ_CONFIG(config_data, learner.per.beta);
+            ANET_READ_CONFIG(config_data, learner.per.eps);
+            ANET_READ_CONFIG(config_data, learner.per.initial_priority.fixed.value);
+            ANET_READ_CONFIG(config_data, learner.per.initial_priority.mode);
+            ANET_READ_CONFIG(config_data, learner.per.priority_clip.enabled);
+            ANET_READ_CONFIG(config_data, learner.per.priority_clip.value);
             ANET_READ_CONFIG(config_data, learner.quantile_huber_kappa);
             ANET_READ_CONFIG(config_data, learner.use_double_dqn);
             ANET_READ_CONFIG(config_data, learner.munchausen.enabled);
@@ -532,7 +533,7 @@ namespace anet::rl::dqn {
             ValidateRange(std::isfinite(munchausen.clip_value_min) && munchausen.clip_value_min <= 0.0f,
                 GetFullKey("learner.munchausen.clip_value_min"), munchausen.clip_value_min, "finite <= 0");
             ANET_READ_CONFIG(config_data, learner.use_n_step);
-            ANET_READ_CONFIG(config_data, learner.use_per);
+            ANET_READ_CONFIG(config_data, learner.per.enabled);
             ANET_READ_CONFIG(config_data, learner.use_tbo);
             ANET_READ_CONFIG(config_data, learner.tbo_epsilon);
             ANET_READ_CONFIG(config_data, learner.use_amp);

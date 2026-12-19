@@ -347,8 +347,8 @@ TEST_CASE("Five-column Actor hints carry the selected start bonus into initial p
         LearnerConfig config = WithDefaultLearnerForwardConfig();
         config.use_tbo = tbo;
         config.tbo_epsilon = 0.001f;
-        config.per_eps = 0.01f;
-        config.use_per_prio_clip = false;
+        config.per.eps = 0.01f;
+        config.per.priority_clip.enabled = false;
         const auto estimator = CreateInitialPriorityEstimator(config);
         for (const bool terminal : { false, true }) {
             for (const float bonus : { 0.0f, -0.7f }) {
@@ -393,7 +393,7 @@ TEST_CASE("Masked QR and IQN bootstrap distinguish the legal mean and risk winne
     config.num_quantiles = 3;
     config.iqn.target_taus.num_taus = 3;
     config.use_double_dqn = true;
-    config.use_amp = config.use_per = config.use_tbo = config.use_fused_optimizer = false;
+    config.use_amp = config.per.enabled = config.use_tbo = config.use_fused_optimizer = false;
     config.replay_capacity = 16;
     config.replay_batch_size = 2;
     config.gamma.value = 0.5f;
@@ -441,7 +441,7 @@ TEST_CASE("Masked Bellman targets use the legal action and zero empty next state
     config.munchausen.enabled = soft;
     config.munchausen.log_policy_mode = "target";
     config.use_double_dqn = use_double;
-    config.use_amp = config.use_tbo = config.use_per = config.use_td_clip = config.use_fused_optimizer = false;
+    config.use_amp = config.use_tbo = config.per.enabled = config.use_td_clip = config.use_fused_optimizer = false;
     config.replay_capacity = 16;
     config.replay_batch_size = 2;
     config.gamma.value = 0.5f;
@@ -537,7 +537,7 @@ TEST_CASE("Munchausen learners mix the full target distribution in every log pol
         config.use_fused_optimizer = false;
         config.use_grad_clip = false;
         config.use_td_clip = false;
-        config.use_per = false;
+        config.per.enabled = false;
         config.replay_capacity = 8;
         config.replay_batch_size = 2;
         config.gamma.value = 0.9f;
@@ -765,7 +765,7 @@ TEST_CASE("Munchausen target capture exposes only next state rows", "[dqn][munch
     config.munchausen.enabled = true;
     config.munchausen.log_policy_mode = mode;
     config.use_double_dqn = false;
-    config.use_per = per;
+    config.per.enabled = per;
     config.use_n_step = false;
     config.use_rb_prefetch = false;
     config.use_fused_optimizer = false;
@@ -816,7 +816,7 @@ TEST_CASE("Munchausen target capture exposes only next state rows", "[dqn][munch
 TEST_CASE("DQN masks keep gaps independent of illegal values", "[dqn][rfd0222]")
 {
     LearnerConfig config = WithDefaultLearnerForwardConfig();
-    config.use_amp = config.use_tbo = config.use_per = config.use_fused_optimizer = false;
+    config.use_amp = config.use_tbo = config.per.enabled = config.use_fused_optimizer = false;
     config.replay_capacity = 16;
     config.replay_batch_size = 2;
     auto online = std::make_shared<std::vector<SoftForward>>();
@@ -873,7 +873,7 @@ TEST_CASE("Replay fit TD and quantile losses match independent fixed-distributio
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
     config.update_warmup_steps = 6;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_n_step = false;
     config.use_td_clip = false;
     config.use_double_dqn = double_dqn;
@@ -966,7 +966,7 @@ TEST_CASE("Replay fit preserves stochastic training and uses fixed eval distribu
         config.update_interval = 1;
         config.replay_ratio = -1.0f;
         config.update_warmup_steps = 8;
-        config.use_per = true;
+        config.per.enabled = true;
         config.use_tbo = tbo;
         config.munchausen.enabled = mode != "off";
         config.munchausen.log_policy_mode = mode == "off" ? "target" : mode;
@@ -1089,7 +1089,7 @@ TEST_CASE("DQN target evaluation preserves the RFD0073 pre-change baseline", "[d
     config.use_amp = false;
     config.use_td_clip = true;
     config.td_clip_value = 1.0f;
-    config.use_per = per;
+    config.per.enabled = per;
     config.replay_capacity = 8;
     config.replay_batch_size = 2;
     config.update_warmup_steps = 1000;
@@ -1185,7 +1185,7 @@ TEST_CASE("RFD0125 Bellman target preserves returns, discounts, and terminal bon
     auto config = WithDefaultLearnerForwardConfig();
     config.quantile_mode = kind;
     config.replay_batch_size = kBatchSize;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_tbo = tbo;
     config.tbo_epsilon = 0.001f;
     config.gamma.value = 0.5f;

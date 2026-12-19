@@ -388,7 +388,7 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
             skip->network->eval();
         }
     }
-    hint.enabled = learner_config.use_per
+    hint.enabled = learner_config.per.enabled
         && ParseReplayInitialPriorityMode(learner_config) == ReplayInitialPriorityMode::ACTOR_APPROX;
     return std::make_shared<Actor>(std::move(policy), std::move(perception),
         request.device, request.seed, mutex, network, source, forward, std::move(action_value),

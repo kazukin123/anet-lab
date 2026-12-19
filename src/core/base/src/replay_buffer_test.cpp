@@ -352,7 +352,7 @@ TestReplayConfig MakeConfig(
     if (stack_count > 1)
         config.series_ranges.push_back({.key = kVectorKey, .name = kVectorKey, .first = 1 - stack_count});
     config.sampler_type = sampler_type;
-    config.per_initial_priority = 1.0f;
+    config.per.initial_priority.fixed.value = 1.0f;
     return config;
 }
 
@@ -1190,7 +1190,7 @@ TEST_CASE("Decision window margin does not delay PER initial-priority completion
     // J=4のsampleableは8件だが、n_step=2の優先度は10件完成している。
     auto config = MakeConfig(32, 2, 0.5f, 1, rl::ReplaySamplerType::PRIORITIZED);
     config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::DECISION, 4);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     const auto calls = std::make_shared<int>(0);
     const auto buffer = MakeBuffer(config, 1, false, 98, std::make_unique<ConstantInitialPriorityEstimator>(1.0f, calls));
     for (int step = 0; step < 12; ++step) {
@@ -3458,12 +3458,119 @@ TEST_CASE("ReplayBuffer visualization accessors expose PER priorities", "[replay
 // PER の初期優先度
 // ======================================================
 
+TEST_CASE("Replay checks all PER settings before choosing the sampler", "[replay_buffer][per][rfd0232]")
+{
+    using Sampler = rl::ReplaySamplerType;
+    using Mode = rl::ReplayImportanceWeightNormMode;
+    using Initial = rl::ReplayInitialPriorityMode;
+    using Catch::Matchers::ContainsSubstring;
+    auto config = MakeConfig(8);
+    CHECK(config.per.alpha == 0.5f);
+    CHECK(config.per.is_weight_norm_mode == Mode::MAX);
+    config.sampler_type = static_cast<Sampler>(99);
+    CHECK_THROWS_WITH(MakeBuffer(config, 1), ContainsSubstring("sampler_type") && ContainsSubstring("=99; expected UNIFORM or PRIORITIZED"));
+    for (const auto sampler : {Sampler::UNIFORM, Sampler::PRIORITIZED}) {
+        config.sampler_type = sampler;
+        config.per = {};
+        for (const auto mode : {Mode::MAX, Mode::MEAN, Mode::NONE}) {
+            config.per.is_weight_norm_mode = mode;
+            REQUIRE_NOTHROW(MakeBuffer(config, 1));
+        }
+        config.per.is_weight_norm_mode = static_cast<Mode>(99);
+        CHECK_THROWS_WITH(MakeBuffer(config, 1), ContainsSubstring("per.is_weight_norm_mode") && ContainsSubstring("=99; expected MAX, MEAN or NONE"));
+        config.per.is_weight_norm_mode = Mode::MAX;
+        config.per.initial_priority.mode = static_cast<Initial>(99);
+        CHECK_THROWS_WITH(MakeBuffer(config, 1), ContainsSubstring("per.initial_priority.mode") && ContainsSubstring("=99; expected FIXED, MAX or ACTOR_APPROX"));
+        config.per.initial_priority.mode = Initial::ACTOR_APPROX;
+        CHECK_THROWS_WITH(MakeBuffer(config, 1), ContainsSubstring("per.initial_priority.mode")
+            && ContainsSubstring(sampler == Sampler::UNIFORM ? "=actor_approx; expected fixed" : "=actor_approx requires InitialPriorityEstimator"));
+        config.per.initial_priority.mode = Initial::MAX;
+        if (sampler == Sampler::UNIFORM) CHECK_THROWS_WITH(MakeBuffer(config, 1), ContainsSubstring("=max; expected fixed"));
+        else CHECK_NOTHROW(MakeBuffer(config, 1));
+        config.per.initial_priority.mode = Initial::FIXED;
+        for (const auto value : {-1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+            config.per.alpha = value;
+            std::ostringstream actual;
+            actual << "=" << value;
+            constexpr char kExpectedRange[] = "expected finite value >= 0";
+            CHECK_THROWS_WITH(MakeBuffer(config, 1), ContainsSubstring("per.alpha") && ContainsSubstring(actual.str()) && ContainsSubstring(kExpectedRange));
+            config.per.alpha = 0;
+            config.per.initial_priority.fixed.value = value;
+            CHECK_THROWS_WITH(MakeBuffer(config, 1), ContainsSubstring("per.initial_priority.fixed.value") && ContainsSubstring(actual.str()) && ContainsSubstring(kExpectedRange));
+            config.per.initial_priority.fixed.value = 0;
+        }
+    }
+}
+
+TEST_CASE("Uniform replay ignores importance weight normalization", "[replay_buffer][per][rfd0232]")
+{
+    using Mode = rl::ReplayImportanceWeightNormMode;
+    const bool prefetch = GENERATE(false, true);
+    std::array<torch::Tensor, 3> reference;
+    for (const auto mode : {Mode::MAX, Mode::MEAN, Mode::NONE}) {
+        auto config = MakeConfig(16);
+        config.sampler_type = rl::ReplaySamplerType::UNIFORM;
+        config.per.is_weight_norm_mode = mode;
+        auto buffer = MakeBuffer(config, 1);
+        for (int i = 0; i < 9; ++i) PushTime(buffer, i, {}, {}, BoolValues(1, i == 0));
+        if (prefetch) buffer.rb = std::make_shared<rl::PrefetchingReplayBuffer>(buffer.rb, torch::kCPU);
+        for (auto& keys : reference) {
+            rl::ExperienceSamples samples;
+            buffer.rb->Sample(samples, 8, 1, std::array{config.gamma});
+            if (!keys.defined()) keys = samples.replay_item_keys.clone();
+            CHECK(samples.replay_item_keys.equal(keys));
+            CHECK(samples.is_weights.equal(torch::ones({8})));
+        }
+    }
+}
+
+TEST_CASE("PER normalizes importance weights over the sampled rows", "[replay_buffer][per][rfd0232]")
+{
+    using Mode = rl::ReplayImportanceWeightNormMode;
+    const float beta = GENERATE(0.0f, 0.4f, 1.0f);
+    const float alpha = GENERATE(0.0f, 1.0f);
+    const bool prefetch = GENERATE(false, true);
+    const int batch = GENERATE(1, 8);
+    CAPTURE(alpha, beta, batch, prefetch);
+    std::array<rl::ExperienceSamples, 3> baseline;
+    for (int variant = 0; variant < 4; ++variant) {
+        auto config = MakeConfig(16);
+        config.per.alpha = alpha;
+        if (variant > 0) config.per.is_weight_norm_mode = std::array{Mode::MAX, Mode::MEAN, Mode::NONE}[variant - 1];
+        auto buffer = MakeBuffer(config, 1);
+        for (int i = 0; i < 9; ++i) PushTime(buffer, i, {}, {}, BoolValues(1, i == 0));
+        const auto first = FindCurrentKey(buffer, IndexOf(buffer, 0, 0));
+        REQUIRE(buffer.rb->UpdatePriorities({first}, {7.0f}).applied_count == 1);
+        const double count = static_cast<double>(buffer.rb->Size());
+        const double high = std::pow(7.0, alpha);
+        const auto dist = RequireSingleTensorVector(buffer.rb->GetTensorVector(rl::ReplayBuffer::PER_DIST));
+        CHECK(dist.flatten()[0].item<float>() == Catch::Approx(high / (count + high - 1)));
+        if (prefetch) buffer.rb = std::make_shared<rl::PrefetchingReplayBuffer>(buffer.rb, torch::kCPU);
+        for (auto& reference : baseline) {
+            rl::ExperienceSamples samples;
+            buffer.rb->Sample(samples, batch, beta, std::array{config.gamma});
+            if (variant == 0) reference = samples;
+            CHECK(samples.replay_item_keys.equal(reference.replay_item_keys));
+            CHECK(samples.per_priority_sources.equal(reference.per_priority_sources));
+            if (variant == 1) CHECK(samples.is_weights.equal(reference.is_weights));
+
+            // 更新した 1 行だけ質量が異なる。重複も一行ずつ数える。
+            const auto mass = torch::where(samples.replay_item_keys.eq(first), high, 1.0).to(torch::kDouble);
+            const auto raw = (mass * (count / (count + high - 1))).pow(-beta);
+            const auto expected = variant < 2 ? raw / raw.max() : variant == 2 ? raw / raw.mean() : raw;
+            CHECK(torch::allclose(samples.is_weights.to(torch::kDouble), expected, 1e-5, 1e-6));
+        }
+    }
+}
+
 TEST_CASE("PER falls back once when repeated rejection draws cannot select a positive priority", "[replay_buffer][per][rfd0117_rejection]")
 {
+    using Mode = rl::ReplayImportanceWeightNormMode;
     // 0は有効な明示priorityである。全slotを0にし、乱数に依存せず拒否上限へ到達させる。
     auto config = MakeConfig(8);
-    config.per_alpha = 1.0f;
-    config.per_initial_priority = 0.0f;
+    config.per.alpha = 1.0f;
+    config.per.initial_priority.fixed.value = 0.0f;
+    config.per.is_weight_norm_mode = GENERATE(Mode::MAX, Mode::MEAN, Mode::NONE);
     const auto buffer = MakeBuffer(config, 1);
     for (int64_t step = 0; step < 4; ++step) {
         PushTime(buffer, step, {}, {}, step == 0 ? BoolValues(1, true) : std::vector<bool>{});
@@ -3483,13 +3590,69 @@ TEST_CASE("PER falls back once when repeated rejection draws cannot select a pos
         {"PER Rejection Sampling failed", "filled=0", "requested=1"}));
 }
 
+TEST_CASE("PER retains the ratio of accepted and fallback rows in a partially filled batch", "[replay_buffer][per][rfd0232]")
+{
+    using Mode = rl::ReplayImportanceWeightNormMode;
+    const auto mode = GENERATE(Mode::MAX, Mode::MEAN, Mode::NONE);
+    auto config = MakeConfig(32, 1, 0.99f, 2);
+    config.per.alpha = 1;
+    config.per.initial_priority.fixed.value = 0;
+    config.per.is_weight_norm_mode = mode;
+    auto buffer = MakeBuffer(config, 1, false, 11);
+    for (int i = 0; i <= 32; ++i) PushTime(buffer, i, {}, {}, BoolValues(1, i == 0));
+
+    // 先頭を上書きして履歴が足りないスロット 1 に質量を残す。抽選可能な 2 行の
+    // 質量を 3 と 1、総質量を 3N にして β=1 の重みが順に 1 と 3 になるようにする。
+    const auto count = buffer.rb->Size();
+    const auto update = buffer.rb->UpdatePriorities({33, 34, 35}, {3.0f * count - 4, 3, 1});
+    REQUIRE(update.applied_count == 3);
+    const float divisor = mode == Mode::MAX ? 3.0f : mode == Mode::MEAN ? 1.5f : 1.0f;
+    anet::test::LogCaptureGuard logs;
+    rl::ExperienceSamples rows;
+    buffer.rb->Sample(rows, 4, 1.0f, std::array{config.gamma});
+    logs.Flush();
+    REQUIRE(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning, {"filled=2", "requested=4"}));
+    const auto keys = TensorToInt64Vector(rows.replay_item_keys);
+    REQUIRE(keys[0] == 34);
+    REQUIRE(keys[1] == 35);
+    RequireFlatApprox(rows.is_weights, {1 / divisor, 3 / divisor, 1 / divisor, 1 / divisor});
+}
+
+TEST_CASE("Mixed replay keeps the primary weights and assigns unit weights to memory", "[replay_buffer][per][rfd0232]")
+{
+    using Mode = rl::ReplayImportanceWeightNormMode;
+    auto config = MakeConfig(16);
+    config.per.is_weight_norm_mode = GENERATE(Mode::MAX, Mode::MEAN, Mode::NONE);
+    const auto primary = MakeBuffer(config, 1);
+    const auto control = MakeBuffer(config, 1);
+    config.sampler_type = rl::ReplaySamplerType::UNIFORM;
+    const auto memory = MakeBuffer(config, 1);
+    for (const auto* buffer : {&primary, &control, &memory}) {
+        for (int i = 0; i < 9; ++i) PushTime(*buffer, i, {}, {}, BoolValues(1, i == 0));
+    }
+    for (const auto* buffer : {&primary, &control}) {
+        const auto key = FindCurrentKey(*buffer, IndexOf(*buffer, 0, 0));
+        REQUIRE(buffer->rb->UpdatePriorities({key}, {49}).applied_count == 1);
+    }
+    auto mixed = rl::CreateMixedReplayBuffer({{.replay = primary.rb, .count = 8, .receives_push = true},
+        {.replay = memory.rb, .count = 2, .receives_push = false}});
+    rl::ExperienceSamples combined;
+    rl::ExperienceSamples normal;
+    control.rb->Sample(normal, 8, 1, std::array{config.gamma});
+    mixed->Sample(combined, 10, 1, std::array{config.gamma});
+    CHECK(combined.is_weights.slice(0, 0, 8).equal(normal.is_weights));
+    CHECK(combined.is_weights.slice(0, 8).equal(torch::ones({2})));
+    CHECK(mixed->UpdatePriorities({combined.replay_item_keys[0].item<int64_t>(),
+        combined.replay_item_keys[8].item<int64_t>()}, {9, 25}).applied_count == 1);
+}
+
 TEST_CASE("ReplayBuffer PER initial mass ratio remains accurate with many slots", "[replay_buffer][per][precision]")
 {
     constexpr int64_t capacity = 2048;
     constexpr int64_t updated_count = capacity / 2;
     auto config = MakeConfig(capacity);
-    config.per_alpha = 1.0f;
-    config.per_initial_priority = 0.3f;
+    config.per.alpha = 1.0f;
+    config.per.initial_priority.fixed.value = 0.3f;
     auto buffer = MakeBuffer(config, 1);
 
     // 全 slot を初期優先度で埋め、半数だけ Learner 優先度へ置き換える。
@@ -3532,7 +3695,7 @@ TEST_CASE("Initial priority completer is created only for prioritized replay", "
         rl::ReplayInitialPriorityMode::FIXED,
         rl::ReplayInitialPriorityMode::MAX,
         rl::ReplayInitialPriorityMode::ACTOR_APPROX }) {
-        per_config.per_initial_priority_mode = mode;
+        per_config.per.initial_priority.mode = mode;
         auto per_completer = rl::CreateInitialPriorityCompleter(per_config, 1, nullptr);
         CHECK(per_completer != nullptr);
     }
@@ -3541,8 +3704,8 @@ TEST_CASE("Initial priority completer is created only for prioritized replay", "
 TEST_CASE("Initial priority completer waits for sampleability before fixed initialization", "[replay_buffer][per][initial_priority_completer]")
 {
     auto config = MakeConfig(8, 1, 0.99f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::FIXED;
-    config.per_initial_priority = 0.25f;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::FIXED;
+    config.per.initial_priority.fixed.value = 0.25f;
     auto completer = rl::CreateInitialPriorityCompleter(config, 1, nullptr);
     REQUIRE(completer != nullptr);
 
@@ -3583,7 +3746,7 @@ TEST_CASE("Initial priority completer waits for sampleability before fixed initi
 TEST_CASE("Initial priority completer applies max initialization with max source", "[replay_buffer][per][initial_priority_completer]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::MAX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::MAX;
     auto completer = rl::CreateInitialPriorityCompleter(config, 1, nullptr);
     REQUIRE(completer != nullptr);
 
@@ -3613,7 +3776,7 @@ TEST_CASE("Initial priority completer applies max initialization with max source
 TEST_CASE("Initial priority completer estimates a non-terminal actor priority at the matching bootstrap step", "[replay_buffer][per][initial_priority_completer][actor_initial]")
 {
     auto config = MakeConfig(8, 1, 0.5f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<AbsoluteActorPriorityEstimator>());
     REQUIRE(completer != nullptr);
@@ -3653,7 +3816,7 @@ TEST_CASE("Initial priority completer estimates a non-terminal actor priority at
 TEST_CASE("Initial priority completer completes a true terminal without a bootstrap hint", "[replay_buffer][per][initial_priority_completer][terminal]")
 {
     auto config = MakeConfig(8, 1, 0.5f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<AbsoluteActorPriorityEstimator>());
     REQUIRE(completer != nullptr);
@@ -3689,7 +3852,7 @@ TEST_CASE("Initial priority completer completes a true terminal without a bootst
 TEST_CASE("Initial priority completer falls back to max for a finite truncated transition", "[replay_buffer][per][initial_priority_completer][truncated]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<AbsoluteActorPriorityEstimator>());
     REQUIRE(completer != nullptr);
@@ -3727,7 +3890,7 @@ TEST_CASE("Initial priority completer falls back to max for a finite truncated t
 TEST_CASE("Initial priority completer handles a non-finite start hint by build type", "[replay_buffer][per][initial_priority_completer][nonfinite]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<AbsoluteActorPriorityEstimator>());
     REQUIRE(completer != nullptr);
@@ -3766,7 +3929,7 @@ TEST_CASE("Initial priority completer handles a non-finite start hint by build t
 TEST_CASE("Initial priority completer handles a non-finite bootstrap hint by build type", "[replay_buffer][per][initial_priority_completer][nonfinite]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<AbsoluteActorPriorityEstimator>());
     REQUIRE(completer != nullptr);
@@ -3806,7 +3969,7 @@ TEST_CASE("Initial priority completer handles a non-finite bootstrap hint by bui
 TEST_CASE("Initial priority completer handles invalid estimator results by build type", "[replay_buffer][per][initial_priority_completer][nonfinite]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     const std::vector<std::optional<float>> invalid_results{
         std::nullopt,
         std::numeric_limits<float>::quiet_NaN(),
@@ -3845,7 +4008,7 @@ TEST_CASE("Initial priority completer handles invalid estimator results by build
 TEST_CASE("Initial priority completer rejects a negative estimator result", "[replay_buffer][per][initial_priority_completer][contract]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<ConstantInitialPriorityEstimator>(-0.1f));
     REQUIRE(completer != nullptr);
@@ -3871,7 +4034,7 @@ TEST_CASE("Initial priority completer rejects a negative estimator result", "[re
 TEST_CASE("Initial priority completer preserves zero as an actor initial priority", "[replay_buffer][per][initial_priority_completer][contract]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<ConstantInitialPriorityEstimator>(0.0f));
     REQUIRE(completer != nullptr);
@@ -3900,7 +4063,7 @@ TEST_CASE("Initial priority completer preserves zero as an actor initial priorit
 TEST_CASE("Initial priority completer rejects a missing start hint", "[replay_buffer][per][initial_priority_completer][contract]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<ConstantInitialPriorityEstimator>(1.0f));
     REQUIRE(completer != nullptr);
@@ -3926,7 +4089,7 @@ TEST_CASE("Initial priority completer rejects a missing start hint", "[replay_bu
 TEST_CASE("Initial priority completer rejects a bootstrap logical time mismatch", "[replay_buffer][per][initial_priority_completer][contract]")
 {
     auto config = MakeConfig(8);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto completer = rl::CreateInitialPriorityCompleter(
         config, 1, std::make_unique<ConstantInitialPriorityEstimator>(1.0f));
     REQUIRE(completer != nullptr);
@@ -4144,7 +4307,7 @@ TEST_CASE("ReplayInitialPriorityHint validates and caches a packed payload", "[r
 TEST_CASE("ReplayBuffer transports an opaque three-column hint until initial priority completion", "[replay_buffer][per][actor_initial]")
 {
     auto config = MakeConfig(8, 1, 0.0f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto buffer = MakeBuffer(
         config,
         1,
@@ -4181,7 +4344,7 @@ TEST_CASE("ReplayBuffer transports an opaque three-column hint until initial pri
 TEST_CASE("ReplayBuffer completes a true terminal from the start hint only", "[replay_buffer][per][actor_initial][terminal]")
 {
     auto config = MakeConfig(8, 1, 0.0f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto buffer = MakeBuffer(
         config,
         1,
@@ -4213,7 +4376,7 @@ TEST_CASE("ReplayBuffer completes a true terminal from the start hint only", "[r
 TEST_CASE("ReplayBuffer uses max initial priority for a finite truncated hint", "[replay_buffer][per][actor_initial][truncated]")
 {
     auto config = MakeConfig(8, 1, 0.0f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto buffer = MakeBuffer(
         config,
         1,
@@ -4239,7 +4402,7 @@ TEST_CASE("ReplayBuffer uses max initial priority for a finite truncated hint", 
 TEST_CASE("ReplayBuffer validates a truncated start hint before fallback", "[replay_buffer][per][actor_initial][truncated][nonfinite]")
 {
     auto config = MakeConfig(8, 1, 0.0f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto buffer = MakeBuffer(
         config,
         1,
@@ -4270,7 +4433,7 @@ TEST_CASE("ReplayBuffer validates a truncated start hint before fallback", "[rep
 TEST_CASE("ReplayBuffer rejects a hint batch mismatch before mutation", "[replay_buffer][per][actor_initial][hint]")
 {
     auto config = MakeConfig(8, 1, 0.0f);
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto buffer = MakeBuffer(
         config,
         1,
@@ -4427,7 +4590,7 @@ TEST_CASE("ReplayBuffer priority update rejects all invalid inputs before mutati
 TEST_CASE("ReplayBuffer priority update applies current keys while dropping stale peers", "[replay_buffer][per][generation]")
 {
     auto config = MakeConfig(4);
-    config.per_alpha = 1.0f;
+    config.per.alpha = 1.0f;
     auto buffer = MakeBuffer(config, 1);
     PushTime(buffer, 0, {}, {}, BoolValues(1, true));
     PushTime(buffer, 1);
@@ -4450,8 +4613,8 @@ TEST_CASE("ReplayBuffer priority update applies current keys while dropping stal
 TEST_CASE("ReplayBuffer duplicate priority updates are last-wins with one actor comparison", "[replay_buffer][per][generation][actor_comparison]")
 {
     auto config = MakeConfig(8, 1, 0.0f);
-    config.per_alpha = 1.0f;
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    config.per.alpha = 1.0f;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto buffer = MakeBuffer(
         config, 1, false, 777, std::make_unique<AbsoluteActorPriorityEstimator>());
 
@@ -4484,8 +4647,8 @@ TEST_CASE("ReplayBuffer duplicate priority updates are last-wins with one actor 
 TEST_CASE("ReplayBuffer duplicate priority updates preserve the largest applied priority for max initialization", "[replay_buffer][per][generation]")
 {
     auto config = MakeConfig(8);
-    config.per_alpha = 1.0f;
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::MAX;
+    config.per.alpha = 1.0f;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::MAX;
     auto buffer = MakeBuffer(config, 1);
     PushTime(buffer, 0, {}, {}, BoolValues(1, true));
     PushTime(buffer, 1);
@@ -4551,7 +4714,7 @@ TEST_CASE("ReplayBuffer PER samples expose initial-priority flags", "[replay_buf
 TEST_CASE("ReplayBuffer PER normalizes IS weights from priority probabilities", "[replay_buffer][per][is_weight]")
 {
     auto config = MakeConfig(20);
-    config.per_alpha = 1.0f;
+    config.per.alpha = 1.0f;
     auto buffer = MakeBuffer(config, 1, false, 777);
 
     PushTime(buffer, 0, {}, {}, BoolValues(1, true));
@@ -4602,8 +4765,8 @@ TEST_CASE("ReplayBuffer PER normalizes IS weights from priority probabilities", 
 TEST_CASE("ReplayBuffer PER initializes new samples from max priority when configured", "[replay_buffer][per]")
 {
     auto config = MakeConfig(20);
-    config.per_alpha = 0.5f;
-    config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::MAX;
+    config.per.alpha = 0.5f;
+    config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::MAX;
     auto buffer = MakeBuffer(config, 1);
 
     PushTime(buffer, 0, {}, {}, BoolValues(1, true));
@@ -6435,7 +6598,7 @@ TEST_CASE("Replay priority scalar inventory preserves empty and populated result
     const auto uniform = MakeBuffer(MakeConfig(20, 1, 0.99f, 1, rl::ReplaySamplerType::UNIFORM), 1);
     auto empty = MakeBuffer(MakeConfig(20), 1);
     auto actor_config = MakeConfig(20);
-    actor_config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+    actor_config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
     auto positive = MakeBuffer(actor_config, 1, false, 777,
         std::make_unique<ConstantInitialPriorityEstimator>(1.0f));
     positive.rb->Push(MakeBatch(

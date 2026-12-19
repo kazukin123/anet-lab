@@ -11,6 +11,7 @@
 #include <set>
 #include <utility>
 #include <unordered_set>
+#include <ATen/record_function.h>
 #include "anet/log.hpp"
 #include "anet/profile.hpp"
 #include "anet/tensor_check.hpp"
@@ -170,7 +171,7 @@ Learner::Learner(const LearnerConfig& config, NetworkModel& model,
     std::shared_ptr<ActionPolicy> target_policy, const LearnerForwardResources& forward_resources,
     std::optional<anet::seed_t> target_seed,
     std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config)
-    : RandomHolder(target_seed), config_(config), learning_rate_(config.learning_rate), weight_decay_(config.weight_decay), per_beta_(config.per_beta), soft_update_tau_(model.GetSoftUpdateTauConfig()), gamma_(config.gamma), intrinsic_gamma_(config.GetIntrinsicGammaConfig()),
+    : RandomHolder(target_seed), config_(config), learning_rate_(config.learning_rate), weight_decay_(config.weight_decay), per_beta_(config.per.beta), soft_update_tau_(model.GetSoftUpdateTauConfig()), gamma_(config.gamma), intrinsic_gamma_(config.GetIntrinsicGammaConfig()),
       munchausen_alpha_(config.munchausen.alpha), munchausen_entropy_tau_(config.munchausen.entropy_tau),
       munchausen_values_(config.munchausen.Resolve(munchausen_alpha_.Value(), munchausen_entropy_tau_.Value())),
       has_optimizer_schedule_(config.learning_rate.type != kConstantScheduleType || config.weight_decay.type != kConstantScheduleType), model_(model)
@@ -330,6 +331,7 @@ void Learner::DistributeDiagnosticSubscriptions(const std::vector<ScalarMetricSu
 {
     attention_ = AttentionEntropyState{};
     grad_noise_ = GradientNoiseState{};
+    q_update_demand_.clear();
     plasticity_ = PlasticityState{};
     noisy_ = NoisyDiagnosticState{};
     policy_churn_.demand.clear();
@@ -348,6 +350,7 @@ void Learner::DistributeDiagnosticSubscriptions(const std::vector<ScalarMetricSu
                 if (config_.enabled) attention_.demand.emplace_back(*layer, subscription.interval);
                 continue;
             }
+            if (q_update_demand_.Add(key, subscription.interval)) continue;
             if (const auto metric = grad_noise_.demand.Add(key, subscription.interval)) {
                 const auto i = *metric;
                 if (i == GradientNoiseMetric::Scale || i == GradientNoiseMetric::SignalRaw || i == GradientNoiseMetric::VarianceRaw) grad_noise_.subscribed.raw = true;
@@ -527,7 +530,7 @@ std::optional<ReplayFitMetrics> Learner::CaptureReplayFit(const ExperienceSample
     ReplayFitMetrics values;
     values.fill(std::numeric_limits<float>::quiet_NaN());
     // その回の出力の依存だけを合成し、PER無効時の比だけでは群を抽出しない。
-    const auto [uniform, per, td_u, td_s, loss_u, loss_s, counts] = ResolveReplayFitRequirements(request, config_.use_per);
+    const auto [uniform, per, td_u, td_s, loss_u, loss_s, counts] = ResolveReplayFitRequirements(request, config_.per.enabled);
     SamplingHistoryProbeResult snapshot;
     if (counts || td_u || td_s || loss_u || loss_s) {
         snapshot = replay_buffer_->ProbeSamplingHistory(SamplingHistoryProbeRequest{
@@ -1065,14 +1068,15 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         }
     }
 
-    if (config_.use_per) {
-        for (const auto* key : {"per_alpha", "per_initial_priority", "per_initial_priority_mode"}) {
+    if (config_.per.enabled) {
+        for (const auto* key : {"per.alpha", "per.initial_priority.fixed.value", "per.initial_priority.mode", "per.is_weight_norm_mode"}) {
             rep_config.full_keys.CopyFieldFrom(key, config_.full_keys, key);
         }
         rep_config.sampler_type = anet::rl::ReplaySamplerType::PRIORITIZED;
-        rep_config.per_alpha = config_.per_alpha;
-        rep_config.per_initial_priority = config_.per_initial_priority;
-        rep_config.per_initial_priority_mode = initial_priority_mode;
+        rep_config.per.alpha = config_.per.alpha;
+        rep_config.per.initial_priority.fixed.value = config_.per.initial_priority.fixed.value;
+        rep_config.per.initial_priority.mode = initial_priority_mode;
+        rep_config.per.is_weight_norm_mode = ParseReplayImportanceWeightNormMode(config_);
         current_per_beta_ = per_beta_.Evaluate(0);
     } else {
         rep_config.sampler_type = ReplaySamplerType::UNIFORM;
@@ -1082,7 +1086,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
     // PER無効時のmodeはPER有効化に備えた設定値でしかない(sampler=UNIFORMでReplayBufferへ渡さない)。
     // estimatorもActorヒントも作らず完全に不活性にする。
     std::unique_ptr<InitialPriorityEstimator> estimator;
-    if (config_.use_per && initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX) {
+    if (config_.per.enabled && initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX) {
         estimator = CreateInitialPriorityEstimator(config_);
     }
     auto primary_replay = anet::rl::CreateReplayBuffer(
@@ -1094,7 +1098,7 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         auto memory_config = rep_config;
         memory_config.episode_discounted_return.enabled = false;
         memory_config.sampler_type = ReplaySamplerType::UNIFORM;
-        memory_config.per_initial_priority_mode = ReplayInitialPriorityMode::FIXED;
+        memory_config.per.initial_priority.mode = ReplayInitialPriorityMode::FIXED;
         memory_config.capacity = (static_cast<int64_t>(top.max_episode_length) + horizon) * top.episodes;
         top_episode_replay_ = CreateReplayBuffer(memory_config, replay_spec, top.episodes, torch::kCPU, false, seed);
         const auto report = [](const TopEpisodeMemory::Admission& admission) {
@@ -1512,7 +1516,7 @@ PerPriorityUpdatePending Learner::PreparePerPriorityUpdate(
 {
     PerPriorityUpdatePending pending;
 
-    if (!config_.use_per && !iqn_diagnostics.defined() && !munchausen_diagnostics.defined()) {
+    if (!config_.per.enabled && !iqn_diagnostics.defined() && !munchausen_diagnostics.defined()) {
         return pending;
     }
 
@@ -1520,11 +1524,11 @@ PerPriorityUpdatePending Learner::PreparePerPriorityUpdate(
     const int64_t batch_size = samples.replay_index.defined() ? GetPrimaryRowCount(samples) : td_error.size(0);
     if (batch_size == 0) return pending;
     pending.enabled = true;
-    pending.per_enabled = config_.use_per;
+    pending.per_enabled = config_.per.enabled;
     pending.per_minibatch_size = batch_size;
     pending.iqn_diagnostics_count = iqn_diagnostics.defined() ? iqn_diagnostics.numel() : 0;
     pending.munchausen_diagnostics_count = munchausen_diagnostics.defined() ? munchausen_diagnostics.numel() : 0;
-    pending.upper_tail_std_count = config_.use_per && upper_tail_std.defined() ? upper_tail_std.numel() : 0;
+    pending.upper_tail_std_count = config_.per.enabled && upper_tail_std.defined() ? upper_tail_std.numel() : 0;
     if (samples.is_weights.defined()) {
         pending.per_is_weights = SelectPrimaryRows(samples.is_weights, batch_size);
     }
@@ -1535,7 +1539,7 @@ PerPriorityUpdatePending Learner::PreparePerPriorityUpdate(
     pending.per_sample_fixed_initial_count = torch::zeros({}, count_options);
     pending.per_sample_max_initial_count = torch::zeros({}, count_options);
     pending.per_sample_actor_initial_count = torch::zeros({}, count_options);
-    if (config_.use_per && samples.per_priority_sources.defined()) {
+    if (config_.per.enabled && samples.per_priority_sources.defined()) {
         auto sources = SelectPrimaryRows(samples.per_priority_sources, batch_size).to(torch::kInt8).to(torch::kCPU).contiguous();
         auto initial_flags = MakeInitialPrioritySourceFlags(sources);
         ANET_ASSERT_SHAPE(initial_flags, { batch_size });
@@ -1549,7 +1553,7 @@ PerPriorityUpdatePending Learner::PreparePerPriorityUpdate(
     }
 
     std::vector<torch::Tensor> readback_parts;
-    if (config_.use_per) {
+    if (config_.per.enabled) {
         ANET_PROFILE_SCOPE_FULL(indices_cpu, "Learner::UpdatePerPriorities.indices_cpu");
 
         if (!samples.replay_item_keys.device().is_cpu()) {
@@ -1565,7 +1569,7 @@ PerPriorityUpdatePending Learner::PreparePerPriorityUpdate(
 
         // TD error由来のpriorityとclip件数を先頭へ置き、ReplayBuffer更新契約を維持する。
         auto priority_result = MakePerRawPriorityBatch(
-            SelectPrimaryRows(td_error.detach(), batch_size), config_.per_eps, config_.use_per_prio_clip, config_.per_prio_clip_value);
+            SelectPrimaryRows(td_error.detach(), batch_size), config_.per.eps, config_.per.priority_clip.enabled, config_.per.priority_clip.value);
         auto raw_priorities = priority_result.priorities.to(torch::kFloat32).contiguous();
         ANET_ASSERT_SHAPE(raw_priorities, { batch_size });
         ANET_ASSERT_NAN(raw_priorities);
@@ -1598,7 +1602,7 @@ PerPriorityUpdatePending Learner::PreparePerPriorityUpdate(
             torch::TensorOptions().dtype(torch::kFloat32).device(td_error.device())).contiguous());
     }
     auto packed_readback = torch::cat(readback_parts).contiguous();
-    const int64_t priority_value_count = config_.use_per ? batch_size + 1 : 0;
+    const int64_t priority_value_count = config_.per.enabled ? batch_size + 1 : 0;
     ANET_ASSERT_SHAPE(packed_readback, {
         priority_value_count + pending.iqn_diagnostics_count + pending.munchausen_diagnostics_count + pending.upper_tail_std_count });
 
@@ -1802,7 +1806,7 @@ void Learner::UpdatePerBeta(step_t step)
 {
     ANET_PROFILE_FUNC();
 
-    if (config_.use_per) current_per_beta_ = per_beta_.Evaluate(step);
+    if (config_.per.enabled) current_per_beta_ = per_beta_.Evaluate(step);
 }
 
 bool Learner::CanUpdate(step_t exp_step)
@@ -1933,7 +1937,7 @@ Learner::UpdateFromBatch(const anet::rl::StepCounts& counts, const anet::rl::Bat
         //const int S = state_dim_;
 
         // Sample
-        float current_beta = config_.use_per ? current_per_beta_ : 0.0f;
+        float current_beta = config_.per.enabled ? current_per_beta_ : 0.0f;
         ExperienceSamples samples;
         replay_buffer_->Sample(samples, B, current_beta, ComponentGammas());
         ExperienceSamples dev_samples = samples.To(device_);
@@ -2808,7 +2812,7 @@ SkipLearningResult Learner::ComputeSkipLoss(const ExperienceSamples& samples, co
     const auto selected = GatherSelectedActionValues(all, lengths);
     const auto error = ComputeElementError(selected, target, taus, {});
     const auto count = GetPrimaryRowCount(samples);
-    auto weighted = SelectPrimaryRows(config_.use_per ? error.loss * samples.is_weights : error.loss, count);
+    auto weighted = SelectPrimaryRows(config_.per.enabled ? error.loss * samples.is_weights : error.loss, count);
     if (config_.skip.sample_weight == LearnerConfig::kSampleWeightKmax) {
         const auto maximum = SelectPrimaryRows(samples.window.max_lengths, count).to(torch::kFloat32);
         weighted = weighted * (maximum / maximum.mean());
@@ -3158,7 +3162,7 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
         }
         if (config_.intrinsic.decomposed) {
             const auto internal = ComputeElementError(current.intrinsic_action_values, targets.intrinsic, current.taus, current.error_request);
-            const auto weights = config_.use_per ? samples.is_weights : torch::ones_like(element_loss);
+            const auto weights = config_.per.enabled ? samples.is_weights : torch::ones_like(element_loss);
             const auto external_weighted = element_loss * weights;
             const auto internal_primary = SelectPrimaryRows(internal.loss, primary_count);
             const auto internal_weighted = internal_primary * SelectPrimaryRows(weights, primary_count);
@@ -3176,7 +3180,7 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
 
         iqn_diagnostics = MakeUpdateDiagnostics(samples, current, targets.primary, error);
         // PER 無効時は重みの Tensor を確保せず、要素 loss をそのまま平均する。
-        if (config_.use_per) {
+        if (config_.per.enabled) {
             const auto& weights = samples.is_weights;
             ANET_LOG_DEBUG("weights=" << anet::ToString(weights));
             ANET_ASSERT_SHAPE(weights, { B });
@@ -3195,7 +3199,34 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
     auto per_pending = PreparePerPriorityUpdate(samples, CombinePriorityErrors(td_error, skip_result),
         iqn_diagnostics, upper_tail_std, munchausen_diagnostics);
     ANET_PROFILE_SCOPE_NEXT(optimize);
+    // split の共有部も一度だけ数える。optimizer ごとの変化は足さず、全更新を挟む。
+    const auto requested = q_update_demand_.MakeRequest(learn_step_);
+    const bool measure = requested[QUpdateMetric::Norm] || requested[QUpdateMetric::Ratio];
+    std::vector<torch::Tensor> before;
+    if (measure) {
+        ANET_PROFILE_SCOPE(q_snapshot);
+        RECORD_FUNCTION("Learner::UpdateFromSamples.q_snapshot", std::vector<c10::IValue>());
+        for (const auto& p : model_.GetOnlineParameters()) before.push_back(p.detach().clone());
+    }
     auto opt_result = Optimize(intrinsic_optimizer_ ? extrinsic_loss : loss, weighted_element_loss, skip_result.loss, intrinsic_loss);
+    torch::Tensor q_update;
+    if (measure) {
+        ANET_PROFILE_SCOPE(q_delta);
+        RECORD_FUNCTION("Learner::UpdateFromSamples.q_delta", std::vector<c10::IValue>());
+        // 差や二乗が float の範囲を超えても、比は有限になり得る。読み戻しは GetScalar にまとめる。
+        const auto after = model_.GetOnlineParameters();
+        std::vector<torch::Tensor> squares;
+        squares.reserve(before.size());
+        for (size_t i = 0; i < before.size(); ++i) {
+            const auto original = before[i].to(torch::kDouble);
+            const auto delta = after[i].detach().to(torch::kDouble) - original;
+            squares.push_back(torch::stack({delta.square().sum(), original.square().sum()}));
+        }
+        const auto norms = torch::stack(squares).sum(0).sqrt();
+        const auto missing = torch::full_like(norms[0], std::numeric_limits<double>::quiet_NaN());
+        q_update = torch::stack({requested[QUpdateMetric::Norm] ? norms[0] : missing,
+            requested[QUpdateMetric::Ratio] ? norms[0] / norms[1] : missing}).to(torch::kFloat32);
+    }
     if (config_.intrinsic.decomposed) {
         // 更新後の診断の読出しへ、device上の値をひとまとめで渡す。
         const auto nan = torch::full({}, std::numeric_limits<float>::quiet_NaN(), head_values.options());
@@ -3225,6 +3256,7 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
         result->max_q_valid = SelectPrimaryRows(ReadActionMaskForBatch(obs), primary_count).any(1);
     }
     result->top_episode_metrics = top_metrics;
+    result->q_update_metrics = std::move(q_update);
     result->replay_sail_metrics = replay_sail_metrics;
     return result;
 }
@@ -3353,7 +3385,7 @@ torch::Tensor IQNLearner::MakeUpdateDiagnostics(const ExperienceSamples& samples
     // 初回priority由来の行だけを抽出し、対象行がない場合は初回系診断をNaNにする。
     auto initial_mask = torch::zeros(
         { B }, torch::TensorOptions().dtype(torch::kBool).device(device_));
-    if (config_.use_per && samples.per_priority_sources.defined()) {
+    if (config_.per.enabled && samples.per_priority_sources.defined()) {
         // 旗は CPU で作り、CUDA では pinned から非同期に送る。同期コピーにすると、
         // ここで CPU がそれまでに積んだ forward の完了を待ち、後続の演算を積めなくなるため。
         const auto flags = MakeInitialPrioritySourceFlags(samples.per_priority_sources);
@@ -3405,6 +3437,16 @@ std::optional<float> BatchUpdateResult::GetScalar(const std::string& key, int64_
             return replay_sail_metrics_cpu[static_cast<int64_t>(metric)].item<float>();
         })) return value;
     if (const auto value = GetSkipScalar(key)) return value;
+    if (const auto value = ReadDiagnosticScalar(ParseDiagnosticMetric(key, kQUpdateMetricKeys),
+        [&](size_t metric) -> std::optional<float> {
+            if (!q_update_metrics.defined()) return std::nullopt;
+            if (!q_update_metrics_cpu.defined()) {
+                ANET_PROFILE_SCOPE_FULL(readback, "BatchUpdateResult::GetScalar.q_update_readback");
+                q_update_metrics_cpu = q_update_metrics.cpu();
+            }
+            const auto v = q_update_metrics_cpu[static_cast<int64_t>(metric)].item<float>();
+            return std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+        })) return value;
     if (const auto value = GetGradientNoiseScalar(key)) return value;
     if (const auto value = GetNoisyScalar(key)) return value;
     if (const auto value = GetReplayFitScalar(key)) return value;
@@ -3573,7 +3615,7 @@ std::optional<float> BatchUpdateResult::GetScalar(const std::string& key, int64_
         // CV = 標準偏差 / 平均
         //  高: 特定の経験に優先度が集中しており、PERが「選別」を強く行っている状態。
         //  低(0に近い) : すべての経験が似たようなTD誤差を持っており、一様サンプリングに近い状態。
-        // 対策: per_alpha を調整
+        // 対策: per.alpha を調整
         { .key = "per_prio_cv", .read = [](const BatchUpdateResult& result) -> std::optional<float> {
             if (result.per_priorities.defined()) {
                 auto mean = result.per_priorities.mean();
@@ -3595,7 +3637,7 @@ std::optional<float> BatchUpdateResult::GetScalar(const std::string& key, int64_
         } },
         // 有効サンプルサイズ比率 (ESS Ratio) 実質的にバッチ内の何割のデータが学習に寄与しているか (0.0 ~ 1.0) 公式: (Σp)^2 / (B * Σp^2)
         //   1.0に近い: バッチ内のデータが均等に重要。
-        //   0に近い : バッチ内の極一部のデータ（外れ値など）が支配的で、実質的な学習効率が低下している警告信号。 対策: per_beta を上げる（初期値を 0.6 -> 0.8 にするなど）か、per_alpha を下げる。
+        //   0に近い : バッチ内の極一部のデータ（外れ値など）が支配的で、実質的な学習効率が低下している警告信号。 対策: per.beta を上げる（初期値を 0.6 -> 0.8 にするなど）か、per.alpha を下げる。
         // 理想: 0.5 〜 0.8 付近
         { .key = "per_prio_ess_ratio", .read = [](const BatchUpdateResult& result) -> std::optional<float> {
             if (result.per_priorities.defined() && result.per_minibatch_size > 0) {

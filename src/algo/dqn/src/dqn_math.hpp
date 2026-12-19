@@ -9,6 +9,7 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+#include "anet/diag.hpp"
 #include "anet/random.hpp"
 #include "anet/schedule.hpp"
 #include "anet/forwarder.hpp"
@@ -79,7 +80,11 @@ namespace anet::rl::dqn {
         explicit DiagnosticDemandTable(const std::array<const char*, Count>& keys) : keys_(keys) {}
         std::optional<size_t> Add(const std::string& key, int interval) {
             const auto metric = ParseDiagnosticMetric(key, keys_);
-            if (metric) entries_.emplace_back(*metric, interval);
+            if (!metric) return std::nullopt;
+            if (interval < 1) {
+                ANET_SYSTEM_ERROR("Invalid diagnostic metric interval=" << interval << " key='" << key << "' expected >=1.");
+            }
+            entries_.emplace_back(*metric, interval);
             return metric;
         }
         std::array<bool, Count> MakeRequest(uint64_t step) {
@@ -251,6 +256,7 @@ namespace anet::rl::dqn {
     // ======================================================
 
     ReplayInitialPriorityMode ParseReplayInitialPriorityMode(const LearnerConfig& config);
+    ReplayImportanceWeightNormMode ParseReplayImportanceWeightNormMode(const LearnerConfig& config);
 
     void ValidateReplayPriorityConfig(const LearnerConfig& config, ReplayInitialPriorityMode initial_priority_mode);
 

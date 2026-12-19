@@ -16,6 +16,13 @@ constexpr char kScaled[] = "scaled";
 constexpr char kRunning[] = "running";
 
 constexpr char kRainbowClassId[] = "RainbowAgent";
+constexpr char kUpdateNorm[] = "q_param_update_norm";
+constexpr char kUpdateRatio[] = "q_param_update_ratio";
+constexpr char kWeightMean[] = "per_is_weight_mean";
+constexpr char kInitialFixed[] = "fixed";
+constexpr char kInitialMax[] = "max";
+constexpr char kPerMean[] = "mean";
+constexpr char kInitialActor[] = "actor_approx";
 constexpr char kMaskedTrainActor[] = "train";
 constexpr char kMaskedEvalActor[] = "eval";
 constexpr char kTruncatedText[] = "truncated";
@@ -348,6 +355,234 @@ TEST_CASE("DefaultDQN skip requires an explicit positive duration limit", "[dqn]
     REQUIRE_THROWS(dqn::DefaultDQNAgentConfig(data));
 }
 
+// Body が恒等写像の構成で、原点と基底への出力から Head の bias と weight を復元する。
+static torch::Tensor ReadLinearHead(rl::Agent& agent, bool quantile)
+{
+    const auto forward = agent.GetTensorDictFunction(quantile ? kPolicyForwardDistributionKey : kPolicyForwardKey);
+    REQUIRE(forward.has_value());
+    const auto output = (*forward)(anet::TensorDict{{kVectorKey, torch::tensor({{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}})}});
+    const auto values = output.At(quantile ? kQDistributionKey : kQValueKey).reshape({3, -1});
+    return torch::stack({values[0], values[1] - values[0], values[2] - values[0]});
+}
+
+static void SubscribeQUpdate(rl::Agent& agent)
+{
+    agent.ConfigureScalarMetricSubscriptions({
+        {.source_key = kUpdateNorm, .event = rl::EventType::LEARN, .target = rl::EventField::UPDATE_RESULT,
+            .interval = 1, .scope = rl::RunnerScope::TRAIN},
+        {.source_key = kUpdateRatio, .event = rl::EventType::LEARN, .target = rl::EventField::UPDATE_RESULT,
+            .interval = 1, .scope = rl::RunnerScope::TRAIN}});
+}
+
+static void CheckLinearHeadUpdate(const rl::BatchUpdateResult& result, const torch::Tensor& before, const torch::Tensor& after)
+{
+    const auto width = (after - before).norm().item<double>();
+    const auto ratio = width / before.norm().item<double>();
+    CHECK(std::abs(result.GetScalar(kUpdateNorm).value() - width) <= 1e-6 + 1e-5 * width);
+    CHECK(std::abs(result.GetScalar(kUpdateRatio).value() - ratio) <= 1e-6 + 1e-5 * ratio);
+}
+
+TEST_CASE("DQN and Rainbow read the PER settings independently of active switches", "[dqn][config][rfd0232]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const std::string norm = GENERATE(kInitialMax, kPerMean, "none");
+    const std::string initial = GENERATE(kInitialFixed, kInitialMax, kInitialActor);
+    const bool enabled = GENERATE(false, true);
+    const bool clip = GENERATE(false, true);
+    CAPTURE(norm, initial, enabled, clip);
+    for (const auto id : {kDefaultDqnClassId, kRainbowClassId}) {
+        const bool rainbow = std::string_view(id) == kRainbowClassId;
+        auto data = rainbow ? anet::ConfigData{} : WithDefaultForwardConfig();
+        const auto key = std::string(id) + ".learner.per.";
+        const auto read = [&]() {
+            return rainbow ? dqn::RainbowAgentConfig(data).learner : dqn::DefaultDQNAgentConfig(data).learner;
+        };
+        const auto defaults = read().per;
+        CHECK(defaults.enabled);
+        CHECK(defaults.alpha == 0.6f);
+        CHECK(defaults.beta.type == "constant");
+        CHECK(defaults.beta.value == 0.4f);
+        CHECK(defaults.eps == 1e-6f);
+        CHECK(defaults.initial_priority.mode == kInitialFixed);
+        CHECK(defaults.initial_priority.fixed.value == 1);
+        CHECK_FALSE(defaults.priority_clip.enabled);
+        CHECK(defaults.priority_clip.value == 50);
+        CHECK(defaults.is_weight_norm_mode == kInitialMax);
+        data.Set(key + "enabled", enabled);
+        data.Set(key + "alpha", 0.25f);
+        data.Set(key + "beta", 0.75f);
+        data.Set(key + "eps", 0.0f);
+        data.Set(key + "initial_priority.mode", initial);
+        data.Set(key + "initial_priority.fixed.value", 2.0f);
+        data.Set(key + "priority_clip.enabled", clip);
+        data.Set(key + "priority_clip.value", 0.0f);
+        data.Set(key + "is_weight_norm_mode", norm);
+        const auto per = read().per;
+        CHECK(per.enabled == enabled);
+        CHECK(per.alpha == 0.25f);
+        CHECK(per.beta.value == 0.75f);
+        CHECK(per.eps == 0);
+        CHECK(per.initial_priority.mode == initial);
+        CHECK(per.initial_priority.fixed.value == 2);
+        CHECK(per.priority_clip.enabled == clip);
+        CHECK(per.priority_clip.value == 0);
+        CHECK(per.is_weight_norm_mode == norm);
+
+        const rl::BatchEnvSpec batch{.num_envs = 2, .num_threads = 1};
+        const auto env = MakeLearnerEnvSpec();
+        const auto prepare = [&](auto& config) {
+            config.learner.per = per;
+            config.learner.update_warmup_steps = 0;
+            config.learner.replay_ratio = -1;
+            config.learner.update_interval = 1;
+            config.learner.use_n_step = false;
+            config.learner.use_amp = false;
+            config.learner.use_rb_prefetch = false;
+        };
+        torch::manual_seed(128);
+        std::shared_ptr<rl::Agent> agent;
+        if (rainbow) {
+            auto config = MakeDeviceForwardRainbowConfig();
+            prepare(config);
+            agent = std::make_shared<dqn::RainbowAgent>(config, MakeAgentForwardNetworkConfig(), batch, env, torch::kCPU, 128);
+        } else {
+            auto config = MakeDeviceForwardDefaultDqnConfig();
+            prepare(config);
+            agent = std::make_shared<dqn::DefaultDQNAgent>(config, MakeAgentForwardNetworkConfig(), batch, env, torch::kCPU, 128);
+        }
+        SubscribeQUpdate(*agent);
+        const auto before = ReadLinearHead(*agent, false);
+        auto actor = agent->CreateActor({.batch_env_spec = batch, .env_spec = env, .device = torch::kCPU,
+            .seed = 456, .actor_key = kMaskedTrainActor});
+        const auto learner = agent->CreateLearner();
+        rl::BatchUpdateResultList updates;
+        for (rl::step_t t = 0; t < 4 && updates.empty(); ++t) {
+            auto exp = MakeDeterminismExperience(t, 2);
+            exp.action = actor->MakeAction({}, exp.state);
+            updates = learner->UpdateFromBatch({.exp_step = t * 2}, exp);
+        }
+        REQUIRE(updates.size() == 1);
+        CheckLinearHeadUpdate(*updates.front(), before, ReadLinearHead(*agent, false));
+        const auto mean = updates.front()->GetScalar(kWeightMean).value();
+        if (enabled) {
+            CHECK(std::isfinite(mean));
+            CHECK(mean > 0);
+            if (norm == kPerMean) CHECK(std::abs(mean - 1) <= 1.1e-5);
+            if (norm == kInitialMax) CHECK(mean <= 1.0f);
+        } else {
+            CHECK(std::isnan(mean));
+        }
+    }
+}
+
+TEST_CASE("Q subscriptions reject nonpositive intervals on both agents", "[dqn][rfd0232][q_update]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const rl::BatchEnvSpec batch{.num_envs = 2, .num_threads = 1};
+    const auto net = MakeAgentForwardNetworkConfig();
+    const auto env = MakeLearnerEnvSpec();
+    dqn::RainbowAgent rainbow(MakeDeviceForwardRainbowConfig(), net, batch, env, torch::kCPU, 123);
+    dqn::DefaultDQNAgent standard(MakeDeviceForwardDefaultDqnConfig(), net, batch, env, torch::kCPU, 123);
+    for (const auto key : {kUpdateNorm, kUpdateRatio, dqn::kGradientNoiseMetricKeys.front()}) {
+        for (const int interval : {-1, 0}) {
+            const std::vector<rl::ScalarMetricSubscription> requests{{
+                .source_key = key, .event = rl::EventType::LEARN, .target = rl::EventField::UPDATE_RESULT,
+                .interval = interval, .scope = rl::RunnerScope::TRAIN}};
+            const auto error = std::string("metric interval=") + std::to_string(interval)
+                + " key='" + key + "' expected >=1.";
+            if (std::string_view(key) == dqn::kGradientNoiseMetricKeys.front()) {
+                CHECK_NOTHROW(rainbow.ConfigureScalarMetricSubscriptions(requests));
+            } else {
+                CHECK_THROWS_WITH(rainbow.ConfigureScalarMetricSubscriptions(requests), Catch::Matchers::ContainsSubstring(error));
+            }
+            CHECK_THROWS_WITH(standard.ConfigureScalarMetricSubscriptions(requests), Catch::Matchers::ContainsSubstring(error));
+        }
+    }
+}
+
+TEST_CASE("Inactive PER does not warn about clipping", "[dqn][rfd0232][per]")
+{
+    auto config = WithDefaultLearnerForwardConfig();
+    config.per.enabled = false;
+    config.per.priority_clip.enabled = true;
+    config.per.priority_clip.value = GENERATE(0.0f, 0.1f);
+    config.per.eps = 0.25f;
+    anet::test::LogCaptureGuard logs;
+    dqn::ValidateReplayPriorityConfig(config, dqn::ParseReplayInitialPriorityMode(config));
+    logs.Flush();
+    CHECK(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 0);
+}
+
+TEST_CASE("DQN and Rainbow preserve phased beta boundaries", "[dqn][config][rfd0232]")
+{
+    for (const auto id : {kDefaultDqnClassId, kRainbowClassId}) {
+        const bool rainbow = std::string_view(id) == kRainbowClassId;
+        auto data = rainbow ? anet::ConfigData{} : WithDefaultForwardConfig();
+        const auto key = std::string(id) + ".learner.per.beta.";
+        data.Set(key + "type", "phased");
+        data.Set(key + "phases", "rise hold");
+        data.Set(key + "phase.[rise].type", kRfd0121Linear);
+        data.Set(key + "phase.[rise].start", 0.0f);
+        data.Set(key + "phase.[rise].end", 1.0f);
+        data.Set(key + "phase.[rise].steps", 4);
+        data.Set(key + "phase.[hold].value", 1.0f);
+        data.Set(key + "phase.[hold].steps", 10);
+        const auto config = rainbow ? dqn::RainbowAgentConfig(data).learner : dqn::DefaultDQNAgentConfig(data).learner;
+        anet::ProfiledValue<float> beta(config.per.beta);
+        CHECK(beta.Evaluate(0) == 0);
+        CHECK(beta.Evaluate(2) == 0.5f);
+        CHECK(beta.Evaluate(4) == 1);
+    }
+}
+
+TEST_CASE("PER rejects invalid fields even while disabled or paused", "[dqn][config][rfd0232]")
+{
+    static constexpr char kNormValues[] = "max, mean, none";
+    static constexpr char kInitialValues[] = "fixed, max, actor_approx";
+    static constexpr char kRange[] = "expected finite value >= 0";
+    static constexpr char kFloat[] = "expected=float";
+    static constexpr char kBool[] = "expected=bool";
+    static constexpr char kLow[] = "expected=>=0";
+    static constexpr char kHigh[] = "expected=<=1";
+    const auto input = GENERATE(Catch::Generators::table<std::string, std::string, std::string>({
+        {"is_weight_norm_mode", "", kNormValues}, {"is_weight_norm_mode", "MEAN", kNormValues},
+        {"initial_priority.mode", "", kInitialValues}, {"initial_priority.mode", "other", kInitialValues},
+        {"alpha", "-1", kRange}, {"alpha", kRfd0121Nan, kFloat}, {"alpha", kRfd0121Invalid, kFloat},
+        {"eps", "-1", kRange}, {"eps", kRfd0121Inf, kFloat}, {"initial_priority.fixed.value", "-1", kRange},
+        {"initial_priority.fixed.value", kRfd0121Nan, kFloat}, {"priority_clip.value", "-2", kRange},
+        {"priority_clip.value", kRfd0121Inf, kFloat}, {"enabled", kRfd0121Invalid, kBool},
+        {"priority_clip.enabled", kRfd0121Invalid, kBool}, {"beta", "-0.1", kLow}, {"beta", "1.1", kHigh},
+        {"beta", kRfd0121Nan, kFloat}, {"beta.steps", "0", "expected=>=1"}, {"beta.steps", "-1", "expected=uint64_t"},
+        {"beta.start", "1.1", kHigh}, {"beta.end", "-0.1", kLow}, {"beta.time_constant", "0", "expected=finite >0"},
+        {"beta.cycle_mult", "0", "expected=>0"}, {"beta.type", kRfd0121Invalid, "expected=constant|exponential|linear|cosine|cosine_restart|phased"}
+    }));
+    const auto& [field, value, expected] = input;
+    for (const auto id : {kDefaultDqnClassId, kRainbowClassId}) {
+        const bool rainbow = std::string_view(id) == kRainbowClassId;
+        auto data = rainbow ? anet::ConfigData{} : WithDefaultForwardConfig();
+        const auto key = std::string(id) + ".learner.per.";
+        if (!rainbow) data.Set("DefaultDQNAgent.learner.enabled", false);
+        data.Set(key + "enabled", false);
+        data.Set(key + "initial_priority.mode", kInitialMax);
+        data.Set(key + "priority_clip.enabled", false);
+        if (field.starts_with("beta.")) {
+            data.Set(key + "beta.type", field == "beta.time_constant" ? "exponential"
+                : field == "beta.cycle_mult" ? "cosine_restart" : kRfd0121Linear);
+        }
+        data.Set(key + field, value);
+        CAPTURE(id, field, value);
+        const auto read = [&]() {
+            if (rainbow) (void)dqn::RainbowAgentConfig(data);
+            else (void)dqn::DefaultDQNAgentConfig(data);
+        };
+        using Catch::Matchers::ContainsSubstring;
+        CHECK_THROWS_WITH(read(), ContainsSubstring(key + field) && ContainsSubstring(value.empty() ? "=''" : value)
+            && ContainsSubstring(expected));
+    }
+}
+
 TEST_CASE("DQN and Rainbow validate the training value boundaries when reading settings", "[dqn][rfd0207][learner_values]")
 {
     const auto input = GENERATE(Catch::Generators::table<std::string, std::string, std::string, std::string>({
@@ -355,7 +590,7 @@ TEST_CASE("DQN and Rainbow validate the training value boundaries when reading s
         {"td_clip_value", "0", "1", "finite value > 0"},
         {"update_interval", "0", "1", "integer >= 1"},
         {"quantile_huber_kappa", "0", "1", "finite value > 0"},
-        {"per_alpha", "-1", "0", "finite value >= 0"},
+        {"per.alpha", "-1", "0", "finite value >= 0"},
         {"replay_ratio", "0", "-1", "finite value > 0, or < 0 to use update_interval"},
         {"replay_batch_size", "0", "1", "integer >= 1"},
     }));
@@ -405,7 +640,7 @@ TEST_CASE("DQN rejects nonfinite learner values read from settings or passed in 
         {"grad_clip_tau", &dqn::LearnerConfig::grad_clip_tau},
         {"td_clip_value", &dqn::LearnerConfig::td_clip_value},
         {"quantile_huber_kappa", &dqn::LearnerConfig::quantile_huber_kappa},
-        {"per_alpha", &dqn::LearnerConfig::per_alpha},
+        {"per.alpha", nullptr},
         {"replay_ratio", &dqn::LearnerConfig::replay_ratio},
     }));
     const auto& [field, member] = input;
@@ -435,7 +670,8 @@ TEST_CASE("DQN rejects nonfinite learner values read from settings or passed in 
     auto config = dqn::DefaultDQNAgentConfig(data);
     config.quantile_mode = dqn::ActionPolicyConfig::kQuantileModeNone;
     config.learner.use_fused_optimizer = false;
-    config.learner.*member = value;
+    if (member) config.learner.*member = value;
+    else config.learner.per.alpha = value;
     ScopedNoopMetricsLogger metrics_logger;
     PrepareNativeStackNetworkTest();
     const rl::BatchEnvSpec batch{.num_envs = 1, .num_threads = 1};
@@ -549,7 +785,7 @@ TEST_CASE("DefaultDQN earns updates in proportion to active rows", "[rfd0225][ac
     config.learner.replay_batch_size = 2;
     config.learner.update_warmup_steps = 0;
     config.learner.use_n_step = false;
-    config.learner.use_per = false;
+    config.learner.per.enabled = false;
     config.learner.use_rb_prefetch = false;
     auto agent = std::make_shared<dqn::DefaultDQNAgent>(config, MakeAgentForwardNetworkConfig(),
         rl::BatchEnvSpec{ .num_envs = 2, .num_threads = 1 }, MakeLearnerEnvSpec(), torch::kCPU, 225);
@@ -692,7 +928,7 @@ TEST_CASE("DefaultDQN selects replay ratio or interval from the configured sign"
     config.learner.update_warmup_steps = kWarmupSteps;
     config.learner.replay_batch_size = 1;
     config.learner.use_n_step = false;
-    config.learner.use_per = false;
+    config.learner.per.enabled = false;
     const rl::BatchEnvSpec batch{.num_envs = 1, .num_threads = 1};
     const auto agent = std::make_shared<dqn::DefaultDQNAgent>(config, MakeAgentForwardNetworkConfig(),
         batch, MakeLearnerEnvSpec(), torch::kCPU, 123);
@@ -718,11 +954,11 @@ TEST_CASE("DefaultDQN exposes the initial sampling beta before updating", "[dqn]
     ScopedNoopMetricsLogger metrics_logger;
     PrepareNativeStackNetworkTest();
     auto config = MakeDeviceForwardDefaultDqnConfig();
-    config.learner.use_per = use_per;
-    config.learner.per_beta.type = "linear";
-    config.learner.per_beta.start = 0.25f;
-    config.learner.per_beta.end = 0.75f;
-    config.learner.per_beta.steps = 100;
+    config.learner.per.enabled = use_per;
+    config.learner.per.beta.type = kRfd0121Linear;
+    config.learner.per.beta.start = 0.25f;
+    config.learner.per.beta.end = 0.75f;
+    config.learner.per.beta.steps = 100;
     const rl::BatchEnvSpec batch{.num_envs = 1, .num_threads = 1};
     const dqn::DefaultDQNAgent agent(config, MakeAgentForwardNetworkConfig(),
         batch, MakeLearnerEnvSpec(), torch::kCPU, 123);
@@ -734,9 +970,9 @@ TEST_CASE("DefaultDQN exposes the initial sampling beta before updating", "[dqn]
 TEST_CASE("DQN replay priority validation warns once per Run", "[dqn][config][per]")
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-    config.use_per = true;
-    config.per_initial_priority_mode = "fixed";
-    config.per_eps = 0.0f;
+    config.per.enabled = true;
+    config.per.initial_priority.mode = kInitialFixed;
+    config.per.eps = 0.0f;
 
     anet::test::LogCaptureGuard logs;
     const auto mode = dqn::ParseReplayInitialPriorityMode(config);
@@ -749,10 +985,10 @@ TEST_CASE("DQN replay priority validation warns once per Run", "[dqn][config][pe
 
     int matching_warnings = 0;
     for (const auto& record : logs.Records()) {
-        if (record.level != wxLOG_Warning || record.message.find("per_eps (not read from config)=0") == std::string::npos) continue;
+        if (record.level != wxLOG_Warning || record.message.find("per.eps (not read from config)=0") == std::string::npos) continue;
         ++matching_warnings;
         CHECK(record.message.find("zero-TD-error transitions") != std::string::npos);
-        CHECK(record.message.find("Set per_eps (not read from config)") != std::string::npos);
+        CHECK(record.message.find("Set per.eps (not read from config)") != std::string::npos);
     }
     CHECK(matching_warnings == 1);
 }
@@ -776,37 +1012,37 @@ TEST_CASE("DQN replay priority warnings identify keys values reasons and alterna
 
     SECTION("actor priority with alpha zero") {
         dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-        config.use_per = true;
-        config.per_initial_priority_mode = "actor_approx";
-        config.per_alpha = 0.0f;
+        config.per.enabled = true;
+        config.per.initial_priority.mode = kInitialActor;
+        config.per.alpha = 0.0f;
         require_warning(config, {
-            "per_initial_priority_mode (not read from config)=actor_approx",
-            "per_alpha (not read from config)=0",
+            "per.initial_priority.mode (not read from config)=actor_approx",
+            "per.alpha (not read from config)=0",
             "does not affect sampling",
-            "Set per_alpha (not read from config)",
+            "Set per.alpha (not read from config)",
         });
     }
     SECTION("zero clip upper bound") {
         dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-        config.use_per_prio_clip = true;
-        config.per_prio_clip_value = 0.0f;
+        config.per.priority_clip.enabled = true;
+        config.per.priority_clip.value = 0.0f;
         require_warning(config, {
-            "use_per_prio_clip (not read from config)=true",
-            "per_prio_clip_value (not read from config)=0",
+            "per.priority_clip.enabled (not read from config)=true",
+            "per.priority_clip.value (not read from config)=0",
             "clipped to zero",
-            "disable use_per_prio_clip (not read from config)",
+            "disable per.priority_clip.enabled (not read from config)",
         });
     }
     SECTION("clip upper bound no larger than epsilon") {
         dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-        config.per_eps = 0.25f;
-        config.use_per_prio_clip = true;
-        config.per_prio_clip_value = 0.2f;
+        config.per.eps = 0.25f;
+        config.per.priority_clip.enabled = true;
+        config.per.priority_clip.value = 0.2f;
         require_warning(config, {
-            "per_prio_clip_value (not read from config)=0.2",
-            "per_eps (not read from config)=0.25",
+            "per.priority_clip.value (not read from config)=0.2",
+            "per.eps (not read from config)=0.25",
             "collapse priority differences",
-            "per_prio_clip_value (not read from config) > per_eps (not read from config)",
+            "per.priority_clip.value (not read from config) > per.eps (not read from config)",
         });
     }
 }
@@ -815,50 +1051,49 @@ TEST_CASE("DQN replay priority validation preserves invalid configuration errors
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
 
-    config.per_initial_priority_mode = "unknown";
+    config.per.initial_priority.mode = "unknown";
     CHECK_THROWS(dqn::ParseReplayInitialPriorityMode(config));
 
-    config.per_initial_priority_mode = "fixed";
-    const auto fixed_mode = dqn::ParseReplayInitialPriorityMode(config);
+    config.per.initial_priority.mode = kInitialFixed;
     for (const float invalid : {
         -1.0f,
         std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity() }) {
-        config.per_initial_priority = invalid;
-        CHECK_THROWS(dqn::ValidateReplayPriorityConfig(config, fixed_mode));
+        config.per.initial_priority.fixed.value = invalid;
+        CHECK_THROWS(config.ValidateTrainingValues());
     }
 
-    config.per_initial_priority = 1.0f;
+    config.per.initial_priority.fixed.value = 1.0f;
     for (const float invalid : {
         -1.0f,
         std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity() }) {
-        config.per_eps = invalid;
-        CHECK_THROWS(dqn::ValidateReplayPriorityConfig(config, fixed_mode));
+        config.per.eps = invalid;
+        CHECK_THROWS(config.ValidateTrainingValues());
     }
 
-    config.per_eps = 1.0e-6f;
-    config.use_per = false;
-    config.per_initial_priority_mode = "max";
+    config.per.eps = 1.0e-6f;
+    config.per.enabled = false;
+    config.per.initial_priority.mode = kInitialMax;
     // PER無効時のmodeはPER有効化に備えた設定値であり正常ケース。エラーにもWARNにもしない。
     CHECK_NOTHROW(dqn::ValidateReplayPriorityConfig(
         config, dqn::ParseReplayInitialPriorityMode(config)));
 
-    config.use_per = true;
-    config.per_initial_priority_mode = "fixed";
-    config.use_per_prio_clip = true;
+    config.per.enabled = true;
+    config.per.initial_priority.mode = kInitialFixed;
+    config.per.priority_clip.enabled = true;
     for (const float invalid : {
         -1.0f,
         std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity() }) {
-        config.per_prio_clip_value = invalid;
-        CHECK_THROWS(dqn::ValidateReplayPriorityConfig(config, fixed_mode));
+        config.per.priority_clip.value = invalid;
+        CHECK_THROWS(config.ValidateTrainingValues());
     }
 
-    // clip無効時は未使用の値を検証しない既存契約を維持する。
-    config.use_per_prio_clip = false;
-    config.per_prio_clip_value = -1.0f;
-    CHECK_NOTHROW(dqn::ValidateReplayPriorityConfig(config, fixed_mode));
+    // clip が無効でも上限の単独の値域は検査する。
+    config.per.priority_clip.enabled = false;
+    config.per.priority_clip.value = -1.0f;
+    CHECK_THROWS(config.ValidateTrainingValues());
 }
 
 TEST_CASE("AgentBase exposes configured device", "[agent][device]")
@@ -1153,7 +1388,7 @@ TEST_CASE("DefaultDQN excludes unused observations from frames", "[rfd0226][dqn]
     data.Set("net.branch.[main_feature].structure", kFlattenLinear);
     data.Set("DefaultDQNAgent.perception.block.[stack].count", 1);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     const auto plain = data;
     data.Set(kPerceptionStructure, "drop > stack");
     data.Set("DefaultDQNAgent.perception.block.[drop].type", kDropKeys);
@@ -1716,7 +1951,7 @@ TEST_CASE("DefaultDQN learns skip values from replay windows", "[dqn][rfd0098]")
     config.skip_net.Set("DefaultDQNAgent.skip.net.body.output.[features]", "skip_feature");
     config.learner.quantile_mode = "none";
     config.learner.use_amp = false;
-    config.learner.use_per = false;
+    config.learner.per.enabled = false;
     config.learner.use_n_step = false;
     config.learner.update_warmup_steps = 0;
     config.learner.update_interval = 1;
@@ -2216,7 +2451,7 @@ TEST_CASE("Skip learning supports distribution, target and feature-gradient comb
                 data.Set("DefaultDQNAgent.learner.use_fused_optimizer", split && conditional);
                 data.Set("DefaultDQNAgent.learner.use_amp", conditional);
                 data.Set("DefaultDQNAgent.learner.use_amp_bf16", true);
-                data.Set("DefaultDQNAgent.learner.use_per", true);
+                data.Set("DefaultDQNAgent.learner.per.enabled", true);
                 data.Set("DefaultDQNAgent.learner.use_tbo", conditional);
                 data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
                 data.Set("DefaultDQNAgent.learner.update_interval", 1);
@@ -2342,7 +2577,7 @@ TEST_CASE("Split gradient noise measures only Q loss while skip gradients change
         config.learner.update_interval = 1;
         config.learner.replay_ratio = -1;
         config.learner.use_n_step = false;
-        config.learner.use_per = false;
+        config.learner.per.enabled = false;
         config.learner.use_amp = false;
         return std::make_shared<dqn::DefaultDQNAgent>(config, anet::nn::NetworkConfig(network, "net"),
             rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, MakeLearnerEnvSpec(), torch::kCPU, 103);
@@ -2428,7 +2663,7 @@ TEST_CASE("Primary checkpoint branches into skip with identical next primary opt
     ScopedNoopMetricsLogger metrics_logger;
     for (const bool noisy : {false, true}) {
         auto config = MakeDeviceForwardDefaultDqnConfig();
-        config.learner.use_per = false;
+        config.learner.per.enabled = false;
         config.learner.use_amp = false;
         config.learner.use_tbo = false;
         config.learner.use_n_step = false;
@@ -2890,7 +3125,7 @@ TEST_CASE("DefaultDQNAgent IQN learner updates through the public learner path",
         config_data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
         config_data.Set("DefaultDQNAgent.learner.update_interval", 1);
         config_data.Set("DefaultDQNAgent.learner.use_n_step", false);
-        config_data.Set("DefaultDQNAgent.learner.use_per", use_per);
+        config_data.Set("DefaultDQNAgent.learner.per.enabled", use_per);
         config_data.Set("DefaultDQNAgent.learner.use_tbo", use_tbo);
         config_data.Set("DefaultDQNAgent.learner.use_amp", use_amp_bf16);
         config_data.Set("DefaultDQNAgent.learner.use_amp_bf16", use_amp_bf16);
@@ -3277,9 +3512,10 @@ TEST_CASE("RainbowAgentFactory reads its class-owned net tree", "[dqn][rainbow][
     REQUIRE(agent != nullptr);
 }
 
-TEST_CASE("Rainbow CPU learning preserves loss and linear parameter checksum", "[rfd0128][dqn][rainbow]")
+TEST_CASE("Rainbow CPU learning preserves loss and linear parameter checksum", "[rfd0128][dqn][rainbow][rfd0232]")
 {
     ScopedNoopMetricsLogger metrics_logger;
+    anet::test::RegisterStandardNetworkModules();
     const bool quantile = GENERATE(false, true);
     // Agent の named seed と、torch の重み初期化の seed をどちらも固定する。
     torch::manual_seed(128);
@@ -3290,13 +3526,15 @@ TEST_CASE("Rainbow CPU learning preserves loss and linear parameter checksum", "
     config.learner.update_warmup_steps = 0;
     config.learner.replay_ratio = -1.0f;
     config.learner.update_interval = 1;
-    config.learner.use_per = false;
+    config.learner.per.enabled = false;
     config.learner.use_n_step = false;
     config.learner.use_amp = false;
     config.learner.use_rb_prefetch = false;
     auto agent = std::make_shared<dqn::RainbowAgent>(config, MakeAgentForwardNetworkConfig(),
         rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, MakeLearnerEnvSpec(), torch::kCPU, 128);
     const auto learner = agent->CreateLearner();
+    SubscribeQUpdate(*agent);
+    auto before = ReadLinearHead(*agent, quantile);
     std::vector<float> losses;
     for (rl::step_t step = 0; step < 8; ++step) {
         // 全 lane の同じ終端遷移を使い、抽選や target 方策の乱数に期待値を依存させない。
@@ -3309,6 +3547,10 @@ TEST_CASE("Rainbow CPU learning preserves loss and linear parameter checksum", "
         experience.reward = torch::ones({2});
         const auto results = learner->UpdateFromBatch({.exp_step = step * 2}, experience);
         for (const auto& result : results) {
+            REQUIRE(results.size() == 1);
+            const auto after = ReadLinearHead(*agent, quantile);
+            CheckLinearHeadUpdate(*result, before, after);
+            before = after;
             const auto loss = result->GetScalar(kLossMetricKey);
             REQUIRE(loss.has_value());
             REQUIRE(std::isfinite(*loss));
@@ -3316,13 +3558,7 @@ TEST_CASE("Rainbow CPU learning preserves loss and linear parameter checksum", "
         }
     }
     REQUIRE_FALSE(losses.empty());
-    // Body が恒等写像なので、零点と基底 2 点への出力から Head の全 weight/bias を読む。
-    const auto forward = agent->GetTensorDictFunction(quantile ? kPolicyForwardDistributionKey : kPolicyForwardKey);
-    REQUIRE(forward.has_value());
-    const auto output = (*forward)(anet::TensorDict{{kVectorKey, torch::tensor({{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}})}});
-    const auto values = output.At(quantile ? kQDistributionKey : kQValueKey).reshape({3, -1});
-    const auto checksum = (values[0].sum() + (values[1] - values[0]).sum()
-        + (values[2] - values[0]).sum()).item<float>();
+    const auto checksum = (before[0].sum() + before[1].sum() + before[2].sum()).item<float>();
     // 実装前の CPU・seed 128 で採取した値を固定し、再実行同士だけの比較にしない。
     const std::vector<float> expected = quantile
         ? std::vector<float>{0.158297181f, 0.156962171f, 0.155644596f, 0.154344544f, 0.153062165f, 0.151797161f, 0.150549382f}
@@ -3346,7 +3582,7 @@ TEST_CASE("Agent diagnostic resubscription preserves the probe random sequence",
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 8);
     data.Set("DefaultDQNAgent.learner.replay_ratio", -1.0f);
     data.Set("DefaultDQNAgent.learner.update_interval", 1);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
     data.Set("DefaultDQNAgent.learner.use_rb_prefetch", false);
     data.Set("DefaultDQNAgent.learner.use_amp", false);
@@ -4230,14 +4466,14 @@ TEST_CASE("Default DQN reader reports the full key that supplied an invalid sett
 TEST_CASE("DQN configuration leaves root-level relative learner settings unread", "[rfd0194][rfd0194_dqn_config]")
 {
     auto data = WithDefaultForwardConfig();
-    data.Set("learner.per_alpha", 2.f);
+    data.Set("learner.per.alpha", 2.f);
     const auto default_config = dqn::DefaultDQNAgentConfig(data);
     const auto rainbow_config = dqn::RainbowAgentConfig(data);
 
-    CHECK(default_config.learner.per_alpha == dqn::LearnerConfig{}.per_alpha);
-    CHECK(rainbow_config.learner.per_alpha == dqn::LearnerConfig{}.per_alpha);
+    CHECK(default_config.learner.per.alpha == dqn::LearnerConfig{}.per.alpha);
+    CHECK(rainbow_config.learner.per.alpha == dqn::LearnerConfig{}.per.alpha);
     CHECK(std::ranges::any_of(data.GetUnreadKeys(), [](const auto& item) {
-        return item.first == "learner.per_alpha";
+        return item.first == "learner.per.alpha";
     }));
 }
 
@@ -4249,17 +4485,20 @@ TEST_CASE("DQN Learners name the source of an invalid priority floor", "[rfd0194
     const rl::BatchEnvSpec batch{.num_envs = 1, .num_threads = 1};
     anet::ConfigData data;
     const bool rainbow = GENERATE(false, true);
-    const std::string key = std::string(rainbow ? "RainbowAgent" : "DefaultDQNAgent") + ".learner.per_eps";
-    data.Set(key, -1.f);
+    const std::string key = std::string(rainbow ? "RainbowAgent" : "DefaultDQNAgent") + ".learner.per.eps";
+    // 読込を通ったあとで変更された値でも元の完全キーを示す。
+    data.Set(key, 0.1f);
 
     if (rainbow) {
         dqn::RainbowAgentConfig config(data);
+        config.learner.per.eps = -1.f;
         config.use_qr = false;
         config.use_dueling_net = false;
         CHECK_THROWS_WITH((dqn::RainbowAgent(config, MakeAgentForwardNetworkConfig(), batch, env, torch::kCPU, 123)),
             Catch::Matchers::ContainsSubstring(key + "=-1"));
     } else {
         dqn::DefaultDQNAgentConfig config(WithDefaultForwardConfig(data));
+        config.learner.per.eps = -1.f;
         config.quantile_mode = "none";
         config.head.use_dueling = false;
         CHECK_THROWS_WITH((dqn::DefaultDQNAgent(config, MakeAgentForwardNetworkConfig(), batch, env, torch::kCPU, 123)),
@@ -4537,13 +4776,13 @@ TEST_CASE("DQN step diagnostics rebuild forced action hints without PER and comp
 {
     ScopedNoopMetricsLogger logger;
     auto config = MakeDeviceForwardDefaultDqnConfig();
-    config.learner.use_per = false;
+    config.learner.per.enabled = false;
     config.learner.use_n_step = false;
     config.learner.n_step = 1;
     config.learner.gamma.value = 0.5f;
     config.learner.use_tbo = false;
-    config.learner.per_eps = 0.1f;
-    config.learner.use_per_prio_clip = false;
+    config.learner.per.eps = 0.1f;
+    config.learner.per.priority_clip.enabled = false;
     config.learner.munchausen.enabled = false;
     config.reward_scaler.use_dynamic_scaling = false;
     config.reward_scaler.use_auto_post_scale = false;
@@ -4632,9 +4871,9 @@ TEST_CASE("DQN step diagnostics match replay completion for n-step episode bound
     config.learner.gamma.value = 0.9f;
     config.learner.use_tbo = tbo;
     config.learner.munchausen.enabled = munchausen;
-    config.learner.per_eps = 0.03f;
-    config.learner.use_per_prio_clip = true;
-    config.learner.per_prio_clip_value = 20.0f;
+    config.learner.per.eps = 0.03f;
+    config.learner.per.priority_clip.enabled = true;
+    config.learner.per.priority_clip.value = 20.0f;
     config.reward_scaler.use_dynamic_scaling = false;
     config.reward_scaler.use_auto_post_scale = false;
     config.reward_scaler.manual_post_scale = 1.0f;
@@ -4829,7 +5068,7 @@ TEST_CASE("RFD0101 Actor values survive transfer and action replacement", "[rfd0
 {
     ScopedNoopMetricsLogger logger;
     auto config = MakeDeviceForwardDefaultDqnConfig();
-    config.learner.use_per = false;
+    config.learner.per.enabled = false;
     auto set = [](anet::ProfiledValueConfig<float>& value, float end) {
         value.type = "linear"; value.start = 0.1f; value.end = end; value.steps = 8;
     };
@@ -4894,7 +5133,7 @@ TEST_CASE("RFD0101 Agent publishes all learner schedule scalars", "[rfd0101][dqn
 {
     ScopedNoopMetricsLogger logger;
     auto config = MakeDeviceForwardDefaultDqnConfig();
-    config.learner.use_per = false;
+    config.learner.per.enabled = false;
     config.learner.update_warmup_steps = 100;
     auto set = [](anet::ProfiledValueConfig<float>& value, float end) {
         value.type = "linear"; value.start = 0.1f; value.end = end; value.steps = 8;

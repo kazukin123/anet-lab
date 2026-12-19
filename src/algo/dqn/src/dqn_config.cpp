@@ -1,4 +1,5 @@
 #include "dqn_config.hpp"
+#include "dqn_math.hpp"
 
 using namespace anet::rl::dqn;
 
@@ -67,7 +68,16 @@ void LearnerConfig::ValidateTrainingValues() const
     check(update_interval >= 1, "update_interval", update_interval, kPositiveInteger);
     check(std::isfinite(quantile_huber_kappa) && quantile_huber_kappa > 0.0f,
         "quantile_huber_kappa", quantile_huber_kappa, kPositiveFloat);
-    check(std::isfinite(per_alpha) && per_alpha >= 0.0f, "per_alpha", per_alpha, "finite value >= 0");
+    // 学習休止や PER 無効でも、各指定単独で決まる誤りは読込時に拒否する。
+    ParseReplayInitialPriorityMode(*this);
+    ParseReplayImportanceWeightNormMode(*this);
+    constexpr char kNonnegative[] = "finite value >= 0";
+    check(std::isfinite(per.alpha) && per.alpha >= 0.0f, "per.alpha", per.alpha, kNonnegative);
+    check(std::isfinite(per.eps) && per.eps >= 0.0f, "per.eps", per.eps, kNonnegative);
+    const auto fixed = per.initial_priority.fixed.value;
+    check(std::isfinite(fixed) && fixed >= 0.0f, "per.initial_priority.fixed.value", fixed, kNonnegative);
+    const auto limit = per.priority_clip.value;
+    check(std::isfinite(limit) && limit >= 0.0f, "per.priority_clip.value", limit, kNonnegative);
     check(std::isfinite(replay_ratio) && replay_ratio != 0.0f,
         "replay_ratio", replay_ratio, "finite value > 0, or < 0 to use update_interval");
     check(replay_batch_size >= 1, "replay_batch_size", replay_batch_size, kPositiveInteger);

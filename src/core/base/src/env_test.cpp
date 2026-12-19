@@ -151,7 +151,7 @@ TEST_CASE("Replay Push operation counts are independent of lane count", "[rfd022
         config.reward_component_count = components;
         config.needs_return_recompute.assign(components, false);
         config.sampler_type = per ? rl::ReplaySamplerType::PRIORITIZED : rl::ReplaySamplerType::UNIFORM;
-        if (per) config.per_initial_priority_mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+        if (per) config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
         const auto spec = MakeRowWriteSpec(keys);
         auto replay = rl::CreateReplayBuffer(config, spec, lanes, torch::kCPU, false, 123,
             per ? std::make_unique<RowPriorityEstimator>() : nullptr);

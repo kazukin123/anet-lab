@@ -1683,7 +1683,7 @@ TEST_CASE("Extrinsic bootstrap preserves UQE risk selection in learning and diag
     config.intrinsic.extrinsic_bootstrap_mode = anet::rl::dqn::LearnerConfig::kBootstrapExtrinsic;
     config.gamma.value = 0.5f;
     config.use_double_dqn = true;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_tbo = false;
     config.learning_rate.value = 0;
     config.replay_batch_size = 2;
@@ -2109,7 +2109,7 @@ TEST_CASE("DQN policy churn observes target after hard synchronization", "[dqn][
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
-    config.use_per = false;
+    config.per.enabled = false;
     auto env_spec = MakeLearnerEnvSpec();
     env_spec.action_spec.value_labels = { "a0", "a1" };
     TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
@@ -2168,7 +2168,7 @@ TEST_CASE("DQN policy churn keeps unavailable known keys distinct from unknown k
         config.update_warmup_steps = 0;
         config.update_interval = 1;
         config.replay_ratio = -1.0f;
-        config.use_per = false;
+        config.per.enabled = false;
         auto env_spec = MakeLearnerEnvSpec();
         env_spec.action_spec.value_labels = { "a0", "a1" };
         return std::make_unique<TestLearner>(
@@ -2239,7 +2239,7 @@ TEST_CASE("DQN policy churn uses post-soft-update target values", "[dqn][policy_
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
-    config.use_per = false;
+    config.per.enabled = false;
     auto env_spec = MakeLearnerEnvSpec();
     env_spec.action_spec.value_labels = { "a0", "a1" };
     TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
@@ -2360,7 +2360,7 @@ TEST_CASE("DQN policy churn disables outer BF16 autocast for probe forwards", "[
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
-    config.use_per = false;
+    config.per.enabled = false;
     auto env_spec = MakeLearnerEnvSpec();
     env_spec.action_spec.value_labels = { "a0", "a1" };
     TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
@@ -2403,7 +2403,7 @@ TEST_CASE("DQN policy churn follows subscription cadence and stays inactive with
         config.update_warmup_steps = 0;
         config.update_interval = 1;
         config.replay_ratio = -1.0f;
-        config.use_per = false;
+        config.per.enabled = false;
         auto env_spec = MakeLearnerEnvSpec();
         env_spec.action_spec.value_labels = { "a0", "a1" };
         TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
@@ -2485,8 +2485,8 @@ TEST_CASE("DefaultDQNAgent forwards Munchausen settings to Actor approximation",
         data.Set("DefaultDQNAgent.learner.use_double_dqn", false);
         data.Set("DefaultDQNAgent.learner.use_tbo", tbo);
         data.Set("DefaultDQNAgent.learner.tbo_epsilon", 0.001f);
-        data.Set("DefaultDQNAgent.learner.use_per", true);
-        data.Set("DefaultDQNAgent.learner.per_initial_priority_mode", "actor_approx");
+        data.Set("DefaultDQNAgent.learner.per.enabled", true);
+        data.Set("DefaultDQNAgent.learner.per.initial_priority.mode", "actor_approx");
         data.Set("DefaultDQNAgent.actor.[train].policy.policy_type", "UQE");
         data.Set("DefaultDQNAgent.actor.[train].policy.uqe.tau", 0.65f);
         data.Set("DefaultDQNAgent.actor.[train].policy.uqe.tau.start", 0.65f);

@@ -536,7 +536,7 @@ TEST_CASE("Inactive input cannot affect DefaultDQN statistics or replay", "[rfd0
     data.Set("DefaultDQNAgent.reward_scaler.dynamic_mode", RewardScaler::kRewardStdState);
     data.Set("DefaultDQNAgent.intrinsic.learn.intake.ratio", 1.f);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.use_rb_prefetch", false);
     data.Set("DefaultDQNAgent.learner.replay_capacity", 96);
     data.Set("DefaultDQNAgent.learner.top_episode.enabled", top);
@@ -866,7 +866,7 @@ TEST_CASE("DQN scales the intrinsic reward before combining it with external rew
     data.Set("DefaultDQNAgent.learner.learning_rate", 0.0f);
     data.Set("DefaultDQNAgent.learner.gamma", 0.0f);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
     data.Set("DefaultDQNAgent.learner.update_interval", 1);
     data.Set("DefaultDQNAgent.learner.replay_capacity", 4);
@@ -898,7 +898,7 @@ TEST_CASE("Intrinsic return scaling masks before statistics and stores component
     data.Set("DefaultDQNAgent.learner.learning_rate", 0.0f);
     data.Set("DefaultDQNAgent.learner.gamma", 0.5f);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
     data.Set("DefaultDQNAgent.learner.update_interval", 1);
     data.Set("DefaultDQNAgent.learner.replay_capacity", 4);
@@ -974,7 +974,7 @@ TEST_CASE("DQN learner consumes the scaled external reward plus intrinsic bonus"
     data.Set("DefaultDQNAgent.learner.learning_rate", 0.0f);
     data.Set("DefaultDQNAgent.learner.gamma", 0.0f);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
     data.Set("DefaultDQNAgent.learner.update_interval", 1);
     data.Set("DefaultDQNAgent.learner.replay_capacity", 4);
@@ -1032,7 +1032,7 @@ TEST_CASE("DQN intrinsic done mask controls the actual learning reward", "[rfd01
         data.Set("DefaultDQNAgent.learner.learning_rate", 0.0f);
         data.Set("DefaultDQNAgent.learner.gamma", 0.0f);
         data.Set("DefaultDQNAgent.learner.use_n_step", false);
-        data.Set("DefaultDQNAgent.learner.use_per", false);
+        data.Set("DefaultDQNAgent.learner.per.enabled", false);
         data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
         data.Set("DefaultDQNAgent.learner.update_interval", 1);
         data.Set("DefaultDQNAgent.learner.replay_capacity", 8);
@@ -1545,7 +1545,7 @@ TEST_CASE("Raw RND wait keeps both reward paths at zero after updating the scale
     data.Set("DefaultDQNAgent.intrinsic.reward_scaler.dynamic_mode", anet::rl::RewardScaler::kReturnStdState);
     data.Set("DefaultDQNAgent.intrinsic.reward_scaler.use_auto_post_scale", false);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.actor.[trace].nn_forward_key", kTraceForwardKey);
     data.Set("DefaultDQNAgent.actor.[trace].clone_model", true);
     auto agent = MakeIntrinsicAgent(data);
@@ -1639,7 +1639,7 @@ TEST_CASE("Decomposed AMP updates both heads with merge and split", "[rfd0121][i
     data.Set("DefaultDQNAgent.learner.use_amp_bf16", bf16);
     data.Set("DefaultDQNAgent.learner.use_fused_optimizer", true);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
     data.Set("DefaultDQNAgent.learner.update_interval", 1);
     data.Set("DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.warmup_steps", 0);
@@ -1723,8 +1723,8 @@ TEST_CASE("DQN decomposed values learn both heads through Actor and Replay", "[r
     data.Set("DefaultDQNAgent.learner.update_interval", 1);
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
     const bool actor_priority = GENERATE(false, true);
-    data.Set("DefaultDQNAgent.learner.use_per", actor_priority);
-    if (actor_priority) data.Set("DefaultDQNAgent.learner.per_initial_priority_mode", "actor_approx");
+    data.Set("DefaultDQNAgent.learner.per.enabled", actor_priority);
+    if (actor_priority) data.Set("DefaultDQNAgent.learner.per.initial_priority.mode", "actor_approx");
     data.Set("DefaultDQNAgent.learner.replay_fit.probe.batch_size", 1);
     data.Set("DefaultDQNAgent.learner.policy_churn.probe.batch_size", 1);
     data.Set("DefaultDQNAgent.learner.noisy_probe.probe.batch_size", 1);
@@ -1817,8 +1817,10 @@ TEST_CASE("DQN decomposed values learn both heads through Actor and Replay", "[r
             .sampler_type = anet::rl::ReplaySamplerType::PRIORITIZED,
             .reward_component_count = 2,
             .needs_return_recompute = {false, false},
-            .per_alpha = 1.0f, // Replay の読み出しを α による変換なしの値にする。
-            .per_initial_priority_mode = anet::rl::ReplayInitialPriorityMode::ACTOR_APPROX,
+            .per = {
+                .alpha = 1.0f, // Replay の読み出しを α による変換なしの値にする。
+                .initial_priority = {.mode = anet::rl::ReplayInitialPriorityMode::ACTOR_APPROX},
+            },
         };
         anet::rl::EnvSpec replay_spec;
         replay_spec.state_spec.obs_spec = RndTestSpec();
@@ -2058,7 +2060,7 @@ TEST_CASE("Trace bonus equals the reward consumed by the real learner", "[rfd012
     if (mode == 1) data.Set("DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.average_mode", "ema");
     if (mode == 2) data.Set("DefaultDQNAgent.intrinsic.rnd.statistics.mode", "variance_feedback");
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 100000);
     data.Set("DefaultDQNAgent.reward_scaler.constant_scale", 2.0f);
     auto agent = MakeIntrinsicAgent(data, 1);
@@ -2115,7 +2117,7 @@ TEST_CASE("Interleaved Trace leaves learner rewards and saved intrinsic state un
     if (mode == 1) data.Set("DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.average_mode", "ema");
     if (mode == 2) data.Set("DefaultDQNAgent.intrinsic.rnd.statistics.mode", "variance_feedback");
     data.Set("DefaultDQNAgent.learner.use_n_step", false);
-    data.Set("DefaultDQNAgent.learner.use_per", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
     data.Set("DefaultDQNAgent.learner.update_warmup_steps", 100000);
     auto reference = MakeIntrinsicAgent(data);
     auto observed = MakeIntrinsicAgent(data);

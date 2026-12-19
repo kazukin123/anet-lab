@@ -10,7 +10,7 @@ TEST_CASE("RFD0101 step diagnostics use the carried gamma at bootstrap completio
     config.gamma.steps = 2;
     config.use_n_step = true;
     config.n_step = 2;
-    config.per_eps = 0.1f;
+    config.per.eps = 0.1f;
     config.use_tbo = false;
     config.munchausen.enabled = false;
     auto diagnostics = dqn::CreateStepDiagnosticsProvider(config, 1, [](const torch::Tensor& reward) { return reward; });
