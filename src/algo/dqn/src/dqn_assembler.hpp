@@ -20,6 +20,7 @@
 #include "anet/agent.hpp"
 #include "anet/transfer.hpp"
 #include "dqn_learner.hpp"
+#include "dqn_heads.hpp"
 #include "dqn_actor.hpp"
 #include "dqn_network_model.hpp"
 #include "dqn_math.hpp"
@@ -45,7 +46,7 @@ namespace anet::rl::dqn {
         static constexpr char kStepQSaKey[] = "q_sa";
         static constexpr char kStepStateValueKey[] = "state_value";
     public:
-        static std::shared_ptr<anet::nn::NetworkHeadFactory> CreateHeadFactory(
+        static std::shared_ptr<HeadFactoryBase> CreateHeadFactory(
             const std::string& quantile_mode, bool dueling, int64_t num_actions, int num_quantiles,
             const anet::nn::WeightInitConfig& init,
             const anet::ConfigData& projection = anet::EmptyConfigData);

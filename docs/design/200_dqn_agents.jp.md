@@ -688,6 +688,21 @@ Learner の forward_resources は必須の初期化入力である。有効時�
 
 Atari の `nz_learning` は既存の μ 初期化・AMP を継承する。`nz_reference` と `nz_reference_off` は4射影の default 初期化・σ0=0.5、Body2FCの force_fp32=true、既存チェーンのAMPと標準call/batchを揃え、Noisy enabled だけを変える。episode/sample は結合 Run の Actor 上書き条件として指定する。指定チェーン末尾へ profile を追加する実行例と受け入れ手順は [専用検証手順](../../src/core/base/testdata/rfd0084/README.md)を参照する。
 
+### Body で V と A を計算する場合
+
+通常の DQN と QR-DQN では次のように完成値を公開できる。各右辺は Body で定義した Branch 名である。
+
+```ini
+DefaultDQNAgent : head.use_dueling = true
+DefaultDQNAgent.net.body : output.[dueling_value] = value_final
+DefaultDQNAgent.net.body : output.[dueling_advantage] = adv_final
+DefaultDQNAgent.net.body : output.[features] = common
+```
+
+バッチ数 B、行動数 K に対し V は [B,1]、A は行動順に [B,K]。QR では両方の末尾に分位点数 N の軸を加える。Head は全行動の平均を引いた A に V を足す。通常は q、v、a、QR は q_dist、v_dist、a_dist と q_dist の分位点平均 q を返す。補助出力の A は平均を引く前の値である。
+
+直接合成では Head に重みがなく、Head の Noisy 射影を有効にできない。初期化と sigma0 は検証する。上例で head.use_dueling を false に変えると features だけを射影する。直接合成だけなら features は省ける。切替時も完成値の組と形状を検証し、value_feature・adv_feature との混在は拒否する。完成値の指定がなければ従来の特徴入力を使う。IQN は常に特徴入力を使う。
+
 ## 8. lifetime・同期・保存読込
 
 ### 8.1 ResourceとState

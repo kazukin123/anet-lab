@@ -12,7 +12,7 @@
 using namespace anet::rl::dqn;
 
 // ======================================================
-// 価値分解 Head
+// DQN Head の入出力と完成値の合成
 // ======================================================
 
 static constexpr const char* kKey_ValueFeature = "value_feature";
@@ -24,13 +24,100 @@ constexpr char kDecomposedForwardQFunction[] = "forward.q";
 constexpr char kDecomposedQValuesFunction[] = "q_values";
 constexpr char kDecomposedForwardDistFunction[] = "forward.dist";
 constexpr char kDecomposedDistributionsFunction[] = "distributions";
+constexpr auto kValue = HeadFactoryBase::kDuelingValueKey;
+constexpr auto kAdvantage = HeadFactoryBase::kDuelingAdvantageKey;
+constexpr auto kForwardV = "forward.v";
+constexpr auto kVValues = "v_values";
+constexpr auto kForwardA = "forward.a";
+constexpr auto kAValues = "a_values";
+
+namespace {
+    struct DirectProjectionConfig final : anet::Config {
+        struct {
+            bool enabled = false;
+        } noisy;
+
+        explicit DirectProjectionConfig(const anet::ConfigData& data) : anet::Config(data, "")
+        {
+            ANET_READ_CONFIG(data, noisy.enabled);
+        }
+    };
+
+    class DirectDuelingHead final : public anet::nn::NetworkHead {
+    public:
+        DirectDuelingHead(int64_t actions, int64_t quantiles)
+            : actions_(actions), quantiles_(quantiles) {}
+    public:
+        anet::TensorDict Forward(const anet::TensorDict& input, const anet::nn::NetworkForwardContext&) override
+        {
+            ANET_PROFILE_FUNC();
+            // 全行動で A を中心化し、QR では各分位点の合成後にだけ平均する。
+            const auto v = input.At(kValue);
+            const auto a = input.At(kAdvantage);
+            const auto q = v + (a - a.mean(1, true));
+            if (quantiles_) return {{kVDistribution, v}, {kADistribution, a}, {kDistribution, q}, {kQ, q.mean(2)}};
+            return {{kV, v}, {kA, a}, {kQ, q}};
+        }
+    public:
+        std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
+        {
+            // 呼び出し名を、通常と QR で異なる補助出力のキーへ対応付ける。
+            const char* output = nullptr;
+            if (key == kDecomposedForwardFunction || key == kDecomposedForwardQFunction || key == kDecomposedQValuesFunction)
+                output = kQ;
+            else if (key == kForwardV || key == kVValues) output = quantiles_ ? kVDistribution : kV;
+            else if (key == kForwardA || key == kAValues) output = quantiles_ ? kADistribution : kA;
+            else if (quantiles_ && (key == kDecomposedForwardDistFunction || key == kDecomposedDistributionsFunction))
+                output = kDistribution;
+            else return std::nullopt;
+            // 通常実行の計算を共有し、要求された出力だけを返す。
+            return [this, output](const anet::TensorDict& input) {
+                torch::NoGradGuard guard;
+                const auto result = Forward(input, anet::nn::NetworkForwardContext::GetDefault());
+                return anet::TensorDict{{output, result.At(output)}};
+            };
+        }
+    public:
+        anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
+        {
+            anet::nn::HeadGraphVizInfo info;
+            // バッチ軸は表示せず、QR の分位点軸は分布にだけ残す。
+            info.type = "DirectDuelingHead";
+            info.outputs.push_back({.name = kQ, .shape = {actions_}});
+            if (quantiles_) {
+                info.outputs.push_back({.name = kDistribution, .shape = {actions_, quantiles_}});
+                info.outputs.push_back({.name = kVDistribution, .shape = {1, quantiles_}});
+                info.outputs.push_back({.name = kADistribution, .shape = {actions_, quantiles_}});
+            } else {
+                info.outputs.push_back({.name = kV, .shape = {1}});
+                info.outputs.push_back({.name = kA, .shape = {actions_}});
+            }
+            return info;
+        }
+    private:
+        static constexpr auto kQ = HeadFactoryBase::kQOutputKey;
+        static constexpr auto kDistribution = HeadFactoryBase::kQDistOutputKey;
+        static constexpr auto kV = "v";
+        static constexpr auto kA = "a";
+        static constexpr auto kVDistribution = "v_dist";
+        static constexpr auto kADistribution = "a_dist";
+    private:
+        int64_t actions_;
+        int64_t quantiles_;
+    };
+}
+
+
+// ======================================================
+// 価値分解 Head
+// ======================================================
 
 static anet::TensorDict MakeIntrinsicHeadFeatures(const anet::TensorDict& features, bool dedicated)
 {
     if (!dedicated) return features;
     // 専用の出力だけを標準Headの入力名へ対応付け、shape検証はそのHeadへ任せる。
     anet::TensorDict result;
-    for (const auto* key : {anet::nn::kKey_DefaultOutput, kKey_ValueFeature, kKey_AdvFeature}) {
+    for (const auto* key : {anet::nn::kKey_DefaultOutput, kKey_ValueFeature, kKey_AdvFeature, kValue, kAdvantage}) {
         const auto value = features.Get(DecomposedHeadFactory::kIntrinsicOutputPrefix + key);
         if (value) result.Set(key, *value);
     }
@@ -138,17 +225,33 @@ namespace {
     };
 }
 
-DecomposedHeadFactory::DecomposedHeadFactory(std::shared_ptr<anet::nn::NetworkHeadFactory> extrinsic,
-    std::shared_ptr<anet::nn::NetworkHeadFactory> intrinsic, bool dedicated, bool intrinsic_dueling, std::string input_mode_key)
+DecomposedHeadFactory::DecomposedHeadFactory(std::shared_ptr<HeadFactoryBase> extrinsic,
+    std::shared_ptr<HeadFactoryBase> intrinsic, bool dedicated, bool intrinsic_dueling, std::string input_mode_key)
     : extrinsic_(std::move(extrinsic)), intrinsic_(std::move(intrinsic)), dedicated_(dedicated), intrinsic_dueling_(intrinsic_dueling)
     , input_mode_key_(std::move(input_mode_key)) {}
 
 std::shared_ptr<anet::nn::NetworkHead> DecomposedHeadFactory::CreateHead(const anet::TensorDict& features) const
 {
+    // 共有すると両側が同じ完成値を読むため、専用名を取り出す前に設定の競合を伝える。
+    using Mode = HeadFactoryBase::FinishedValues;
+    const auto external = extrinsic_->GetFinishedValuesMode();
+    const auto internal = intrinsic_->GetFinishedValuesMode();
+    if (!dedicated_ && internal != Mode::Ignore) {
+        for (const auto* key : {kValue, kAdvantage}) {
+            if (features.Contains(kIntrinsicOutputPrefix + key)) {
+                ANET_SYSTEM_ERROR("Intrinsic Head input " << kIntrinsicOutputPrefix << key
+                    << " requires dedicated inputs; got " << input_mode_key_ << "=shared");
+            }
+        }
+        if ((external == Mode::Combine || internal == Mode::Combine) && features.Contains(kValue) && features.Contains(kAdvantage)) {
+            ANET_SYSTEM_ERROR("Extrinsic and intrinsic Heads cannot share finished " << kValue << " and " << kAdvantage
+                << "; expected dedicated inputs, got " << input_mode_key_ << "=shared");
+        }
+    }
     // 各Headの既存の構築・検証を使い、重みの登録順を外的→内的に固定する。
     auto extrinsic = extrinsic_->CreateHead(features);
     const auto input = MakeIntrinsicHeadFeatures(features, dedicated_);
-    if (dedicated_) {
+    if (dedicated_ && !intrinsic_->ShouldCombineFinishedValues(input, kIntrinsicOutputPrefix)) {
         // 専用出力の配線漏れは改名前のキーで示す。rank等の検証は既存Headが所有する。
         const auto require_input = [&](const char* key) {
             if (!input.Contains(key)) {
@@ -177,6 +280,65 @@ HeadFactoryBase::HeadFactoryBase(int64_t action_dim, const anet::nn::WeightInitC
     const anet::ConfigData& projection_config)
     : action_dim_(action_dim), init_config_(init_config), projection_config_(projection_config)
 {
+}
+
+bool HeadFactoryBase::ShouldCombineFinishedValues(const anet::TensorDict& input, const std::string& prefix) const
+{
+    // IQN と skip は従来の入力だけを解釈する。通常と QR では無効時も組を検査する。
+    if (finished_values_mode_ == FinishedValues::Ignore) return false;
+    const bool value = input.Contains(kValue);
+    const bool advantage = input.Contains(kAdvantage);
+    if (!value && !advantage) return false;
+
+    const auto owner = prefix.empty() ? "DQN Head" : "intrinsic DQN Head";
+    if (!value || !advantage) {
+        ANET_SYSTEM_ERROR(owner << " requires both " << prefix << kValue << " and " << prefix << kAdvantage
+            << "; missing " << prefix << (value ? kAdvantage : kValue));
+    }
+    // 特徴と完成値のどちらを優先するかを暗黙に決めない。
+    for (const auto* key : {kKey_ValueFeature, kKey_AdvFeature}) {
+        if (input.Contains(key)) {
+            ANET_SYSTEM_ERROR(owner << ": " << prefix << kValue << " and " << prefix << kAdvantage
+                << " conflict with " << prefix << key);
+        }
+    }
+    // V のバッチ数を基準にし、合成時の意図しないブロードキャストを防ぐ。
+    const auto v = input.At(kValue);
+    const auto a = input.At(kAdvantage);
+    const auto check = [&](const torch::Tensor& tensor, const char* key, int64_t width, int64_t batch) {
+        const auto shape = "[" + (batch < 0 ? std::string("B") : std::to_string(batch)) + "," + std::to_string(width)
+            + (finished_quantiles_ ? "," + std::to_string(finished_quantiles_) : "") + "]";
+        if (!tensor.defined()) {
+            ANET_SYSTEM_ERROR(owner << " expected " << prefix << key << " floating " << shape << ", got undefined");
+        }
+        if (!tensor.is_floating_point() || tensor.dim() != (finished_quantiles_ ? 3 : 2)
+            || (batch >= 0 && tensor.size(0) != batch) || tensor.size(1) != width
+            || (finished_quantiles_ && tensor.size(2) != finished_quantiles_)) {
+            ANET_SYSTEM_ERROR(owner << " expected " << prefix << key << " floating " << shape
+                << ", got " << tensor.scalar_type() << " " << tensor.sizes());
+        }
+    };
+    check(v, kValue, 1, -1);
+    check(a, kAdvantage, action_dim_, v.size(0));
+    // Dueling 無効時に射影するのは共通特徴だけである。
+    if (finished_values_mode_ == FinishedValues::Validate) {
+        const auto features = input.Get(anet::nn::kKey_DefaultOutput);
+        if (features && features->defined() && (features->dim() != 2 || features->size(0) != v.size(0)
+            || features->size(1) <= 0 || !features->is_floating_point())) {
+            ANET_SYSTEM_ERROR(owner << " expected " << prefix << anet::nn::kKey_DefaultOutput
+                << " floating [" << v.size(0) << ",D], D > 0, got " << features->scalar_type() << " " << features->sizes());
+        }
+        return false;
+    }
+
+    // 射影を作らない場合も、休眠中の初期化とノイズの設定は検証する。
+    anet::nn::ValidateLinearProjectionConfig(projection_config_, prefix.empty() ? "head.projection" : "intrinsic.value.head.projection");
+    if (DirectProjectionConfig(projection_config_).noisy.enabled) {
+        ANET_SYSTEM_ERROR(owner << ": " << prefix << kValue << " and " << prefix << kAdvantage
+            << " conflict with " << projection_config_.GetFullKey("noisy.enabled") << "=true");
+    }
+    anet::nn::ValidateWeightInitConfig(init_config_);
+    return true;
 }
 
 // Bodyから渡されたTensorDictから、指定キーの特徴量を抽出する安全なヘルパー
@@ -391,11 +553,13 @@ LinearHeadFactory::LinearHeadFactory(int64_t action_dim, const anet::nn::WeightI
     const anet::ConfigData& projection_config)
     : HeadFactoryBase(action_dim, init_config, projection_config)
 {
+    finished_values_mode_ = FinishedValues::Validate;
 }
 
 
 std::shared_ptr<anet::nn::NetworkHead> LinearHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
 {
+    ShouldCombineFinishedValues(dummy_features);
     torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
     int64_t input_dim = t.size(-1); // Flattenされている前提で最終次元を取得
     return std::make_shared<LinearHead>(input_dim, action_dim_, init_config_, projection_config_);
@@ -471,7 +635,7 @@ public:
                 return out;
                 };
         }
-        if (key == "forward.v" || key == "v_values") {
+        if (key == kForwardV || key == kVValues) {
             return [this](const anet::TensorDict& features) -> anet::TensorDict {
                 torch::NoGradGuard no_grad;
                 torch::Tensor x = GetFeature(features, value_key_);
@@ -480,7 +644,7 @@ public:
                 return out;
                 };
         }
-        if (key == "forward.a" || key == "a_values") {
+        if (key == kForwardA || key == kAValues) {
             return [this](const anet::TensorDict& features) -> anet::TensorDict {
                 torch::NoGradGuard no_grad;
                 torch::Tensor x = GetFeature(features, adv_key_);
@@ -518,11 +682,14 @@ DuelingHeadFactory::DuelingHeadFactory(int64_t action_dim, const anet::nn::Weigh
     const anet::ConfigData& projection_config)
     : HeadFactoryBase(action_dim, init_config, projection_config)
 {
+    finished_values_mode_ = FinishedValues::Combine;
 }
 
 
 std::shared_ptr<anet::nn::NetworkHead> DuelingHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
 {
+    if (ShouldCombineFinishedValues(dummy_features))
+        return std::make_shared<DirectDuelingHead>(action_dim_, 0);
     auto value_feature = dummy_features.Get(kKey_ValueFeature);
     auto adv_feature = dummy_features.Get(kKey_AdvFeature);
     if (value_feature && adv_feature) {
@@ -626,11 +793,14 @@ QuantileHeadFactory::QuantileHeadFactory(int64_t action_dim, int64_t num_quantil
     : HeadFactoryBase(action_dim, init_config, projection_config)
     , num_quantiles_(num_quantiles)
 {
+    finished_values_mode_ = FinishedValues::Validate;
+    finished_quantiles_ = num_quantiles;
 }
 
 
 std::shared_ptr<anet::nn::NetworkHead> QuantileHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
 {
+    ShouldCombineFinishedValues(dummy_features);
     torch::Tensor t = GetFeature(dummy_features, anet::nn::kKey_DefaultOutput);
     int64_t input_dim = t.size(-1);
     return std::make_shared<QuantileHead>(input_dim, action_dim_, num_quantiles_, init_config_, projection_config_);
@@ -729,7 +899,7 @@ public:
                 return out;
                 };
         }
-        if (key == "forward.v" || key == "v_values") {
+        if (key == kForwardV || key == kVValues) {
             return [this](const anet::TensorDict& features) -> anet::TensorDict {
                 torch::NoGradGuard no_grad;
                 torch::Tensor x = GetFeature(features, value_key_);
@@ -739,7 +909,7 @@ public:
                 return out;
                 };
         }
-        if (key == "forward.a" || key == "a_values") {
+        if (key == kForwardA || key == kAValues) {
             return [this](const anet::TensorDict& features) -> anet::TensorDict {
                 torch::NoGradGuard no_grad;
                 torch::Tensor x = GetFeature(features, adv_key_);
@@ -782,11 +952,15 @@ QuantileDuelingHeadFactory::QuantileDuelingHeadFactory(int64_t action_dim, int64
     : HeadFactoryBase(action_dim, init_config, projection_config)
     , num_quantiles_(num_quantiles)
 {
+    finished_values_mode_ = FinishedValues::Combine;
+    finished_quantiles_ = num_quantiles;
 }
 
 
 std::shared_ptr<anet::nn::NetworkHead> QuantileDuelingHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
 {
+    if (ShouldCombineFinishedValues(dummy_features))
+        return std::make_shared<DirectDuelingHead>(action_dim_, num_quantiles_);
     auto value_feature = dummy_features.Get(kKey_ValueFeature);
     auto adv_feature = dummy_features.Get(kKey_AdvFeature);
     if (value_feature && adv_feature) {
@@ -971,7 +1145,7 @@ public:
                 return out;
                 };
         }
-        if (key == "forward.v" || key == "v_values") {
+        if (key == kForwardV || key == kVValues) {
             return [this](const anet::TensorDict& features) -> anet::TensorDict {
                 torch::NoGradGuard no_grad;
                 const auto x = GetFeature(features, value_key_);
@@ -981,7 +1155,7 @@ public:
                 return out;
                 };
         }
-        if (key == "forward.a" || key == "a_values") {
+        if (key == kForwardA || key == kAValues) {
             return [this](const anet::TensorDict& features) -> anet::TensorDict {
                 torch::NoGradGuard no_grad;
                 const auto x = GetFeature(features, adv_key_);

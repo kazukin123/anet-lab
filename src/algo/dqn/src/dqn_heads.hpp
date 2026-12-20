@@ -17,13 +17,22 @@ namespace anet::rl::dqn {
 
     class HeadFactoryBase : public anet::nn::NetworkHeadFactory {
     public:
+        enum class FinishedValues { Ignore, Validate, Combine };
+    public:
+        static constexpr const char* kDuelingValueKey = "dueling_value";
+        static constexpr const char* kDuelingAdvantageKey = "dueling_advantage";
         static constexpr char kQOutputKey[] = "q";
         static constexpr char kQDistOutputKey[] = "q_dist";
     public:
         HeadFactoryBase(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,
             const anet::ConfigData& projection_config = anet::EmptyConfigData);
         virtual ~HeadFactoryBase() = default;
+
+        FinishedValues GetFinishedValuesMode() const { return finished_values_mode_; }
+        bool ShouldCombineFinishedValues(const anet::TensorDict& input, const std::string& prefix = {}) const;
     protected:
+        FinishedValues finished_values_mode_ = FinishedValues::Ignore;
+        int64_t finished_quantiles_ = 0;
         int64_t action_dim_;
         anet::nn::WeightInitConfig init_config_;
         const anet::ConfigData projection_config_;
@@ -47,12 +56,12 @@ namespace anet::rl::dqn {
         inline static const std::string kExtrinsicParameterPrefix = std::string(kHeadParameterPrefix) + kExtrinsicHeadName + kModuleSeparator;
         inline static const std::string kIntrinsicParameterPrefix = std::string(kHeadParameterPrefix) + kIntrinsicHeadName + kModuleSeparator;
     public:
-        DecomposedHeadFactory(std::shared_ptr<anet::nn::NetworkHeadFactory> extrinsic,
-            std::shared_ptr<anet::nn::NetworkHeadFactory> intrinsic, bool dedicated, bool intrinsic_dueling,
+        DecomposedHeadFactory(std::shared_ptr<HeadFactoryBase> extrinsic,
+            std::shared_ptr<HeadFactoryBase> intrinsic, bool dedicated, bool intrinsic_dueling,
             std::string input_mode_key);
         std::shared_ptr<anet::nn::NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const override;
     private:
-        std::shared_ptr<anet::nn::NetworkHeadFactory> extrinsic_, intrinsic_;
+        std::shared_ptr<HeadFactoryBase> extrinsic_, intrinsic_;
         bool dedicated_, intrinsic_dueling_;
         std::string input_mode_key_;
     };

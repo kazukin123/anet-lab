@@ -332,6 +332,8 @@ sequenceDiagram
 
 capture で `nn_trace/` を要求すると、branch の入力と描画できる block の出力を収集できる。要求しない forward では作らない。
 
+通常の DQN と QR-DQN では Body が `dueling_value` と `dueling_advantage` を公開すると、Dueling Head が両者を FP32 で直接合成する。Network の同名出力には Body の元の型が残る。`features` を併記すれば `head.use_dueling=false` で特徴射影へ切り替えられる。[形状と設定例](200_dqn_agents.jp.md#body-で-v-と-a-を計算する場合)を参照。
+
 ## 7. 設定・lifetime・エラー・性能特性
 
 ### 7.1 構築時の検証

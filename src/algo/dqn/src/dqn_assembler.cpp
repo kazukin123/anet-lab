@@ -261,11 +261,11 @@ std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> anet::rl::dqn::CreateSte
 // DqnComponentAssembler
 // ======================================================
 
-std::shared_ptr<anet::nn::NetworkHeadFactory> DqnComponentAssembler::CreateHeadFactory(
+std::shared_ptr<HeadFactoryBase> DqnComponentAssembler::CreateHeadFactory(
     const std::string& quantile_mode, bool dueling, int64_t num_actions, int num_quantiles,
     const anet::nn::WeightInitConfig& init, const anet::ConfigData& projection)
 {
-    std::shared_ptr<anet::nn::NetworkHeadFactory> head_factory;
+    std::shared_ptr<HeadFactoryBase> head_factory;
     // 分布表現とDuelingの直積でHeadを選択する。
     if (quantile_mode == ActionPolicyConfig::kQuantileModeIqn) {
         if (dueling) {

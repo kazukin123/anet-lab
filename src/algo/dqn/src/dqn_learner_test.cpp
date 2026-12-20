@@ -3476,6 +3476,77 @@ TEST_CASE("Decomposed updates reject nonfinite gradients before both optimizer s
 #endif
 }
 
+constexpr auto kFinishedDuelingValue = dqn::HeadFactoryBase::kDuelingValueKey;
+constexpr auto kFinishedDuelingAdvantage = dqn::HeadFactoryBase::kDuelingAdvantageKey;
+constexpr auto kFinishedIntrinsicDuelingValue = "intrinsic_dueling_value";
+constexpr auto kFinishedIntrinsicDuelingAdvantage = "intrinsic_dueling_advantage";
+constexpr auto kFinishedValue = "value";
+constexpr auto kFinishedInputMode = "input_mode";
+
+TEST_CASE("Split updates dedicated Body outputs with zero Head gradient norms", "[dqn][rfd0234]")
+{
+    anet::test::RegisterStandardNetworkModules();
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"a0", "a1"};
+    anet::ConfigData data;
+    for (const std::string key : {kFinishedDuelingValue, kFinishedDuelingAdvantage, kFinishedIntrinsicDuelingValue, kFinishedIntrinsicDuelingAdvantage}) {
+        data.Set("net.block.[" + key + "].type", "Linear");
+        data.Set("net.block.[" + key + "].linear.out_features", key.ends_with(kFinishedValue) ? 1 : 2);
+        data.Set("net.branch.[" + key + "].bind", kVectorKey);
+        data.Set("net.branch.[" + key + "].structure", key);
+        data.Set("net.body.output.[" + key + "]", key);
+    }
+    const auto single = std::make_shared<dqn::DuelingHeadFactory>(2, anet::nn::WeightInitConfig{});
+    auto head = std::make_shared<dqn::DecomposedHeadFactory>(single, single, true, true, kFinishedInputMode);
+    dqn::NetworkModel model({}, torch::kCPU, anet::nn::NetworkConfig(data, "net"), env.state_spec.obs_spec, 2, head, false, 98);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.intrinsic.decomposed = true;
+    config.intrinsic.feature_gradient = "split";
+    config.intrinsic.loss_weight = 0.2f;
+    config.replay_capacity = 16;
+    config.replay_batch_size = 2;
+    config.learning_rate.value = 0.01f;
+    config.weight_decay.value = 0;
+    config.per.enabled = false;
+    config.use_tbo = false;
+    config.use_amp = false;
+    config.use_fused_optimizer = false;
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    constexpr auto external_norm = "extrinsic_head_grad_norm";
+    constexpr auto internal_norm = "intrinsic_head_grad_norm";
+    learner.ConfigureScalarMetricSubscriptions({MakeUpdateSubscription(external_norm),
+        MakeUpdateSubscription(internal_norm)});
+    auto params = model.GetOnlineParameters();
+    REQUIRE(params.size() == 8);
+    {
+        torch::NoGradGuard guard;
+        for (auto& parameter : params) parameter.fill_(0.1f);
+    }
+    rl::ExperienceSamples samples;
+    samples.obs = anet::TensorDict{{kVectorKey, torch::ones({2, 2})}};
+    samples.actions = torch::zeros({2}, torch::kInt64);
+    samples.target_returns = torch::tensor({{3.0f, -2.0f}, {3.0f, -2.0f}});
+    samples.n_steps = torch::ones({2}, torch::kInt64);
+    samples.next_state.next_obs = samples.obs;
+    samples.next_state.terminals = torch::ones({2}, torch::kBool);
+    samples.next_state.truncated = torch::zeros({2}, torch::kBool);
+    std::map<std::string, torch::Tensor> gradients;
+    const auto named = model.GetOnlineNetwork()->named_parameters();
+    for (const auto& entry : named) {
+        entry.value().register_hook([&, key = entry.key()](torch::Tensor grad) { gradients[key] = grad.detach().clone(); });
+    }
+    learner.UpdateFromSamples(samples);
+    for (const auto& entry : named) {
+        CAPTURE(entry.key());
+        REQUIRE(gradients.contains(entry.key()));
+        CHECK(gradients.at(entry.key()).abs().sum().item<float>() > 0);
+        CHECK_FALSE(torch::equal(entry.value(), torch::full_like(entry.value(), 0.1f)));
+    }
+    CHECK(learner.GetScalar(external_norm).value() == 0);
+    CHECK(learner.GetScalar(internal_norm).value() == 0);
+}
+
 TEST_CASE("Decomposed split adds independently clipped Adam updates", "[rfd0121][dqn][split_numeric]")
 {
     const bool fused = GENERATE(false, true);

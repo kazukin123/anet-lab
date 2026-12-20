@@ -391,6 +391,7 @@ updated: 2026-12-20
 - [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) — RFD0226: DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない
 - [RFD0227](../../../memo/0227_embedding_lookup_and_token_mask_10rfd.md) — RFD0227: 整数の番号で表の行を引く埋め込みの block と、空きの token を外すマスクと、空きを除くまとめを足す
 - [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
+- [RFD0234](../../../memo/0234_dueling_body_outputs_10rfd.md) — RFD0234　Dueling Head で Body が出力した V・A を直接合成する
 
 ## 課題
 

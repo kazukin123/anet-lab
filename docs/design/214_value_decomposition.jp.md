@@ -28,6 +28,10 @@ Network自身は分解時に`q`と`q_dist`を返さない。DQNの結合処理�
 
 内的Headの`input_mode=shared`は、外的Headと同じBody出力を読む。通常は`features`、Duelingの専用出力を使う場合は`value_feature`と`adv_feature`である。`dedicated`は、対応する`intrinsic_features`、または`intrinsic_value_feature`と`intrinsic_adv_feature`を読む。Bodyの`net.body.output`で公開する。IQNの入力はτを混ぜたrank 3の特徴を必要とする。欠けた鍵や不正なshapeは構築時に拒否する。
 
+通常と QR で完成値を使う場合は `intrinsic.value.head.input_mode=dedicated` とする。[外的の設定例](200_dqn_agents.jp.md#body-で-v-と-a-を計算する場合)の組に対し、内的では `intrinsic_dueling_value` と `intrinsic_dueling_advantage` を公開する。片側だけの直接合成もできる。`intrinsic_features` を併記して `intrinsic.value.head.use_dueling=false` とすれば内的だけ特徴射影に戻る。shared は内的専用の完成値を拒否し、接頭辞なしの完成値の組は両側の Dueling を無効にしたときだけ許す。
+
+直接合成する Head の勾配ノルムは 0 で、最終 Linear の勾配は Body に含まれる。split の内的更新では内的 Head だけに重み減衰がかかるため、外的勾配が未定義の内的専用 Branch は減衰しない場合がある。
+
 ### 2.2 報酬の成分
 
 外的報酬は、既存の外的報酬スケーラを通す。内的報酬は、RNDの倍率から1を引き、`intrinsic.use_done_mask`によるdoneの扱いを適用したあと、内的報酬スケーラを通す。
