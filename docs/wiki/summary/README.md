@@ -157,7 +157,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## RFD
 
-227 本。
+230 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -389,6 +389,8 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える](rfd/0230_eval_actions_legal_only_view_10rfd_summary.md) | [0230_eval_actions_legal_only_view_10rfd](../../memo/0230_eval_actions_legal_only_view_10rfd.md) | 2026-12-20 |
 | [housekeeping に、使う側のリポジトリが自分の候補の行を足せる口を作る](rfd/0231_housekeeping_consumer_candidates_10rfd_summary.md) | [0231_housekeeping_consumer_candidates_10rfd](../../memo/0231_housekeeping_consumer_candidates_10rfd.md) | 2026-12-18 |
 | [PER の重要度重みの正規化を選び、Q ネットの更新幅を測る](rfd/0232_per_is_weight_normalization_10rfd_summary.md) | [0232_per_is_weight_normalization_10rfd](../../memo/0232_per_is_weight_normalization_10rfd.md) | 2026-12-20 |
+| [NN の Branch でテンソルの連続範囲を切り出す](rfd/0233_nn_slice_block_10rfd_summary.md) | [0233_nn_slice_block_10rfd](../../memo/0233_nn_slice_block_10rfd.md) | 2026-12-20 |
+| [Dueling Head で Body が出力した V・A を直接合成する](rfd/0234_dueling_body_outputs_10rfd_summary.md) | [0234_dueling_body_outputs_10rfd](../../memo/0234_dueling_body_outputs_10rfd.md) | 2026-12-20 |
 
 ## 設計文書
 
@@ -422,7 +424,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## ADR
 
-111 本。
+112 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -537,3 +539,4 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [行ごとの「有効な行」のフラグは BatchState に置き、偽の行の扱いは受け取った Agent に任せる](adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows_summary.md) | [0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows](../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md) | 2026-12-16 |
 | [DropKeys で外すキーは保存する Frame からも外し、DefaultDQN は受入れの出力のキーで観測を絞る](adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys_summary.md) | [0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys](../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md) | 2026-12-15 |
 | [token のマスクは、branch が鍵で指し、forward の呼び出し情報で運び、block が扱いを宣言する](adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling_summary.md) | [0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling](../../adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling.md) | 2026-12-15 |
+| [Dueling Head は Body の出力名から V・A の直接入力を決める](adr/0112-dueling-head-selects-finished-values-by-body-output-keys_summary.md) | [0112-dueling-head-selects-finished-values-by-body-output-keys](../../adr/0112-dueling-head-selects-finished-values-by-body-output-keys.md) | 2026-12-20 |
