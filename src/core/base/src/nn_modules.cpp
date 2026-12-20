@@ -1,6 +1,7 @@
 ﻿// nn_module_impl.cpp
 
 #include <array>
+#include <charconv>
 #include <exception>
 #include <numeric>
 #include <numbers>
@@ -596,7 +597,7 @@ public:
     {
     }
 
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor forward(torch::Tensor x)
     {
         ANET_PROFILE_FUNC();
@@ -886,6 +887,39 @@ private:
 // テンソル形状の変換
 // ======================================================
 
+/// バッチを残し、指定した軸だけを短くする。
+class SliceModule final : public NetworkModule {
+public:
+    SliceModule(int64_t dim, int64_t start, int64_t length, std::string description)
+        : dim_(dim), start_(start), length_(length), description_(std::move(description)) {}
+    TokenMaskRule GetTokenMaskHandling() const override
+    {
+        return TokenMaskSlice{.dim=dim_, .start=start_, .length=length_, .description=description_};
+    }
+    torch::Tensor Forward(torch::Tensor input, const NetworkForwardContext&) override
+    {
+        ANET_PROFILE_FUNC();
+        // 負の指定も現在の入力で解決し、バッチ軸を除外する。
+        const auto rank = input.dim();
+        const auto axis = dim_ < 0 ? dim_ + rank : dim_;
+        if (axis <= 0 || axis >= rank) {
+            ANET_SYSTEM_ERROR(description_ << " expected a non-batch axis for input=" << input.sizes());
+        }
+        // 和の桁あふれを避け、末尾から残りを数える。末尾の空範囲も許す。
+        const auto size = input.size(axis);
+        if (start_ < 0 || start_ > size || length_ < 0 || length_ > size - start_) {
+            ANET_SYSTEM_ERROR(description_ << " range outside input=" << input.sizes() << " axis size=" << size);
+        }
+        // 軸を残したまま取り出し、逆伝播は元の位置へ戻す。
+        return input.narrow(axis, start_, length_);
+    }
+private:
+    int64_t dim_;
+    int64_t start_;
+    int64_t length_;
+    std::string description_;
+};
+
 /// Permute Module (Transpose axes)
 /// e.g. dims=[0, 2, 1] -> (Batch, Time, Feat) -> (Batch, Feat, Time)
 class PermuteModule : public NetworkModule {
@@ -953,7 +987,7 @@ private:
 /// Flatten Module
 class FlattenModule : public NetworkModule {
 public:
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
     bool HandlesStackAxis() const override { return true; }
 
     torch::Tensor forward(torch::Tensor x)
@@ -987,7 +1021,7 @@ public:
     EmbeddingModule(int64_t rows, int64_t dim, int64_t lower, int64_t upper, std::string key, WeightInitConfig init)
         : rows_(rows), dim_(dim), lower_(lower), upper_(upper), key_(std::move(key)), init_(std::move(init)) {}
 
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const NetworkForwardContext&) override
     {
         ANET_PROFILE_FUNC();
@@ -1175,7 +1209,7 @@ public:
         }
     }
 
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor forward(torch::Tensor x)
     {
         if (dropout_) {
@@ -1227,7 +1261,7 @@ public:
 /// ReLU Module
 class ReLUModule : public NetworkModule {
 public:
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     bool IsConv2dVisualizable() const override { return true; }
     torch::Tensor forward(torch::Tensor x)
     {
@@ -1252,7 +1286,7 @@ public:
         impl_ = register_module("gelu", torch::nn::GELU(opts));
     }
 
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     bool IsConv2dVisualizable() const override { return true; }
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
@@ -1279,7 +1313,7 @@ public:
         impl_ = register_module("silu", torch::nn::SiLU());
     }
     bool IsConv2dVisualizable() const override { return true; }
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
@@ -1297,7 +1331,7 @@ public:
         impl_ = register_module("tanh", torch::nn::Tanh());
     }
     bool IsConv2dVisualizable() const override { return true; }
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
@@ -1314,7 +1348,7 @@ public:
         impl_ = register_module("mish", torch::nn::Mish());
     }
     bool IsConv2dVisualizable() const override { return true; }
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         return impl_->forward(input);
@@ -1334,7 +1368,7 @@ public:
         impl_ = register_module("leaky_relu", torch::nn::LeakyReLU(opts));
     }
 
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     bool IsConv2dVisualizable() const override { return true; }
 
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
@@ -2196,7 +2230,7 @@ public:
         ln_ = register_module("ln", torch::nn::LayerNorm(opts));
     }
 
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kIgnore; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -2857,7 +2891,7 @@ public:
         }
     }
 
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kApply; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kApply; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -2992,7 +3026,7 @@ public:
 
 class GlobalAveragePooling1DModule : public NetworkModule {
 public:
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -3147,7 +3181,7 @@ public:
 
 class ClsTokenAppendModule : public NetworkModule {
 public:
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPrepend; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kPrepend; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -3197,7 +3231,7 @@ public:
 
 class ClsTokenExtractModule : public NetworkModule {
 public:
-    TokenMaskHandling GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
+    TokenMaskRule GetTokenMaskHandling() const override { return TokenMaskHandling::kPool; }
     torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
     {
         ANET_PROFILE_FUNC();
@@ -3342,6 +3376,37 @@ public:
         return std::make_shared<Conv2dModule>(
             config.conv.out_channels, config.conv.kernel_size, config.conv.stride, config.conv.padding,
             config.conv.dilation, config.init, config.weight_norm, std::move(rnd));
+    }
+};
+
+class SliceModuleFactory final : public NetworkModuleFactory {
+public:
+    std::shared_ptr<NetworkModule> CreateModule(const anet::ConfigData& data, const ModuleContext& context) const override
+    {
+        std::string description = "branch=" + context.branch_name;
+        // 欠落と空文字を区別し、値を与えた設定キーを診断に残す。
+        const auto read = [&](const std::string& key) {
+            description += " " + data.GetFullKey(key) + "=";
+            if (!data.Has(key)) {
+                ANET_SYSTEM_ERROR(description << "<missing> required integer");
+            }
+            const auto value = data.Get(key);
+            description += "'" + value + "'";
+            int64_t number = 0;
+            const auto end = value.data() + value.size();
+            // from_chars が扱わない正符号だけを外し、二重符号と未消費の文字を拒否する。
+            // 共通の数値読み取りはカンマを除去するが、Slice では数字の途中のカンマも不正。
+            const bool plus = value.starts_with('+');
+            const auto result = std::from_chars(value.data() + plus, end, number);
+            if (result.ec != std::errc{} || result.ptr != end || (plus && value[1] == '-')) {
+                ANET_SYSTEM_ERROR(description << " expected signed 64-bit integer");
+            }
+            return number;
+        };
+        const auto dim = read("slice.dim");
+        const auto start = read("slice.start");
+        const auto length = read("slice.length");
+        return std::make_shared<SliceModule>(dim, start, length, std::move(description));
     }
 };
 
@@ -3528,6 +3593,7 @@ void anet::nn::InitNN()
 
         // 基本モジュール登録
         repo.Register("Flatten", std::make_shared<FlattenModuleFactory>());
+        repo.Register("Slice", std::make_shared<SliceModuleFactory>());
         repo.Register("Permute", std::make_shared<PermuteModuleFactory>());
         repo.Register("Reshape", std::make_shared<ReshapeModuleFactory>());
         repo.Register("StackMerge", std::make_shared<StackMergeModuleFactory>());

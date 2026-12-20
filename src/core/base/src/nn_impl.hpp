@@ -312,6 +312,7 @@ namespace anet::nn {
     /// モジュール生成時のコンテキスト情報（構造情報）
     struct ModuleContext {
         std::shared_ptr<ModuleRandomSource> random_source;
+        std::string branch_name;
         TensorSpecMap input_specs; ///< 先頭の block に直接渡る離散入力。全項の宣言が分かる場合だけ入れる。
     };
 

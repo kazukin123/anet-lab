@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 #include "anet/nn.hpp"
 
@@ -107,6 +108,16 @@ namespace anet::nn {
     /// block が受け取った token のマスクをどう扱うか。
     enum class TokenMaskHandling { kUndeclared, kIgnore, kApply, kPrepend, kPool };
 
+    /// 入力に対する軸と、0 始まりの連続範囲。
+    struct TokenMaskSlice {
+        int64_t dim;
+        int64_t start;
+        int64_t length;
+        std::string_view description; ///< 宣言元の Module が所有。Module の生存中だけ参照する。
+    };
+
+    using TokenMaskRule = std::variant<TokenMaskHandling, TokenMaskSlice>;
+
     /// 同期Forwardの期間だけ、箱と不変の呼び出し情報を参照する。
     /// 名前付きContextには一時オブジェクトのCallInfoを渡さない。
     class NetworkForwardContext {
@@ -169,7 +180,7 @@ namespace anet::nn {
     public:
         virtual bool IsConv2dVisualizable() const { return false; }
         virtual bool HandlesStackAxis() const { return false; }
-        virtual TokenMaskHandling GetTokenMaskHandling() const { return TokenMaskHandling::kUndeclared; }
+        virtual TokenMaskRule GetTokenMaskHandling() const { return TokenMaskHandling::kUndeclared; }
         virtual anet::ConfigData GetCurrentConfigData() const { return {}; }
     public:
         virtual void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const {}

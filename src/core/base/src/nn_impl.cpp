@@ -1138,6 +1138,13 @@ NetworkStruct::NetworkStruct(std::vector<std::shared_ptr<NetworkBlock>> blocks)
     }
 }
 
+// 切り出しは独自に処理し、注意・集約・未宣言のどれにも数えない。
+static TokenMaskHandling GetMaskHandling(const TokenMaskRule& rule)
+{
+    if (auto value = std::get_if<TokenMaskHandling>(&rule)) return *value;
+    return TokenMaskHandling::kIgnore;
+}
+
 torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardContext& context,
     const std::vector<NetworkModuleExecutor*>* calls, torch::Tensor* mask,
     const TokenMaskSource* source, const TensorDict* raw, const TensorDict* outputs)
@@ -1158,21 +1165,60 @@ torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardCo
     torch::Tensor x = input;
     int index = 1;
     const auto& execution = calls ? *calls : default_calls_;
-    int64_t prepended = 0;
+    // 差し替えの入力は Branch 入り口の並び。通過時の形状だけを残し、Tensor は保持しない。
+    struct MaskStep {
+        torch::Tensor Apply(const torch::Tensor& value, const TokenMaskSource& origin) const
+        {
+            // 先頭追加なら有効位置を一つ足す。切り出しなら元の形と照合する。
+            if (!slice) {
+                return torch::cat({torch::ones({value.size(0),1},value.options()),value},1);
+            }
+            if (value.size(0) != shape[0] || value.size(1) != shape[1]) {
+                ANET_SYSTEM_ERROR(origin.description << " block=" << block->GetName()
+                    << " " << slice->description << " input=" << at::IntArrayRef(shape)
+                    << " axis size=" << shape[slice->dim] << " expected mask=[" << shape[0] << ", " << shape[1]
+                    << "] actual=" << value.sizes());
+            }
+            // 特徴軸の切り出しでは token の位置は変わらない。
+            return slice->dim == 1 ? value.narrow(1,slice->start,slice->length) : value;
+        }
+
+        const NetworkBlock* block; ///< NetworkStruct::blocks_ が所有し、この Forward の間だけ参照する。
+        std::optional<TokenMaskSlice> slice;
+        std::vector<int64_t> shape;
+    };
+    std::vector<MaskStep> steps;
     for (size_t block_index = 0; block_index < blocks_.size(); ++block_index) {
         const auto& block = blocks_[block_index];
         // captureを渡した呼び出しだけにcheckpointと同じblock位置を付ける。
         const auto block_context = context.HasCapture() ? context.WithCaptureBlock(block->GetName()) : context;
-        const auto handling = block->GetModule()->GetTokenMaskHandling();
+        const auto rule = block->GetModule()->GetTokenMaskHandling();
+        const auto handling = GetMaskHandling(rule);
+        if (auto slice = std::get_if<TokenMaskSlice>(&rule)) {
+            auto range = *slice;
+            if (range.dim < 0) range.dim += x.dim();
+            auto shape = x.sizes().vec();
+            // データ側で軸と範囲を検査してから、切る前の形状でマスクを照合する。
+            x = execution[block_index]->Forward(x, block_context);
+            steps.push_back({.block=block.get(), .slice=range, .shape=std::move(shape)});
+            if (mask && mask->defined()) {
+                if (!source) {
+                    ANET_SYSTEM_ERROR("Missing token mask context for " << block->GetName());
+                }
+                *mask = steps.back().Apply(*mask,*source);
+            }
+            continue;
+        }
         if (block->mask_source || (mask && mask->defined())) {
             if (!mask || (block->mask_source ? (!raw || !outputs) : !source)) {
                 ANET_SYSTEM_ERROR("Missing token mask context for " << block->GetName());
             }
-            // 差し替えはこの呼び出しだけ。元の並びに対する指定に先頭の追加分を反映する。
+            // 差し替えはこの呼び出しだけに適用する。
             const auto& current = block->mask_source ? *block->mask_source : *source;
             auto effective = block->mask_source ? current.Read(*raw, *outputs) : *mask;
-            if (block->mask_source && prepended) {
-                effective = torch::cat({torch::ones({effective.size(0), prepended}, effective.options()), effective}, 1);
+            if (block->mask_source) {
+                // 入り口のマスクに先頭追加と切り出しを通過順に適用する。
+                for (const auto& step : steps) effective = step.Apply(effective,current);
             }
             const bool reads = handling == TokenMaskHandling::kPool || handling == TokenMaskHandling::kApply;
             if ((reads || handling == TokenMaskHandling::kPrepend)
@@ -1190,8 +1236,8 @@ torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardCo
         } else {
             x = execution[block_index]->Forward(x, block_context);
         }
-        if (handling == TokenMaskHandling::kPrepend) ++prepended;
-        if (handling == TokenMaskHandling::kPool) prepended = 0;
+        if (handling == TokenMaskHandling::kPrepend) steps.push_back({.block=block.get()});
+        if (handling == TokenMaskHandling::kPool) steps.clear();
         if (trace_requested && block->IsConv2dVisualizable() && x.dim() == 4 && x.size(2) >= 2 && x.size(3) >= 2 && x.is_floating_point()) {
             const auto key = trace_prefix + std::format("{:02d}_{}", index++, block->GetName());
             if (capture->Wants(key)) capture->Add(key, x);
@@ -1352,7 +1398,7 @@ torch::Tensor TokenMaskSource::Read(const TensorDict& raw, const TensorDict& out
 bool NetworkBranch::CanExportTokenMask() const
 {
     return mask_source && std::ranges::none_of(network_struct_->GetBlocks(), [](const auto& block) {
-        return block->GetModule()->GetTokenMaskHandling() == TokenMaskHandling::kPool;
+        return GetMaskHandling(block->GetModule()->GetTokenMaskHandling()) == TokenMaskHandling::kPool;
     });
 }
 
@@ -1762,7 +1808,7 @@ std::optional<TokenMaskSource> TokenMaskSource::MakeFromBlock(const ConfigData& 
     const auto key = config.Get(kTokenMaskKey);
     TokenMaskSource mask{.key = key, .description = "branch=" + branch + " block=" + block + " "
         + config.GetFullKey(kTokenMaskKey) + "='" + key + "'"};
-    const auto handling = module.GetTokenMaskHandling();
+    const auto handling = GetMaskHandling(module.GetTokenMaskHandling());
     if (handling != TokenMaskHandling::kApply && handling != TokenMaskHandling::kPool) {
         ANET_SYSTEM_ERROR(mask.description << " block does not read a token mask");
     }
@@ -1802,7 +1848,7 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
             ANET_SYSTEM_ERROR("Block type not specified for block: " << block_cfg.config_data.GetFullKey("type"));
         }
         auto factory = NetworkModuleRepository::Instance().GetFactory(block_cfg.type);
-        ModuleContext ctx{ .random_source = random_source };
+        ModuleContext ctx{ .random_source = random_source, .branch_name = branch_name };
         if (blocks.empty() && root_config.branches.contains(branch_name)) {
             // 積や別 branch の出力には元の宣言を流用できない。
             for (const auto& term : root_config.branches.at(branch_name).bind_terms) {
@@ -1954,7 +2000,7 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
         if (!branch->mask_source) continue;
         bool consumed = false;
         for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) {
-            const auto handling = block->GetModule()->GetTokenMaskHandling();
+            const auto handling = GetMaskHandling(block->GetModule()->GetTokenMaskHandling());
             const auto definition = block->GetName().substr(0, block->GetName().rfind('_'));
             if (handling == TokenMaskHandling::kUndeclared) {
                 LOG::warn_once(branch->mask_source->description + "/" + definition)

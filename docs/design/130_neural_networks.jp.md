@@ -154,7 +154,7 @@ net.branch.[merged].bind_concat_dim = -1
 
 | 分類 | type例 |
 |---|---|
-| 形状・routing | `Flatten`、`Permute`、`Reshape`、`StackMerge`、`Dropout` |
+| 形状・routing | `Flatten`、`Permute`、`Reshape`、`Slice`、`StackMerge`、`Dropout` |
 | 活性化 | `ReLU`、`GELU`、`SiLU`、`Mish`、`LeakyReLU`、`Tanh` |
 | 正規化・pooling | `GroupNorm`、`LayerNorm`、`LayerNorm2d`、`BatchNorm2d`、`GAP1D`（マスク時は有効位置の平均）、`GAP2D`、`MaxPool2d` |
 | embedding | `Embedding`（整数の表引き）、`CosineEmbedding`、`HybridSpatialEmbedder`、`SpatialEmbedder`、`SpatialPositionalEmbedding2D` |
@@ -279,6 +279,31 @@ sequenceDiagram
 ### 6.3 Forward
 
 マスクは forward ごとに呼び出し情報で渡す。`ClsAppend` の個数だけ差し替え用にも先頭に真を加える。`TransformerEncoder` は全層で空きの key を除く。全空行では射影の bias ごと注意の項をゼロにし、残差と FFN は通す。空きの query の値は保証しない。
+
+#### Slice
+
+次の例では `encoded` の出力 [B,32,64] をそのまま残し、位置 4〜11 を [B,8,64] として取り出す。
+
+```ini
+net.block.[SliceItems] : type = Slice
+net.block.[SliceItems] : slice.dim = 1
+net.block.[SliceItems] : slice.start = 4
+net.block.[SliceItems] : slice.length = 8
+net.branch.[part] : bind = encoded
+net.branch.[part] : structure = SliceItems
+net.body : output.[portion] = part
+net.body : output.[whole] = encoded
+```
+
+3 キーは符号付き 64 ビット整数で必須。軸は 0 始まりで負なら末尾から数える。バッチ軸と存在しない軸は指定できない。軸長 S に対して `0 ≤ start ≤ S`、`0 ≤ length ≤ S − start` を構築時と実行時に検査する。終端は含めず、長さ 0 や 1 でも軸を残す。型・デバイスを保ち、勾配は元の位置で他の経路と加算する。空の直後に ClsExtract を置くと構築に失敗する。
+
+`NetworkModule::GetTokenMaskHandling() const` は `TokenMaskRule` を返す。従来の `TokenMaskHandling`（既定は未宣言）か、Slice の `TokenMaskSlice{dim,start,length,description}` を宣言する。`description` は Branch 名と設定の完全キー・指定値を含む診断文を参照する。宣言元の `SliceModule` が文字列を所有し、その Module が生きている間だけ参照できる。
+
+マスクがあれば切る前の [B,N,...] と [B,N] の先頭 2 軸を照合する。軸 1 ならマスクも同じ範囲に切り、特徴軸なら保つ。ID の [B,N] にも使える。Permute 後も token は軸 1 とみなす。注意・集約・先頭追加が要求する 3 次元の条件は変わらない。
+
+後続の `token_mask_key` には Branch 入り口に対応するマスクを渡す。ClsAppend と Slice を通過順に反映し、差し替えはその Block だけに効く。集約すると変換履歴も終わる。Slice 自身には差し替えを指定できず、マスクを使った注意や集約にも数えない。Branch 指定が残っていれば `part/token_mask` を参照できる。
+
+#### マスクの集約と公開
 
 `GAP1D` は有効位置だけの平均（全空行はゼロ）を取り、追加した先頭も数える。`Flatten` は空きをゼロにする。この二つと `ClsExtract` でマスクは終了する。終了しなければ `items/token_mask` のように branch 名の下に bool で出す。後続のマスク指定と body の出力対応から参照でき、head には float32 の 1 と 0 で届く。空きの中身が結果に入らないのは、未宣言の block を通らず、注意と集約のすべてにマスクが届き、その位置がどのマスクでも空きの場合に限る。
 

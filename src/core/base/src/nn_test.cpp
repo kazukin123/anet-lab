@@ -5715,6 +5715,370 @@ static auto BuildTokenNetwork(const anet::ConfigData& data, int64_t length = 6, 
     return net;
 }
 
+static constexpr char kSliceType[] = "Slice";
+static constexpr char kPermuteType[] = "Permute";
+static constexpr char kSliceBlock[] = "net.block.[Cut].";
+static constexpr char kCut[] = "Cut";
+static constexpr char kCutPool[] = "Cut > GAP1D";
+static constexpr char kSwapOrder[] = "0 2 1";
+
+static anet::ConfigData MakeSliceConfig(const std::string& structure = kCut, bool masked = false)
+{
+    auto data = MakeTokenConfig(structure, masked);
+    const std::string prefix = kSliceBlock;
+    data.Set(prefix + "type", kSliceType);
+    data.Set(prefix + "slice.dim", 1);
+    data.Set(prefix + "slice.start", 4);
+    data.Set(prefix + "slice.length", 8);
+    return data;
+}
+
+static torch::Tensor MakeSliceInput()
+{
+    auto idx = torch::arange(2 * 32 * 64, torch::kLong);
+    return (idx / 2048.0).floor().mul(10000).add((idx % 2048 / 64.0).floor() * 100)
+        .add(idx % 64).reshape({2,32,64}).to(torch::kFloat32);
+}
+
+TEST_CASE("Slice selects the requested tokens", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    auto x = MakeSliceInput();
+    auto net = BuildTokenNetwork(MakeSliceConfig(), 32, 64);
+    CHECK(net->Forward({{kObservationKey,x}}).At(kFeaturesOutput).equal(x.slice(1,4,12)));
+}
+
+TEST_CASE("Slice transforms branch masks and local replacements", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    auto mask = torch::zeros({2,32}, torch::kBool);
+    for (int i : {4,7,11}) mask.select(1,i).fill_(true);
+    auto x = MakeSliceInput();
+    auto data = MakeSliceConfig(kCut, true);
+    data.Set("net.body.output.[mask]", kRfd0227ItemsMask);
+    auto net = BuildTokenNetwork(data,32,64);
+    CHECK(net->Forward({{kObservationKey,x},{kRfd0227Valid,mask}}).At(kRfd0227Mask).equal(mask.slice(1,4,12)));
+    auto local = MakeSliceConfig(kCutPool);
+    local.Set("net.block.[GAP1D].token_mask_key", kRfd0227Valid);
+    auto pool = BuildTokenNetwork(local,32,64);
+    CHECK(pool->Forward({{kObservationKey,x},{kRfd0227Valid,mask}}).At(kFeaturesOutput)
+        .equal((x.select(1,4) + x.select(1,7) + x.select(1,11)) / 3));
+}
+
+static constexpr char kPart[] = "part";
+static constexpr char kWhole[] = "whole";
+static constexpr char kPortion[] = "portion";
+static constexpr char kFull[] = "full";
+static constexpr char kSliceDim[] = "net.block.[Cut].slice.dim";
+static constexpr char kSliceStart[] = "net.block.[Cut].slice.start";
+static constexpr char kSliceLength[] = "net.block.[Cut].slice.length";
+
+TEST_CASE("A slice leaves the shared encoding intact in either branch order", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    class SliceHeadFactory final : public anet::nn::NetworkHeadFactory {
+    public:
+        std::shared_ptr<anet::nn::NetworkHead> CreateHead(const anet::TensorDict& features) const override
+        {
+            CHECK(features.At(kPortion).equal(torch::zeros({1,8,64})));
+            CHECK(features.At(kWhole).equal(torch::zeros({1,32,64})));
+            return std::make_shared<DotTestHead>();
+        }
+    };
+    anet::ConfigData data;
+    data.Set("net.block.[Cut].type", kSliceType);
+    data.Set(kSliceDim,1);
+    data.Set(kSliceStart,4);
+    data.Set(kSliceLength,8);
+    data.Set("net.branch.[encoded].bind", kObservationKey);
+    data.Set("net.branch.[encoded].structure", "");
+    data.Set("net.branch.[part].bind", kRfd0227Encoded);
+    data.Set("net.branch.[part].structure", kCut);
+    data.Set("net.branch.[full].bind", kRfd0227Encoded);
+    data.Set("net.branch.[full].structure", "");
+    data.Set("net.body.output.[portion]", kPart);
+    data.Set("net.body.output.[whole]", kRfd0227Encoded);
+    data.Set("net.body.output.[full]", kFull);
+    anet::TensorSpecMap specs{{kObservationKey,anet::TensorSpec{.shape={32,64}}}};
+    anet::nn::NetworkConfig config(data);
+    auto net = anet::nn::NetworkBuilder::BuildNetwork(config,specs,std::make_shared<SliceHeadFactory>(),233,torch::kCPU);
+    auto x = MakeSliceInput();
+    anet::TensorDict input{{kObservationKey,x.clone()}};
+    const anet::nn::NetworkForwardCallInfo info({.clock=0});
+    for (auto out : {net->Forward(input), MakeDefaultExecutor(net)->Forward(input,info)}) {
+        CHECK(out.At(kPortion).equal(x.slice(1,4,12)));
+        CHECK(out.At(kWhole).equal(x));
+        CHECK(out.At(kFull).equal(x));
+    }
+    auto body = anet::nn::NetworkBodyBuilder::Build(config,specs,MakeTestModuleRandomSource());
+    std::map<std::string,std::shared_ptr<anet::nn::NetworkBranch>> branches;
+    for (auto& branch : body->GetBranches()) branches.emplace(branch->GetName(),branch);
+    for (bool first : {true,false}) {
+        anet::TensorDict fresh{{kObservationKey,x.clone()}}, outputs;
+        for (const char* name : {static_cast<const char*>(kRfd0227Encoded), first ? kPart : kFull, first ? kFull : kPart}) {
+            branches.at(name)->Execute(fresh,outputs,anet::nn::NetworkForwardContext::GetDefault());
+        }
+        CHECK(outputs.At(kPart).equal(x.slice(1,4,12)));
+        CHECK(outputs.At(kFull).equal(x));
+        CHECK(outputs.At(kRfd0227Encoded).equal(x));
+    }
+}
+
+TEST_CASE("Slice preserves empty axes, gradients and layout", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    auto x = MakeSliceInput();
+    const auto run = [&](const anet::ConfigData& data) {
+        return BuildTokenNetwork(data,32,64)->Forward({{kObservationKey,x}}).At(kFeaturesOutput);
+    };
+    for (int axis : {1,-2}) {
+        for (auto [start,length] : std::vector<std::pair<int,int>>{{0,1},{24,8},{0,32},{4,0},{32,0}}) {
+            auto data = MakeSliceConfig();
+            data.Set(kSliceDim,axis);
+            data.Set(kSliceStart,start);
+            data.Set(kSliceLength,length);
+            CHECK(run(data).equal(x.slice(1,start,start+length)));
+        }
+    }
+    auto empty = MakeSliceConfig("Cut > Cut");
+    empty.Set(kSliceStart,0);
+    empty.Set(kSliceLength,0);
+    CHECK(run(empty).equal(x.slice(1,0,0)));
+    empty.Set("net.branch.[items].structure","Cut > ClsExtract");
+    CHECK_THROWS(BuildTokenNetwork(empty,32,64));
+
+    auto layout = MakeSliceConfig("Swap > Cut > Swap > Pack");
+    layout.Set("net.block.[Swap].type",kPermuteType);
+    layout.Set("net.block.[Swap].permute.dims",kSwapOrder);
+    layout.Set(kSliceDim,-1);
+    layout.Set("net.block.[Pack].type",kRfd0227Reshape);
+    layout.Set("net.block.[Pack].reshape.dims","512");
+    CHECK(run(layout).equal(x.slice(1,4,12).flatten(1)));
+    auto join = MakeSliceConfig();
+    join.Set(kSliceLength,28);
+    join.Set("net.block.[First].type",kSliceType);
+    join.Set("net.block.[First].slice.dim",1);
+    join.Set("net.block.[First].slice.start",0);
+    join.Set("net.block.[First].slice.length",4);
+    join.Set("net.branch.[first].bind",kObservationKey);
+    join.Set("net.branch.[first].structure","First");
+    join.Set("net.branch.[join].bind","first,items");
+    join.Set("net.branch.[join].bind_concat_dim",1);
+    join.Set("net.branch.[join].structure","");
+    join.Set("net.body.output.[features]","join");
+    CHECK(run(join).equal(x));
+
+    for (auto [length,whole] : std::vector<std::pair<int,bool>>{{8,false},{8,true},{0,false}}) {
+        x = MakeSliceInput().requires_grad_(true);
+        auto data = MakeSliceConfig();
+        data.Set(kSliceLength,length);
+        data.Set("net.body.output.[whole]",kObservationKey);
+        auto out = BuildTokenNetwork(data,32,64)->Forward({{kObservationKey,x}});
+        auto loss = out.At(kFeaturesOutput).sum();
+        if (whole) loss = loss + out.At(kWhole).sum();
+        loss.backward();
+        auto expected = torch::full_like(x,whole ? 1 : 0);
+        expected.slice(1,4,4+length).add_(1);
+        CHECK(x.grad().isfinite().all().item<bool>());
+        CHECK(x.grad().allclose(expected,1e-5,1e-6));
+    }
+}
+
+TEST_CASE("Slice rejects invalid integers, axes and ranges at construction", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    const auto reject = [](const anet::ConfigData& data, const std::string& key, const std::string& reason) {
+        using Catch::Matchers::ContainsSubstring;
+        CHECK_THROWS_WITH(BuildTokenNetwork(data,32,64),
+            ContainsSubstring(key) && ContainsSubstring(kRfd0227Items) && ContainsSubstring(reason));
+    };
+    for (std::string key : {kSliceDim,kSliceStart,kSliceLength}) {
+        auto missing = MakeTokenConfig(kCut,false);
+        missing.Set("net.block.[Cut].type",kSliceType);
+        for (std::string field : {kSliceDim,kSliceStart,kSliceLength}) {
+            if (field != key) missing.Set(field,1);
+        }
+        reject(missing,key,"<missing>");
+        for (auto value : {"","1.0","1.5","2a","1,2","+-1","9223372036854775808","-9223372036854775809"}) {
+            auto data = MakeSliceConfig();
+            data.Set(key,value);
+            reject(data,key,"'" + std::string(value) + "'");
+        }
+    }
+    for (int axis : {0,-3,3,-4}) {
+        auto data = MakeSliceConfig();
+        data.Set(kSliceDim,axis);
+        reject(data,kSliceDim,"non-batch");
+    }
+    constexpr char kExpectedAxisSize[] = "axis size=32";
+    for (int start : {-1,33,25}) {
+        auto data = MakeSliceConfig();
+        data.Set(kSliceStart,start);
+        reject(data,kSliceStart,kExpectedAxisSize);
+    }
+    for (auto length : {"-1","9223372036854775807"}) {
+        auto data = MakeSliceConfig();
+        data.Set(kSliceStart,1);
+        data.Set(kSliceLength,length);
+        reject(data,kSliceLength,kExpectedAxisSize);
+    }
+    auto net = BuildTokenNetwork(MakeSliceConfig(),32,64);
+    CHECK_THROWS_WITH(net->Forward({{kObservationKey,torch::zeros({2,10,64})}}),
+        Catch::Matchers::ContainsSubstring("axis size=10"));
+}
+
+static constexpr char kMaskProbe[] = "SliceMaskProbe";
+static constexpr char kLocalProbe[] = "net.block.[Local].token_mask_key";
+static constexpr char kSwapDims[] = "net.block.[Swap].permute.dims";
+
+static void RegisterSliceMaskProbe()
+{
+    class Probe final : public anet::nn::NetworkModule {
+    public:
+        anet::nn::TokenMaskRule GetTokenMaskHandling() const override { return anet::nn::TokenMaskHandling::kApply; }
+        torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
+        {
+            return torch::cat({input,context.GetTokenMask().unsqueeze(-1).to(input.options())},2);
+        }
+    };
+
+    class Factory final : public anet::nn::NetworkModuleFactory {
+    public:
+        std::shared_ptr<anet::nn::NetworkModule> CreateModule(const anet::ConfigData&, const anet::nn::ModuleContext&) const override
+        {
+            return std::make_shared<Probe>();
+        }
+    };
+    anet::nn::RegisterNetworkModuleFactory<Factory>(kMaskProbe);
+}
+
+TEST_CASE("Local masks replay slice and prepend in order until pooling", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    RegisterSliceMaskProbe();
+    auto valid = torch::zeros({2,32},torch::kBool);
+    valid.select(1,1).fill_(true);
+    valid.select(1,4).fill_(true);
+    anet::TensorSpecMap specs{{kObservationKey,anet::TensorSpec{.shape={32,8}}},
+        {kRfd0227Valid,anet::TensorSpec{.shape={32},.dtype=torch::kBool}},
+        {kRfd0227Other,anet::TensorSpec{.shape={32},.dtype=torch::kBool}}};
+    anet::TensorDict input{{kObservationKey,torch::zeros({2,32,8})},{kRfd0227Valid,valid},{kRfd0227Other,valid.logical_not()}};
+    for (bool prepend : {true,false}) {
+        auto expected = (prepend ? torch::tensor({0.f,1.f}) : torch::tensor({1.f,0.f,1.f,0.f,0.f})).repeat({2,1});
+        auto other = 1 - expected;
+        if (!prepend) other.select(1,0).fill_(1);
+        for (bool branch : {true,false}) {
+            std::string structure = prepend ? "ClsAppend > Cut > Again" : "Cut > ClsAppend";
+            structure += branch ? " > Local > Original" : " > Local";
+            auto data = MakeSliceConfig(structure,branch);
+            data.Set(kSliceStart,0);
+            data.Set(kSliceLength,4);
+            data.Set("net.block.[Again].type",kSliceType);
+            data.Set("net.block.[Again].slice.dim",1);
+            data.Set("net.block.[Again].slice.start",1);
+            data.Set("net.block.[Again].slice.length",2);
+            data.Set("net.block.[Local].type",kMaskProbe);
+            data.Set("net.block.[Original].type",kMaskProbe);
+            data.Set(kLocalProbe,branch ? kRfd0227Other : kRfd0227Valid);
+            auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),specs,nullptr,233,torch::kCPU);
+            const anet::nn::NetworkForwardCallInfo info({.clock=0});
+            for (auto out : {net->Forward(input),MakeDefaultExecutor(net)->Forward(input,info)}) {
+                auto y = out.At(kFeaturesOutput);
+                CHECK(y.select(2,-1).equal(expected));
+                if (branch) CHECK(y.select(2,-2).equal(other));
+            }
+        }
+    }
+    auto reset = MakeSliceConfig("Cut > GAP1D > Restore > Local",true);
+    reset.Set("net.block.[Restore].type",kRfd0227Reshape);
+    reset.Set("net.block.[Restore].reshape.dims","4 2");
+    reset.Set("net.block.[Local].type",kMaskProbe);
+    reset.Set(kLocalProbe,kRfd0227Other);
+    specs.at(kRfd0227Other).shape = {4};
+    auto net = anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(reset),specs,nullptr,233,torch::kCPU);
+    input.Set(kRfd0227Other,valid.slice(1,0,4));
+    CHECK(net->Forward(input).At(kFeaturesOutput).select(2,-1).equal(valid.slice(1,0,4)));
+}
+
+TEST_CASE("Slice keeps mask axes fixed for IDs and split features", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    auto mask = torch::zeros({2,32},torch::kBool);
+    for (int i : {4,7,11}) mask.select(1,i).fill_(true);
+    for (bool ids : {true,false}) {
+        auto x = ids ? torch::arange(64,torch::kLong).reshape({2,32}) : MakeSliceInput().reshape({2,32,8,8});
+        anet::TensorSpecMap specs{{kObservationKey,anet::TensorSpec{.shape=x.sizes().slice(1).vec(),.dtype=x.scalar_type()}},
+            {kRfd0227Valid,anet::TensorSpec{.shape={32},.dtype=torch::kBool}}};
+        for (int axis : (ids ? std::vector<int>{1,-1} : std::vector<int>{1,-3,-1})) {
+            for (int length : {0,4,8}) {
+                const bool feature = !ids && axis == -1;
+                auto data = MakeSliceConfig(kCut,true);
+                if (ids) data.Set("net.branch.[items].bind","obs(raw)");
+                data.Set(kSliceDim,axis);
+                data.Set(kSliceLength,length);
+                const int start = feature ? 0 : 4;
+                data.Set(kSliceStart,start);
+                data.Set("net.branch.[copy].bind",kRfd0227Items);
+                data.Set("net.branch.[copy].structure","");
+                data.Set("net.branch.[copy].token_mask_key",kRfd0227ItemsMask);
+                data.Set("net.body.output.[mask]",kRfd0227ItemsMask);
+                constexpr char kCopyMask[] = "copy/token_mask";
+                data.Set("net.body.output.[copy]",kCopyMask);
+                auto body = anet::nn::NetworkBodyBuilder::Build(anet::nn::NetworkConfig(data),specs,MakeTestModuleRandomSource());
+                auto out = body->Forward({{kObservationKey,x},{kRfd0227Valid,mask}},anet::nn::NetworkForwardContext::GetDefault());
+                CHECK(out.At(kFeaturesOutput).scalar_type() == x.scalar_type());
+                CHECK(out.At(kFeaturesOutput).equal(x.slice(axis,start,start+length)));
+                auto expected = feature ? mask : mask.slice(1,4,4+length);
+                CHECK(out.At(kRfd0227Mask).scalar_type() == torch::kBool);
+                CHECK(out.At(kRfd0227Mask).equal(expected));
+                CHECK(out.At(kRfd0227Copy).equal(expected));
+            }
+        }
+    }
+}
+
+TEST_CASE("Slice validates the pre-slice shape even for a later replacement", "[nn][rfd0233]")
+{
+    EnsureNNInitialized();
+    using Catch::Matchers::ContainsSubstring;
+    for (bool local : {true,false}) {
+        // 切った後と同じ長さでも、入り口と一致しないマスクは使えない。
+        auto short_mask = MakeSliceConfig(kCutPool,!local);
+        if (local) short_mask.Set("net.block.[GAP1D].token_mask_key",kRfd0227Valid);
+        anet::TensorSpecMap specs{{kObservationKey,anet::TensorSpec{.shape={32,64}}},
+            {kRfd0227Valid,anet::TensorSpec{.shape={8},.dtype=torch::kBool}}};
+        CHECK_THROWS_WITH(anet::nn::NetworkBuilder::BuildNetwork(
+            anet::nn::NetworkConfig(short_mask),specs,nullptr,233,torch::kCPU),
+            ContainsSubstring(kRfd0227Valid) && ContainsSubstring(kSliceDim)
+            && ContainsSubstring("expected mask=[1, 32]") && ContainsSubstring("actual=[1, 8]"));
+
+        auto data = MakeSliceConfig("Swap > Cut > GAP1D",!local);
+        data.Set("net.block.[Swap].type",kPermuteType);
+        if (local) data.Set("net.block.[GAP1D].token_mask_key", kRfd0227Valid);
+        for (const char* dims : {static_cast<const char*>(kSwapOrder),"2 1 0"}) {
+            data.Set(kSwapDims,dims);
+            CHECK_THROWS_WITH(BuildTokenNetwork(data,32,64),
+                ContainsSubstring(kRfd0227Valid) && ContainsSubstring(kSliceDim)
+                && ContainsSubstring("expected mask=") && ContainsSubstring("actual="));
+        }
+        data.Set("net.branch.[items].structure","Swap > Swap > Cut");
+        data.Set("net.body.output.[mask]",kRfd0227ItemsMask);
+        if (local) {
+            CHECK_THROWS(BuildTokenNetwork(data,32,64));
+        } else {
+            auto net = BuildTokenNetwork(data,32,64);
+            auto mask = torch::rand({2,32}).gt(0.5);
+            CHECK(net->Forward({{kObservationKey,MakeSliceInput()},{kRfd0227Valid,mask}}).At(kRfd0227Mask)
+                .equal(mask.slice(1,4,12)));
+        }
+        data.Set("net.branch.[items].structure",kCutPool);
+        CHECK_THROWS(BuildTokenNetwork(data,32,64));
+    }
+    auto invalid = MakeSliceConfig();
+    invalid.Set("net.block.[Cut].token_mask_key",kRfd0227Valid);
+    CHECK_THROWS_WITH(BuildTokenNetwork(invalid,32,64),ContainsSubstring("net.block.[Cut].token_mask_key"));
+}
+
 TEST_CASE("Pooling uses only valid tokens", "[nn][rfd0227][token_mask][pooling]")
 {
     EnsureNNInitialized();
