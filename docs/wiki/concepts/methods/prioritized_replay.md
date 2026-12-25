@@ -7,7 +7,7 @@ aliases:
   - TD 誤差
   - 初期優先度
 description: TD 誤差で遷移を選ぶと、予測できない誤差にも抽出が偏る。優先度の初期値・更新方法・重要度重みをそろえる必要がある。
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 # 優先度付き経験再生（PER）
 
@@ -27,6 +27,8 @@ TD 誤差で遷移を選ぶと、予測できない誤差にも抽出が偏る�
 
 - DropMerge の replay ratio 1・固定初期優先度1.0の定常時の速報では、Learner がまだ更新していない遷移が抽選の約0.73、優先度総量の約0.74を占めた。追い出された遷移のうち未抽選だった割合は約0.26だった。初期優先度を下げると未抽選の追い出しが増え、最大優先度で初期化しても未更新の遷移への集中は解消しなかった。（出典: [RFD0132 の旧草案](../../../memo/dropped/0132_actor_priority_per_10rfd.md)、Problem Statement・Further Notes、[正式採番後の RFD0035](../../../memo/done/0035_approx_actor_priority_per_10rfd.md)、問題）。
 - anet の `per_initial_priority_mode = max` は、Learner が更新した優先度の最大値で、新しい遷移を初期化する。最大値を押し上げるのは、実際に適用された有限な Learner の優先度だけである。DropMerge の `dmfb_47b_scr_ctl`（2026-11-01。DropMerge の TempoRL（scratch 第 1 弾）と、対照の新旧の差の探索履歴）の実効設定では `fixed`、Atari の Montezuma の `mz_n10_lr3e4_s1`（2026-11-22。Montezuma's Revenge の RND（Taiga ら寄せの構成、β と Munchausen））と LunarLander の `ll_rnd_s3`（2026-11-08。RNDの害の確認とpredictorの周期リセット）の実効設定では `max` だった（出典: [RFD0035](../../../memo/done/0035_approx_actor_priority_per_10rfd.md)、実装上の決定 1・6；[2026-11-01_temporl-and-control-gap.md](../../../experiments/default-dqn/dropmerge/2026-11-01_temporl-and-control-gap.md)、参照 Run；[run_20261101-081421_dmfb_47b_scr_ctl.txt](../../../experiments/default-dqn/dropmerge/config/run_20261101-081421_dmfb_47b_scr_ctl.txt)、`DefaultDQNAgent.learner.per_initial_priority_mode = fixed`；[2026-11-08_montezuma-rnd-taiga-aligned.md](../../../experiments/default-dqn/atari/2026-11-08_montezuma-rnd-taiga-aligned.md)、目的と比較条件；[run_20261122-174627_mz_n10_lr3e4_s1.txt](../../../experiments/default-dqn/atari/config/run_20261122-174627_mz_n10_lr3e4_s1.txt)、`DefaultDQNAgent.learner.per_initial_priority_mode = max`；[2026-11-08_rnd-harm-check-and-predictor-reset.md](../../../experiments/default-dqn/lunarlander/2026-11-08_rnd-harm-check-and-predictor-reset.md)、Runと実効config；[run_20261108-070626_ll_rnd_s3.txt](../../../experiments/default-dqn/lunarlander/config/run_20261108-070626_ll_rnd_s3.txt)、`DefaultDQNAgent.learner.per_initial_priority_mode = max`）。
+- Breakout の RR4・50M で `per_alpha` を 0.2 から 0.6 へ上げると、25-50M の壁突破率（≥432）は 8.85% から 5.97% へ下がった。差の −2.88pt は、同じ設定を 2 本流したときの幅（1.06pt）を超えた。幅は乱数の種を変えた差を含まない（すべての Run が `train.seed` = 1）。この設定ではほぼ全件が一度は引かれるため（`07_evicted_unsampled_ratio` 0.00012）、α を上げても引かれない経験が増えたわけではない（出典: [2026-09-08_replay-ratio-mechanism.md](../../../experiments/default-dqn/atari/2026-09-08_replay-ratio-mechanism.md)、現時点のまとめ 14・探索ブロック 06・09。Run: `run_20260910-051757_rr4_alpha06_munch`。基準は `run_20260907-121338_rr4_munch`）。
+- Breakout の RR4 に DropPath を足した Run では、`per_alpha` 0.2 の PER が引くバッチの平均 |TD| は、Replay 全体の平均より 10〜15% 高いだけだった（`33_per_selectivity` 1.10〜1.15）。まだ引かれていない遷移の数と平均年齢は一様抽選の理屈値の約半分で、最大の優先度で入る新しい遷移が約 2 倍引かれやすい（出典: [2026-09-08_replay-ratio-mechanism.md](../../../experiments/default-dqn/atari/2026-09-08_replay-ratio-mechanism.md)、現時点のまとめ 20・探索ブロック 08。Run: `run_20260910-192132_rr4_dp010_munch`, `run_20260910-160429_rr4_dp020_munch`）。
 
 ### 外の事例
 
@@ -54,10 +56,16 @@ TD 誤差で遷移を選ぶと、予測できない誤差にも抽出が偏る�
   - 条件の違い: 試算の優先度は学習中の TD 誤差から得た値ではない。
   - 確かめ方: 同一の Q、AdamW の状態、抽選行から一度ずつ更新し、重みの平均別に、損失と更新幅がそれぞれ何倍になったかを比べる。
   - 出どころ: AI
+- Breakout の RR4 で `per_alpha` を 0.6 にした Run の `01_loss` が最も低いのは、replay への当てはまりが進んだからではなく、バッチ内の最大値で割った重要度重みの平均が小さくなったためではないか。 状態: 未検証
+  - 支える事実: (1) 同じ 25-50M で、`01_loss` は基準の 0.360 に対して 0.320 と低いのに、`01_td_mean` は 0.286 に対して 0.338、`04_td_std` は 0.367 に対して 0.402 と高い（出典: [2026-09-08_replay-ratio-mechanism.md](../../../experiments/default-dqn/atari/2026-09-08_replay-ratio-mechanism.md)、探索ブロック 06）。 (2) 学習の損失は、行ごとの損失に重要度重みを掛けて平均した値である。人工的な優先度の試算では、α = 0.6・β = 0.4 の重みの平均は 0.43 と 0.53 だった（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§1.1・§2 P2）。
+  - 合わない事実: 同じ記録は、この Run を含む 6 群で `01_loss` と成績がほぼ逆順に並ぶことを、replay への過学習の署名と読んでいる（出典: [2026-09-08_replay-ratio-mechanism.md](../../../experiments/default-dqn/atari/2026-09-08_replay-ratio-mechanism.md)、現時点のまとめ 15・探索ブロック 05・06）。
+  - 条件の違い: この Run の β は 0.2 の固定で、試算の β（0.4 と 1）と違う。α が高いほど |TD| の大きい行が引かれるので、`01_td_mean` の高さだけでは当てはまりが悪いとは言えない。重みの平均はこの Run では記録していない。
+  - 確かめ方: RR4 で `per_alpha` 0.2 と 0.6 の短い Run を流し、`39_agent_per/74_is_weight_mean` と、Replay 全体の平均の誤差（`46_agent_replay_fit/31_uniform_td_mean`）を比べる。0.6 で重みの平均が下がり、全体の平均の誤差が下がらなければ、読みと合う（新しい Run が要る）。
+  - 出どころ: AI
 
 ## 分かっていないこと
 
-- KFM の実時間優先の構成では、1 遷移が寿命中に引かれる回数の期待値は約 1.0、4 件に 1 件は一度も引かれずに消え、`per_alpha` 0.2 では優先度が 20 倍でも引かれやすさは 1.8 倍だった。α を上げた試しは、ボス用セット（PER α 0.6 を sticky 0・低い ε・クリップ外しと同時に入れ、30M までボスに 1 度も当てなかった）だけで、DropMerge で `per_alpha` を 0.2 から 0.1 へ弱めた分岐は明確な改善が無かった。優先度を強めると、まれな場面（ボス戦など）の遷移を引く回数が増え、成績に効くか（出典: [0173_intrinsic_reward_novelty_10rfd.md](../../../memo/0173_intrinsic_reward_novelty_10rfd.md)、§2.3；[2026-10-15_kfm-boss-route.md](../../../experiments/default-dqn/atari/2026-10-15_kfm-boss-route.md)、現時点のまとめ 4；[2026-07-27_longrun-batch-replay.md](../../../experiments/default-dqn/dropmerge/2026-07-27_longrun-batch-replay.md)、探索ブロック 02。開発者の発言（2026-10-21））。
+- KFM の実時間優先の構成では、1 遷移が寿命中に引かれる回数の期待値は約 1.0、4 件に 1 件は一度も引かれずに消え、`per_alpha` 0.2 では優先度が 20 倍でも引かれやすさは 1.8 倍だった。KFM で α を上げた試しは、ボス用セット（PER α 0.6 を sticky 0・低い ε・クリップ外しと同時に入れ、seed 1 は 30M までボスに 1 度も当てなかった）だけである。α だけを 0.6 へ上げた Breakout の RR4 では成績が下がり、DropMerge で `per_alpha` を 0.2 から 0.1 へ弱めた分岐は明確な改善が無かった。優先度を強めると、まれな場面（ボス戦など）の遷移を引く回数が増え、成績に効くか（出典: [0173_intrinsic_reward_novelty_10rfd.md](../../../memo/0173_intrinsic_reward_novelty_10rfd.md)、§2.3；[2026-10-15_kfm-boss-route.md](../../../experiments/default-dqn/atari/2026-10-15_kfm-boss-route.md)、現時点のまとめ 4；[2026-09-08_replay-ratio-mechanism.md](../../../experiments/default-dqn/atari/2026-09-08_replay-ratio-mechanism.md)、現時点のまとめ 14；[2026-07-27_longrun-batch-replay.md](../../../experiments/default-dqn/dropmerge/2026-07-27_longrun-batch-replay.md)、探索ブロック 02。開発者の発言（2026-10-21））。
 
 ## 撤回・更新
 

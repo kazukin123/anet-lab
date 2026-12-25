@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
-updated: 2026-12-16
+updated: 2026-12-25
 ---
 # ニューラルネットワーク
 
@@ -17,7 +17,7 @@ updated: 2026-12-16
 
 ## 元の材料
 
-[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:cc9e3e691d403097160f0d1354eeb4fe21e4a812
+[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:6b28f692d61c3ea388519f2f82093416caa29674
 
 ## 要点
 
@@ -88,6 +88,9 @@ updated: 2026-12-16
 - `TransformerEncoder` は全層で空きの key を除き、有効な token が無い行の注意の項をゼロにして NaN を出さない。`ClsAppend` は先頭に真を足す。`GAP1D` は有効な位置だけを平均し、`Flatten` は空きをゼロで埋め、`ClsExtract` は先頭が空きならゼロを返す。この 3 つでマスクは終わり、終わらない branch は `<branch 名>/token_mask` で後ろへ出す。
 - マスクのある MultiheadAttention の経路は AMP の外で float32 で計算し、SDPA の経路は AMP の型を保つ（§7.3）。
 - 構築時に、空の指定・未知の鍵・循環・マスクを読まない block への指定・実数の鍵を拒む。下限が −1 より大きい整数の鍵、扱いを宣言しない block、使い道の無いマスクは WARN にする（§7.1）。
+- 連続範囲を切り出す `Slice` を足した（§4.1・§6.3）。`slice.dim`・`slice.start`・`slice.length` の 3 キーが必須で、軸は 0 始まり、負は末尾から数え、バッチ軸は選べない。長さが 0 や 1 でも軸を残し、勾配は元の位置でほかの経路と加算する。
+- Slice はマスクも切る。切る前にデータの先頭 2 軸とマスクの形を照合し、軸 1 なら同じ範囲に切り、特徴の軸ならマスクを保つ。Block でマスクを差し替えるときは、Branch 入り口の並びのマスクに、途中の `ClsAppend` と `Slice` を通った順に当てる。
+- 通常の DQN と QR-DQN で Body が `dueling_value`・`dueling_advantage` を公開すると、Dueling Head が FP32 で直接合成する。Network の同名の出力は元の型のままである（§6 末尾）。
 
 ## 主要な概念
 

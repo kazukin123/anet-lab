@@ -11,7 +11,7 @@ area:
 type: 不具合
 domain: UI
 ai_judge: 残件無し
-ai_judged: 2026-12-20
+ai_judged: 2026-12-25
 docs:
   - docs/memo/0170_nn_trace_capture_unification_20impl.md
   - docs/design/160_applications_and_tools.jp.md
@@ -44,6 +44,7 @@ PRD170 の実装で、変更前後の既定テスト一式を比較した際に�
 - 2026-11-23 監査（backlog）: db906214（2026-11-19、件名に eedd0c）で、テストの合成イベントの送り先を `GetFrozenColGridWindow()` に、座標を `CellToRect` と `CalcScrolledPosition` から取る形に直した（`src/apps/runner/src/EvalTracePanel_test.cpp:568-586`。製品のコードは変えていない）。RFD0195 の実装記録（177 行）では、2026-11-23 に Runner の GUI テスト 42 件がすべて通った。
 
 - 2026-12-01 監査（backlog）: 合成イベントを送るセルは引き続き固定列のウィンドウから取り、単一行選択を確かめるテストが残る。RFD0210 でも Runner GUI を含む一式が成功したと記録されている。[回帰テスト](../../../src/apps/runner/src/EvalTracePanel_test.cpp#L586)・[実装記録](../../memo/0210_runner_metrics_core_refactors_20impl.md#L89)
+- 2026-12-25 監査（backlog）: 2026-12-18 の RFD0230 の検証でも、Runner の GUI 既定一式の失敗は Logs の折り返しの 1 件だけで（seed 2761074890）、`[trace_ui_single_row]` のテストは通っている。[RFD0230 の実装記録](../../memo/0230_eval_actions_legal_only_view_20impl.md)
 
 ## 影響
 

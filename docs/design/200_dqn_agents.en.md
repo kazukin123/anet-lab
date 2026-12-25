@@ -1,4 +1,4 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:6fa37cddab5cfee6dae02b10db754d271d937af0 date:2026-12-19 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:04a3043ea3075e0d8d69a544caf6a94ab40bcdb1 date:2026-12-25 progress:done -->
 # DQN Agents
 
 > Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
@@ -691,6 +691,21 @@ Learner forward_resources is a required initialization argument. Before preparat
 Ordinary and Fused AdamW use a separate σ group when enabled, defaulting to `learner.noisy_weight_decay=0`. OFF retains the previous single group and ordering. μ-only current evaluation creates no σ gradient and performs no σ update/decay. Defined sample σ gradients join the existing global norm/clip. Checkpoints and snapshots include σ parameters but exclude ε, clocks, and RNGs. When loading a checkpoint into a new Run, the σ group also uses the current optimizer settings, with weight_decay determined by learner.noisy_weight_decay.
 
 Atari `nz_learning` inherits existing μ initialization and AMP. `nz_reference` / `nz_reference_off` use four default-initialized projections with σ0=0.5, force_fp32=true for both Body FCs, inherited AMP, and standard call/batch; only Noisy enabled differs. Episode/sample is an Actor override for the integration run. Append these profiles to the specified chain; see the [validation guide](../../src/core/base/testdata/rfd0084/README.md).
+
+### Computing V and A in the Body
+
+Ordinary DQN and QR-DQN can expose finished values as follows. Each right-hand side is the name of a Branch defined in the Body.
+
+```ini
+DefaultDQNAgent : head.use_dueling = true
+DefaultDQNAgent.net.body : output.[dueling_value] = value_final
+DefaultDQNAgent.net.body : output.[dueling_advantage] = adv_final
+DefaultDQNAgent.net.body : output.[features] = common
+```
+
+For batch size B and action count K, V is [B,1] and A is [B,K] in action order. QR appends an axis for the quantile count N to both. The Head subtracts the mean over all actions from A, then adds V. Ordinary DQN returns q, v, and a; QR returns q_dist, v_dist, a_dist, and q, the quantile mean of q_dist. The auxiliary output A is the value before mean subtraction.
+
+With direct combination, the Head has no weights and its Noisy projection cannot be enabled. Initialization and sigma0 are validated. Changing head.use_dueling to false in the example above projects only features. If only direct combination is used, features can be omitted. The finished-value pair and shapes are validated even after switching, and mixing them with value_feature or adv_feature is rejected. Without finished values, the existing feature inputs are used. IQN always uses feature inputs.
 
 ## 8. Lifetime, Synchronization, and Save/Load
 

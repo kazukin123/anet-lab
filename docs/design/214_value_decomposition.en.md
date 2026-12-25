@@ -1,4 +1,4 @@
-<!-- translated-from: 214_value_decomposition.jp.md blob:89f6cc02cd06f5dbb16f7dc0f060079b94b9eee1 date:2026-12-13 progress:done -->
+<!-- translated-from: 214_value_decomposition.jp.md blob:745435f1d6a60c0c5ca2e9170aa6f45f2ee2761b date:2026-12-25 progress:done -->
 # Extrinsic and Intrinsic Value Decomposition
 
 > Main perspective: DefaultDQNAgent reward components, heads, action selection, learning, diagnostics, and persistence.
@@ -28,6 +28,10 @@ In `decomposed` mode, one existing TD, QR, or IQN head is built for each compone
 The network itself does not return `q` or `q_dist` in decomposed mode. DQN's combination operation adds them using the β for that forward. Policies, existing Q metrics, and diagnostic consumers read the combined `q` and `q_dist`.
 
 The intrinsic head's `input_mode=shared` reads the same body outputs as the extrinsic head: normally `features`, or `value_feature` and `adv_feature` when dedicated Dueling outputs are used. `dedicated` reads the corresponding `intrinsic_features`, or `intrinsic_value_feature` and `intrinsic_adv_feature`. Publish them through the body's `net.body.output`. IQN requires rank-3 features fused with τ. Missing keys and invalid shapes are rejected during construction.
+
+To use finished values with ordinary DQN and QR, set `intrinsic.value.head.input_mode=dedicated`. As the counterpart of the pair in the [extrinsic configuration example](200_dqn_agents.en.md#computing-v-and-a-in-the-body), publish `intrinsic_dueling_value` and `intrinsic_dueling_advantage` for the intrinsic side. Direct combination on only one side is also possible. Publishing `intrinsic_features` as well and setting `intrinsic.value.head.use_dueling=false` returns only the intrinsic side to feature projection. `shared` rejects finished values dedicated to the intrinsic side and permits the unprefixed pair of finished values only when Dueling is disabled on both sides.
+
+A Head that combines finished values directly has a gradient norm of 0; the gradients of the final Linear layers are included in the Body. In split mode, the intrinsic update applies weight decay only to the intrinsic Head, so an intrinsic-only branch with undefined extrinsic gradients may not decay.
 
 ### 2.2 Reward components
 

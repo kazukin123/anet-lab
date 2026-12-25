@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 # DQN系Agent
 
@@ -19,7 +19,7 @@ updated: 2026-12-20
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:6fa37cddab5cfee6dae02b10db754d271d937af0
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:04a3043ea3075e0d8d69a544caf6a94ab40bcdb1
 
 ## 要点
 
@@ -36,7 +36,7 @@ updated: 2026-12-20
 ### 2. DQN系の概要と基本概念
 
 - 非 spatial の ThompsonSampling 方策で QR を使う場合は、呼出しごと・laneごとにτを`[0,1]`から一様に1つ引き、同じτを全行動へ使う。`uqe.use_tail_mean=false`ではその分位、`true`ではその分位から上側の平均で比較する。
-- Double DQN、N-step、PER、勾配clip、AMPなどはLearner設定で組み合わせる。すべての組合せを「Rainbow」という名称だけから暗黙に仮定せず、Runの解決済み設定を確認する。
+- Double DQN、N-step、PER、勾配clip、AMPなどはLearner設定で組み合わせる。組合せは名称から仮定せず、Runの解決済み設定で確認する。
 - DefaultDQNのActorは、観測をdeviceへ移し、CPU上の`episode_start`を加えて行動選択用Forwarderに渡す。得たPerceptionをPolicy呼出しと補助情報の付与に使う。RainbowのActorでは観測をdevice転送してからPolicyを呼ぶ。PolicyはLearnerへ依存せず、NetworkとRNGでActionを決定する。
 - PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ項目の名前や用途にかかわらず、Agentが作るすべてのActorは既存forwardからDQN固有の`float32[B,5]` hintを作る。列は選んだ行動の score、状態価値（通常は最大 score、Munchausen 時は soft value）、実空間の Munchausen bonus、内的 Q_sa、内的 V_s の順。combined では末尾2列が0で、分解時は先頭3列に外的 Head の値を使う。
 - 内側の Learner は、成分ごとの割引率の設定が定数か schedule かで `needs_return_recompute` を決め、schedule の成分だけ抽選時に収益を作り直す。QR・IQN の PER に書き戻す優先度は、current と target の分位点の平均の差の絶対値に `per.eps` を足した値から作る（§2.5）。
@@ -77,7 +77,7 @@ updated: 2026-12-20
 - 外側Agentが`NetworkModel`、Policy、inner Learner、scaler類、`IntrinsicRewardCoordinator`のlifetimeを所有する。 内側 Learner は、Agent の基の seed と用途ごとの名前から5種類の probe RNG を構築して所有し、購読の再設定でも保持する。
 - outer Agentの共有mutexはLearner更新、shared Actor forward、clone/sync copyの境界を直列化する。
 - `split`のoptimizerは通常の4役割に`primary_skip`を加え、追加optimizerのmoment・stepを保存する。4役割のcheckpointからsplitへは追加状態を初期化して一度WARNし、5役割からstop／mergeへの読込は拒否する。復元後は追加optimizerにも現在のlr・eps・betasを適用し、weight decayは0に保つ。stop／mergeの保存形式は変更しない。
-- `RainbowAgent`は現行コードで独自の`Save()` / `Load()`をoverrideせず、基底Agentのno-opを使う。DefaultDQNと同じcheckpoint対応があると仮定しない。
+- `RainbowAgent`は`Save()` / `Load()`をoverrideせず、基底Agentのno-opを使う。DefaultDQNと違いcheckpointに対応しない。
 - NetworkのSN u/vはnamed bufferなので、DefaultDQN checkpointのonline/target Networkとともに保存・復元される。`Clone()`は構築seedを再利用して同じ構造を再構築してから、parameterとbufferを完全copyする。
 
 ### 9. 可観測性・性能・エラー
@@ -95,21 +95,22 @@ updated: 2026-12-20
 - 構築・設定読み込み・内的報酬・診断の責務を変えるときは、RFD0128検証資材の34構成の前後比較、旧checkpointの継続、Releaseの速度、指標の並びの破壊検査を確認する。
 - TD・QR・IQN の更新の進行、Munchausen の評価、Bellmanターゲットの組み立てを変えるときは、RFD0125 検証資材の基準保存、31 組と BF16 の前後比較、target の式の数値検査、Release の性能比較を確認する。
 - skipの更新方式・重み・session指標・構造の群を変えるときはRFD0103検証資材の数値、checkpoint、設定・Run比較を確認する。
-- TempoRL の window・Actor・learner・checkpoint・指標を変える場合は、RFD0098検証資材 の契約テスト、4環境の無効時等価性、smoke、Atari性能比較を実行する。長時間学習の合否は短い検証とは分けて記録する。
-- 外側Agent、共通DQN component、ReplayBufferのどのlayerへ責務を置くかを明示する。
+- TempoRL の window・Actor・learner・checkpoint・指標を変えるときは、RFD0098検証資材の契約テスト、4環境の無効時等価性、smoke、Atari性能比較を実行する。
+- 責務を外側Agent、共通DQN component、ReplayBufferのどこへ置くかを明示する。
 - Actorカタログ項目ごとのPolicy、source Network、shared/clone、`Sync()`契約をtestする。
 
 ### その後の変更
 
 - DefaultDQN と Rainbow は `learner.quantile_huber_kappa` が有限かつ正であることを、quantile mode にかかわらず構築時に検証する。
-- UQE の margin ratio が成立するには、行動決定に使った問い合わせから 2 本以上の quantile が必要。可視化用の full query が別にあっても、行動決定が点の UQE なら未成立となる。
-- checkpoint の optimizer は moment と step を引き継ぎ、param group の options は現在設定から生成した値を適用する。RND の統計のモードと保存対象は、設計 212 の「保存と引き継ぎ」にまとまっている。
+- UQE の margin ratio は、行動決定に使った問い合わせに 2 本以上の quantile があるときだけ成立する。可視化用の full query は数えない。
+- checkpoint の optimizer は moment と step を引き継ぎ、param group の options には現在の設定の値を使う。RND の統計と保存対象は設計 212「保存と引き継ぎ」にある。
 - §6.6 全行の SAIL項を新設した。通常の外的 TD 損失を掛ける行ごとに target 網で基準の V を求め、既知の割引収益 G との差（クリップ付き）に α を掛けて n-step の収益に足す。`learner.sail` の 6 キー（既定は無効）と、`metrics.scalar.@sail` の 4 組の指標（`37_agent_qtd/` の 51〜58）を持つ（RFD0217）。
 - §2.4 に「有効な行を指定する場合」を新設した。DefaultDQN は無効な行だけ合法手マスクを全部真に差し替え、全 lane で推論と探索を行う。過去の行を読む Perception、スキップ、ノイズのエピソード保持を使う Actor と、Rainbow、step 診断は無効な行で止まる。
 - 学習は有効な行だけで検査・統計・報酬スケーラ・内的報酬・Replay を進め、更新回数の加算量に「有効な行数 ÷ lane 数」を掛ける。
 - `DropKeys` で `action_mask` を外すと Replay にも保存しない（§6.1）。attention エントロピーは有効な token の数で見る（§9.9）。
 
 - `learner.per.is_weight_norm_mode` は `max`・`mean`・`none`。`metrics.scalar.@q_update` で全更新前後の online Q の差の L2 ノルムと更新前に対する比を測れる。共有部は一度だけ数え、分母 0 なら比だけが NaN。
+- 「Body で V と A を計算する場合」を新設した。通常の DQN と QR-DQN で Body が `dueling_value`・`dueling_advantage` を公開すると、Head は射影なしで Q を合成する。`features` を併記すれば `head.use_dueling` で特徴入力へ戻せる。Head の Noisy 射影や特徴入力との混在は拒否し、IQN は常に特徴入力を使う。
 
 ## 主要な概念
 

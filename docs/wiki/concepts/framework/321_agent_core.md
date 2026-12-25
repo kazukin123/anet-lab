@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 321_agent_core
 description: Agent、Actor、Learnerの生成・行動・更新と、Agentが所有するResource、更新部品が所有するStateの境界を扱う。
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 # 321 Agent 共通基盤
 
@@ -120,6 +120,7 @@ updated: 2026-12-20
 - 2026-12-15: 共有の DQN の Actor が Env の観測の spec と Frame の spec を受け、初回は絞る前の観測を照合し、Frame のキーだけを device と履歴へ送るようにした。Learner は Frame の spec で Sample 用の Perception と Replay を作る（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D4・D6・D7）。
 - 2026-12-16: Network の入力に `action_mask` を残すかの判断と、スキップの方策の Network の入力を決める所が、`token_mask_key` の参照も数えるようにした（出典: [RFD0227](../../../memo/0227_embedding_lookup_and_token_mask_10rfd.md)、§6.3・§6.4）。
 - 2026-12-19: DQN の設定と組み立てで、初期優先度の指定を共通の PER 設定にそろえた（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§4・§6）。
+- 2026-12-20: 共有の DQN の Head に、完成した V と A を射影なしで合成する `DirectDuelingHead` を足し、Head の Factory が Body の公開名で入力の方式を決めて、組と形を構築時に検査するようにした（出典: [RFD0234](../../../memo/0234_dueling_body_outputs_10rfd.md)、§3 D1・D3・D6・§5）。
 
 ## 選ばなかった形
 
@@ -221,7 +222,7 @@ updated: 2026-12-20
 - DQN系のActorのNetworkの写しと同期（`CopySourceNetwork`・`UpdateSnapshot`・`Sync`。ImageClsにも同じ形）をcoreへ上げる形 — 先送り: 今回はDQN系を変えない（開発者の了承が無い）。再開条件: 写しを持つTrainのActorをPPO系で使うとき（rolloutごとの同期が要る）（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§10 C2・§3.2 NG1）。
 - DQN系のoptimizerの組み立てと学習率の書き戻し（`BuildOptimizerOptions`・`SetupOptimizer`。ImageClsにも同じ形）をcoreへ上げる形 — 先送り: 今回はDQN系を変えない。移すとgroupの分け方（Noisyのσ、価値の分解）を呼ぶ側が渡す形になる。再開条件: parameterのgroupを分けた学習率をPPO系で使うとき（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§10 C3）。
 - 購読ごとの診断の間引き（`DiagnosticDemandTable`ほか）をcoreへ上げる形 — 先送り: 今回はDQN系を変えない。再開条件: 鍵ごとの間隔で計算を間引く診断（可塑性など）をPPO系に足すとき（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§10 C4）。
-- Perceptionの仕上げとspecの照合（`CompletePerception`・`RequirePerceptionSpecs`）をcoreへ上げる形 — 先送り: 今回はDQN系を変えず、PPO系はForwarderの並びを結線しない。再開条件: PPO系にForwarderの並びを結線するとき（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§10 C6・§12 U11）。
+- Perceptionの仕上げとspecの照合（`CompletePerception`・`RequirePerceptionSpecs`）をcoreへ上げる形 — 先送り: 今回はDQN系を変えず、PPO系はForwarderの並びを結線しない。再開条件: PPO系にForwarderの並びを結線するとき（出典: [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md)、§10 C6・§12 U11）。どちらの名前も今は無い。RFD0142 が仕上げの包みを消し、照合を`tensor_store`の`RequireSameSpecs`に置き換えた（出典: [RFD0142](../../../memo/0142_agent_prev_action_obs_10rfd.md)、§6.1）。
 - 上位エピソード記憶の行に掛ける損失を、今の`mode`に値（`sail`・`margin`・`margin_td`）を足して選ぶ形 — 不採用（却下）: 1つのキーが別々の関心をまとめて切り替え、名前を付けた組しか表せない（出典: [ADR 0102](../../../adr/0102-top-episode-row-losses-are-configured-per-concern.md)、Considered Options、[RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§6.1 D2）。
 - 今の`mode`を残し、目標の書き換えとmargin損失だけを別のキーで足す形 — 不採用（却下）: 同じ種類のもの（記憶の行に掛ける損失の項）を、下限は`mode`の値、margin損失は真偽のキーと別々の仕組みで選ぶことになる（出典: [ADR 0102](../../../adr/0102-top-episode-row-losses-are-configured-per-concern.md)、Considered Options）。
 - 上位エピソード記憶の行で、Munchausenの項の中の取った行動のQを割引収益との大きいほうに置き換える形 — 不採用: Munchausenの項は0以下なので、記憶の行動は減点を外されるだけで、目標が通常より上がらない（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§6.1 D6）。
@@ -238,14 +239,14 @@ updated: 2026-12-20
 
 ## 変えるときの条件
 
+一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
+
 - 観測を読む経路ごとに、空の subkey、見つからないキー、返される dtype を確認する（出典: [RFD0210](../../../memo/0210_runner_metrics_core_refactors_10rfd.md)、§1.3・§4・§7）。
 - 各行のキーを抽選元へ戻せること、採用後のコピーと次の抽選の順序を確認する（出典: [RFD0201](../../../memo/0201_top_episode_memory_sil_lower_bound_10rfd.md)、§6・§9）。
 - Replay本体から来た行の目標と損失は変えない。記憶の行に内的のHeadの損失もskipの損失も掛けず、優先度を返さず、IS重みを1にする扱いも保つ（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§6.1 D9）。
 - SAIL項のための計算は、今ある乱数の引きの順を変えない。IQNのLearnerで、同じseed・同じ束に対してReplay本体から来た行の目標が`td.mode = sail`と`plain`で一致することで確かめる（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§6.1 D5・§11 の受入5）。
 - 設定キーを関心ごとに組み替えたときは、損失・勾配・指標の値を断定する既存の上位エピソード記憶のテスト4本を、設定の選び方だけを書き換えて期待値を変えずに通し、テストの差分に数の定数の変更が無いことを確かめた（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§11 の受入9）。
 - `td.mode`が`sail`でない構成では、網を回す回数も行の数も変えない（出典: [RFD0216](../../../memo/0216_top_episode_sail_form_10rfd.md)、§10）。
-一般の条件は[リファクタリング観点](../../../quality/refactor.md)の「ガードレール」、テストの充足は[定点統計](../../../../reports/stats/trend.md)の「テスト充足」を見る。
-
 - 明示的なActor::Syncは呼出時の強制同期として維持する。shared既定ではaction forward回数と保存形式を保つ（出典: [RFD0036](../../../memo/done/0036_train_actor_periodic_snapshot_10rfd.md)、目的）。
 - Actorを追加しても既存Actorの行動列を変えず、同一checkpoint・seedの各スロットの結果を確認する（出典: [RFD0061](../../../memo/done/0061_eval_slot_policy_override_10rfd.md)、7.4・8）。
 - 観測のstack→device転送→正規化の並び、乱数の派生・消費順、aux集合を変えない。同seed・config・exp予算のDefaultDQN/LunarLander/stack4でmetrics checksumを比べ、checkpointのraw checksumはゲートにしない（出典: [RFD0083](../../../memo/done/0083_action_context_retire_10rfd.md)、Context・確定した設計判断2〜4・11）。auxのうち、観測の2つ（重ねたあとと正規化のあと）と全行動のMunchausenの項はRFD0161で消え、観測の加工はForwarderの並びへ移った。今の確かめ方は、4環境・同seed・決定的なバックエンドのscalarとtraceの一致である（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§6.2 D12・§6.4 D42・§9）。
@@ -404,11 +405,13 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261125-0e98cb](../../../management/issues/issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
 | [issue-20261122-c1744a](../../../management/issues/issue-20261122-c1744a.md) | 対応中 | 2.6 | — | コード | RFD | 321_agent_core, 324_dqn | 学習基盤 | 機能改善 | [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) | 残件有り | RND と補助学習の設定キーが段階とモードの関係を表しておらず、warm-up の 1 つの件数が 2 つの待ちを束ねていて、設計文書 212 から設定と動きを引きにくい |
 | [issue-20261125-5cef87](../../../management/issues/issue-20261125-5cef87.md) | 対応中 | 2.2 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | 価値の分解の目標値（MakeDecomposedTargets）が、RFD0125 で 1 か所にした Munchausen の評価と hard target の行動選択を写し、分布ごとの違いを quantile_mode の分岐で書いている |
-| [issue-20261220-e68c2f](../../../management/issues/issue-20261220-e68c2f.md) | 未着手 | 5.0 | — | 文書 | 監査 | 321_agent_core | 学習基盤 | 不整合 | — | 未確認 | 設計 110 の有効な行の説明から、受け手に検査を任せた ADR 0109 にたどれない |
+| [issue-20261225-a0a921](../../../management/issues/issue-20261225-a0a921.md) | 未着手 | 5.5 | — | コード | 監査 | 321_agent_core, 324_dqn | 学習基盤 | リファクタリング | — | 未確認 | actor.[key].network = target の Actor が target network で行動することを確かめるテストが無く、取り違えても eval_target の成績が online の値になるだけで気づけない |
+| [issue-20261220-e68c2f](../../../management/issues/issue-20261220-e68c2f.md) | 未着手 | 5.0 | — | 文書 | 監査 | 321_agent_core | 学習基盤 | 不整合 | — | 残件有り | 設計 110 の有効な行の説明から、受け手に検査を任せた ADR 0109 にたどれない |
 | [issue-20261123-6b991d](../../../management/issues/issue-20261123-6b991d.md) | 未着手 | 4.0 | — | 文書 | 監査 | 311_dev_tools, 321_agent_core | 開発 | 調査 | — | 残件有り | 状態が中身と合わない課題が 3 件ある（対応中なのに実装計画も最近の作業も無い 23d185・52ffba、RFD が着手しないと書くのに未着手の 6f6c73） |
 | [issue-20261125-fe014b](../../../management/issues/issue-20261125-fe014b.md) | 未着手 | 4.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の行動選択の診断（extrinsic_q_gap など）が、IQN の UQE では平均の Q ではなく risk の τ（全分布の問い合わせがあれば risk と全範囲を混ぜた τ）の平均で作られる |
+| [issue-20261225-da79ac](../../../management/issues/issue-20261225-da79ac.md) | 未着手 | 4.0 | — | コード | 監査 | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 不具合 | — | 未確認 | 重みの写しを持ち同期の周期を持たない Actor を学習に使うと、DQN 系は初期の重みのまま行動し続け、ERROR も WARN も出ない |
 | [issue-20261213-52f01c](../../../management/issues/issue-20261213-52f01c.md) | 未着手 | 3.7 | — | コード | RFD | 324_dqn, 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 写しを持つ Actor の Trace の採点が、ロックを取らずに学習側の内的報酬スケーラを読む |
-| [issue-20261220-bfbc4b](../../../management/issues/issue-20261220-bfbc4b.md) | 未着手 | 3.7 | — | コード | 監査 | 321_agent_core, 324_dqn | アルゴリズム | 不具合 | — | 未確認 | DQN の学習回数を数える値が単精度で増減しなくなり、更新が始まらないかループを抜けられない |
+| [issue-20261220-bfbc4b](../../../management/issues/issue-20261220-bfbc4b.md) | 未着手 | 3.7 | — | コード | 監査 | 321_agent_core, 324_dqn | アルゴリズム | 不具合 | — | 残件有り | DQN の学習回数を数える値が単精度で増減しなくなり、更新が始まらないかループを抜けられない |
 | [issue-20261125-3cb74a](../../../management/issues/issue-20261125-3cb74a.md) | 未着手 | 3.5 | — | コード | 監査 | 321_agent_core | 学習基盤 | 不具合 | — | 残件有り | 価値の分解の split（feature_gradient=split）で勾配ノイズの指標を購読すると、内的の Head の state が外的の optimizer に無いため Adam 版が常に未成立になり、ERROR も WARN も無く tag が欠ける |
 | [issue-20261115-e5a0eb](../../../management/issues/issue-20261115-e5a0eb.md) | 未着手 | 3.4 | — | コード | RFD | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 性能改善 | — | 残件有り | 可塑性メトリクスの計算が、500 learn step ごとにメインスレッドで約 2 秒走り、その間は学習が止まる |
 | [issue-20261125-16374e](../../../management/issues/issue-20261125-16374e.md) | 未着手 | 3.3 | — | コード | 監査 | 321_agent_core, 318_rl_core | 学習基盤 | 不具合 | — | 残件有り | checkpoint の読み込みが parameter の device と形を今の Network と突き合わせず、CUDA で保存したものを agent.device=cpu で読むと Network が CUDA に載ったままになる（最初の forward で落ちる見込み） |
@@ -416,14 +419,15 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261216-9ca620](../../../management/issues/issue-20261216-9ca620.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 321_agent_core | 基盤 | リファクタリング | — | 残件有り | SAIL 項と上位エピソード記憶の設定キー 22 件の読み取りが、DefaultDQN と Rainbow の設定に同じ並びで 2 つあり、キーを足すたびに両方を直している |
 | [issue-20261111-17fea4](../../../management/issues/issue-20261111-17fea4.md) | 未着手 | 2.7 | — | コード | 監査 | 324_dqn, 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | 方策の種類（policy_type）と分布の表し方（quantile_mode）を文字列のまま持ち回り、数字の別名の受け付け方が関数ごとに違う |
 | [issue-20261111-52ed74](../../../management/issues/issue-20261111-52ed74.md) | 未着手 | 2.7 | — | コード | 監査 | 315_nn, 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | 可塑性指標の一覧と重みノルムのキーの並びを、nn・DQN・ImageCls の 5〜6 か所で手で合わせている |
-| [issue-20261220-04b4e0](../../../management/issues/issue-20261220-04b4e0.md) | 未着手 | 2.7 | — | コード | 監査 | 321_agent_core, 324_dqn | 学習基盤 | リファクタリング | — | 未確認 | DQN の PER 設定 9 件を DefaultDQN と Rainbow がそれぞれ列挙して読む |
+| [issue-20261220-04b4e0](../../../management/issues/issue-20261220-04b4e0.md) | 未着手 | 2.7 | — | コード | 監査 | 321_agent_core, 324_dqn | 学習基盤 | リファクタリング | — | 残件有り | DQN の PER 設定 9 件を DefaultDQN と Rainbow がそれぞれ列挙して読む |
 | [issue-20261123-6bb71d](../../../management/issues/issue-20261123-6bb71d.md) | 未着手 | 2.5 | — | コード | 監査 | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 不整合 | — | 残件有り | コードの名前・エラー文・メトリクスの tag に CONTEXT.md の避ける語（feature key・mean Q・action churn）が残り、エラー文は実在しない設定キー名 feature_key を示す |
 | [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) | 未着手 | 2.2 | — | コード | RFD | 324_dqn, 321_agent_core, 325_muzero, 315_nn | 学習基盤 | 調査 | [RFD0134](../../../memo/0134_network_lock_audit_10rfd.md) | 残件有り | 999: train/eval mode 整理後の排他精査 RFD（草案） |
 | [issue-20261103-5addea](../../../management/issues/issue-20261103-5addea.md) | 未着手 | 2.2 | — | コード | RFD | 311_dev_tools, 318_rl_core, 315_nn, 312_util, 317_metrics, 321_agent_core, 319_gui, 316_config, 322_env_individual, 324_dqn, 110_runner_app, 325_muzero, 313_profiling | 開発 | リファクタリング | [RFD0079](../../../memo/0079_cpp_internal_linkage_convention_10rfd.md) | 残件有り | RFD0079: .cpp の内部リンケージと namespace インデント規約 |
 | [issue-20261103-cdac7c](../../../management/issues/issue-20261103-cdac7c.md) | 未着手 | 2.2 | — | コード | RFD | 321_agent_core | アルゴリズム | 機能改善 | [RFD0148](../../../memo/0148_target_update_step_axis_10rfd.md) | 残件有り | target network 更新の step 軸正規化（`soft_update_tau` / `hard_update_interval`） |
 | [issue-20261111-4351bc](../../../management/issues/issue-20261111-4351bc.md) | 未着手 | 2.2 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | — | 残件有り | DQN の Actor が const の MakeAction の中で 11 個の mutable メンバを書き換えて状態を進め、一時的な出力を結果の public メンバで運んでいる |
+| [issue-20261225-fc3268](../../../management/issues/issue-20261225-fc3268.md) | 未着手 | 2.2 | — | コード | 監査 | 324_dqn, 321_agent_core | 学習基盤 | リファクタリング | — | 未確認 | 学習 1 回の本体 Learner::UpdateFromSamples が、価値の分解・上位エピソード記憶・Q の更新量の計算を直に書き、84 行から 223 行に増えた |
 | [issue-20261103-72f807](../../../management/issues/issue-20261103-72f807.md) | 未着手 | 2.0 | — | コード | 監査 | 321_agent_core | アルゴリズム | 不具合 | — | 残件有り | use_td_clipが損失の前にTDをclampするため、clipを超えたサンプルの勾配が0になる |
-| [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件無し | anet-core の外で実装する拡張点とコード配置の規約 |
+| [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件有り | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261103-a39330](../../../management/issues/issue-20261103-a39330.md) | 未着手 | 2.0 | — | コード | RFD | 321_agent_core, 324_dqn | アルゴリズム | 機能追加 | [RFD0147](../../../memo/0147_iqn_first_priority_quantile_pair_10rfd.md) | 残件有り | RFD0147: IQN初回Learner priorityのquantile-pair方式 |
 | [issue-20261111-54c7e1](../../../management/issues/issue-20261111-54c7e1.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 321_agent_core, 315_nn, 319_gui, 110_runner_app | 基盤 | リファクタリング | — | 残件有り | 呼ばれない関数・型・マクロと読まれないメンバ・届かない分岐が、core と Runner に合わせて 1,100 行以上残っている |
 | [issue-20261119-9afcf4](../../../management/issues/issue-20261119-9afcf4.md) | 未着手 | 1.7 | — | コード | RFD | 311_dev_tools, 321_agent_core | 開発 | リファクタリング | — | 残件有り | テストごとに書かれている代役の Agent 8 個を、基盤のテスト用の口の代役へ寄せる |
@@ -467,7 +471,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261108-227b05](../../../management/issues/issue-20261108-227b05.md) | 未着手 | 0.8 | [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | コード | RFD | 324_dqn, 321_agent_core | アルゴリズム | 調査 | — | 残件有り | RNDのpredictorを周期的に初期化してbonusを続かせる案は、GridMazeとLunarLanderの試行で利得が無く、実装を戻した |
 | [issue-20261103-5a783c](../../../management/issues/issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](../../../management/issues/issue-20261103-124da5.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 62 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
+着手できる 65 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) — DropMerge の評価スコア（本家互換スコアほか複数の軸）
 <!-- issues:end -->

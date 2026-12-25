@@ -10,8 +10,8 @@ area:
   - 324_dqn
 type: 不具合
 domain: 学習基盤
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件有り
+ai_judged: 2026-12-25
 docs:
   - docs/experiments/image-cls/imagecls/2026-06-25_food101-scratch.md
 rfd:

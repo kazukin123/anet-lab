@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/intrinsic_novelty.md|内的報酬による探索の比較]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
-updated: 2026-12-13
+updated: 2026-12-25
 ---
 # 外的と内的の価値の分解
 
@@ -16,7 +16,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:89f6cc02cd06f5dbb16f7dc0f060079b94b9eee1
+[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:745435f1d6a60c0c5ca2e9170aa6f45f2ee2761b
 
 ## 要点
 
@@ -60,6 +60,9 @@ updated: 2026-12-13
 ### その後の変更
 
 - 設定の表の列を「動作と条件」に改め、各モードの値ごとに何が起きるかを書いた。
+- Body が計算した V と A を Head で直接合成する場合の説明を足した（§2.1）。通常の DQN と QR-DQN が対象で、`intrinsic.value.head.input_mode=dedicated` を選び、内的は `intrinsic_dueling_value`・`intrinsic_dueling_advantage` を公開する。外的だけ・内的だけの直接合成もできる。
+- `shared` では内的専用の完成値を拒否し、接頭辞なしの組は両側の Dueling が無効のときだけ許す。
+- 直接合成する Head の勾配ノルムは 0 になり、最終 Linear の勾配は Body の側に入る。`split` では、外的損失から勾配が付かない内的専用の Branch に重み減衰がかからない場合がある。
 
 ## 主要な概念
 

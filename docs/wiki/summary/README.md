@@ -389,8 +389,8 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Evaluation Actions で、合法手マスクを反映して合法な行動だけを並べる表示と、反映しない全行動の表示を切り替える](rfd/0230_eval_actions_legal_only_view_10rfd_summary.md) | [0230_eval_actions_legal_only_view_10rfd](../../memo/0230_eval_actions_legal_only_view_10rfd.md) | 2026-12-20 |
 | [housekeeping に、使う側のリポジトリが自分の候補の行を足せる口を作る](rfd/0231_housekeeping_consumer_candidates_10rfd_summary.md) | [0231_housekeeping_consumer_candidates_10rfd](../../memo/0231_housekeeping_consumer_candidates_10rfd.md) | 2026-12-18 |
 | [PER の重要度重みの正規化を選び、Q ネットの更新幅を測る](rfd/0232_per_is_weight_normalization_10rfd_summary.md) | [0232_per_is_weight_normalization_10rfd](../../memo/0232_per_is_weight_normalization_10rfd.md) | 2026-12-20 |
-| [NN の Branch でテンソルの連続範囲を切り出す](rfd/0233_nn_slice_block_10rfd_summary.md) | [0233_nn_slice_block_10rfd](../../memo/0233_nn_slice_block_10rfd.md) | 2026-12-20 |
-| [Dueling Head で Body が出力した V・A を直接合成する](rfd/0234_dueling_body_outputs_10rfd_summary.md) | [0234_dueling_body_outputs_10rfd](../../memo/0234_dueling_body_outputs_10rfd.md) | 2026-12-20 |
+| [NN の Branch でテンソルの連続範囲を切り出す](rfd/0233_nn_slice_block_10rfd_summary.md) | [0233_nn_slice_block_10rfd](../../memo/0233_nn_slice_block_10rfd.md) | 2026-12-25 |
+| [Dueling Head で Body が出力した V・A を直接合成する](rfd/0234_dueling_body_outputs_10rfd_summary.md) | [0234_dueling_body_outputs_10rfd](../../memo/0234_dueling_body_outputs_10rfd.md) | 2026-12-25 |
 
 ## 設計文書
 
@@ -398,7 +398,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
-| [ANET フレームワーク全体概要](design/010_framework_overview.jp_summary.md) | [010_framework_overview.jp](../../design/010_framework_overview.jp.md) | 2026-12-20 |
+| [ANET フレームワーク全体概要](design/010_framework_overview.jp_summary.md) | [010_framework_overview.jp](../../design/010_framework_overview.jp.md) | 2026-12-25 |
 | [ソース配置とライブラリの境界](design/011_source_layout.jp_summary.md) | [011_source_layout.jp](../../design/011_source_layout.jp.md) | 2026-12-13 |
 | [Run実行ユーザーガイド](design/020_user_guide_run.jp_summary.md) | [020_user_guide_run.jp](../../design/020_user_guide_run.jp.md) | 2026-12-20 |
 | [Run分析ユーザーガイド](design/030_user_guide_analysis.jp_summary.md) | [030_user_guide_analysis.jp](../../design/030_user_guide_analysis.jp.md) | 2026-12-16 |
@@ -407,16 +407,16 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Agentと学習](design/110_agents_and_learning.jp_summary.md) | [110_agents_and_learning.jp](../../design/110_agents_and_learning.jp.md) | 2026-12-16 |
 | [方策ベースの学習の共通部品](design/115_on_policy_learning.jp_summary.md) | [115_on_policy_learning.jp](../../design/115_on_policy_learning.jp.md) | 2026-12-13 |
 | [環境](design/120_environments.jp_summary.md) | [120_environments.jp](../../design/120_environments.jp.md) | 2026-12-20 |
-| [ニューラルネットワーク](design/130_neural_networks.jp_summary.md) | [130_neural_networks.jp](../../design/130_neural_networks.jp.md) | 2026-12-16 |
+| [ニューラルネットワーク](design/130_neural_networks.jp_summary.md) | [130_neural_networks.jp](../../design/130_neural_networks.jp.md) | 2026-12-25 |
 | [Forwarder と Perception](design/135_forwarder_and_perception.jp_summary.md) | [135_forwarder_and_perception.jp](../../design/135_forwarder_and_perception.jp.md) | 2026-12-16 |
 | [可観測性](design/140_observability.jp_summary.md) | [140_observability.jp](../../design/140_observability.jp.md) | 2026-12-13 |
 | [ReplayBuffer](design/150_replay_buffer.jp_summary.md) | [150_replay_buffer.jp](../../design/150_replay_buffer.jp.md) | 2026-12-20 |
 | [LaneTimeTensorStore](design/155_lane_time_tensor_store.jp_summary.md) | [155_lane_time_tensor_store.jp](../../design/155_lane_time_tensor_store.jp.md) | 2026-12-20 |
 | [アプリケーションとツール](design/160_applications_and_tools.jp_summary.md) | [160_applications_and_tools.jp](../../design/160_applications_and_tools.jp.md) | 2026-12-20 |
-| [DQN系Agent](design/200_dqn_agents.jp_summary.md) | [200_dqn_agents.jp](../../design/200_dqn_agents.jp.md) | 2026-12-20 |
 | [Metrics Viewer](design/210_metrics_viewer.jp_summary.md) | [210_metrics_viewer.jp](../../design/210_metrics_viewer.jp.md) | 2026-12-16 |
+| [DQN系Agent](design/200_dqn_agents.jp_summary.md) | [200_dqn_agents.jp](../../design/200_dqn_agents.jp.md) | 2026-12-25 |
 | [RND による新しさの評価と内的報酬](design/212_rnd_lifelong_novelty.jp_summary.md) | [212_rnd_lifelong_novelty.jp](../../design/212_rnd_lifelong_novelty.jp.md) | 2026-12-16 |
-| [外的と内的の価値の分解](design/214_value_decomposition.jp_summary.md) | [214_value_decomposition.jp](../../design/214_value_decomposition.jp.md) | 2026-12-13 |
+| [外的と内的の価値の分解](design/214_value_decomposition.jp_summary.md) | [214_value_decomposition.jp](../../design/214_value_decomposition.jp.md) | 2026-12-25 |
 | [上位エピソード記憶の TD・下限・margin 損失](design/216_top_episode_memory.jp_summary.md) | [216_top_episode_memory.jp](../../design/216_top_episode_memory.jp.md) | 2026-12-16 |
 | [Atari Env（ALE 統合）](design/220_atari_env.jp_summary.md) | [220_atari_env.jp](../../design/220_atari_env.jp.md) | 2026-12-13 |
 | [PPO系Agent](design/230_ppo_agents.jp_summary.md) | [230_ppo_agents.jp](../../design/230_ppo_agents.jp.md) | 2026-12-13 |

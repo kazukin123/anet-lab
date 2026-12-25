@@ -10,8 +10,8 @@ area:
   - 120_metrics_viewer
 type: 不具合
 domain: UI
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件有り
+ai_judged: 2026-12-25
 docs:
   - docs/design/210_metrics_viewer.jp.md
 rfd:

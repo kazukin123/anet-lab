@@ -11,8 +11,8 @@ area:
   - 324_dqn
 type: 不具合
 domain: アルゴリズム
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件有り
+ai_judged: 2026-12-25
 docs:
   - docs/design/200_dqn_agents.jp.md
 rfd:

@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:d54237605f051f82dd290c8253ea2ef7395e992e date:2026-12-19 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:9e6c8450b4246fbf04f833dd05db6a70f31b83d8 date:2026-12-25 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -163,7 +163,7 @@ flowchart TB
 | View | `ViewCreator` | View in `anet/gui.hpp` | `RegisterViewCreator` | Yes | GridMaze View |
 | Agent | `AgentFactory`, `Agent`, `Actor` | `anet/agent.hpp`, `anet/rl.hpp` | `RegisterAgentFactory` | Yes | DefaultDQN |
 | NN Head | `NetworkHead`, `NetworkHeadFactory` | Executor, initialization, and generic Heads in `anet/nn_head.hpp` | Head factory of `NetworkBuilder::BuildNetwork` | Yes | Dueling Head |
-| NN module | `NetworkModule` | Base type visible in `anet/nn_head.hpp` | Internal module registration point | No, because the registration point is not public | Linear module |
+| NN module | `NetworkModule` | Base type in `anet/nn_head.hpp`. The no-argument `GetTokenMaskHandling() const` returns a `TokenMaskRule` (either the existing handling or a `TokenMaskSlice`) | Internal module registration point | No, because the registration point is not public | Linear, [Slice](130_neural_networks.en.md#slice) |
 | Forwarder modules | `ForwarderModule`, `ForwarderModuleFactory` | `SpecForwarder`, `ForwarderModule::GetRequiredSeries` and `MakePassThroughForwarder` in `anet/forwarder.hpp` and `SeriesRange` in `anet/tensor_store.hpp` | `RegisterForwarderModuleFactory` | Yes | FrameStack, PrevAction, Series, SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`, `anet/observers.hpp` | `Notifier::Attach` | Yes, when attached in code | ScalarObserver |
 | ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_return`, `ReplayPerConfig` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |

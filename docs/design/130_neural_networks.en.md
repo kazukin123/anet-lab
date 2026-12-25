@@ -1,4 +1,4 @@
-<!-- translated-from: 130_neural_networks.jp.md blob:cc9e3e691d403097160f0d1354eeb4fe21e4a812 date:2026-12-16 progress:done -->
+<!-- translated-from: 130_neural_networks.jp.md blob:6b28f692d61c3ea388519f2f82093416caa29674 date:2026-12-25 progress:done -->
 # Neural Networks
 
 > Primary perspective: function (Networks and modules, with internal processing stages in chronological order)
@@ -155,7 +155,7 @@ net.branch.[merged].bind_concat_dim = -1
 
 | Category | Example types |
 |---|---|
-| Shape/routing | `Flatten`, `Permute`, `Reshape`, `StackMerge`, `Dropout` |
+| Shape/routing | `Flatten`, `Permute`, `Reshape`, `Slice`, `StackMerge`, `Dropout` |
 | Activation | `ReLU`, `GELU`, `SiLU`, `Mish`, `LeakyReLU`, `Tanh` |
 | Normalization/pooling | `GroupNorm`, `LayerNorm`, `LayerNorm2d`, `BatchNorm2d`, `GAP1D` (mean over active positions when masked), `GAP2D`, `MaxPool2d` |
 | Embedding | `Embedding` (integer table lookup), `CosineEmbedding`, `HybridSpatialEmbedder`, `SpatialEmbedder`, `SpatialPositionalEmbedding2D` |
@@ -281,6 +281,31 @@ sequenceDiagram
 
 Each forward passes the mask in its call information. For each `ClsAppend`, replacement masks also gain a leading true. `TransformerEncoder` excludes empty keys in every layer. For rows with no active tokens, it sets the attention term to zero, including the projection bias, while the residual path and FFN still apply. Output values at empty query positions are not guaranteed.
 
+#### Slice
+
+The following example leaves the `encoded` output [B,32,64] as is and extracts positions 4–11 as [B,8,64].
+
+```ini
+net.block.[SliceItems] : type = Slice
+net.block.[SliceItems] : slice.dim = 1
+net.block.[SliceItems] : slice.start = 4
+net.block.[SliceItems] : slice.length = 8
+net.branch.[part] : bind = encoded
+net.branch.[part] : structure = SliceItems
+net.body : output.[portion] = part
+net.body : output.[whole] = encoded
+```
+
+All three keys are required signed 64-bit integers. Axes are zero-based, and negative values count from the end. The batch axis and nonexistent axes cannot be specified. For axis length S, `0 ≤ start ≤ S` and `0 ≤ length ≤ S − start` are checked at construction and at execution. The end position is exclusive, and the axis is kept even when the length is 0 or 1. The dtype and device are preserved, and gradients are added at the original positions to those from other paths. Placing ClsExtract directly after an empty result fails construction.
+
+`NetworkModule::GetTokenMaskHandling() const` returns a `TokenMaskRule`. A module declares either the existing `TokenMaskHandling` (undeclared by default) or, for Slice, `TokenMaskSlice{dim,start,length,description}`. `description` refers to diagnostic text containing the branch name and the full keys and specified values of the settings. The declaring `SliceModule` owns the string, which can be referenced only while that module is alive.
+
+If a mask is present, the first two axes of [B,N,...] before slicing are checked against [B,N]. Slicing axis 1 slices the mask to the same range; slicing a feature axis leaves the mask unchanged. Slice also works on [B,N] IDs. Tokens are assumed to be on axis 1 even after Permute. The rank-3 requirement of attention, pooling, and token prepending is unchanged.
+
+For a later `token_mask_key`, supply a mask that corresponds to the branch entrance. ClsAppend and Slice are applied to it in the order they were passed, and the replacement affects only that block. Pooling also ends this transformation history. Slice itself cannot take a replacement mask and does not count as attention or pooling that uses the mask. If the branch mask is still present, `part/token_mask` can be referenced.
+
+#### Mask Pooling and Exposure
+
 `GAP1D` averages only the active positions, including prepended tokens, and returns zero for rows with none. `Flatten` sets empty positions to zero. The mask ends at either of these blocks or at `ClsExtract`. Otherwise, it is exposed as bool under the branch name, as in `items/token_mask`. Later mask settings and body output mappings can refer to it, and it reaches the Head as float32 ones and zeros. The contents of empty positions stay out of the result only if the path contains no undeclared blocks, a mask reaches every attention and pooling step, and every mask marks those positions as empty.
 
 ```mermaid
@@ -307,6 +332,8 @@ sequenceDiagram
 ```
 
 Requesting `nn_trace/` through capture collects branch inputs and visualizable block outputs. A forward without that request does not produce them.
+
+For ordinary DQN and QR-DQN, when the Body publishes `dueling_value` and `dueling_advantage`, the Dueling Head combines them directly in FP32. The Network outputs with the same names keep the original Body dtype. If `features` is also published, `head.use_dueling=false` switches to feature projection. See [shapes and a configuration example](200_dqn_agents.en.md#computing-v-and-a-in-the-body).
 
 ## 7. Configuration, Lifetimes, Errors, and Performance
 

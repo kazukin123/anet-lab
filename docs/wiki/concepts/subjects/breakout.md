@@ -5,7 +5,7 @@ aliases:
   - Breakout
   - breakout
 description: LN512はRR4の天井を押し上げた一方、RR1では対照のブレ幅内だった。BTR型NNとSNの効果はreplay ratioと学習予算に依存し、SN無しの早期優位が後期に反転した。
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 # Breakout
 
@@ -62,6 +62,7 @@ LN512はRR4の天井を押し上げた一方、RR1では対照のブレ幅内だ
 - Breakout の学習側の平均スコアが個別ゲームの点に近く見える条件でも、評価セッションの平均だけから分布を復元することはできない。 → 詳しくは [評価と比較の条件](../measurement/evaluation.md)（出典: [RFD0069](../../../memo/done/0069_metrics_trace_channel_10rfd.md)、§1）。
 - 単一エピソードを繰り返して得た最高点には評価ごとの揺れが含まれる。 → 詳しくは [評価の読み方](../measurement/evaluation.md)（出典: [RFD0136](../../../memo/0136_best_checkpoint_10rfd.md)、「判定に使えるスコアの質」）。
 - RR4 の BTR 型のトランクで Pool を無し・6×6・4×4 と変えると、18-20M の `02_loss_ema` は 0.397・0.531・0.559、eval2 は 406.4・461.4・487.2 で、削るほど replay への当てはまりが下がり、成績が上がった。12-15M の 6×6 → 4×4 は loss がほぼ同じ（0.544 → 0.547）で、容量の削減だけでは説明しきれない（出典: [2026-09-12_btr-network-port.md](../../../experiments/default-dqn/atari/2026-09-12_btr-network-port.md)、探索ブロック 08）。
+- RR4・50M で PER の `per_alpha` を 0.2 から 0.6 へ上げると、壁突破率が下がった。 → 詳しくは [優先度付き経験再生（PER）](../methods/prioritized_replay.md)（出典: [2026-09-08_replay-ratio-mechanism.md](../../../experiments/default-dqn/atari/2026-09-08_replay-ratio-mechanism.md)、現時点のまとめ 14・探索ブロック 06。Run: `run_20260910-051757_rr4_alpha06_munch`）。
 
 ### 外の事例
 
@@ -97,3 +98,4 @@ LN512はRR4の天井を押し上げた一方、RR1では対照のブレ幅内だ
 - [Munchausen RL](../methods/munchausen.md#横断的知見)（Munchausen の効き方の RND の有無による対立点）。
 - [重みの初期値](../methods/weight_init.md#横断的知見)（初期値を torch の既定に戻した効きの構成ごとの違い）。
 - [重みの初期値](../methods/weight_init.md#見立て)（初期値の効き方（SN と Adam の更新幅）の見立て）。
+- [優先度付き経験再生（PER）](../methods/prioritized_replay.md#見立て)（`per_alpha` を上げた Run の損失の低さの見立て）。
