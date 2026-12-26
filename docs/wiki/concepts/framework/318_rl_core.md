@@ -11,7 +11,7 @@ aliases:
   - 有効な行
   - BatchState::active
 description: ReplayBufferのExperience、N-step、PER、stack履歴、転送とprefetchの共通契約を引く。RunnerとObserverの実行・通知の所在もまとめる。
-updated: 2026-12-20
+updated: 2026-12-26
 ---
 # 318 強化学習 共通基盤
 
@@ -130,6 +130,7 @@ updated: 2026-12-20
 - 2026-12-13: `BatchState` に行ごとの有効のフラグ `active` と、それを読む `ReadActiveRows`・`RequireAllRowsActive` を足し、共通の ReplayBuffer と上位エピソード記憶が無効な行を飛ばすようにした（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D1・D12・D28；[ADR 0109](../../../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md)、本文）。
 - 2026-12-17: ReplayBuffer の Push が、有効な lane の観測・行動・info と、打ち切りの終端の行を、lane ごとではなくキーごとにまとめて書く仕様を決めた。試作（1,024 lane、キー 42 個）では、Push の形を変えただけで 1 step の平均が 286〜290 ms から 181 ms に縮んだ（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§1.1・§4 D5・D12）。
 - 2026-12-19: 通常 Replay の抽選ごとに重要度重みの正規化を選べるようにした（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§4）。
+- 2026-12-26（未実装）: Replay の割引収益の欄を名前つきで複数にし、報酬の成分のあとに、割引収益だけに使う列を足せるようにする設計を決めた（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§3 の D12・§5.1；[ADR 0114](../../../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md)、題）。
 
 ## 選ばなかった形
 
@@ -236,6 +237,8 @@ updated: 2026-12-20
 - Push が、置き場の今ある `Write` で行を書く形 — 不採用（退けた）: `Write` は、すでに書いた位置しか直せない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§10 の 2）。
 - キーの数によらず lane ごとに残る小さな操作（報酬・終端の読みと、収益・終端・step 数の書き）を残す形 — 不採用（退けた）: キーが少ないときに残る時間の大半が、この分の見込みである（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D2・§10 の 2）。
 - 上位エピソード記憶の行と合流してから重みを割り直す形 — 不採用: 別記憶の重み 1 と、補完行を含む通常の抽選内の比を保つため（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§3 D2）。
+- 環境の報酬を、遷移の型の新しい欄か Push の引数で Replay へ渡す形 — 不採用: DQN の都合が、すべての Agent が使う型と、Push を上書きする宣言に広がる（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§9.2；[ADR 0114](../../../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md)、本文）。
+- 環境の報酬を、報酬の成分を増やして運ぶ形 — 不採用: n-step の収益と初期優先度まで成分ごとに作られ、skip の窓の抽選と一緒に使えなくなる（出典: [ADR 0114](../../../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md)、本文）。
 
 ## 変えるときの条件
 
@@ -287,6 +290,7 @@ updated: 2026-12-20
 - Push で行を書く順を変えるときは、どの lane でも、エピソードの割引収益を書いたあとに打ち切りの終端の行を書く。先に書くと、その lane の最新の時刻が進み、開始の印を見る位置がずれる。終端の行の位置の割引収益と既知の印を戻すのも、そのあとにする（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§2 の P22・P28、§4 D12）。
 - Push のキー・形・型の検査は、有効な lane について、終端の観測も含めて、最初の 1 行を書く前に済ませ、合わなければどの lane にも書かない。有効な lane が 1 本も無ければ、検査も info の列の追加もしない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D6；[ADR 0044](../../../adr/0044-replay-frame-history-start-from-episode-start-at-push.md)）。
 - 同じ内容・優先度・乱数状態から優先度を更新せずに複数回抽選し、正規化の方式を替えても行の識別子と順序、確率、由来、次の抽選が一致することを確かめる（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§8 A3）。
+- 割引収益だけに使う列を足しても、成分の n-step の収益と、SAIL項・上位エピソード記憶の既存のテストの期待値を変えない（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§6 の A1・A21）。
 
 ## 外の事例
 
@@ -399,6 +403,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261130-eb5240](../../../management/issues/issue-20261130-eb5240.md) | 対応中 | 1.5 | — | コード | その他 | 318_rl_core, 324_dqn | アルゴリズム | 機能改善 | [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) | 残件有り | 上位エピソード記憶の採用と入れ替えが報酬の回数と新しさだけで決まり、Montezuma で部屋 22 まで行ったゲームが骸骨の経路のゲームと同点で押し出され得て、下位の枠は最新の長いゲームで埋まる |
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
+| [issue-20261226-51b760](../../../management/issues/issue-20261226-51b760.md) | 調査中 | 1.1 | — | コード | その他 | 324_dqn, 318_rl_core | アルゴリズム | 機能追加 | [RFD0235](../../../memo/0235_state_value_network_10rfd.md) | 未確認 | DefaultDQNAgent に、外的報酬の割引収益（Monte Carlo Return）を予測する、Q から独立したスカラーの Value Head を追加する |
 | [issue-20261225-3f42ba](../../../management/issues/issue-20261225-3f42ba.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | CONTEXT.md の Forwarder・履歴開始の説明が、系列ストアが行ごとの履歴を持つ今の形と合わず、系列ストアの項も無い |
 | [issue-20261225-da79ac](../../../management/issues/issue-20261225-da79ac.md) | 未着手 | 4.0 | — | コード | 監査 | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 不具合 | — | 未確認 | 重みの写しを持ち同期の周期を持たない Actor を学習に使うと、DQN 系は初期の重みのまま行動し続け、ERROR も WARN も出ない |
 | [issue-20261123-ad7829](../../../management/issues/issue-20261123-ad7829.md) | 未着手 | 3.5 | — | コード | 監査 | 318_rl_core, 317_metrics | 学習基盤 | リファクタリング | — | 残件有り | Runner の counts と scalar の鍵に、一度も進まない sim_step と、reward・reward_ema と同じ値を返す別名 train_reward・train_reward_ema が残る |
@@ -449,7 +454,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-51220d](../../../management/issues/issue-20261103-51220d.md) | 未着手 | 1.1 | — | コード | RFD | 318_rl_core, 321_agent_core, 322_env_individual, 317_metrics | 学習基盤 | 機能追加 | [RFD0144](../../../memo/0144_episode_forensics_10rfd.md) | 残件有り | Episode Forensics（特殊挙動エピソード自動捕捉・事後調査） |
 | [issue-20261116-cc5942](../../../management/issues/issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
 | [issue-20261201-582789](../../../management/issues/issue-20261201-582789.md) | 未着手 | 1.1 | — | 文書 | 監査 | 326_ppo, 318_rl_core | アルゴリズム | 調査 | [RFD0209](../../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md) | 残件有り | PPO 系の暫定仕様を実装結果と照らして再グリルする |
-| [issue-20261226-51b760](../../../management/issues/issue-20261226-51b760.md) | 未着手 | 1.1 | — | コード | その他 | 324_dqn, 318_rl_core | アルゴリズム | 機能追加 | — | 未確認 | DefaultDQNAgent に、外的報酬の割引収益（Monte Carlo Return）を予測する、Q から独立したスカラーの Value Head を追加する |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
 | [issue-20261103-cfe994](../../../management/issues/issue-20261103-cfe994.md) | 未着手 | 0.9 | — | コード | 監査 | 318_rl_core | 学習基盤 | リファクタリング | — | 残件有り | イベント種別ごとにObserver interface・RunnerScopedラッパ・Notifierメソッド・MetricsLog派生を複製している |
 | [issue-20261103-c5c791](../../../management/issues/issue-20261103-c5c791.md) | 未着手 | 0.9 | — | コード | RFD | 322_env_individual, 318_rl_core | 学習基盤 | 調査 | [RFD0179](../../../memo/0179_rfd0097_performance_remeasurement_10rfd.md) | 残件有り | RFD0097: 判定不能4構成の性能再測定とDropMerge serial追加費用の調査 |

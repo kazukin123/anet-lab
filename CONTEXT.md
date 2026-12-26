@@ -16,7 +16,7 @@ _Avoid_: Q Agent, value agent
 _Avoid_: policy snapshot, frozen policy, 方策固定
 
 **価値ストリーム**:
-Dueling DQN 系の Q ネットワークで、状態価値 V を推定するための特徴表現と最終射影の流れ。
+Dueling DQN 系の Q ネットワークで、Q を合成する部品 V を推定するための特徴表現と最終射影の流れ。この V は Q の一部で、別に学ぶ「状態価値」とは違う。
 _Avoid_: V branch, value branch
 
 **アドバンテージストリーム**:
@@ -50,6 +50,10 @@ _Avoid_: 報酬チャネル, サブ報酬
 **割引収益**:
 ある step からエピソードの終わりまでの報酬の割引和で、bootstrap 価値を含まない。target return を、エピソードの終わりまで延ばした値に当たる。
 _Avoid_: モンテカルロ収益, return-to-go
+
+**状態価値**:
+ある状態から先の割引収益の期待値で、行動によらず状態だけで決まる値。単に状態価値と書くときは、Q と別に実際の報酬から学ぶ V を指し、行動価値の最大などで代えた値は「Q から求めた状態価値」と書き分ける。
+_Avoid_: V_s（Q から求めた値の意味で）, MC value, episode value
 
 **上位エピソード記憶**:
 報酬の和が上位のエピソードから写した遷移を、ReplayBuffer の上書きとは別に持ち続ける器。今のエピソードで見た観測を覚えて新しさを出す、NGU のエピソード内の記憶とは別のものである。
@@ -188,7 +192,7 @@ _Avoid_: 時間の両端とlaneの両端を兼ねる記法（意味が二義的�
 _Avoid_: Actor優先度, Actor priority, Actor-computed priority, final priority
 
 **Actor Qヒント**:
-Replay初期優先度ヒントへ格納するDQN固有payload。実行行動の価値、bootstrap用の状態価値、Munchausen項（OFFでは0）、内的Headの実行行動の価値とbootstrap用の状態価値をActorから初期優先度推定器へ渡す。常時5列で、価値の分解が無効なら内的の2列は0である。
+Replay初期優先度ヒントへ格納するDQN固有payload。実行行動の価値、bootstrap用にQから求めた状態価値、Munchausen項（OFFでは0）、内的Headの実行行動の価値とbootstrap用にQから求めた状態価値をActorから初期優先度推定器へ渡す。常時5列で、価値の分解が無効なら内的の2列は0である。
 _Avoid_: Actor優先度, Actor priority, Actor TD error, final priority
 
 **近似Actor初期優先度**:

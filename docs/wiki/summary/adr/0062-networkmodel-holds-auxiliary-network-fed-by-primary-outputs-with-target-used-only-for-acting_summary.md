@@ -7,7 +7,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-11-28
+updated: 2026-12-26
 ---
 # NetworkModel は primary の Network に加えて補助 Network を持ち、補助は primary の公開出力を入力に取る。補助の target は bootstrap に使わず、target を元にする Actor の行動にだけ使う
 
@@ -15,7 +15,7 @@ updated: 2026-11-28
 
 ## 元の材料
 
-[ADR 0062](../../../adr/0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting.md) blob:45d6cd8a38bae498c8b9276e0525567a616fe3aa
+[ADR 0062](../../../adr/0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting.md) blob:d5995cb0ff489894a9624aa3686e85f0c24b494c
 
 ## 要点
 
@@ -24,6 +24,7 @@ updated: 2026-11-28
 - 特徴への勾配の扱いを選べ、後に split として loss ごとに Adam のモーメントを分ける方法を追加した。
 - skip 有効時は primary・補助の online/target を同期、複製、保存の対象にする。
 - 価値分解の内的 Head には行動入力で二度推論する問題がないため、後の ADR 0074 は primary の合成 Head を選んだ。
+- 2026-12-26 の注記: 2 つ目の補助として、target を持たない状態価値の Network を足すことにした（ADR 0113、未実装）。skip の補助の形は変わらない。
 
 ## 内容
 

@@ -169,6 +169,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261207-3a0171](../../../management/issues/issue-20261207-3a0171.md) | 未着手 | 3.0 | — | コード | その他 | 324_dqn, 316_config | 学習基盤 | 不具合 | — | 残件有り | 楽観ターゲットのとき、設定の写しにターゲットの方策の spatial.enabled = true と行動側の段々の値が載るが、実際は段々を切って動く |
 | [issue-20261111-cdc102](../../../management/issues/issue-20261111-cdc102.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 315_nn, 324_dqn | 基盤 | リファクタリング | — | 残件有り | WeightInitConfig などの設定の部品に読み取りの口が無く、使う側が 1 キーずつ読むので、同じ 6〜8 行が十数か所にあり、読み方も食い違っている |
 | [issue-20261225-09fc48](../../../management/issues/issue-20261225-09fc48.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 324_dqn, 325_muzero, 326_ppo | 基盤 | リファクタリング | — | 未確認 | 設定の値域と選択肢の検査を書く共通の関数が core に無く、DQN・PPO・ImageCls・MuZero・正規化の部品が別々に書いている |
+| [issue-20261226-cfa28e](../../../management/issues/issue-20261226-cfa28e.md) | 未着手 | 2.7 | — | コード | RFD | 311_dev_tools, 316_config | 開発 | 不整合 | — | 未確認 | 設定のエラー文を検査する道具（RFD0194）の期待の一覧が、今のコードと 66 組ずれていて、完全キーの抜けを見分けられない |
 | [issue-20261108-06a3f0](../../../management/issues/issue-20261108-06a3f0.md) | 未着手 | 2.6 | — | コード | その他 | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari.txt の本流（サンプル効率優先・実時間優先）が Run プロファイル 11〜14 個の連結と本体の A2 の行と bat の引数の重ね合わせで定義され、人が読んで構成を理解できない |
 | [issue-20261108-f0f243](../../../management/issues/issue-20261108-f0f243.md) | 未着手 | 2.6 | — | コード | RFD | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari の Run プロファイルの整理（本流を 1 つの平らなプロファイルにする） |
 | [issue-20261103-7c9a70](../../../management/issues/issue-20261103-7c9a70.md) | 未着手 | 2.5 | — | コード | 監査 | 316_config | 基盤 | 不整合 | [RFD0181](../../../memo/0181_config_file_layout_10rfd.md) | 残件有り | Agentの切替プロファイル@fast/@balance/@heavyがcommon.txtにあり、020 §3.6の表（agent.txtの役割）と食い違う |
@@ -185,5 +186,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261129-3b0dfd](../../../management/issues/issue-20261129-3b0dfd.md) | 未着手 | 1.4 | [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) | コード | その他 | 316_config, 110_runner_app | 基盤 | 機能改善 | — | 残件有り | 設定ファイルをalgoごとに分け、使うalgoのファイルだけを読み込んで、使わないAgentのキーを実効設定に入れない案 |
 | [issue-20261115-b02db6](../../../management/issues/issue-20261115-b02db6.md) | 未着手 | 1.3 | [issue-20261103-b4e5c9](../../../management/issues/issue-20261103-b4e5c9.md) | コード | その他 | 316_config, 324_dqn, 315_nn | 基盤 | リファクタリング | — | 残件有り | RND の Head の出力次元 intrinsic.rnd.output_dim が rnd の直下にあり、Head の初期値 intrinsic.rnd.head.init.* と置き場が分かれている |
 
-着手できる 21 / 待ち 2 / 保留 0 / 次版 0 / 解決 0
+着手できる 22 / 待ち 2 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

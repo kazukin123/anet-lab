@@ -137,7 +137,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## 作業ノート
 
-13 本。
+14 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -154,10 +154,11 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [同じ重みを複数の枝で使うときの登録と更新](reports/notes/shared_weights_summary.md) | [shared_weights](../../../reports/notes/shared_weights.md) | 2026-12-20 |
 | [作業ノート: 系列の空きを表すマスクの運び方と、まとめ方の事例](reports/notes/token_mask_and_pooling_summary.md) | [token_mask_and_pooling](../../../reports/notes/token_mask_and_pooling.md) | 2026-12-15 |
 | [作業ノート: 交代で行動する複数 agent の Env の口の事例](reports/notes/turn_based_multi_agent_api_summary.md) | [turn_based_multi_agent_api](../../../reports/notes/turn_based_multi_agent_api.md) | 2026-12-16 |
+| [作業ノート: 状態価値を行動価値と別に学ぶとき、どの Network に置くかの事例](reports/notes/value_network_placement_summary.md) | [value_network_placement](../../../reports/notes/value_network_placement.md) | 2026-12-26 |
 
 ## RFD
 
-230 本。
+231 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -391,6 +392,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [PER の重要度重みの正規化を選び、Q ネットの更新幅を測る](rfd/0232_per_is_weight_normalization_10rfd_summary.md) | [0232_per_is_weight_normalization_10rfd](../../memo/0232_per_is_weight_normalization_10rfd.md) | 2026-12-20 |
 | [NN の Branch でテンソルの連続範囲を切り出す](rfd/0233_nn_slice_block_10rfd_summary.md) | [0233_nn_slice_block_10rfd](../../memo/0233_nn_slice_block_10rfd.md) | 2026-12-25 |
 | [Dueling Head で Body が出力した V・A を直接合成する](rfd/0234_dueling_body_outputs_10rfd_summary.md) | [0234_dueling_body_outputs_10rfd](../../memo/0234_dueling_body_outputs_10rfd.md) | 2026-12-25 |
+| [実際の報酬から学ぶ、Q から独立した状態価値 V を DefaultDQNAgent に足す](rfd/0235_state_value_network_10rfd_summary.md) | [0235_state_value_network_10rfd](../../memo/0235_state_value_network_10rfd.md) | 2026-12-26 |
 
 ## 設計文書
 
@@ -424,7 +426,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## ADR
 
-112 本。
+114 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -489,7 +491,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [BatchEnv の終端リセットを通知後に行う案と、ADR 0060 による撤回](adr/0059-batchenv-step-does-not-reset-runner-resets-ended-episodes-after-notification_summary.md) | [0059-batchenv-step-does-not-reset-runner-resets-ended-episodes-after-notification](../../adr/0059-batchenv-step-does-not-reset-runner-resets-ended-episodes-after-notification.md) | 2026-11-28 |
 | [遷移の結果は Step の結果で運び、速報値か確定値かは読むイベントで分ける](adr/0060-transition-results-travel-in-step-result-and-event-decides-provisional-or-final_summary.md) | [0060-transition-results-travel-in-step-result-and-event-decides-provisional-or-final](../../adr/0060-transition-results-travel-in-step-result-and-event-decides-provisional-or-final.md) | 2026-11-28 |
 | [作業の種類でだけ要る規約の細則は品質確認観点を正本にし、AGENTS.md からは「作業ごとに読むもの」の表で導く](adr/0061-detail-rules-live-in-quality-viewpoints-and-agents-md-leads-to-them-by-reading-table_summary.md) | [0061-detail-rules-live-in-quality-viewpoints-and-agents-md-leads-to-them-by-reading-table](../../adr/0061-detail-rules-live-in-quality-viewpoints-and-agents-md-leads-to-them-by-reading-table.md) | 2026-11-28 |
-| [NetworkModel は primary の Network に加えて補助 Network を持ち、補助は primary の公開出力を入力に取る。補助の target は bootstrap に使わず、target を元にする Actor の行動にだけ使う](adr/0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting_summary.md) | [0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting](../../adr/0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting.md) | 2026-11-28 |
+| [NetworkModel は primary の Network に加えて補助 Network を持ち、補助は primary の公開出力を入力に取る。補助の target は bootstrap に使わず、target を元にする Actor の行動にだけ使う](adr/0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting_summary.md) | [0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting](../../adr/0062-networkmodel-holds-auxiliary-network-fed-by-primary-outputs-with-target-used-only-for-acting.md) | 2026-12-26 |
 | [replay の slot に 1 step の reward と終わり方を持ち、サンプル時に差し替え可能な窓の規則で可変長の区間を組む](adr/0063-replay-slot-keeps-per-step-reward-and-end-and-samples-variable-windows_summary.md) | [0063-replay-slot-keeps-per-step-reward-and-end-and-samples-variable-windows](../../adr/0063-replay-slot-keeps-per-step-reward-and-end-and-samples-variable-windows.md) | 2026-11-28 |
 | [ProfiledValue の定数は裸のスカラー 1 行で書き、root の `.value` 記法は置かない](adr/0064-profiledvalue-bare-scalar-reads-as-value-field_summary.md) | [0064-profiledvalue-bare-scalar-reads-as-value-field](../../adr/0064-profiledvalue-bare-scalar-reads-as-value-field.md) | 2026-11-28 |
 | [時間で変わる割引率は、schedule のときだけ抽選時に保存済みの step 報酬から収益を作り直す](adr/0065-scheduled-gamma-recomputes-return-at-sample_summary.md) | [0065-scheduled-gamma-recomputes-return-at-sample](../../adr/0065-scheduled-gamma-recomputes-return-at-sample.md) | 2026-11-28 |
@@ -500,7 +502,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [eval schedule は既定で学習直後に評価せず、発火の時点を offset でずらす](adr/0070-eval-schedule-skips-warmup-fires-by-default-and-shifts-with-offset_summary.md) | [0070-eval-schedule-skips-warmup-fires-by-default-and-shifts-with-offset](../../adr/0070-eval-schedule-skips-warmup-fires-by-default-and-shifts-with-offset.md) | 2026-11-28 |
 | [WARN は利用者が直すべき状態に限り、読まれない設定キーは NoCare にせず検出する](adr/0071-warn-means-user-must-fix-and-unread-config-leaves-are-detected_summary.md) | [0071-warn-means-user-must-fix-and-unread-config-leaves-are-detected](../../adr/0071-warn-means-user-must-fix-and-unread-config-leaves-are-detected.md) | 2026-11-28 |
 | [行動選択に添える入力は Runner の step と MakeAction の引数で都度渡し、core に要求の登録を持たない](adr/0072-make-action-inputs-are-passed-per-call-through-runner-step-not-registered_summary.md) | [0072-make-action-inputs-are-passed-per-call-through-runner-step-not-registered](../../adr/0072-make-action-inputs-are-passed-per-call-through-runner-step-not-registered.md) | 2026-12-16 |
-| [Replay は報酬を成分ごとに記録し、成分ごとの割引率で収益を作る。成分の意味は持たない](adr/0073-replay-keeps-reward-components-and-builds-returns-per-component-discount_summary.md) | [0073-replay-keeps-reward-components-and-builds-returns-per-component-discount](../../adr/0073-replay-keeps-reward-components-and-builds-returns-per-component-discount.md) | 2026-11-28 |
+| [Replay は報酬を成分ごとに記録し、成分ごとの割引率で収益を作る。成分の意味は持たない](adr/0073-replay-keeps-reward-components-and-builds-returns-per-component-discount_summary.md) | [0073-replay-keeps-reward-components-and-builds-returns-per-component-discount](../../adr/0073-replay-keeps-reward-components-and-builds-returns-per-component-discount.md) | 2026-12-26 |
 | [価値の分解の内的の Head は、補助 Network ではなく、primary の Network の合成 Head に置く](adr/0074-intrinsic-value-head-lives-in-primary-network-as-composite-head_summary.md) | [0074-intrinsic-value-head-lives-in-primary-network-as-composite-head](../../adr/0074-intrinsic-value-head-lives-in-primary-network-as-composite-head.md) | 2026-11-28 |
 | [Actor Q ヒントを常時 5 列にし、価値の分解の Head ごとの値を運ぶ。列の数はモードで変えない](adr/0075-actor-q-hint-five-columns-carry-per-head-values_summary.md) | [0075-actor-q-hint-five-columns-carry-per-head-values](../../adr/0075-actor-q-hint-five-columns-carry-per-head-values.md) | 2026-11-28 |
 | [クラスの宣言は、種類の切れ目でアクセス指定を書き直して見出しにし、アクセス指定の前に空行を入れない](adr/0076-class-declarations-repeat-access-specifiers-as-kind-headings-without-blank-lines_summary.md) | [0076-class-declarations-repeat-access-specifiers-as-kind-headings-without-blank-lines](../../adr/0076-class-declarations-repeat-access-specifiers-as-kind-headings-without-blank-lines.md) | 2026-11-28 |
@@ -530,7 +532,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [wiki の知見のページに、分野で分ける種類「ハーネス」を足す](adr/0100-wiki-adds-a-harness-kind-split-by-domain_summary.md) | [0100-wiki-adds-a-harness-kind-split-by-domain](../../adr/0100-wiki-adds-a-harness-kind-split-by-domain.md) | 2026-11-28 |
 | [上位エピソード記憶と Replay の混合](adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper_summary.md) | [0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper](../../adr/0101-top-episode-memory-is-a-second-replay-behind-a-mixing-wrapper.md) | 2026-12-02 |
 | [上位エピソードの学習設定を関心ごとに分ける](adr/0102-top-episode-row-losses-are-configured-per-concern_summary.md) | [0102-top-episode-row-losses-are-configured-per-concern](../../adr/0102-top-episode-row-losses-are-configured-per-concern.md) | 2026-12-02 |
-| [Replay は、各遷移のエピソードの終わりまでの割引収益を、エピソードの終わりに書き戻す欄で持つ](adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end_summary.md) | [0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end](../../adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end.md) | 2026-12-09 |
+| [Replay は、各遷移のエピソードの終わりまでの割引収益を、エピソードの終わりに書き戻す欄で持つ](adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end_summary.md) | [0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end](../../adr/0103-replay-keeps-episode-discounted-return-per-slot-written-back-at-episode-end.md) | 2026-12-26 |
 | [Atari の RAM メトリクスに、step を単位に数える畳み方、別の番地を見る条件、ゲームの終わりの値なしを足す](adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values_summary.md) | [0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values](../../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md) | 2026-12-09 |
 | [補助データの要素のラベルは、Env の仕様で宣言する](adr/0105-aux-data-element-labels-are-declared-in-envspec_summary.md) | [0105-aux-data-element-labels-are-declared-in-envspec](../../adr/0105-aux-data-element-labels-are-declared-in-envspec.md) | 2026-12-09 |
 | [出来事ごとの報酬の名前と単位](adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event_summary.md) | [0106-env-event-rewards-live-under-a-reward-scope-named-by-event](../../adr/0106-env-event-rewards-live-under-a-reward-scope-named-by-event.md) | 2026-12-13 |
@@ -540,3 +542,5 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [DropKeys で外すキーは保存する Frame からも外し、DefaultDQN は受入れの出力のキーで観測を絞る](adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys_summary.md) | [0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys](../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md) | 2026-12-15 |
 | [token のマスクは、branch が鍵で指し、forward の呼び出し情報で運び、block が扱いを宣言する](adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling_summary.md) | [0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling](../../adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling.md) | 2026-12-15 |
 | [Dueling Head は Body の出力名から V・A の直接入力を決める](adr/0112-dueling-head-selects-finished-values-by-body-output-keys_summary.md) | [0112-dueling-head-selects-finished-values-by-body-output-keys](../../adr/0112-dueling-head-selects-finished-values-by-body-output-keys.md) | 2026-12-20 |
+| [状態価値は、target を持たない 2 つ目の補助 Network で出す](adr/0113-state-value-is-second-auxiliary-network-without-target_summary.md) | [0113-state-value-is-second-auxiliary-network-without-target](../../adr/0113-state-value-is-second-auxiliary-network-without-target.md) | 2026-12-26 |
+| [Replay の割引収益の欄は名前を付けて複数持ち、割引収益だけに使う報酬の列から作れる](adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards_summary.md) | [0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards](../../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md) | 2026-12-26 |
