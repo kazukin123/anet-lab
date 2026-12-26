@@ -254,6 +254,7 @@
 | [issue-20261201-582789](issue-20261201-582789.md) | 未着手 | 1.1 | — | 文書 | 監査 | 326_ppo, 318_rl_core | アルゴリズム | 調査 | [RFD0209](../../memo/0209_ppo_family_and_on_policy_core_parts_10rfd.md) | 残件有り | PPO 系の暫定仕様を実装結果と照らして再グリルする |
 | [issue-20261215-6da261](issue-20261215-6da261.md) | 未着手 | 1.1 | — | コード | RFD | 315_nn | アルゴリズム | 調査 | — | 残件有り | 空きの token を注意とまとめから外すことの、成績への効き目を測っていない |
 | [issue-20261217-8c0e5c](issue-20261217-8c0e5c.md) | 中断中 | 1.1 | — | コード | その他 | 315_nn | 基盤 | 機能追加 | — | 残件有り | 同じ block の定義を 2 つの branch で使うと重みが別々になり、branch をまたいで重みを共有できない |
+| [issue-20261226-51b760](issue-20261226-51b760.md) | 未着手 | 1.1 | — | コード | その他 | 324_dqn, 318_rl_core | アルゴリズム | 機能追加 | — | 未確認 | DefaultDQNAgent に、外的報酬の割引収益（Monte Carlo Return）を予測する、Q から独立したスカラーの Value Head を追加する |
 | [issue-20261103-6f6c73](issue-20261103-6f6c73.md) | 未着手 | 1.0 | — | コード | RFD | 321_agent_core | アルゴリズム | 機能追加 | [RFD0183](../../memo/0183_temporl_skip_followups_10rfd.md) | 残件有り | TempoRL の後続（長い j の不確かさ・閉ループの割り込み・全 k の一括学習） |
 | [issue-20261103-c16aab](issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 | [issue-20261105-f4b870](issue-20261105-f4b870.md) | 未着手 | 1.0 | — | コード | その他 | 311_dev_tools, 315_nn | アルゴリズム | 調査 | — | 判定不能 | LLM が NN の重みを直接読み書きする試み（Weight-Space Programming）を anet で試す |
@@ -304,7 +305,7 @@
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 | [issue-20261215-bcc177](issue-20261215-bcc177.md) | 未着手 | 0.6 | [issue-20261215-6da261](issue-20261215-6da261.md) | コード | RFD | 315_nn | 基盤 | 機能追加 | — | 残件有り | token の並びのまとめ方が平均と先頭の token に限られ、学習するまとめと、先頭の token を除いた平均が無い |
 
-着手できる 287 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
+着手できる 288 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 
