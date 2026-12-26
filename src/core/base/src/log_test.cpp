@@ -49,7 +49,6 @@ public:
 
     ScopedFileLogger(const ScopedFileLogger&) = delete;
     ScopedFileLogger& operator=(const ScopedFileLogger&) = delete;
-
 private:
     wxLog* old_target_ = nullptr;
     wxLogLevel old_log_level_ = wxLOG_Max;

@@ -214,11 +214,11 @@ class HnsConstantsTest(unittest.TestCase):
 
 
 class ChannelTagTest(unittest.TestCase):
-    def test_requests_score_hns_and_length_for_every_channel(self):
-        tags = subject.channel_tags(["eval2"])
+    def test_requests_score_and_hns_per_channel_and_train_length_once(self):
+        tags = subject.channel_tags(["eval2", "evalg"])
         self.assertIn("52_eval2/10_game_score_mean", tags)
         self.assertIn("52_eval2/12_hns57_mean", tags)
-        self.assertIn("52_eval2/20_game_len_mean", tags)
+        self.assertEqual(tags.count(subject.TRAIN_EP_STEPS_TAG), 1)
         self.assertIn(subject.PERF_ELAPSE_TAG, tags)
         self.assertIn(subject.PERF_RATE_TAG, tags)
 

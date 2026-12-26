@@ -1,20 +1,20 @@
-# DefaultDQNAgent ハイパーパラメータ探索
+# DefaultDQNAgent 実験記録
 
-DefaultDQNAgent 系の探索記録です。ReplayBuffer、PER、batch、replay ratio、target 更新など、Agent 側の共通機構を軸に整理します。
+DefaultDQNAgent 系の実験記録です。ReplayBuffer、PER、batch、replay ratio、target 更新など、Agent 側の共通機構を軸に整理します。
 
 
 ## 知見のまとめ
 
-- [wikiの知見](../../wiki/subjects/atari.md)から題材・機構と正本をたどる。
+- [wikiの知見](../../wiki/concepts/subjects/atari.md)から題材・機構と正本をたどる。
 
 ## Env 別記録
 
 | Env | 記録 | 概要 |
 |---|---|---|
-| Atari | [Atari 探索記録](atari/README.md) | ALE 直結。ベースライン定義（Breakout / Pong）、Atari-5 横断、可塑性メトリクスの較正と保護機構、BTR 実装との差分移植、replay の lane 窓と eval コスト |
-| DropMerge | [DropMerge 探索記録](dropmerge/README.md) | 長期 Run における batch size と replay ratio、IQN 導入、Atari からのフィードバック（Munchausen・NoisyNet など）、勾配ノイズの機序と評価専用 Run による判定 |
-| LunarLander | [LunarLander 探索記録](lunarlander/README.md) | IQN 導入、QR/IQN 比較、ReplayBuffer capacity、warmup、UQE、quantile sample 数の探索、NoisyNet の導入確認、TempoRL 第二弾の段 2（分割・k_max の重み・ε-greedy の 3 seed） |
-| GridMaze | [GridMaze 探索記録](gridmaze/README.md) | TempoRL のスキップ長の方策（UQE 対 ε-greedy）の 6×10 比較 |
+| Atari | [Atari 実験記録](atari/README.md) | ALE 直結。ベースライン定義（Breakout / Pong）、Atari-5 横断、可塑性メトリクスの較正と保護機構、BTR 実装との差分移植、replay の lane 窓と eval コスト |
+| DropMerge | [DropMerge 実験記録](dropmerge/README.md) | 長期 Run における batch size と replay ratio、IQN 導入、Atari からのフィードバック（Munchausen・NoisyNet など）、勾配ノイズの機序と評価専用 Run による判定 |
+| LunarLander | [LunarLander 実験記録](lunarlander/README.md) | IQN 導入、QR/IQN 比較、ReplayBuffer capacity、warmup、UQE、quantile sample 数の探索、NoisyNet の導入確認、TempoRL 第二弾の段 2（分割・k_max の重み・ε-greedy の 3 seed） |
+| GridMaze | [GridMaze 実験記録](gridmaze/README.md) | TempoRL のスキップ長の方策（UQE 対 ε-greedy）の 6×10 比較 |
 
 
 ## 独自の分析

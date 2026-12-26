@@ -75,13 +75,13 @@ TEST_CASE("Trace display uses rolling midrank and preserves integer formatting",
     CHECK(FormatTraceValue(number, std::numeric_limits<float>::quiet_NaN(), actions).empty());
     CHECK(FormatTraceValue(number, std::numeric_limits<float>::infinity(), actions).empty());
     StepTraceColumnSpec action;
-    action.target = "$action_info";
+    action.target = anet::rl::EventField::ACTION_INFO;
     action.key = "action";
-    action.display = "value_name";
+    action.display = anet::rl::StepTraceDisplay::VALUE_NAME;
     CHECK(FormatTraceValue(action, 1.0f, actions) == "1:UP");
-    action.display = "name";
+    action.display = anet::rl::StepTraceDisplay::NAME;
     CHECK(FormatTraceValue(action, 1.0f, actions) == "UP");
-    action.display = "value";
+    action.display = anet::rl::StepTraceDisplay::VALUE;
     CHECK(FormatTraceValue(action, 1.0f, actions) == "1");
 }
 
@@ -219,10 +219,10 @@ TEST_CASE("Trace dump separates scalar summaries from the complete notification 
         .values={1.0f, NAN, NAN}, .value_ready={true, false, true}};
     const std::vector<StepTraceColumnSpec> columns{
         {.label="forced"}, {.label="prio"}, {.label="blank"}};
-    ActionSpec actions;
-    actions.is_discrete = true;
-    actions.value_labels = {"NOOP", "UP"};
-    const auto summary = TraceDumpFormatter::FormatInfo(data, trace, columns, trace.values, actions);
+    EnvSpec env_spec;
+    env_spec.action_spec.is_discrete = true;
+    env_spec.action_spec.value_labels = {"NOOP", "UP"};
+    const auto summary = TraceDumpFormatter::FormatInfo(data, trace, columns, trace.values, env_spec);
     CHECK(summary.starts_with("Trace dump step=42 lane=0:"));
     CHECK(summary.find_first_of("\r\n") == std::string::npos);
     CHECK(summary.find("forced=1 prio=pending blank=") != std::string::npos);
@@ -237,7 +237,7 @@ TEST_CASE("Trace dump separates scalar summaries from the complete notification 
     CHECK(summary.find("action_info.aux.empty=[0] Float cpu") != std::string::npos);
     CHECK(summary.find("123.2") == std::string::npos);
     CHECK(summary.find("987.5") == std::string::npos);
-    const auto without_columns = TraceDumpFormatter::FormatInfo(data, trace, {}, {}, actions);
+    const auto without_columns = TraceDumpFormatter::FormatInfo(data, trace, {}, {}, env_spec);
     CHECK(without_columns.find("runner.forced=1") != std::string::npos);
     CHECK(without_columns.find("step_result.reward=1.25") != std::string::npos);
     const auto verbose = TraceDumpFormatter::FormatVerbose(data, trace);
@@ -247,6 +247,55 @@ TEST_CASE("Trace dump separates scalar summaries from the complete notification 
     CHECK(verbose.find(info.ToString()) != std::string::npos);
     CHECK(verbose.find(anet::ToString(hint)) != std::string::npos);
     CHECK(verbose.find(result->ToString()) != std::string::npos);
+}
+
+TEST_CASE("Trace dump expands declared auxiliary elements and omits NaN", "[rfd0220][trace_dump]")
+{
+    constexpr char kSampleKey[] = "sample";
+    constexpr char kUnlabeledKey[] = "unlabeled";
+    constexpr char kUntrackedKey[] = "untracked";
+    const BatchState state{anet::TensorDict{}, torch::zeros({1}, torch::kBool),
+        torch::zeros({1}, torch::kBool), torch::ones({1}, torch::kBool)};
+    const StepTrace trace{.step = 42, .lane = 0};
+    const auto action = std::make_shared<BatchActionInfo>(torch::zeros({1}, torch::kInt64));
+    EnvSpec env_spec;
+    env_spec.action_spec.value_labels = {"NOOP"};
+    env_spec.aux_spec.emplace(kSampleKey, anet::TensorSpec{.shape = {3}, .labels = {"a", "b", "c"}});
+    env_spec.aux_spec.emplace(kUnlabeledKey, anet::TensorSpec{.shape = {1}});
+    const auto format = [&](AuxData aux) {
+        const auto result = std::make_shared<PlainBatchStepResult>(torch::tensor({0.0f}), state, state,
+            1, 0, std::vector<AuxData>{std::move(aux)});
+        const TraceDumpFormatter::Data data{.state = state, .action_info = action, .step_result = result};
+        return TraceDumpFormatter::FormatInfo(data, trace, {}, {}, env_spec);
+    };
+    const auto nan = std::numeric_limits<float>::quiet_NaN();
+    const auto summary = format({
+        {kSampleKey, torch::tensor({22.0f, nan, 0.0f})},
+        {kUnlabeledKey, torch::tensor({1.0f, 2.0f})},
+        {kUntrackedKey, torch::tensor({3.0f})},
+    });
+    CHECK(summary.find(" step_result.aux.sample.a=22 step_result.aux.sample.c=0") != std::string::npos);
+    CHECK(summary.find("step_result.aux.sample.b") == std::string::npos);
+    CHECK(summary.find("step_result.aux.unlabeled=[2] Float cpu") != std::string::npos);
+    CHECK(summary.find("step_result.aux.untracked=3") != std::string::npos);
+    const auto without_labels = format({
+        {kUnlabeledKey, torch::tensor({7.0f})},
+        {kUntrackedKey, torch::tensor({4.0f, 5.0f})},
+    });
+    CHECK(without_labels.find("step_result.aux.unlabeled=7") != std::string::npos);
+    CHECK(without_labels.find("step_result.aux.untracked=[2] Float cpu") != std::string::npos);
+    CHECK(format({{kSampleKey, torch::tensor({nan, nan, nan})}}).find("step_result.aux.sample") == std::string::npos);
+    CHECK(format({}).find("step_result.aux.sample") == std::string::npos);
+    const auto undefined = format({{kSampleKey, torch::Tensor()}, {"other", torch::Tensor()}});
+    CHECK(undefined.find("step_result.aux.sample=undefined") != std::string::npos);
+    CHECK(undefined.find("step_result.aux.other=undefined") != std::string::npos);
+    CHECK_THROWS(format({{kSampleKey, torch::tensor({1.0f, 2.0f})}}));
+
+    env_spec.aux_spec.at(kSampleKey).labels.push_back("d");
+    const auto matrix = torch::tensor({1.0f, 2.0f, 3.0f, 4.0f}).reshape({2, 2});
+    CHECK(format({{kSampleKey, matrix}}).find(
+        " step_result.aux.sample.a=1 step_result.aux.sample.b=2 step_result.aux.sample.c=3 step_result.aux.sample.d=4")
+        != std::string::npos);
 }
 
 TEST_CASE("Trace speed labels use decimal multipliers", "[rfd0094][trace_speed_label]")

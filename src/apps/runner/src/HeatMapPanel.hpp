@@ -14,7 +14,13 @@
 #include "anet/trainer.hpp"
 #include "anet/gui.hpp"
 
+// ======================================================
+// ヒートマップの設定
+// ======================================================
+
 struct SweepHeatMapSettings {
+    static constexpr const char* kStateValueFunction = "state-value-net.forward";
+    bool IsOutputCompatible() const;
     int x = 0;
     int y = 0;
     wxString obs_key;
@@ -29,8 +35,7 @@ struct SweepHeatMapSettings {
 
 class SweepHeatMapDialog final : public wxDialog {
 public:
-    SweepHeatMapDialog(wxWindow* parent, const anet::rl::EnvSpec& env_spec, int default_x = 0, int default_y = 1);
-
+    SweepHeatMapDialog(wxWindow* parent, const anet::rl::EnvSpec& env_spec, bool has_state_value, int default_x = 0, int default_y = 1);
     // 入力値を構造体として取得
     SweepHeatMapSettings GetSettings() const;
 private:
@@ -38,7 +43,7 @@ private:
         wxString key;
         int64_t flatten_dim = 0;
     };
-
+private:
     void UpdateAxisRange();
     void UpdateOutputKeyFromFunction();
     void UpdateControlsEnabled();
@@ -59,13 +64,17 @@ private:
     std::vector<VectorObsChoice> vector_obs_choices_;
 };
 
+
+// ======================================================
+// SweepHeatMapPanel
+// ======================================================
+
 class SweepHeatMapPanel final : public anet::rl::gui::Panel
 {
 public:
     // observer: ヒートマップ生成ロジックを持つクラスの所有権を受け取る
     SweepHeatMapPanel(wxWindow* parent, const wxString& title,
         const SweepHeatMapSettings& settings, std::shared_ptr<anet::rl::Runner> runner);
-
     virtual ~SweepHeatMapPanel();
 private:
     // イベントハンドラ

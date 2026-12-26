@@ -48,23 +48,23 @@ $include <DropMerge.txt>
 |---|---|
 | `app.run_name` | Run名。`{t}`は起動時刻へ展開される |
 | `app.runs_dir` | workspaceモードでは`<workspace>/runs`へRunnerが導出する。設定やCLIからの変更は禁止 |
-| `app.train_auto_start` | `true`ならGUI初期化後に学習を開始する |
-| `app.show_error_dialog` | error logに加えてモーダルダイアログを表示するか。未指定時は`true` |
+| `app.train_auto_start` | `true` は GUI 初期化後に学習を開始し、`false` は手動開始を待つ |
+| `app.show_error_dialog` | `true`（既定）はエラーをログとダイアログに表示し、`false` はログだけに記録する |
 | `app.save_agent_on_close` | 終了時に`agent_close.anet`を自動保存するか。未指定時は`true`。`false`でも手動のSave Checkpointは使える |
 | `app.drain_timeout_sec` | 終了時にbackground Observerの完走を待つ全体上限秒。未指定時は3600。正整数だけを受け付ける |
-| `app.eval_panel.auto_start` | 手動EvalPanelを起動直後から動かすか |
+| `app.eval_panel.auto_start` | `true` は起動直後に EvalPanel の評価を開始し、`false` は手動開始を待つ |
 | `run.seed` | Runの基準seed |
 | `run.train.num_envs` | Train用BatchEnvのlane数 |
 | `run.train.actor` | 学習Actorのカタログ名。省略時は`train` |
 | `run.eval.[tag].actor` | 評価Actorのカタログ名。省略時は評価タグ名 |
-| `agent.class_id` | 使用するAgent実装 |
+| `agent.class_id` | 登録済みの Agent クラス名を指定する。`DefaultDQNAgent` は DQN、`RainbowAgent` は Rainbow、`PPOAgent` は PPO、`ImageClsAgent` は画像分類、`MuZeroAgent` は MuZero の試作実装を選ぶ |
 | `agent.device` | Agentのdevice。既定`auto` |
-| `env.worker_type` / `env.worker_threads` | Env batchの実行方式とworker数 |
+| `env.worker_type` / `env.worker_threads` | 単一 Env をまとめて動かすときは `worker_type` に `0`（自動）、`1`（順次実行）、`2`（スレッドプール）を指定する。1 lane はどの値でも順次実行する。`worker_threads` の指定値は [Env の共通設定](120_environments.jp.md#71-共通設定) を参照 |
 | `env.device` | Envのdevice。既定`cpu` |
 | `run.eval_device` | configured evalのdevice。既定`auto` |
-| `backend.deterministic_algorithms` | 決定論的algorithmを要求するか |
+| `backend.deterministic_algorithms` | `true` は決定論的アルゴリズムを要求し、`false` はその制約を外す |
 
-device指定は`auto`、`cpu`、`cuda`、`cuda:N`を受け付ける。`auto`はCUDAが利用可能ならcurrent CUDA device、そうでなければCPUを選ぶ。指定値は`config/config_data.txt`、実効deviceは`json/agent.json`、`json/env.json`、`json/run.json`の`effective_device`/`effective_eval_device`に記録する。EnvをCPU、AgentとEvalをCUDAに置く構成では、device転送を含めて性能を判断する。
+device指定は`auto`、`cpu`、`cuda`、`cuda:N`を受け付ける。`auto` は CUDA が使えれば現在の GPU、それ以外は CPU を選ぶ。`cpu` は CPU、`cuda` は現在の GPU、`cuda:N` は番号 N の GPU を指定する。指定値は`config/config_data.txt`、実効deviceは`json/agent.json`、`json/env.json`、`json/run.json`の`effective_device`/`effective_eval_device`に記録する。EnvをCPU、AgentとEvalをCUDAに置く構成では、device転送を含めて性能を判断する。
 
 ### 2.4 評価スロットの方策を選ぶ
 
@@ -126,16 +126,16 @@ RNDのtarget/predictorを設定し、`run.@rnd`を選んだDefaultDQNの構成�
 | 選択チェーン | `X.$ = A > B`の形で、各項の最終値を左から右へ差分合成してXのベースを作る指定 | `DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2` |
 | 選択の最終値 | 選択元自身のベース・部分指定・個別指定・Run・CLIまで反映した値とキーの集合。チェーンの各項はこれを持ち込む | `@iqn`の最終値は、`@iqn`が持つ設定キーと`@iqn`自身の`.$`の結果 |
 | カタログ | `[key]`をidentityとして名前で参照される部品定義群 | `net.block.[Linear_120]`、`run.eval.[test1]`、`metrics.scalar.@baseline.[21_eval/01_target_reward]` |
-| 上書き層 | 環境別ファイルでチェーンの末尾に置く差分用の通常prefix。A1/A2/A3はAgent、E1はEnv、M1/M2はMetrics、P1はappで、番号が大きいほど一時的 | `A2.learner.per_alpha = 0.2` |
+| 上書き層 | 環境別ファイルでチェーンの末尾に置く差分用の通常prefix。A1/A2/A3はAgent、E1はEnv、M1/M2はMetrics、P1はappで、番号が大きいほど一時的 | `A2.learner.per.alpha = 0.2` |
 | Runプロファイル | 1つのRunを特徴づける選択と値の組を`run.@<name>`で命名したもの。`run.$`で選ぶ | `run.@repro` |
-| 個別指定 | `=`でその設定キーに直接与える値。ベースより強い | `E1.obs_include_action = true` |
+| 個別指定 | `=`でその設定キーに直接与える値。ベースより強い | `E1.enable_wind = true` |
 | 既定キー | `?=`で書く既定値。その設定のベースが同じキーを供給するときだけ負ける | `AtariEnv.game ?= pong` |
 
 ### 3.3 記法一覧
 
 | 記法 | 実例 | 意味 |
 |---|---|---|
-| `key = value` | `E1.obs_include_action = true` | 個別指定。ベースと既定キーより強い |
+| `key = value` | `E1.enable_wind = true` | 個別指定。ベースと既定キーより強い |
 | `key ?= value` | `AtariEnv.game ?= pong` | 既定キー。その設定の`.$`が同じキーを供給しなければ残る |
 | `Owner.@name : key = v` | `LunarLanderEnv.@trunk : wind_power = 3.0`、`DefaultDQNAgent.@qr  : quantile_mode = qr` | プロファイルの定義。境界は`:`で区切り、`.`で続けない。`:`は`.`と同じ意味で、プロファイルの境界にだけ使う |
 | `@vars : key = v` | `@vars : max_exp_step  = 100,000,000` | 値スロット。`${@vars.max_exp_step}`で参照する |
@@ -144,8 +144,8 @@ RNDのtarget/predictorを設定し、`run.@rnd`を選んだDefaultDQNの構成�
 | `Owner.sub.$ = …` | `run.eval.[test1].env.$ = LunarLanderEnv.@test1` | 部分選択。配下の一部だけのベース |
 | `[key].leaf`、`[key].$` | `net.block.[Linear_120].type ?= Linear`、`net.block.[MLP_FC1].$ = net.block.[Linear_120] > net.block.FC1` | カタログ項目の定義と、その項目のベース |
 | metrics定義と選択 | `metrics.scalar.@baseline : [21_eval/01_target_reward] ?= mean.episode_return $runner @session_end $eval.[eval_target]`、`metrics.scalar.$ = metrics.scalar.@baseline > metrics.scalar.@iqn_search_p0 > M1` | tagが`[key]`のカタログ。選択はチェーン |
-| 上書き層 | `A2.learner.per_alpha = 0.2`、`app.$ = app.online > P1` | 環境別ファイルの差分。チェーンの末尾に置く |
-| `run.@name : key = v` | `run.@iqn32_stratified : A2.learner.per_alpha = 0.2` | Runプロファイルの設定キー |
+| 上書き層 | `A2.learner.per.alpha = 0.2`、`app.$ = app.online > P1` | 環境別ファイルの差分。チェーンの末尾に置く |
+| `run.@name : key = v` | `run.@iqn32_stratified : A2.learner.per.alpha = 0.2` | Runプロファイルの設定キー |
 | `run.@name : Owner.$ = …` | `run.@repro : backend.$ = backend.@deterministic` | Runプロファイルによるチェーンの置き換え |
 | `run.$ = …` | `#run.$ = run.@repro`(ファイル)、`run.$=run.@v5_iqn_impala_x2>run.@a5>run.@a5_apex>run.@va_base`(bat・CLI) | Runの選択 |
 | `$include <file>` | `$include <common.txt>` | 取り込み。`"path"`形も使える |
@@ -176,7 +176,7 @@ backend.$ = backend.@non-deterministic             # ベースが cudnn_benchmar
 
 #### 3.4.2 プロファイル`@name`
 
-プロファイルは`Owner.@name : key = v`で定義する。境界は`:`で区切り、`.`で続けない(正本は[実装 品質確認観点](../quality/impl.md#設定ファイル)「設定ファイル」の規約（プロファイル境界）)。`:`は`.`と同じ意味で、プロファイルの境界にだけ使う。
+プロファイルは`Owner.@name : key = v`で定義する。境界は`:`で区切り、`.`で続けない(正本は[実装 レビュー観点](../quality/impl.md#設定ファイル)「設定ファイル」の規約（プロファイル境界）)。`:`は`.`と同じ意味で、プロファイルの境界にだけ使う。
 
 - 定義しただけでは値に出ない。チェーンや部分選択で選ばれた分だけ最終値に入る。
 - 短い`@name`は、書いた場所(定義元)の名前空間で解決する。`Env.$ = @a`は`Env.@a`、`Env.@a : $ = @b`は`Env.@b`を指す。`Other.$ = Env.@a`のように別の場所から使っても、`@a`の中の`@b`は`Env.@b`のままである。
@@ -301,7 +301,7 @@ X.key ?= v              既定キー。X.$ に負ける
 | workspaceの`config/_main.txt` | 有効にする`<Env>.txt`の`$include` | - |
 | bat、CLI | `run.$`の選択と設定キーの上書き | `=` |
 
-運用は、**共通ファイルのベース定義は`?=`、環境別ファイルはデフォルト設定だけ`?=`、それ以外は原則`=`**とする(正本は[実装 品質確認観点](../quality/impl.md#設定ファイル)「設定ファイル」の規約（代入演算子）)。「将来上書きするかもしれない」だけでは`?=`にしない。既存の実効値を保つために`?=`が必要な設定キーだけ、理由を添えてデフォルト設定へまとめる。ブロックの見出しやコメントの書き方は自由である(`DropMerge.txt`は`# --- DropMergeEnv デフォルト設定`、`LunarLander.txt`は見出し無し)。この運用は編集と監査の規約であり、resolverがファイル名や位置で扱いを変えることはない。設定を追加・変更したら静的検査で、共通ファイルやデフォルト設定に残った`=`と、環境別の個別指定に紛れた`?=`を確認する。
+運用は、**共通ファイルのベース定義は`?=`、環境別ファイルはデフォルト設定だけ`?=`、それ以外は原則`=`**とする(正本は[実装 レビュー観点](../quality/impl.md#設定ファイル)「設定ファイル」の規約（代入演算子）)。「将来上書きするかもしれない」だけでは`?=`にしない。既存の実効値を保つために`?=`が必要な設定キーだけ、理由を添えてデフォルト設定へまとめる。ブロックの見出しやコメントの書き方は自由である(`DropMerge.txt`は`# --- DropMergeEnv デフォルト設定`、`LunarLander.txt`は見出し無し)。この運用は編集と監査の規約であり、resolverがファイル名や位置で扱いを変えることはない。設定を追加・変更したら静的検査で、共通ファイルやデフォルト設定に残った`=`と、環境別の個別指定に紛れた`?=`を確認する。
 
 ```bash
 .\.venv\Scripts\python.exe src/core/base/testdata/rfd0072/check_default_leaves.py
@@ -329,6 +329,10 @@ run.@repro : backend.$ = backend.@deterministic
 ```
 
 通常のRunでは`cudnn_benchmark`、`cudnn_deterministic`、`deterministic_algorithms`の3キーが`@non-deterministic`の値になり、`deterministic_warn_only`など残りの既定キーはそのまま残る。`run.$=run.@repro`で起動するとチェーンが`@deterministic`に置き換わるが、既定キーは影響を受けない。
+
+**LunarLander の直前行動**
+
+既定の `LunarLander.txt` を使うと、Q Network は 4 枚の観測と対応する 4 つの直前行動を受け取る。別の構成で使うときは、Agent の `perception.structure` に `PrevAction` 型の部品を追加し、Network の branch の `bind` に `prev_action` を指定する。重ねる枚数に合わせる場合は部品の `count` を同じ値にする。束に含まれる値は [Forwarder と Perception](135_forwarder_and_perception.jp.md#71-設定キー) を参照する。
 
 **DropMergeEnv のデフォルト設定とチェーン**
 
@@ -369,6 +373,8 @@ run.@breakout : E1.game = breakout
 run.@breakout : app.run_name = run_{t}_breakout
 ```
 
+DQN 系の PER を設定するときは、Runner と設定ファイルを同じ版にそろえ、CLI や個人の設定も `learner.per.*` に合わせる。例えば `DefaultDQNAgent.learner.per.enabled=true` で有効にし、`DefaultDQNAgent.learner.per.is_weight_norm_mode=mean` で平均を 1 にする。従来の最大値で割る場合は既定の `max` を使う。β を 0.4 に固定するには `DefaultDQNAgent.learner.per.beta.type=constant` と `DefaultDQNAgent.learner.per.beta=0.4` を指定する。
+
 ### 3.8 確認方法とよくあるエラー
 
 - `config/config_data.txt`は解決後の実効設定である。上書き層(`A1`〜`A3`、`E1`、`M1`/`M2`、`P1`)や選択元の通常prefix(`app.online`等)の定義も同居するが、`@`プロファイルと`.$`は含まれない。どのプロファイルが選ばれたかはこのfileからは分からない。
@@ -392,6 +398,35 @@ run.@breakout : app.run_name = run_{t}_breakout
 | `Unread config keys: N. These keys were not read by any component.` | 実効設定に、どの部品も読まなかったキーがある | 続く`key = value`を確認し、綴りや設定先を直す。起動は継続する |
 
 読まれない設定キーの一覧は、画像の登録と各パネルの初期化まで終え、最初のstepを進める前に1回だけWARNで出る。0件なら出ない。未使用の共有カタログや、選択元として宣言された通常prefixなどの在庫は一覧から除かれる。意図して止めた機能は、その設定prefixと休止の理由をINFOで知らせる。通常のRunではWARN 0件を確認し、設定変更のあとに一覧が出た場合は内容を見直す。
+
+### 状態価値を学習して表示する
+
+DefaultDQNAgent で環境の外的報酬から状態価値 V を学ぶには、定数の割引率と FP32 または BF16 を使い、次を指定する。既存の scalar の連鎖があれば末尾に `> metrics.scalar.@state_value` を加える。
+
+```ini
+DefaultDQNAgent.state_value.enabled = true
+metrics.scalar.$ = metrics.scalar.@baseline > M1 > metrics.scalar.@state_value
+app.eval_trace_panel.columns.[411] = $agent_step state_value label:V
+```
+
+学習済みの Q の重みを固定する場合は、通常の `DefaultDQNAgent.auto_load_file` に加えて `DefaultDQNAgent.learner.learning_rate = 0` を指定する。[教師の範囲と報酬倍率の選び方](200_dqn_agents.jp.md#外的報酬から学ぶ状態価値-v)も参照。
+
+> [!NOTE]
+> target の同期と観測統計の更新は続くため、Q の出力が変わることはある。
+
+例えば、作業ディレクトリに V を含まない既存の重みを `agent.bin` として用意した場合は、次のように指定する。
+
+```ini
+DefaultDQNAgent.auto_load_file = agent.bin
+DefaultDQNAgent.state_value.enabled = true
+DefaultDQNAgent.learner.learning_rate = 0
+DefaultDQNAgent.learner.state_value.learning_rate = 1e-4
+```
+
+古い実効設定を再実行するときは、Trace で Q から求めた価値を読む列を `q_state_value`、Head 別なら `extrinsic_q_state_value` と `intrinsic_q_state_value` に直す。
+
+> [!NOTE]
+> 古い単独の鍵は現在の V を表示し、V 無効では空欄になる。古い Head 別の鍵は Trace を開いて最初に読むとエラーになる。
 
 ## 4. Runを開始する
 
@@ -425,7 +460,7 @@ apps\runner\bin\Release\AnetRLRunner.exe `
 > 2. Run directory、`metrics.jsonl`、標準出力ログを準備する。
 > 3. libtorch backendと登録済みEnvを初期化する。
 > 4. ウィンドウとLogsを表示し、そのあと背景で`RunManager`がEnv、Agent、Train Runner、configured Evalを構築する。
-> 5. 構築が正常に終わり、終了要求がなければ、メインスレッドで画像を登録し、Train、Eval、QValueの各パネルを接続する。
+> 5. 構築が正常に終わり、終了要求がなければ、メインスレッドで画像を登録し、Train、Eval、Evaluation Actionsの各パネルを接続する。
 > 6. 読まれない設定キーがあれば一覧を1回出してから、`RunnerThread`を開始する。`app.train_auto_start=false`の場合はpause状態で待機する。
 >
 > 詳細は[アプリケーションとツール](160_applications_and_tools.jp.md#51-runner起動)の「Runner起動」を参照する。
@@ -450,14 +485,14 @@ Runner画面はwxAUIのpaneで構成される。
 - `Run制御`: Trainのpause/resumeと、separatorを挟んでEvalのpause/resume、Evalの1 step実行を提供する。走行中のtoolは押下表示になり、iconは次の操作を表す一時停止記号へ変わる。停止中は再生記号へ戻る。非表示のEvalをresumeするか1 step実行すると`Evaluation View`も表示する。右クリックによるresumeも同じ扱いで、keyboard経路(`Space` / `Ctrl`)だけが表示と独立している。
 - `Step表示`: Trainの`exp_step`と`train_step`を表示する。
 - `Run操作`: 任意pathへのcheckpoint保存とRun folder表示を提供する。
-- `Panel表示`: `Logs`、`Train View`、`Eval View`、`Q-Values`、`Trace`の表示を切り替える。対応する`View` menuとpaneの状態に同期する。
+- `Panel表示`: `Logs`、`Train View`、`Eval View`、`Actions`、`Trace`の表示を切り替える。対応する`View` menuとpaneの状態に同期する。
 
 各paneのcaptionにはpinボタンがあり、押すとfloating windowになる。最後の主Viewにはpinも✕も表示されない。
 中央のViewのcaptionには`[Centre]`が付く。
 
 - `Train View`: Train RunnerのEnv固有Viewを見るときは、Panelsの`Train View`または`View > Train View`で表示する。隠すときも同じ項目かpaneの✕を使う。隠している間も学習は続く。
 - `Evaluation View`: 既定ではこのViewだけが中央に表示される。Trainとは別のEval Envを手動またはtimerで進める。両方の主Viewを表示し、一方が中央、もう一方が左右どちらかの主Viewだけの列にあるとき、ほかの縦の列を除いた幅を等分する。上下に並べ、帯の幅が中央と同じで主Viewだけの帯のときは高さを等分する。Logsや補助paneと同居する帯は等分しない。窓の縁へ落として左右の列の下まで広がる帯は等分しない。落とした直後も等分になる。中央のViewはcaptionをドラッグしても動かない。外すにはcaptionのpinボタンを押す。側面のViewはドラッグでもpinでも外せる。Trainを外すとEvalが中央に広がる。外したTrainを左の縁へ落とすと左の列に留まり、中央はEvalのまま。最後の主Viewはpinも✕も無く、移動できず、表示トグルはチェック付きで無効になる。
-- `Evaluation Q-Values`: Eval Actorの出力を表示し、Actionを手動指定できる。表はAction・Mean・Max・Min・Stdの順で、paneは表とヒートマップの入る既定の幅より狭くならない。floatした窓は、表が見える幅と1行の高さまで縮められる。ヒートマップの範囲は操作行の左端の`Reset Range`で戻す。同じ列にほかのpaneがあると行動数ぶんの高さだけを取り、ひとりの列では列いっぱいに広がる。サッシで広げた高さは閉じて開き直しても残り、`Reset Layout`で行動数ぶんに戻る。上下の帯にひとりで置いたときも、帯の高さは行動数ぶんになる。
+- `Evaluation Actions`: Eval Actorの出力を表示し、Actionを手動指定できる。表はAction・Mean・Max・Min・Stdの順で、paneは表とヒートマップの入る既定の幅より狭くならない。floatした窓は、表が見える幅と1行の高さまで縮められる。ヒートマップの範囲は操作行の左端の`Reset Range`で戻す。Traceなどと同じ列に並べたときや上下の帯に単独で置いたときは、見出しと最大10行分の高さで開く。境界をドラッグすると見出しと4行分まで縮められる。全行動が4未満ならその行数分が下限。収まらない行は縦にスクロールできる。合法手数が変わっても、閉じて開き直しても、調整した高さを保つ。`Reset Layout`で既定に戻る。列に単独で置くと列いっぱいに広がる。`Legal Only` は既定でオン。観測に `action_mask` があると、表とヒートマップには合法な行動とハイライトする行動（Live では Agent が選んだ行動、Trace では実行した行動）が並ぶ。オフにすると全行動が並び、表の非合法行は背景が灰色がかる。ハイライトの色が優先される。マスクがないときは切り替えが無効になり、全行動が並ぶ。
 - `Logs`: 実行ログを表示し、Error、Warn、Info、Verboseを切り替える。起動時の表示levelは`app.log_panel.level`、操作帯のAuto-scroll・Wrap・Indentの既定は`app.log_panel.auto_scroll`・`app.log_panel.wrap`・`app.log_panel.indent`（いずれも既定`true`）で指定する。
 - `HeatMap` / `Conv2d`: `View`メニューから追加する補助pane。
 
@@ -488,15 +523,17 @@ Run制御ツールバーの`Train`を選ぶとTrainをpause/resumeする。Train
 | テンキー`0`から`9` | 同じ番号のActionを指定してEvalを1 step進める |
 | `View > Train View` | Train paneの表示を切り替える。最後の主paneは隠せない |
 | `View > Evaluation View` | Eval paneの表示を切り替える。最後の主paneは隠せない |
-| `View > Evaluation QValue View` | Q値paneの表示を切り替える |
+| `View > Evaluation Actions` | Evaluation Actions paneの表示を切り替える |
 | `View > Log Level` | GUIへ表示するログlevelを切り替える |
 | `View > Reset Layout` | pane配置を起動時の設定へ戻す。frameの大きさは変えない |
 | Run操作ツールバーの`Save Checkpoint` | Trainが走行中ならまずpauseし、Run directoryと`agent_<exp_step>.anet`を既定に、任意pathへAgentを保存する |
 | Run操作ツールバーの`Open Run Folder` | 現在のRun directoryをExplorerで開く |
 
-Action数はEnvごとに異なる。QValue paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
+Action数はEnvごとに異なる。Evaluation Actions paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。マスクがある場合は `Legal Only` を外して全行動の範囲を確認する。オンでは合法な行動とハイライトする行動だけが並ぶ。
 
-矢印・テンキー・QValueの行のクリックで強制行動を実行すると、ステータス欄0に`Forced action: 2:UP`のように番号と名前が表示される。`Ctrl`とツールバーのStepではこの通知は出ない。
+矢印・テンキー・Evaluation Actionsの行のクリックで強制行動を実行すると、ステータス欄0に`Forced action: 2:UP`のように番号と名前が表示される。`Ctrl`とツールバーのStepではこの通知は出ない。
+
+`Action 2 is not legal now.` のように表示されたときは、現在の局面で選べる別の行動を指定してください。評価はそのままの step から続けられます。
 
 EvalPanelの共通既定は`app.eval_panel.eval_config_tag = eval_panel`で、`run.eval.[eval_panel].actor = eval_panel`から専用Actorを参照する。DQN系はtarget netのGreedy（Rainbowはε=0）、MuZeroは温度0・探索noiseなし、ImageClsは最大スコアのActionを選ぶ。定期評価のεやUQE設定はそのまま使える。表示用の方策を変える場合は`<Agent>.actor.[eval_panel].*`を上書きし、別の評価設定を表示したい場合は`app.eval_panel.eval_config_tag`を指定する。
 
@@ -512,7 +549,7 @@ EvalPanelの共通既定は`app.eval_panel.eval_config_tag = eval_panel`で、`r
 
 `View > Eval View FPS`または`View > Eval Steps per Frame`で値を変えると、新しいFPSとstep数をINFOログへ`Evaluation speed changed fps=<F> step_per_frame=<S>`として出す。ステータスバーにEval再開時の`Evaluation resumed fps=<F> step_per_frame=<S>`が残っている間は、その表示も新しい値に置き換わる。ほかの表示が出ている間や一時停止中は、ステータスバーを変えない。`View > Train View FPS`で値を選ぶと、選んだFPSをINFOログへ`Train view FPS changed fps=<F>`として出す（`0 (Off)`は`fps=0`）。
 
-Step表示ツールバーは`exp`と`train`のstep数を別々のread-only text欄へ表示する。値は選択してコピーでき、exp/train間は標準separatorで区切られる。status bar右側は`exp <N> steps/s    train <N> steps/s`と経過時間を表示する。SPSのEMAがまだ初期化されていない間は`-`、最初のTrain snapshotが無い間は両step欄が`-`、経過時間が`--:--:--`になる。経過時間はpause中もwall-clockとして進む。
+Step表示ツールバーは`exp`と`train`のstep数を別々のread-only text欄へ表示する。値は選択してコピーでき、exp/train間は標準separatorで区切られる。status bar右側は`eval <N> steps/s    exp <N> steps/s    train <N> steps/s`と経過時間を表示する。`eval`は全評価タグの定期評価とEvalPanelのLive再生・手動Stepで実際に進めた`exp_step`の合計速度である。`exp`は学習と評価を合わせた環境遷移の総速度、`train`は学習ステップの速度を示す。Traceの履歴再生は加算しない。速度は直近3秒の平均で、`eval`と`exp`は整数、`train`は小数点以下2桁で表示する。最初のステップまでは`-`。TrainをPauseすると、`eval`と`exp`は `現在値 (Pause時点の値)`、`train`は `(Pause時点の値)` を表示する。たとえば背景評価だけが毎秒3,200遷移で続くと、学習の遷移が3秒窓から抜けた後は `eval 3,200 (3,200) steps/s    exp 3,200 (16,000) steps/s    train (100.00) steps/s` となる。計測済みの現在値は3秒間進まなければ0になる。Pause時に未計測だった欄は括弧を省き、Resumeで全欄の括弧が外れる。最初のTrain snapshotが無い間は両step欄が`-`、経過時間が`--:--:--`になる。経過時間はpause中もwall-clockとして進む。
 
 ### 6.4 停止、保存、checkpointからの引き継ぎ
 
@@ -531,7 +568,7 @@ WindowのCloseまたは`File > Exit`でRunを停止する。終了処理はTrain
 
 close時の`agent_close.anet`保存に失敗した場合も同じ表示方針で通知し、その後のlog shutdownとGUI cleanupを続行してwindowを閉じる。この場合、`agent_close.anet`は有効なcheckpointとは限らない。AgentがSaveを実装していない場合は0 byteのfileが残り、対象path付きのWARNが出る。保存できたcheckpointもAgent、Network、archive contractが一致することを確認してから引き継ぎに使う。
 
-checkpointから引き継ぐ場合は、新しいRunの互換設定にAgent固有の`auto_load_file`を指定する。現行例は`DefaultDQNAgent.auto_load_file`のaliasである`R.auto_load_file`、または`ImageClsAgent.auto_load_file`である。Network構成やarchive contractが異なるcheckpointは読み込めない。保存対象はAgentごとに異なり、現行DQN系ではReplayBufferの内容やsampling状態を復元しない。引き継ぎ後は新しいRun directoryとstep系列を持つため、旧Runの`metrics.jsonl`へ追記する操作ではない。DefaultDQNではoptimizerの学習率などは新しいRunの設定が効き、checkpointと違う値はログにINFOが出る。DQN系の保存対象は[DQN系Agent](200_dqn_agents.jp.md)を参照する。
+checkpointから引き継ぐ場合は、新しいRunの互換設定にAgent固有の`auto_load_file`を指定する。現行例は`DefaultDQNAgent.auto_load_file`への上書きを指定する`A3.auto_load_file`、または`ImageClsAgent.auto_load_file`である。Network構成やarchive contractが異なるcheckpointは読み込めない。保存対象はAgentごとに異なり、現行DQN系ではReplayBufferの内容やsampling状態を復元しない。引き継ぎ後は新しいRun directoryとstep系列を持つため、旧Runの`metrics.jsonl`へ追記する操作ではない。DefaultDQNではoptimizerの学習率などは新しいRunの設定が効き、checkpointと違う値はログにINFOが出る。DQN系の保存対象は[DQN系Agent](200_dqn_agents.jp.md)を参照する。
 
 `run.eval_schedule.[tag].offset`（既定 0）で、評価の発火列を learn step 単位でずらす。`warmup_count`（既定 1）で、先頭から評価を走らせない発火の回数を指定する。どちらも 0 以上の整数にする。学習直後の評価が必要な評価専用 Run では、組むタグごとに `warmup_count = 0` を書く。継承した offset が不要なら `offset = 0` も書く。
 
@@ -545,13 +582,13 @@ checkpointから引き継ぐ場合は、新しいRunの互換設定にAgent固�
 
 ViewメニューのEvaluation Traceを表示すると、Evalの行動と結果が新しい順に表へ流れます。行を選ぶとEvalを一時停止し、その行の画面・Q値・開いていたConv2dの活性を表示します。paneを開く前の記録は`no data for this step`になります。
 
-上部のアイコンは、左から再生／一時停止（右三角／二本線）・停止（四角）・コマ戻し（左三角の右に縦棒）・コマ送り（縦棒の右に右三角）・速度減少（左二重三角）・速度増加（右二重三角）です。再生中の先頭ボタンは一時停止、それ以外は再生として使います。英語のツールチップでも操作を確認できます。速度は`x0.125`・`x0.25`・`x0.5`・`x1`・`x2`・`x4`・`x8`で表示します。Liveから再生すると表の下端から上へ進み、上端で止まります。Traceでは選択行から続け、上端で停止中に再生すると下端から始めます。停止または表でEscを押すとLiveへ戻ります。EvalのResume・Step（Ctrlを含む）・強制行動でもLiveへ戻ります。Liveへ戻っただけではEvalは再開しません。Traceのコマ送りは記録の選択で、EvalのStepは実際のゲームを進める操作です。
+上部のアイコンは、左から再生／一時停止（右三角／二本線）・停止（四角）・コマ戻し（左三角の右に縦棒）・コマ送り（縦棒の右に右三角）・速度減少（左二重三角）・速度増加（右二重三角）です。再生中の先頭ボタンは一時停止、それ以外は再生として使います。英語のツールチップでも操作を確認できます。速度は`x0.125`・`x0.25`・`x0.5`・`x1`・`x2`・`x4`・`x8`で表示します。Liveから再生すると表の下端から上へ進み、上端で止まります。Traceでは選択行から続け、上端で停止中に再生すると下端から始めます。停止または表でEscを押すとLiveへ戻ります。EvalのResume・Step（Ctrlを含む）・受け付けた強制行動でもLiveへ戻ります。Liveへ戻っただけではEvalは再開しません。Traceのコマ送りは記録の選択で、EvalのStepは実際のゲームを進める操作です。
 
 Liveでコマ戻しを押すと表の上から2行目を選びます。1行だけならその行で止まります。Liveでコマ送りを押すと上端の行を選びます。Trace中はコマ送りで1行上へ、コマ戻しで1行下へ移動し、スライダーも表の下端から上端へ動きます。Trace中は操作バー全体の赤枠を目印にしてください。一時停止中も枠は残り、Liveへ戻ると消えます。
 
 列見出しをクリックすると、その列の降順に並びます。同じ見出しをもう一度クリックすると昇順になります。空欄は常に下端、同じ値はstepの降順です。現在のソート列の見出しには、降順で下向き、昇順で上向きの三角が出ます。三角の色はシステムの選択ハイライト色に従います。既定のstep列にも降順の三角が出ます。既定の新しい順へ戻すにはstep列を降順にしてください。Trace中に並べ替えても選択行は維持されます。開き直すと既定の並びへ戻ります。
 
-Trace中は、表やEnvのView・QValuePanelなどで↑↓を押して表の順に1行移動できます。Viewなどから転送された←→は何もしません。表の←→は横移動、ログ欄やスライダーの矢印はその部品の操作として使ってください。最大化でTraceが隠れていても同じです。テンキーとQValueの行のクリックは強制行動となり、Liveへ戻ります。
+Trace中は、表やEnvのView・EvalActionPanelなどで↑↓を押して表の順に1行移動できます。Viewなどから転送された←→は何もしません。表の←→は横移動、ログ欄やスライダーの矢印はその部品の操作として使ってください。最大化でTraceが隠れていても同じです。テンキーとEvaluation Actionsの行のクリックは強制行動を指定します。合法ならLiveへ戻り、合法でないときはTraceの位置を保ちます。
 
 行をダブルクリックすると、その行を選んで通知内容をログへ出します。`Trace dump step=... lane=...:`で始まるINFOの1行に列値と通知の概要、VERBOSEの1件に観測やQ値などのTensorの全要素が出ます。ログ欄で詳細を見るには`View > Log Level`をverboseにしてください。同じ行を何度でもダンプできます。
 
@@ -563,9 +600,9 @@ Trace中は、表やEnvのView・QValuePanelなどで↑↓を押して表の順
 |---|---|---|
 | 100〜199 | 空き（stepより左に出したい列） | — |
 | 200〜299 | 行動と結果 | 200 step、210 ep_step、220 action、230 reward、235 rnd_bonus（run.@rnd）、240 decision、250 skip、260 forced |
-| 300〜349 | Env固有の主な値 | Atariは300 game_score、310 lives |
+| 300〜349 | Env固有の主な値 | Atariは300 `game_score`、310 `lives`。`life_loss_count` と `since_reward_steps` は必要に応じて `$env_step` で列を追加できる。`run.@montezuma_columns` を連鎖の末尾に足すと、330 `room` と340 `x` を表示できる |
 | 350〜399 | 終わり方 | 350 done、360 trunc |
-| 400〜499 | 価値 | 400 Q_sa、410 V_s、420〜429 スキップ価値q1〜q10 |
+| 400〜499 | 価値 | 400 Q_sa、410 V_q、420〜429 スキップ価値q1〜q10 |
 | 500〜599 | 優先度 | 500 prio、510 prio_pct |
 | 600〜699 | 内的報酬の誤差 | run.@rndで600 rnd_err、610 rnd_norm |
 | 700〜999 | 空き（実験で足す列は900番台） | — |
@@ -591,7 +628,7 @@ app.eval_trace_panel.columns.[310] = $env_step lives
 app.eval_trace_panel.columns.[900] = $agent_step approx_priority display:pct label:priority_pct
 ```
 
-既定列は`step → ep_step → action → reward → forced → done → trunc → Q_sa → V_s → prio → prio_pct`の順です。`forced`は人が指定した行動なら1、Actorが選んだ行動なら0です。終端の打切りフラグは、取得キー`truncated`のまま見出しを`trunc`にしています。既定のQ値と状態価値の見出しは`Q_sa`／`V_s`です。取得キーは`q_sa`／`state_value`のままです。`label:`は空白なしの見出しです。数値列は`value`か`pct`、離散行動の`action`列は`value`・`name`・`value_name`を選べます。既定は数値がvalue、行動がvalue_nameです。連続行動では`action.[0]`など次元別に列を上書きし、valueを使います。
+既定列は`step → ep_step → action → reward → forced → done → trunc → Q_sa → V_q → prio → prio_pct`の順です。`forced`は人が指定した行動なら1、Actorが選んだ行動なら0です。終端の打切りフラグは、取得キー`truncated`のまま見出しを`trunc`にしています。既定のQ値と状態価値の見出しは`Q_sa`／`V_q`です。取得キーは`q_sa`／`q_state_value`のままです。`label:`は空白なしの見出しです。数値列は`value`か`pct`、離散行動の`action`列は`value`・`name`・`value_name`を選べます。既定は数値がvalue、行動がvalue_nameです。連続行動では`action.[0]`など次元別に列を上書きし、valueを使います。
 
 学習側と同じonline networkのQで見たい場合は、次の指定を使います。
 
@@ -599,10 +636,10 @@ app.eval_trace_panel.columns.[900] = $agent_step approx_priority display:pct lab
 DefaultDQNAgent.@baseline : actor.[eval_panel].network = online
 ```
 
-Head別に見るには、`$agent_step`の`extrinsic_q_sa`・`intrinsic_q_sa`・`extrinsic_state_value`・`intrinsic_state_value`を列へ追加してください。たとえば価値の分類の440・450・460・470に置けます。
+Head別に見るには、`$agent_step`の`extrinsic_q_sa`・`intrinsic_q_sa`・`extrinsic_q_state_value`・`intrinsic_q_state_value`を列へ追加してください。たとえば価値の分類の440・450・460・470に置けます。
 
 > [!NOTE]
-> 分解時も既定の`Q_sa`・`V_s`は合わせた価値です。Head別の4鍵はcombinedでは空欄です。`rnd_bonus`はdoneの扱い、内的スケーラ、βを適用した値で、スケーラの統計を更新せずに計算します。
+> 分解時も既定の`Q_sa`・`V_q`は合わせた価値です。Head別の4鍵はcombinedでは空欄です。`rnd_bonus`はdoneの扱い、内的スケーラ、βを適用した値で、スケーラの統計を更新せずに計算します。
 
 FPSが0のときは再生を開始できません。再生中に0へ変更した場合も、先頭の一時停止ボタンは使えます。FPSを戻すと、再生中だった場合はその位置から続行します。パネルを閉じている間は記録を作りません。開き直すと空から始まります。他のpaneの最大化で隠れた間は記録を続けます。
 
@@ -647,7 +684,7 @@ workspaceが`dm_long`、`app.run_name=run_{t}`の場合、成果物は`data/work
 ## 9. 関連文書
 
 - [CONTEXT.md](../../CONTEXT.md)(設定用語の正本)
-- [実装 品質確認観点](../quality/impl.md#設定ファイル)「設定ファイル」の規約（代入演算子）(演算子の運用規約)
+- [実装 レビュー観点](../quality/impl.md#設定ファイル)「設定ファイル」の規約（代入演算子）(演算子の運用規約)
 - [分析ユーザーガイド](030_user_guide_analysis.jp.md)
 - [開発環境](040_development_environment.jp.md)
 - [実行基盤と設定](100_runtime_and_configuration.jp.md)

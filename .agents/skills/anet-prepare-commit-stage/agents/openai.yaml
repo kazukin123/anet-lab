@@ -1,0 +1,7 @@
+interface:
+  display_name: "ANET Prepare Commit Stage"
+  short_description: "コミット案と対象ファイルを整理し、そのままステージする"
+  default_prompt: "$anet-prepare-commit-stage を使って、現在の会話と差分からコミット案を作成し、対象をステージしてください。"
+
+policy:
+  allow_implicit_invocation: false

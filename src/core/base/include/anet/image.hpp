@@ -13,9 +13,9 @@
 namespace anet {
 
 
-    // ============================================================
+    // ======================================================
     // ImageSource
-    // ============================================================
+    // ======================================================
 
     class ImageSource {
     public:
@@ -25,6 +25,7 @@ namespace anet {
 
         wxImage Render(int width = -1, int height = -1) const;
         void SavePng(const std::string& filename, int width = -1, int height = -1) const;
+
         virtual ~ImageSource() = default;
     };
 
@@ -110,11 +111,6 @@ namespace anet::rl {
     // ImageProviderConfig
     // ============================================================
 
-    //auto visit_x_probe = std::make_shared<anet::rl::BatchExperienceStateProbe>(0, &env_spec.state_spec, true);
-    //auto visit_rewardp = std::make_shared<anet::rl::BatchExperienceRewardProbe>(nullptr);
-    //auto visit_q_probe = std::make_shared<anet::rl::BatchActionInfoToVectorProbe>("max_q");
-    //auto rep_x_probe = std::make_shared<anet::rl::AgentTensorVectorProbe>(anet::rl::ReplayBuffer::NEXT_STATE_OBS, 0, &env_spec.state_spec);
-    //auto visit_q_probe = std::make_shared<anet::rl::BatchActionInfoToVectorProbe>("max_q");
 
     static constexpr const char* kProbeType_Experience = "experience";
     static constexpr const char* kProbeType_Agent = "agent";
@@ -124,21 +120,10 @@ namespace anet::rl {
     //static constexpr const char* kProbeKey_Action = "action";
     //static constexpr const char* kProbeKey_Reward = "reward";
 
-    //enum AutoScaleMode {
-    //    DISABLE,
-    //    PER_STEP,
-    //    GLOBAL,
-    //}
-
-    static constexpr const int kAutoScaleMode_Disable = 0;
-    static constexpr const int kAutoScaleMode_PerStep = 1;
-    static constexpr const int kAutoScaleMode_Global = 2;
-
     struct ProbeConfig {
         std::string source = "experience";     // ex. "experience" "agent"
         std::string key = "state";        // ex. "state" "action" "replaybuffer.storage.next_state"
         int index = 0;              // ex. 0=x(state) 2=y(state) 1=left(action) 
-        //int auto_scale_mode = 0;
     };
 
     struct HeatMapConfig {
@@ -164,6 +149,11 @@ namespace anet::rl {
         int extractor_index = -1;
     };
 
+
+    // ======================================================
+    // TimeHistgramConfig
+    // ======================================================
+
     static constexpr const char* kImageFrameMode_Scale = "scale";
     static constexpr const char* kImageFrameMode_Overwrite = "overwrite";
     static constexpr const char* kImageFrameMode_Scroll = "scroll";
@@ -179,10 +169,20 @@ namespace anet::rl {
         } probe;
     };
 
+
+    // ======================================================
+    // ImageProvider の種類
+    // ======================================================
+
     static constexpr const char* kImageType_HeatMap = "HeatMap";
     static constexpr const char* kImageType_StateSweepedHeatMap = "SweepStateHeatMap";
     static constexpr const char* kImageType_TimeHistgram = "TimeHistgram";
     static constexpr const char* kImageType_Conv2d = "Conv2d";
+
+
+    // ======================================================
+    // Conv2dVisualizer の設定
+    // ======================================================
 
     struct Conv2dVisualizerConfig {
         int margin_x = 4;               ///< チャンネル(列)間の余白ピクセル
@@ -274,14 +274,13 @@ namespace anet::rl {
     };
 
 
-    // ============================================================
+    // ======================================================
     // Conv2dVisualizer
-    // ============================================================
+    // ======================================================
 
     class Conv2dVisualizer {
     public:
         explicit Conv2dVisualizer(const Conv2dVisualizerConfig& config = Conv2dVisualizerConfig{}) : config_(config) {}
-
         // 画像とJSONのペアを返す
         std::pair<wxImage, anet::json> Visualize(int64_t step, const anet::TensorDict& dict) const;
     private:
@@ -289,9 +288,9 @@ namespace anet::rl {
     };
 
 
-    // ============================================================
+    // ======================================================
     // ImageProvider
-    // ============================================================
+    // ======================================================
 
     struct ImageData {
         wxImage image;
@@ -305,9 +304,9 @@ namespace anet::rl {
     };
 
 
-    // ============================================================
+    // ======================================================
     // ImageProviderFactory
-    // ============================================================
+    // ======================================================
 
     using NotifierFunction = std::function<void(std::shared_ptr<anet::rl::Notifier>)>;
 
@@ -323,9 +322,9 @@ namespace anet::rl {
     };
 
 
-    // ============================================================
+    // ======================================================
     // ImageProviderManager
-    // ============================================================
+    // ======================================================
 
     class ImageProviderManager final {
     public:

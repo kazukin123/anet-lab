@@ -90,8 +90,8 @@ BASE_ARGS = [
     "net.block.[AtariImpalaRes64SN].init1.mode=default", "net.block.[AtariImpalaRes64SN].init2.mode=default",
     "net.block.[AtariIQNTauProj2304].init.mode=default",
     "DefaultDQNAgent.learner.replay_ratio=8", "DefaultDQNAgent.model.hard_update_interval=250",
-    "DefaultDQNAgent.learner.per_alpha=0.5", "DefaultDQNAgent.learner.per_beta.start=0.5",
-    "DefaultDQNAgent.learner.per_beta.end=0.5",
+    "DefaultDQNAgent.learner.per.alpha=0.5", "DefaultDQNAgent.learner.per.beta.start=0.5",
+    "DefaultDQNAgent.learner.per.beta.end=0.5",
     "DefaultDQNAgent.learner.munchausen.enabled=false", "DefaultDQNAgent.learner.use_double_dqn=true",
 ]
 

@@ -118,7 +118,6 @@ public:
         browse_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Browse(); });
         Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { AcceptOkSelection(); }, wxID_OK);
     }
-
     WorkspaceDialogResult Result() const
     {
         return WorkspaceDialogResult{
@@ -126,7 +125,6 @@ public:
             .skip_dialog = skip_dialog_->GetValue(),
         };
     }
-
 private:
     void ShowNewNameError(const std::optional<std::string>& error)
     {
@@ -206,7 +204,7 @@ private:
             EndModal(wxID_OK);
         }
     }
-
+private:
     const WorkspaceService& service_;
     std::vector<std::string> history_;
     std::vector<std::string> local_workspaces_;

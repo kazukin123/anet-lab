@@ -222,12 +222,10 @@ namespace anet::test {
         {
             return target_->Records();
         }
-
     private:
         class CapturingLogTarget final : public wxLog {
         public:
             const std::vector<CapturedLogRecord>& Records() const { return records_; }
-
         protected:
             void DoLogRecord(wxLogLevel level, const wxString& msg, const wxLogRecordInfo& info) override
             {
@@ -237,13 +235,12 @@ namespace anet::test {
                 auto utf8 = msg.ToUTF8();
                 records_.push_back({ level, utf8.data() ? utf8.data() : "" });
             }
-
         private:
             anet::log::NotificationFilter notification_filter_;
             std::mutex records_mutex_;
             std::vector<CapturedLogRecord> records_;
         };
-
+    private:
         wxLog* old_target_ = nullptr;
         wxLogLevel old_log_level_ = wxLOG_Max;
         bool old_logging_enabled_ = true;
@@ -285,7 +282,6 @@ namespace anet::test {
 
         StderrLogGuard(const StderrLogGuard&) = delete;
         StderrLogGuard& operator=(const StderrLogGuard&) = delete;
-
     private:
         class StderrLogTarget final : public wxLog {
         public:
@@ -293,7 +289,6 @@ namespace anet::test {
                 : file_(file)
             {
             }
-
         protected:
             void DoLogRecord(wxLogLevel level, const wxString& msg, const wxLogRecordInfo& info) override
             {
@@ -307,12 +302,11 @@ namespace anet::test {
                     std::fflush(file_);
                 }
             }
-
         private:
             anet::log::NotificationFilter notification_filter_;
             FILE* file_;
         };
-
+    private:
         wxLog* old_log_target_ = nullptr;
         wxLogLevel old_log_level_ = wxLOG_Max;
         bool old_logging_enabled_ = true;

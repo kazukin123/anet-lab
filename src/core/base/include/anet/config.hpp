@@ -19,6 +19,10 @@ class wxCmdLineParser;
 
 namespace anet {
 
+    // ======================================================
+    // 設定キーと読み取り
+    // ======================================================
+
     /// 読んだ欄の相対キーと、値を与えた完全キーとの対応。
     class ConfigFullKeyTable {
     public:
@@ -54,6 +58,7 @@ namespace anet {
 		std::unordered_set<std::string> GetSubConfigTags(const std::string& prefix) const;
         /// 元の設定の読み取り記録を引き継いで、相対キーへ値を写す。
         void CopyValueFrom(const std::string& key, const ConfigData& source, const std::string& source_key);
+    public:
         /// 読み口が消費しなかった設定キーをキー順に返す。
         std::vector<std::pair<std::string, std::string>> GetUnreadKeys() const;
         /// 同じ出典を保ち、今回の読み口だけを検証する範囲を作る。
@@ -66,6 +71,7 @@ namespace anet {
         void RequireAllKeysRead(std::string_view detail = {}) const;
         void MergeFromChecked(const ConfigData& other);
         void OverwriteFrom(const ConfigData& other);
+    public:
         std::string ToPropertiesString() const;
         void SaveProperties(const std::filesystem::path& path) const;
     public:
@@ -97,12 +103,11 @@ namespace anet {
             }
             SetString(key, ss.str());
         }
-
+    public:
         bool Has(const std::string& key) const
         {
             return map_.find(key) != map_.end();
         }
-
         const anet::OrderedMap<std::string, std::string>& Map() const
         {
             return map_;
@@ -114,7 +119,6 @@ namespace anet {
             Read(key, v, v);
             return v;
         }
-
         template<typename T>
         T Get(const std::string& key, T defaultValue = T()) const
         {
@@ -134,7 +138,7 @@ namespace anet {
         bool Read(const std::string& key, std::vector<float>& value, std::vector<float> value_if_missing) const;
         bool Read(const std::string& key, std::vector<int64_t>& value, std::vector<int64_t> value_if_missing) const;
         bool Read(const std::string& key, std::vector<std::string>& value, std::vector<std::string> value_if_missing) const;
-
+    public:
         anet::json ToJson() const
         {
             anet::json j;
@@ -143,7 +147,6 @@ namespace anet {
             }
             return j;
         }
-
         std::string ToString() const
         {
             std::stringstream ss;
@@ -159,11 +162,12 @@ namespace anet {
 		}
     private:
         struct ReadEntry {
+            void MarkRead();
+            void MarkInventory();
+
             std::atomic_bool read = false;
             std::atomic_bool inventory = false;
             std::vector<std::shared_ptr<ReadEntry>> sources;
-            void MarkRead();
-            void MarkInventory();
         };
         struct ReadScope {
             std::mutex mutex;
@@ -187,11 +191,21 @@ namespace anet {
 
 	const ConfigData EmptyConfigData;
 
+
+    // ======================================================
+    // 設定ファイルの読み込み
+    // ======================================================
+
     struct ConfigManagerOptions {
         std::optional<std::vector<std::filesystem::path>> config_search_dirs;
         ConfigData injected_config;
         std::vector<std::filesystem::path> overwrite_config_paths;
     };
+
+
+    // ======================================================
+    // Properties
+    // ======================================================
 
     /// Properties類似形式の設定ファイル操作クラス
     class Properties {
@@ -217,10 +231,16 @@ namespace anet {
         std::unordered_set<std::string> selection_source_prefixes_;
         ConfigData configData;
         ConfigManagerOptions options_;
-
+    private:
         static std::string Trim(const std::string& s);
+    private:
         void Load(const std::filesystem::path& filename, int depth = 0);
     };
+
+
+    // ======================================================
+    // Config
+    // ======================================================
 
     /// モジュール別Configクラス実装用の基底クラス
     class Config {
@@ -232,22 +252,22 @@ namespace anet {
         std::string ToString() const;
         std::string ToConfigString() const;
         anet::json ToJson() const { return my_config_json_; }
-        
+    public:
         std::string GetConfigPrefix() const { return default_prefix_; }
         std::string GetOverridePrefix() const { return override_prefix_; }
         anet::ConfigData GetConfigData() const { return my_config_data_; }
         anet::ConfigData GetScopedConfigData() const;
+    public:
         const ConfigFullKeyTable& GetFullKeys() const { return full_keys_; }
         std::string GetFullKey(const std::string& key) const { return full_keys_.GetFullKey(key); }
     protected:
         /// default/overrideの完全キーを保ち、指定した項目だけを新しく検証する。
         ConfigData MakeReadScope(const ConfigData& config_data, const std::string& key) const;
-
         void RecordFullKey(const std::string& key, std::string full_key)
         {
             full_keys_.Set(key, std::move(full_key));
         }
-
+    protected:
         template<typename T>
         void ReadConfig(const ConfigData& config_data, const std::string& key, T& value, bool record = true)
         {
@@ -322,6 +342,22 @@ namespace anet {
             return !override_prefix_.empty() && config_data.Has(MakeOverrideConfigKey(key));
         }
 
+        /// プロファイルの直接指定と配下の指定を、未読状態を変えずに探す。
+        bool HasConfigValueOrChildren(const ConfigData& data, const std::string& key) const
+        {
+            if (key.empty()) return false;
+            const auto matches = [&](const std::string& full_key) {
+                if (data.Has(full_key)) return true;
+                const auto prefix = full_key + ".";
+                for (const auto& item : data.Map()) {
+                    if (item.first.starts_with(prefix)) return true;
+                }
+                return false;
+            };
+            return matches(MakeDefaultConfigKey(key))
+                || (!override_prefix_.empty() && matches(MakeOverrideConfigKey(key)));
+        }
+    protected:
         std::string MakeDefaultConfigKey(const std::string& key) const
         {
             return (default_prefix_.empty() ? "" : default_prefix_ + ".") + key;
@@ -348,7 +384,6 @@ namespace anet {
     template<typename T>
     struct ConfigReader<std::optional<T>> {
         static constexpr bool kEnabled = true;
-
         static void Read(Config& owner, const ConfigData& config_data,
             const std::string& key, std::optional<T>& value)
         {
@@ -364,6 +399,11 @@ namespace anet {
             value = std::move(parsed);
         }
     };
+
+
+    // ======================================================
+    // ConfigManager
+    // ======================================================
 
     /// 設定マネージャー。コマンドラインオプションとPropertiesファイルを元にConfigDataを生成。
     class ConfigManager {

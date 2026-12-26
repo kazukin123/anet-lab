@@ -105,6 +105,7 @@ TEST_CASE("Batch update scalar characterization covers all recognized keys", "[r
 
     // 配列で認識する群は全要素を違う値にし、添字の取り違えも検出する。
     full.skip_metrics = torch::arange(1, 8, torch::kFloat32);
+    full.q_update_metrics = torch::tensor({1.0f, 2.0f});
     full.grad_noise.emplace();
     full.noisy_metrics.emplace();
     full.replay_fit_metrics.emplace();
@@ -117,6 +118,7 @@ TEST_CASE("Batch update scalar characterization covers all recognized keys", "[r
         for (size_t i = 0; i < keys.size(); ++i) check(keys[i], float(i + 1));
     };
     check_group(kSkipUpdateMetricKeys);
+    check_group(kQUpdateMetricKeys);
     check_group(kGradientNoiseMetricKeys);
     check_group(kNoisyMetricKeys);
     check_group(kReplayFitMetricKeys);

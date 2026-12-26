@@ -6,23 +6,23 @@
 #include "anet/gui.hpp"
 
 
-// =============================================================
+// ======================================================
 // CartPoleData
-// =============================================================
+// ======================================================
 
 struct CartPoleData {
     anet::rl::StepCounts counts;                ///< 現在のステップ状況
     anet::rl::BatchExperience train_exp;        ///< Experience（描画対象）
 };
 
-// =============================================================
+
+// ======================================================
 // CartPolePanel
-// =============================================================
+// ======================================================
 
 class CartPolePanel : public anet::rl::gui::Panel {
 public:
     explicit CartPolePanel(wxWindow* parent);
-
     // UIデータ設定
     void ApplyData(const CartPoleData& data);
 protected:
@@ -45,9 +45,9 @@ private:
 };
 
 
-// =============================================================
+// ======================================================
 // CartPoleView
-// =============================================================
+// ======================================================
 
 class CartPoleView final : public anet::rl::gui::ViewBase<CartPoleData, CartPolePanel> {
 public:
@@ -56,20 +56,18 @@ public:
 };
 
 
-// =============================================================
+// ======================================================
 // CartPoleViewCreator
-// =============================================================
+// ======================================================
 
 class CartPoleViewCreator final : public anet::rl::gui::ViewCreator {
 public:
     CartPoleViewCreator() = default;
-
     std::shared_ptr<anet::rl::gui::View> CreateView(
         wxWindow* parent, const anet::ConfigData& config_data, std::shared_ptr<anet::rl::Notifier> notifier) const
     {
         return std::make_shared<CartPoleView>(parent);
     }
-
     std::string GetTargetClassId() const override
     {
         return "CartPoleEnv";

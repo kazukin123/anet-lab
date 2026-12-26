@@ -20,6 +20,7 @@
 #include <ATen/ops/_foreach_lerp.h>
 #include "anet/profile.hpp"
 #include "anet/log.hpp"
+#include "anet/str_util.hpp"
 #include "anet/tensor_util.hpp"
 #include "anet/nn_util.hpp"
 #include "anet/util.hpp"
@@ -27,73 +28,18 @@
 
 using namespace anet::nn;
 
-// 完全一致と末尾スラッシュの接頭辞は、同じ要求判定を共有する。
-static bool MatchesCaptureRequest(std::string_view request, std::string_view key)
-{
-    return request.ends_with('/') ? key.starts_with(request) : key == request;
-}
-
-NetworkForwardCapture::NetworkForwardCapture(std::vector<std::string> requests)
-    : requests_(std::move(requests)) {}
-
-bool NetworkForwardCapture::Wants(std::string_view key) const
-{
-    return std::ranges::any_of(requests_, [key](const auto& request) { return MatchesCaptureRequest(request, key); });
-}
-
-bool NetworkForwardCapture::WantsAny(std::string_view prefix) const
-{
-    return std::any_of(requests_.begin(), requests_.end(), [prefix](const auto& request) {
-        return std::string_view(request).starts_with(prefix)
-            || (request.ends_with('/') && prefix.starts_with(request));
-    });
-}
-
-void NetworkForwardCapture::Add(std::string_view key, torch::Tensor value)
-{
-    // 要求外と二重書込みを発生点で検出し、上書きで不整合を隠さない。
-    if (!Wants(key)) ANET_SYSTEM_ERROR("NetworkForwardCapture: unrequested key='" << key << "'.");
-    if (std::ranges::any_of(entries_, [key](const auto& entry) { return entry.first == key; })) {
-        ANET_SYSTEM_ERROR("NetworkForwardCapture: duplicate key='" << key << "'; expected one Tensor per key.");
-    }
-    entries_.emplace_back(std::string(key), std::move(value));
-}
-
-torch::Tensor NetworkForwardCapture::Get(std::string_view key) const
-{
-    for (const auto& [name, value] : entries_) if (name == key) return value;
-    return {};
-}
-
-std::vector<NetworkForwardCapture::Entry> NetworkForwardCapture::GetAll(std::string_view prefix) const
-{
-    // 順序は実行順のままとし、mapの辞書順へ並べ替えない。
-    std::vector<Entry> result;
-    for (const auto& entry : entries_) if (entry.first.starts_with(prefix)) result.push_back(entry);
-    return result;
-}
-
-std::vector<std::string> NetworkForwardCapture::Unfulfilled() const
-{
-    std::vector<std::string> result;
-    for (const auto& request : requests_) {
-        if (!std::ranges::any_of(entries_, [&](const auto& entry) { return MatchesCaptureRequest(request, entry.first); })) {
-            result.push_back(request);
-        }
-    }
-    return result;
-}
-
-void NetworkForwardCapture::Reset()
-{
-    entries_.clear();
-}
-
-NetworkForwardContext NetworkForwardContext::WithCapture(NetworkForwardCapture* capture) const
+NetworkForwardContext NetworkForwardContext::WithCapture(ForwardCapture* capture) const
 {
     auto context = *this;
     context.capture_ = capture;
     return context;
+}
+
+NetworkForwardContext NetworkForwardContext::WithTokenMask(torch::Tensor mask) const
+{
+    auto copy = *this;
+    copy.token_mask_ = std::move(mask);
+    return copy;
 }
 
 NetworkForwardContext NetworkForwardContext::WithCaptureBranch(std::string_view branch) const
@@ -132,7 +78,7 @@ void NetworkForwardContext::AddCapture(std::string_view key, torch::Tensor value
     capture_->Add(MakeCaptureKey(key), std::move(value));
 }
 
-static void ValidateForwardCapture(const NetworkForwardCapture& capture,
+static void ValidateForwardCapture(const anet::ForwardCapture& capture,
     const std::vector<std::string>& branches, std::string_view reached)
 {
     const auto missing = capture.Unfulfilled();
@@ -251,15 +197,17 @@ void Network::ValidateForwardReuse(const NetworkForwardConfig& source, const Net
     ANET_PROFILE_FUNC();
     // 再利用の両立条件も各計算部品が所有し、共通層は設定の差を解釈しない。
     for (const auto& branch : body_->GetBranches()) {
-        const auto network_struct = branch->GetNetworkStruct();
-        if (!network_struct) continue;
-        for (const auto& block : network_struct->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (module) module->ValidateForwardReuse(source, requested);
-        }
+        body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
+            module->ValidateForwardReuse(source, requested);
+        });
     }
     if (head_) head_->ValidateForwardReuse(source, requested);
 }
+
+
+// ======================================================
+// Noisy Linear
+// ======================================================
 
 std::pair<torch::Tensor, torch::Tensor> anet::nn::InitializeLinearSigma(torch::nn::Linear& layer, double sigma0)
 {
@@ -318,9 +266,42 @@ std::shared_ptr<anet::RandomGenerator> ModuleRandomSource::Get(const std::string
     return generator;
 }
 
+constexpr double kEps = 1.0e-12;
+
+static torch::Tensor ReshapeSpectralWeight(const torch::Tensor& weight)
+{
+    return weight.reshape({weight.size(0), -1});
+}
+
+static torch::Tensor NormalizeSpectralVector(const torch::Tensor& value)
+{
+    return value / value.norm().clamp_min(kEps);
+}
+
+static torch::Tensor ComputeEntrySpectralSigma(const SpectralNormEntry& entry)
+{
+    return ComputeSpectralSigma(ReshapeSpectralWeight(entry.weight), entry.u, entry.v);
+}
+
+static torch::Tensor ComputeSpectralDenominator(WeightNormMode mode, const torch::Tensor& sigma)
+{
+    return mode == WeightNormMode::kSpectralCap ? sigma.abs().clamp_min(1.0) : sigma;
+}
+
+static torch::Tensor IsSpectralSigmaInvalid(WeightNormMode mode, const torch::Tensor& sigma)
+{
+    auto invalid = torch::logical_not(torch::isfinite(sigma));
+    if (mode == WeightNormMode::kSpectral) invalid = torch::logical_or(invalid, sigma.le(0.0));
+    return invalid;
+}
+
+static bool IsSpectralSigmaInvalid(WeightNormMode mode, double sigma)
+{
+    return !std::isfinite(sigma) || (mode == WeightNormMode::kSpectral && sigma <= 0.0);
+}
+
 void anet::nn::PowerIterationStep(const torch::Tensor& weight_mat, SpectralNormState& state)
 {
-    constexpr double kEps = 1.0e-12;
     torch::NoGradGuard no_grad;
     anet::Autocast disable_amp(weight_mat.device(), false, torch::kFloat32);
     const auto weight_fp32 = weight_mat.to(torch::kFloat32);
@@ -342,15 +323,19 @@ void anet::nn::PowerIterationStep(const torch::Tensor& weight_mat, SpectralNormS
     state.v.copy_(next_v.to(state.v.scalar_type()));
 }
 
+
+// ======================================================
+// Spectral Normalization
+// ======================================================
+
 torch::Tensor anet::nn::ComputeSpectralSigma(
     const torch::Tensor& weight_mat, const torch::Tensor& u, const torch::Tensor& v)
 {
-    constexpr double kEps = 1.0e-12;
     anet::Autocast disable_amp(weight_mat.device(), false, torch::kFloat32);
     const auto u_fp32 = u.detach().to(torch::kFloat32);
     const auto v_fp32 = v.detach().to(torch::kFloat32);
-    const auto normalized_u = u_fp32 / u_fp32.norm().clamp_min(kEps);
-    const auto normalized_v = v_fp32 / v_fp32.norm().clamp_min(kEps);
+    const auto normalized_u = NormalizeSpectralVector(u_fp32);
+    const auto normalized_v = NormalizeSpectralVector(v_fp32);
     return torch::dot(normalized_u, torch::mv(weight_mat.to(torch::kFloat32), normalized_v));
 }
 
@@ -360,8 +345,7 @@ SpectralNormState anet::nn::MakeSpectralNormState(
     const std::string& name,
     anet::RandomGenerator& rnd, std::string_view mode_key, std::optional<std::string_view> init2_mode_key)
 {
-    constexpr double kEps = 1.0e-12;
-    const auto weight_mat = weight.reshape({ weight.size(0), -1 });
+    const auto weight_mat = ReshapeSpectralWeight(weight);
     const auto options = weight.options().dtype(torch::kFloat32).requires_grad(false);
     auto generator = rnd.GetTorchGenerator(weight.device());
 
@@ -369,8 +353,8 @@ SpectralNormState anet::nn::MakeSpectralNormState(
         .u = torch::randn({ weight_mat.size(0) }, generator, options),
         .v = torch::randn({ weight_mat.size(1) }, generator, options),
     };
-    state.u = state.u / state.u.norm().clamp_min(kEps);
-    state.v = state.v / state.v.norm().clamp_min(kEps);
+    state.u = NormalizeSpectralVector(state.u);
+    state.v = NormalizeSpectralVector(state.v);
 
     // 参照実装と同じ回数で初期ベクトルを重みに馴染ませる。
     for (int i = 0; i < kSpectralNormWarmStartIters; ++i) {
@@ -378,8 +362,7 @@ SpectralNormState anet::nn::MakeSpectralNormState(
     }
 
     const double sigma = ComputeSpectralSigma(weight_mat, state.u, state.v).detach().item<double>();
-    if (!std::isfinite(sigma)
-        || (mode == WeightNormMode::kSpectral && sigma <= 0.0)) {
+    if (IsSpectralSigmaInvalid(mode, sigma)) {
         std::string init2_hint;
         if (init2_mode_key) {
             init2_hint = " For a zero-initialized ResBlock conv2, set " + std::string(*init2_mode_key) + "=he.";
@@ -401,13 +384,10 @@ torch::Tensor anet::nn::MakeSpectralNormalizedWeight(
 {
     ANET_CHECK_MSG(mode != WeightNormMode::kNone,
         "MakeSpectralNormalizedWeight requires spectral or spectral_cap mode.");
-    const auto weight_mat = weight.reshape({ weight.size(0), -1 });
+    const auto weight_mat = ReshapeSpectralWeight(weight);
     if (update_state) PowerIterationStep(weight_mat, state);
     const auto sigma = ComputeSpectralSigma(weight_mat, state.u, state.v);
-    if (mode == WeightNormMode::kSpectralCap) {
-        return weight / sigma.abs().clamp_min(1.0);
-    }
-    return weight / sigma;
+    return weight / ComputeSpectralDenominator(mode, sigma);
 }
 
 
@@ -424,6 +404,11 @@ std::optional<PlasticityMetric> anet::nn::ParsePlasticityMetricSuffix(const std:
     if (suffix == "feature_norm") return PlasticityMetric::FEATURE_NORM;
     return std::nullopt;
 }
+
+
+// ======================================================
+// 可塑性指標
+// ======================================================
 
 std::optional<float> PlasticityMetrics::Get(const PlasticityMetric metric) const
 {
@@ -535,9 +520,9 @@ PlasticityMetrics anet::nn::ComputePlasticityMetrics(
 }
 
 
-// ===========================================================================
+// ======================================================
 // Helper Functions (Internal)
-// ===========================================================================
+// ======================================================
 
 // 文字列のトリム
 static std::string Trim(const std::string& s)
@@ -547,40 +532,6 @@ static std::string Trim(const std::string& s)
     auto end = s.end();
     do { end--; } while (std::distance(start, end) > 0 && std::isspace(*end));
     return std::string(start, end + 1);
-}
-
-// パイプライン文字列の分割 (カッコ内のスペースは無視する)
-static std::vector<std::string> SplitPipelineString(const std::string& s)
-{
-    std::string normalized = s;
-    // '>' をスペースに置換
-    std::replace(normalized.begin(), normalized.end(), '>', ' ');
-
-    std::vector<std::string> tokens;
-    std::string current_token;
-    int paren_depth = 0;
-
-    for (char c : normalized) {
-        if (c == '(') {
-            paren_depth++;
-        } else if (c == ')') {
-            if (paren_depth > 0) paren_depth--;
-        }
-
-        if (std::isspace(c) && paren_depth == 0) {
-            if (!current_token.empty()) {
-                tokens.push_back(current_token);
-                current_token.clear();
-            }
-        } else {
-            current_token += c;
-        }
-    }
-    if (!current_token.empty()) {
-        tokens.push_back(current_token);
-    }
-
-    return tokens;
 }
 
 // 文字列から整数への変換
@@ -814,16 +765,15 @@ void anet::nn::ValidateNetworkGraphVizConfig(const NetworkGraphVizConfig& config
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkConfig
-// ===========================================================================
+// ======================================================
 
 constexpr char kLinearProfileType[] = "linear";
 
 namespace {
     struct BlockTypeConfig final : anet::Config {
         std::string type;
-
         explicit BlockTypeConfig(const anet::ConfigData& data) : anet::Config(data, "")
         {
             ANET_READ_CONFIG(data, type);
@@ -886,7 +836,6 @@ public:
 class LinearConfigProfile final : public ConfigProfile {
 public:
     LinearConfigProfile(double start, double end) : start_(start), end_(end) {}
-
     double GenerateValue(size_t index, size_t count) const override
     {
         if (count <= 1) {
@@ -964,7 +913,7 @@ static std::map<std::string, NetworkBranchConfig> ReadBranchConfig(const anet::C
     std::map<std::string, NetworkBranchConfig> branches;
 
     std::string escaped_prefix = std::regex_replace(config_prefix, std::regex(R"(\.)"), R"(\.)");
-    std::regex re_branch(escaped_prefix + R"(\.branch\.\[([^\]]+)\]\.(bind|bind_concat_dim|structure|auto_format))");
+    std::regex re_branch(escaped_prefix + R"(\.branch\.\[([^\]]+)\]\.(bind|bind_concat_dim|structure|auto_format|token_mask_key))");
     std::regex re_raw(R"(\(raw\))");
 
     for (const auto& [key, value] : config_data.Map()) {
@@ -1024,6 +973,8 @@ static std::map<std::string, NetworkBranchConfig> ReadBranchConfig(const anet::C
                     }
                     branches[b_name].bind_terms.push_back(std::move(factors));
                 }
+            } else if (b_prop == "token_mask_key") {
+                branches[b_name].token_mask_key = read_value;
             } else if (b_prop == "bind_concat_dim") {
                 config_data.Read(key, branches[b_name].bind_concat_dim, branches[b_name].bind_concat_dim);
             } else if (b_prop == "structure") {
@@ -1101,8 +1052,7 @@ anet::json NetworkConfig::ToJson() const
     std::regex re_rep(R"(\(\*(\d+)\))");
 
     for (const auto& [b_name, b_cfg] : branches) {
-        // nn_impl.cpp上部で定義されている SplitPipelineString と Trim を利用
-        auto tokens = SplitPipelineString(b_cfg.structure_str);
+        auto tokens = anet::SplitPipelineString(b_cfg.structure_str);
 
         for (const auto& token_raw : tokens) {
             std::string current_token = token_raw;
@@ -1135,6 +1085,7 @@ anet::json NetworkConfig::ToJson() const
             {"structure", v.structure_str},
             {"raw_keys", v.raw_keys},
         };
+        if (v.token_mask_key) j["branches"][k][kTokenMaskKey] = *v.token_mask_key;
         if (!v.config_profiles.empty()) {
             j["branches"][k]["config_profiles"] = anet::json::object();
             for (const auto& [profile_name, profile_config] : v.config_profiles) {
@@ -1158,9 +1109,9 @@ anet::json NetworkConfig::ToJson() const
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBlock (Runtime Node)
-// ===========================================================================
+// ======================================================
 
 NetworkBlock::NetworkBlock(std::string name, std::shared_ptr<NetworkModule> module)
     : name_(std::move(name)), module_(std::move(module))
@@ -1174,9 +1125,9 @@ torch::Tensor NetworkBlock::Forward(torch::Tensor input, const NetworkForwardCon
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkStruct (Execution Engine)
-// ===========================================================================
+// ======================================================
 
 NetworkStruct::NetworkStruct(std::vector<std::shared_ptr<NetworkBlock>> blocks)
     : blocks_(std::move(blocks))
@@ -1187,8 +1138,16 @@ NetworkStruct::NetworkStruct(std::vector<std::shared_ptr<NetworkBlock>> blocks)
     }
 }
 
+// 切り出しは独自に処理し、注意・集約・未宣言のどれにも数えない。
+static TokenMaskHandling GetMaskHandling(const TokenMaskRule& rule)
+{
+    if (auto value = std::get_if<TokenMaskHandling>(&rule)) return *value;
+    return TokenMaskHandling::kIgnore;
+}
+
 torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardContext& context,
-    const std::vector<NetworkModuleExecutor*>* calls)
+    const std::vector<NetworkModuleExecutor*>* calls, torch::Tensor* mask,
+    const TokenMaskSource* source, const TensorDict* raw, const TensorDict* outputs)
 {
     ANET_PROFILE_FUNC();
 
@@ -1206,11 +1165,79 @@ torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardCo
     torch::Tensor x = input;
     int index = 1;
     const auto& execution = calls ? *calls : default_calls_;
+    // 差し替えの入力は Branch 入り口の並び。通過時の形状だけを残し、Tensor は保持しない。
+    struct MaskStep {
+        torch::Tensor Apply(const torch::Tensor& value, const TokenMaskSource& origin) const
+        {
+            // 先頭追加なら有効位置を一つ足す。切り出しなら元の形と照合する。
+            if (!slice) {
+                return torch::cat({torch::ones({value.size(0),1},value.options()),value},1);
+            }
+            if (value.size(0) != shape[0] || value.size(1) != shape[1]) {
+                ANET_SYSTEM_ERROR(origin.description << " block=" << block->GetName()
+                    << " " << slice->description << " input=" << at::IntArrayRef(shape)
+                    << " axis size=" << shape[slice->dim] << " expected mask=[" << shape[0] << ", " << shape[1]
+                    << "] actual=" << value.sizes());
+            }
+            // 特徴軸の切り出しでは token の位置は変わらない。
+            return slice->dim == 1 ? value.narrow(1,slice->start,slice->length) : value;
+        }
+
+        const NetworkBlock* block; ///< NetworkStruct::blocks_ が所有し、この Forward の間だけ参照する。
+        std::optional<TokenMaskSlice> slice;
+        std::vector<int64_t> shape;
+    };
+    std::vector<MaskStep> steps;
     for (size_t block_index = 0; block_index < blocks_.size(); ++block_index) {
         const auto& block = blocks_[block_index];
         // captureを渡した呼び出しだけにcheckpointと同じblock位置を付ける。
         const auto block_context = context.HasCapture() ? context.WithCaptureBlock(block->GetName()) : context;
-        x = execution[block_index]->Forward(x, block_context);
+        const auto rule = block->GetModule()->GetTokenMaskHandling();
+        const auto handling = GetMaskHandling(rule);
+        if (auto slice = std::get_if<TokenMaskSlice>(&rule)) {
+            auto range = *slice;
+            if (range.dim < 0) range.dim += x.dim();
+            auto shape = x.sizes().vec();
+            // データ側で軸と範囲を検査してから、切る前の形状でマスクを照合する。
+            x = execution[block_index]->Forward(x, block_context);
+            steps.push_back({.block=block.get(), .slice=range, .shape=std::move(shape)});
+            if (mask && mask->defined()) {
+                if (!source) {
+                    ANET_SYSTEM_ERROR("Missing token mask context for " << block->GetName());
+                }
+                *mask = steps.back().Apply(*mask,*source);
+            }
+            continue;
+        }
+        if (block->mask_source || (mask && mask->defined())) {
+            if (!mask || (block->mask_source ? (!raw || !outputs) : !source)) {
+                ANET_SYSTEM_ERROR("Missing token mask context for " << block->GetName());
+            }
+            // 差し替えはこの呼び出しだけに適用する。
+            const auto& current = block->mask_source ? *block->mask_source : *source;
+            auto effective = block->mask_source ? current.Read(*raw, *outputs) : *mask;
+            if (block->mask_source) {
+                // 入り口のマスクに先頭追加と切り出しを通過順に適用する。
+                for (const auto& step : steps) effective = step.Apply(effective,current);
+            }
+            const bool reads = handling == TokenMaskHandling::kPool || handling == TokenMaskHandling::kApply;
+            if ((reads || handling == TokenMaskHandling::kPrepend)
+                && (x.dim() != 3 || x.size(0) != effective.size(0) || x.size(1) != effective.size(1))) {
+                ANET_SYSTEM_ERROR(current.description << " block=" << block->GetName()
+                    << " mask=" << effective.sizes() << " expected input [B,N,D], got " << x.sizes());
+            }
+            x = execution[block_index]->Forward(x, reads ? block_context.WithTokenMask(effective) : block_context);
+            // 先頭に加えた token は有効。まとめた後には並びが残らない。
+            if (handling == TokenMaskHandling::kPrepend) {
+                *mask = torch::cat({torch::ones({mask->size(0), 1}, mask->options()), *mask}, 1);
+            } else if (handling == TokenMaskHandling::kPool) {
+                *mask = torch::Tensor();
+            }
+        } else {
+            x = execution[block_index]->Forward(x, block_context);
+        }
+        if (handling == TokenMaskHandling::kPrepend) steps.push_back({.block=block.get()});
+        if (handling == TokenMaskHandling::kPool) steps.clear();
         if (trace_requested && block->IsConv2dVisualizable() && x.dim() == 4 && x.size(2) >= 2 && x.size(3) >= 2 && x.is_floating_point()) {
             const auto key = trace_prefix + std::format("{:02d}_{}", index++, block->GetName());
             if (capture->Wants(key)) capture->Add(key, x);
@@ -1220,14 +1247,23 @@ torch::Tensor NetworkStruct::Forward(torch::Tensor input, const NetworkForwardCo
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBoundaryPreprocessor
-// ===========================================================================
+// ======================================================
 
 NetworkBoundaryPreprocessor::NetworkBoundaryPreprocessor(
     const anet::TensorSpecMap& specs, const std::vector<std::string>& raw_keys)
     : specs_(specs), raw_keys_(raw_keys.begin(), raw_keys.end())
 {
+    for (const auto& [key, spec] : specs_) {
+        if (!spec.IsDiscrete() || spec.min_values.empty()) continue;
+        const auto lower = std::ranges::min(spec.min_values);
+        if (lower < 0 && lower != -1) {
+            ANET_SYSTEM_ERROR("Discrete network input key='" << key << "' has lower bound=" << lower
+                << "; expected -1 or a nonnegative lower bound.");
+        }
+        if (lower == -1) zero_for_missing_keys_.insert(key);
+    }
 }
 
 anet::TensorDict NetworkBoundaryPreprocessor::Format(const anet::TensorDict& raw_input) const
@@ -1260,29 +1296,36 @@ anet::TensorDict NetworkBoundaryPreprocessor::Format(const anet::TensorDict& raw
         // 離散値は One-Hot 化する
         if (spec.IsDiscrete()) {
             t = t.to(torch::kInt64);
-            t = torch::one_hot(t, spec.num_classes).to(torch::kFloat32);
+            if (zero_for_missing_keys_.contains(key)) {
+                const auto missing = t.eq(-1);
+                t = torch::one_hot(t.masked_fill(missing, 0), spec.num_classes).to(torch::kFloat32);
+                t.masked_fill_(missing.unsqueeze(-1), 0.0);
+            } else {
+                t = torch::one_hot(t, spec.num_classes).to(torch::kFloat32);
+            }
             auto new_dim = t.dim();
             // Shapeの補正: PyTorchのone_hotは末尾に次元(クラス数)を足すので余計なサイズ1次元を補正
 
             if (spec.type == anet::SpaceType::Grid) {
-                // 入力が [B, S, 1, H, W] -> one_hot -> [B, S, 1, H, W, C] (6次元: FrameStackあり)
-                if (new_dim == 6 && t.size(2) == 1) {
-                    t = t.squeeze(2); // [B, S, H, W, C] にする
-                    new_dim = 5;
+                if (tensor.dim() != static_cast<int64_t>(spec.shape.size()) + 1 ||
+                    tensor.sizes().slice(1) != torch::IntArrayRef(spec.shape)) {
+                    ANET_SYSTEM_ERROR("Discrete Grid input key='" << key << "' has shape=" << tensor.sizes()
+                        << "; expected a batch axis and declared shape=" << torch::IntArrayRef(spec.shape)
+                        << " (stack_axis=" << spec.has_stack_axis << ").");
                 }
-                // 入力が [B, 1, H, W] -> one_hot -> [B, 1, H, W, C] (5次元: FrameStackなし)
-                else if (new_dim == 5 && t.size(1) == 1) {
-                    t = t.squeeze(1); // [B, H, W, C] にする
-                    new_dim = 4;
+                // spec の宣言から stack 軸を決め、one-hot 後はクラスと stack を channel にまとめる。
+                const int64_t rank = spec.has_stack_axis ? 5 : 4;
+                const int64_t channel_axis = spec.has_stack_axis ? 2 : 1;
+                if (t.dim() == rank + 1 && t.size(channel_axis) == 1) t = t.squeeze(channel_axis);
+                if (t.dim() != rank) {
+                    ANET_SYSTEM_ERROR("Discrete Grid input key='" << key << "' has shape=" << tensor.sizes()
+                        << "; expected batch, " << (spec.has_stack_axis ? "stack, " : "")
+                        << "an optional singleton channel, height and width.");
                 }
-
-                // この時点で t は必ず [B, S, H, W, C] (5次元) または [B, H, W, C] (4次元) になる
-                if (new_dim == 5) {
-                    // FrameStackあり: CとSをまとめてConv2dに食わせるため [B, S*C, H, W] (4次元) に平坦化する
-                    t = t.permute({ 0, 1, 4, 2, 3 }); // -> [B, S, C, H, W]
+                if (spec.has_stack_axis) {
+                    t = t.permute({ 0, 1, 4, 2, 3 });
                     t = t.reshape({ t.size(0), t.size(1) * t.size(2), t.size(3), t.size(4) });
-                } else if (new_dim == 4) {
-                    // FrameStackなし: そのまま並び替え -> [B, C, H, W] (4次元)
+                } else {
                     t = t.permute({ 0, 3, 1, 2 });
                 }
             } else if (spec.type == anet::SpaceType::Vector) {
@@ -1307,13 +1350,26 @@ anet::TensorDict NetworkBoundaryPreprocessor::Format(const anet::TensorDict& raw
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBranch
-// ===========================================================================
+// ======================================================
+
+NetworkBindTerms anet::nn::ResolveNetworkBindTerms(
+    const std::vector<std::vector<std::string>>& terms, const TensorSpecMap& input_specs)
+{
+    NetworkBindTerms bindings;
+    for (const auto& term : terms) {
+        auto& resolved = bindings.emplace_back();
+        for (const auto& key : term) {
+            resolved.push_back({ .key = key, .from_input = input_specs.contains(key) });
+        }
+    }
+    return bindings;
+}
 
 NetworkBranch::NetworkBranch(
     std::string name,
-    std::vector<std::vector<std::string>> bind_terms,
+    NetworkBindTerms bind_terms,
     int64_t bind_concat_dim,
     std::shared_ptr<NetworkStruct> network_struct)
     : name_(std::move(name))
@@ -1327,13 +1383,36 @@ NetworkBranch::NetworkBranch(
     register_module("network_struct", network_struct_);
 }
 
-void NetworkBranch::Execute(anet::TensorDict& current_state, const NetworkForwardContext& context,
-    const std::vector<NetworkModuleExecutor*>* calls)
+torch::Tensor TokenMaskSource::Read(const TensorDict& raw, const TensorDict& outputs) const
+{
+    ANET_PROFILE_FUNC();
+    const auto& value = (dependency.empty() ? raw : outputs).At(key);
+    if (value.dim() != 2 || !c10::isIntegralType(value.scalar_type(), true)) {
+        ANET_SYSTEM_ERROR(description << " expected bool or integer [B,N], got " << value.scalar_type() << " " << value.sizes());
+    }
+    // uint8 は -1 を表せない。255 も有効な番号として残す。
+    if (value.scalar_type() == torch::kUInt8) return torch::ones_like(value, torch::kBool);
+    return value.scalar_type() == torch::kBool ? value : value.ne(-1);
+}
+
+bool NetworkBranch::CanExportTokenMask() const
+{
+    return mask_source && std::ranges::none_of(network_struct_->GetBlocks(), [](const auto& block) {
+        return GetMaskHandling(block->GetModule()->GetTokenMaskHandling()) == TokenMaskHandling::kPool;
+    });
+}
+
+void NetworkBranch::Execute(const anet::TensorDict& inputs, anet::TensorDict& outputs, const NetworkForwardContext& context,
+    const std::vector<NetworkModuleExecutor*>* calls, const TensorDict* raw)
 {
     torch::Tensor block_input;
 
     if (bind_terms_.empty()) {
-        block_input = torch::empty({ 0 }, current_state.device());
+        // 従来の統合状態と同じく、辞書順で先頭のキーにある Tensor の device を使う。
+        // 同じキーにはすでに実行した branch の出力が入っていた。
+        const bool first_is_input = outputs.empty()
+            || (!inputs.empty() && inputs.begin()->first < outputs.begin()->first);
+        block_input = torch::empty({ 0 }, first_is_input ? inputs.device() : outputs.device());
     } else {
         std::vector<torch::Tensor> term_values;
         term_values.reserve(bind_terms_.size());
@@ -1343,8 +1422,8 @@ void NetworkBranch::Execute(anet::TensorDict& current_state, const NetworkForwar
         for (const auto& term : bind_terms_) {
             torch::Tensor term_value;
             std::string accumulated_factor;
-            for (const auto& factor : term) {
-                auto factor_value = current_state.Get(factor);
+            for (const auto& [factor, from_input] : term) {
+                auto factor_value = (from_input ? inputs : outputs).Get(factor);
                 if (!factor_value.has_value()) {
                     ANET_SYSTEM_ERROR(
                         "NetworkBranch '" << name_ << "' failed to execute: Input key '"
@@ -1442,14 +1521,18 @@ void NetworkBranch::Execute(anet::TensorDict& current_state, const NetworkForwar
     }
 
     const auto branch_context = context.HasCapture() ? context.WithCaptureBranch(name_) : context;
-    torch::Tensor output = network_struct_->Forward(block_input, branch_context, calls);
-    current_state.Set(name_, output);
+    const auto& original = raw ? *raw : inputs;
+    auto mask = mask_source ? mask_source->Read(original, outputs) : torch::Tensor();
+    torch::Tensor output = network_struct_->Forward(block_input, branch_context, calls, &mask,
+        mask_source ? &*mask_source : nullptr, &original, &outputs);
+    if (mask.defined()) outputs.Set(name_ + kTokenMaskSuffix, mask);
+    outputs.Set(name_, output);
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBody / CompositeModule
-// ===========================================================================
+// ======================================================
 
 NetworkBody::NetworkBody(
     std::vector<std::shared_ptr<NetworkBranch>> branches,
@@ -1475,12 +1558,13 @@ anet::TensorDict NetworkBody::Forward(
     // 前回値を破棄してから、要求を同じContext経路で各moduleへ届ける。
     auto* capture = context.GetCapture();
     if (capture) capture->Reset();
-    auto state = preprocessor_.Format(input);
+    auto inputs = preprocessor_.Format(input);
+    anet::TensorDict outputs;
     for (size_t index = 0; index < branches_.size(); ++index) {
         const auto& branch = branches_[index];
-        branch->Execute(state, context, calls ? &(*calls)[index] : nullptr);
+        branch->Execute(inputs, outputs, context, calls ? &(*calls)[index] : nullptr, &input);
         if (capture && capture->Wants(branch->GetName())) {
-            capture->Add(branch->GetName(), state.At(branch->GetName()).detach());
+            capture->Add(branch->GetName(), outputs.At(branch->GetName()).detach());
         }
     }
     if (capture) {
@@ -1491,7 +1575,9 @@ anet::TensorDict NetworkBody::Forward(
     // 指定されたマッピングに従って Head用の TensorDict を構築
     anet::TensorDict out;
     for (const auto& [head_key, branch_key] : output_keys_) {
-        if (auto t = state.Get(branch_key)) {
+        auto t = outputs.Get(branch_key);
+        if (!t) t = inputs.Get(branch_key);
+        if (t) {
             out.Set(head_key, *t);
         } else {
             ANET_SYSTEM_ERROR("NetworkBody output mapping failed: branch '" << branch_key << "' not found in DAG state.");
@@ -1508,17 +1594,51 @@ anet::TensorDict NetworkBody::ForwardUpTo(const anet::TensorDict& input, const N
     // 依存閉包だけを計算し、要求の充足はこの部分forwardの出口で検証する。
     auto* capture = context.GetCapture();
     if (capture) capture->Reset();
-    const auto required_branches = ComputeDependencyClosure(branch_key);
-    auto state = preprocessor_.Format(input);
-    for (const auto& branch : branches_) {
-        if (!required_branches.contains(branch->GetName())) continue;
-        branch->Execute(state, context);
-        if (capture && capture->Wants(branch->GetName())) {
-            capture->Add(branch->GetName(), state.At(branch->GetName()).detach());
-        }
-    }
+    auto state = ForwardBranches(input, context, ComputeDependencyClosure(branch_key));
     if (capture) ValidateForwardCapture(*capture, GetBranchNames(), branch_key);
     return state;
+}
+
+anet::TensorDict NetworkBody::ForwardOutputs(const anet::TensorDict& input, const std::vector<std::string>& keys)
+{
+    ANET_PROFILE_FUNC();
+    // 公開名をまとめて解決する。入力と同名の branch があれば通常の Forward と同じく branch を優先する。
+    std::set<std::string> required;
+    for (const auto& key : keys) {
+        const auto it = output_keys_.find(key);
+        if (it == output_keys_.end())
+            ANET_SYSTEM_ERROR("Unknown network output '" << key << "'; expected a configured body output.");
+        const auto& source = it->second;
+        // branch が公開するマスクにも生成元が要る。入力を直接公開しただけなら分岐は増やさない。
+        const bool mask = source.ends_with(kTokenMaskSuffix);
+        for (const auto& branch : branches_) {
+            const auto& name = branch->GetName();
+            if (required.contains(name)) continue;
+            if (name == source || (mask && name + kTokenMaskSuffix == source && branch->CanExportTokenMask()))
+                required.merge(ComputeDependencyClosure(name));
+        }
+    }
+    const auto state = ForwardBranches(input, NetworkForwardContext::GetDefault(), required);
+    anet::TensorDict outputs;
+    for (const auto& key : keys) outputs.Set(key, state.At(output_keys_.at(key)));
+    return outputs;
+}
+
+anet::TensorDict NetworkBody::ForwardBranches(const anet::TensorDict& input, const NetworkForwardContext& context,
+    const std::set<std::string>& required_branches)
+{
+    auto* capture = context.GetCapture();
+    auto inputs = preprocessor_.Format(input);
+    anet::TensorDict outputs;
+    for (const auto& branch : branches_) {
+        if (!required_branches.contains(branch->GetName())) continue;
+        branch->Execute(inputs, outputs, context, nullptr, &input);
+        if (capture && capture->Wants(branch->GetName())) {
+            capture->Add(branch->GetName(), outputs.At(branch->GetName()).detach());
+        }
+    }
+    for (const auto& [key, value] : outputs) inputs.Set(key, value);
+    return inputs;
 }
 
 std::set<std::string> NetworkBody::ComputeDependencyClosure(const std::string& branch_key) const
@@ -1546,10 +1666,14 @@ std::set<std::string> NetworkBody::ComputeDependencyClosure(const std::string& b
     std::function<void(const std::string&)> add_dependencies = [&](const std::string& name) {
         if (!required_branches.insert(name).second) return;
         const auto& branch = branches_by_name.at(name);
+        const auto include_mask = [&](const auto& source) {
+            if (source && !source->dependency.empty()) add_dependencies(source->dependency);
+        };
+        include_mask(branch->mask_source);
+        for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) include_mask(block->mask_source);
         for (const auto& term : branch->GetBindTerms()) {
             for (const auto& factor : term) {
-                if (preprocessor_.HasInputKey(factor)) continue;
-                if (branches_by_name.contains(factor)) add_dependencies(factor);
+                if (!factor.from_input) add_dependencies(factor.key);
             }
         }
     };
@@ -1611,7 +1735,7 @@ static ConfigProfileExpansionPlan MakeConfigProfileExpansionPlan(
     ConfigProfileExpansionPlan plan;
     if (structure_str.empty()) return plan;
 
-    auto tokens = SplitPipelineString(structure_str);
+    auto tokens = anet::SplitPipelineString(structure_str);
     std::regex re_rep(R"(\(\*(\d+)\))");
 
     size_t instance_seq = 0;
@@ -1694,6 +1818,36 @@ static void ValidateConfigProfileExpansionPlan(
 
 } // namespace
 
+std::vector<std::string> anet::nn::detail::GetTokenMaskKeys(const NetworkConfig& config)
+{
+    std::vector<std::string> keys;
+    // カタログの未使用定義は入力候補に加えない。
+    for (const auto& [name, branch] : config.branches) {
+        if (branch.token_mask_key) keys.push_back(*branch.token_mask_key);
+        const auto plan = MakeConfigProfileExpansionPlan(config, branch.structure_str);
+        for (const auto& instance : plan.instances) {
+            const auto& data = config.block_configs.at(instance.block_def_name).config_data;
+            if (data.Has(kTokenMaskKey)) keys.push_back(data.Get(kTokenMaskKey));
+        }
+    }
+    return keys;
+}
+
+std::optional<TokenMaskSource> TokenMaskSource::MakeFromBlock(const ConfigData& config, const NetworkModule& module,
+    const std::string& branch, const std::string& block)
+{
+    if (!config.Has(kTokenMaskKey)) return std::nullopt;
+    const auto key = config.Get(kTokenMaskKey);
+    TokenMaskSource mask{.key = key, .description = "branch=" + branch + " block=" + block + " "
+        + config.GetFullKey(kTokenMaskKey) + "='" + key + "'"};
+    const auto handling = GetMaskHandling(module.GetTokenMaskHandling());
+    if (handling != TokenMaskHandling::kApply && handling != TokenMaskHandling::kPool) {
+        ANET_SYSTEM_ERROR(mask.description << " block does not read a token mask");
+    }
+    if (branch.empty() || key.empty()) ANET_SYSTEM_ERROR(mask.description << " expected a branch and mask key");
+    return mask;
+}
+
 std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
     const NetworkConfig& root_config,
     const std::string& structure_str,
@@ -1707,7 +1861,7 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
     const std::string& structure_str,
     const std::map<std::string, ConfigProfileConfig>& config_profiles,
     std::shared_ptr<ModuleRandomSource> random_source,
-    const std::string& branch_name)
+    const std::string& branch_name, const TensorSpecMap& input_specs)
 {
     if (structure_str.empty()) return std::make_shared<NetworkStruct>();
 
@@ -1726,7 +1880,18 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
             ANET_SYSTEM_ERROR("Block type not specified for block: " << block_cfg.config_data.GetFullKey("type"));
         }
         auto factory = NetworkModuleRepository::Instance().GetFactory(block_cfg.type);
-        ModuleContext ctx{ .random_source = random_source };
+        ModuleContext ctx{ .random_source = random_source, .branch_name = branch_name };
+        if (blocks.empty() && root_config.branches.contains(branch_name)) {
+            // 積や別 branch の出力には元の宣言を流用できない。
+            for (const auto& term : root_config.branches.at(branch_name).bind_terms) {
+                if (term.size() != 1 || !input_specs.contains(term.front())
+                    || !input_specs.at(term.front()).IsDiscrete()) {
+                    ctx.input_specs.clear();
+                    break;
+                }
+                ctx.input_specs.emplace(term.front(), input_specs.at(term.front()));
+            }
+        }
         auto effective_config = block_cfg.config_data.CreateReadScope();
 
         std::shared_ptr<NetworkModule> inner_module;
@@ -1743,19 +1908,21 @@ std::shared_ptr<NetworkStruct> NetworkStructBuilder::Build(
             inner_module = factory->CreateModule(effective_config, ctx);
         }
 
+        auto mask = TokenMaskSource::MakeFromBlock(effective_config, *inner_module, branch_name, block_def_name);
         effective_config.RequireAllKeysRead("type=" + block_cfg.type);
         int idx = type_counters[block_def_name]++;
         std::string instance_name = block_def_name + "_" + std::to_string(idx);
 
         blocks.push_back(std::make_shared<NetworkBlock>(instance_name, inner_module));
+        blocks.back()->mask_source = std::move(mask);
     }
     return std::make_shared<NetworkStruct>(std::move(blocks));
 }
 
 
-// ===========================================================================
+// ======================================================
 // NetworkBodyBuilder
-// ===========================================================================
+// ======================================================
 
 std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
     const NetworkConfig& config,
@@ -1772,9 +1939,14 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
     for (const auto& [b_name, b_cfg] : config.branches) {
         const auto effective_profiles = MergeConfigProfileConfig(config.config_profiles, b_cfg.config_profiles);
         auto engine = NetworkStructBuilder::Build(
-            config, b_cfg.structure_str, effective_profiles, random_source, b_name);
+            config, b_cfg.structure_str, effective_profiles, random_source, b_name, input_specs);
+        auto bindings = ResolveNetworkBindTerms(b_cfg.bind_terms, input_specs);
         all_branches[b_name] = std::make_shared<NetworkBranch>(
-            b_name, b_cfg.bind_terms, b_cfg.bind_concat_dim, engine);
+            b_name, std::move(bindings), b_cfg.bind_concat_dim, engine);
+        if (b_cfg.token_mask_key) {
+            all_branches.at(b_name)->mask_source = TokenMaskSource{.key = *b_cfg.token_mask_key,
+                .description = config.config_prefix + ".branch.[" + b_name + "]." + kTokenMaskKey + "='" + *b_cfg.token_mask_key + "'"};
+        }
         in_degree[b_name] = 0;
 
         for (const auto& rk : b_cfg.raw_keys) {
@@ -1784,11 +1956,25 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
 
     // 依存関係（エッジ）の構築
     for (const auto& [b_name, b_cfg] : config.branches) {
-        for (const auto& term : b_cfg.bind_terms) {
-            for (const auto& bind_key : term) {
-                if (input_specs.find(bind_key) != input_specs.end()) {
+        const auto& blocks = all_branches.at(b_name)->GetNetworkStruct()->GetBlocks();
+        for (const auto& term : all_branches.at(b_name)->GetBindTerms()) {
+            for (const auto& [bind_key, from_input] : term) {
+                if (from_input) {
                     // Envからの入力（依存なし）
                     bound_input_keys.insert(bind_key);
+                    const auto& spec = input_specs.at(bind_key);
+                    const bool single_discrete_vector = spec.type == SpaceType::Vector
+                        && spec.shape.size() == 1 && spec.shape.front() == 1;
+                    const bool folds_stack_axis = (spec.type == SpaceType::Grid || single_discrete_vector) && spec.IsDiscrete()
+                        && std::ranges::find(all_raw_keys, bind_key) == all_raw_keys.end();
+                    if (spec.has_stack_axis && !folds_stack_axis && !blocks.empty()
+                        && !blocks.front()->GetModule()->HandlesStackAxis()) {
+                        const auto& module_name = blocks.front()->GetName();
+                        LOG::warn_once(config.config_prefix + "/" + b_name + "/" + bind_key)
+                            << "Network branch='" << b_name << "' first module='" << module_name
+                            << "' does not declare handling the stack axis of input key='" << bind_key
+                            << "' shape=" << torch::IntArrayRef(spec.shape) << ".";
+                    }
                     continue;
                 } else if (all_branches.find(bind_key) != all_branches.end()) {
                     // 他のブランチからの入力（依存あり）
@@ -1800,6 +1986,63 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
                         << bind_key << "'. Check your 'bind' configuration.");
                 }
             }
+        }
+    }
+
+    // bind と同じ優先順で参照元を固定し、公開マスクの依存先は生成元の branch にする。
+    std::set<std::string> mask_inputs;
+    std::set<std::string> used_masks;
+    for (const auto& [name, branch] : all_branches) {
+        const auto resolve = [&](TokenMaskSource& source) {
+            const auto& key = source.key;
+            if (key.empty()) ANET_SYSTEM_ERROR(source.description << " expected a nonempty key");
+            if (input_specs.contains(key)) {
+                mask_inputs.insert(key);
+                const auto& spec = input_specs.at(key);
+                if (!c10::isIntegralType(spec.dtype, true)) {
+                    ANET_SYSTEM_ERROR(source.description << " expected bool or integer, got " << spec.dtype);
+                }
+                if (spec.dtype != torch::kBool && (spec.min_values.empty() || std::ranges::min(spec.min_values) > -1)) {
+                    const auto lower = spec.min_values.empty() ? "unset" : std::to_string(std::ranges::min(spec.min_values));
+                    LOG::warn_once(source.description + "/" + lower)
+                        << source.description << " input does not declare -1 as a missing value, lower=" << lower;
+                }
+                return;
+            }
+            source.dependency = key;
+            if (key.ends_with(kTokenMaskSuffix)) {
+                source.dependency = key.substr(0, key.size() - std::string_view(kTokenMaskSuffix).size());
+                if (!all_branches.contains(source.dependency) || !all_branches.at(source.dependency)->CanExportTokenMask()) {
+                    ANET_SYSTEM_ERROR(source.description << " branch does not export a token mask");
+                }
+                used_masks.insert(key);
+            }
+            if (!all_branches.contains(source.dependency)) ANET_SYSTEM_ERROR(source.description << " unknown mask key");
+            if (source.dependency == name) ANET_SYSTEM_ERROR(source.description << " cyclic mask dependency");
+            adj[source.dependency].push_back(name);
+            ++in_degree[name];
+        };
+        if (branch->mask_source) resolve(*branch->mask_source);
+        for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) {
+            if (block->mask_source) resolve(*block->mask_source);
+        }
+    }
+    for (const auto& [key, value] : config.output_keys) used_masks.insert(value);
+    for (const auto& [name, branch] : all_branches) {
+        if (!branch->mask_source) continue;
+        bool consumed = false;
+        for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) {
+            const auto handling = GetMaskHandling(block->GetModule()->GetTokenMaskHandling());
+            const auto definition = block->GetName().substr(0, block->GetName().rfind('_'));
+            if (handling == TokenMaskHandling::kUndeclared) {
+                LOG::warn_once(branch->mask_source->description + "/" + definition)
+                    << branch->mask_source->description << " undeclared token mask handling for " << definition;
+            }
+            if (!block->mask_source && (handling == TokenMaskHandling::kApply || handling == TokenMaskHandling::kPool)) consumed = true;
+            if (handling == TokenMaskHandling::kPool) break;
+        }
+        if (!consumed && !used_masks.contains(name + kTokenMaskSuffix)) {
+            LOG::warn_once(branch->mask_source->description) << branch->mask_source->description << " token mask is unused";
         }
     }
 
@@ -1840,6 +2083,10 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
         (void)spec;
         if (bound_input_keys.find(input_key) == bound_input_keys.end()
             && direct_output_keys.find(input_key) == direct_output_keys.end()) {
+            if (mask_inputs.contains(input_key)) {
+                all_raw_keys.push_back(input_key);
+                continue;
+            }
             LOG::warn_once(input_key) << "NetworkBodyBuilder: input key '" << input_key
                 << "' is present in input_specs but not bound by any branch and not mapped directly by net.body.output.";
         }
@@ -1849,9 +2096,9 @@ std::shared_ptr<NetworkBody> NetworkBodyBuilder::Build(
 }
 
 
-// ===========================================================================
+// ======================================================
 // Network
-// ===========================================================================
+// ======================================================
 
 Network::Network(
     const NetworkConfig& config, const anet::TensorSpecMap& input_specs, std::shared_ptr<NetworkHeadFactory> head_factory,
@@ -1897,15 +2144,20 @@ static anet::TensorDict RunForward(
 
 anet::TensorDict Network::Forward(
     const anet::TensorDict& input,
-    NetworkForwardCapture* capture)
+    ForwardCapture* capture)
 {
     ANET_PROFILE_FUNC();
     return RunForward(*body_, input, NetworkForwardContext::GetDefault().WithCapture(capture), nullptr, head_.get());
 }
 
-anet::TensorDict Network::ForwardUpTo(const anet::TensorDict& input, const std::string& branch_key, NetworkForwardCapture* capture)
+anet::TensorDict Network::ForwardUpTo(const anet::TensorDict& input, const std::string& branch_key, ForwardCapture* capture)
 {
     return body_->ForwardUpTo(input, NetworkForwardContext::GetDefault().WithCapture(capture), branch_key);
+}
+
+anet::TensorDict Network::ForwardOutputs(const anet::TensorDict& input, const std::vector<std::string>& keys)
+{
+    return body_->ForwardOutputs(input, keys);
 }
 
 NetworkForwardCallInfo NetworkForwardCallInfo::WithRowMapping(
@@ -1930,14 +2182,11 @@ struct NetworkForwardExecutor::Impl {
         // 各具象部品が解釈結果を所有し、共通層は具体型や設定の意味を扱わない。
         for (const auto& branch : network->body_->GetBranches()) {
             auto& calls = body_calls.emplace_back();
-            // 空のbranchにも対応する配列枠を残し、他の走査と同じnullスキップを行う。
-            if (!branch || !branch->GetNetworkStruct()) continue;
-            for (const auto& block : branch->GetNetworkStruct()->GetBlocks()) {
-                auto module = block->GetModule();
+            network->body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
                 auto prepared = module->CreateExecutor(config, clock_kind);
                 calls.push_back(prepared ? prepared.get() : module.get());
                 if (prepared) owned_modules.push_back(std::move(prepared));
-            }
+            });
         }
         call_table = &body_calls;
         if (network->head_) {
@@ -1951,6 +2200,7 @@ struct NetworkForwardExecutor::Impl {
         // 参照の組み立てだけを行い、抽選・箱の更新・Tensor計算は計算部品へ残す。
         return NetworkForwardContext(state.get(), info);
     }
+
     const std::shared_ptr<Network> network;
     const NetworkForwardConfig config; ///< 準備済み部品が借用する設定と読み取り範囲を所有する。
     const std::shared_ptr<NetworkForwardState> state;
@@ -1984,7 +2234,7 @@ NetworkForwardExecutor::~NetworkForwardExecutor() = default;
 
 anet::TensorDict NetworkForwardExecutor::Forward(
     const anet::TensorDict& input, const NetworkForwardCallInfo& info,
-    NetworkForwardCapture* capture)
+    ForwardCapture* capture)
 {
     ANET_PROFILE_FUNC();
     const auto context = impl_->MakeContext(info).WithCapture(capture);
@@ -1997,16 +2247,12 @@ std::vector<NetworkNoisyParameterEntry> Network::GetNoisyParameterEntries() cons
     std::vector<NetworkNoisyParameterEntry> result;
     // Body の所有単位を辿り、計算部品が列挙した対応へ所属 branch だけを付ける。
     for (const auto& branch : body_->GetBranches()) {
-        const auto structure = branch->GetNetworkStruct();
-        if (!structure) continue;
-        for (const auto& block : structure->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (!module) continue;
+        body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
             for (auto entry : module->GetNoisyParameterEntries()) {
                 entry.branch = branch->GetName();
                 result.push_back(std::move(entry));
             }
-        }
+        });
     }
     // Head の射影も同じ対応として返し、利用先で readout 群へ分類できるようにする。
     if (head_) {
@@ -2047,8 +2293,8 @@ torch::Tensor Network::ComputeNoisyParameterStatistics(const std::string& featur
         // SN の永続 buffer を更新せず、既存 parameter norm と同じ実効 mu に換算する。
         if (const auto found = spectral.find(entry.mean.unsafeGetTensorImpl()); found != spectral.end()) {
             const auto& sn = found->second;
-            const auto raw = ComputeSpectralSigma(sn.weight.reshape({sn.weight.size(0), -1}), sn.u, sn.v);
-            const auto denominator = sn.mode == WeightNormMode::kSpectralCap ? raw.abs().clamp_min(1.0) : raw;
+            const auto raw = ComputeEntrySpectralSigma(sn);
+            const auto denominator = ComputeSpectralDenominator(sn.mode, raw);
             squared = squared / denominator.square();
         }
         mean_squared[group].add_(squared);
@@ -2121,14 +2367,11 @@ NetworkParameterNormSplit Network::ComputeParameterNormSplit(const std::string& 
         const SpectralNormEntry& entry,
         torch::Tensor& effective_squared_norm,
         torch::Tensor& sigma_max) {
-        const auto weight_mat = entry.weight.reshape({ entry.weight.size(0), -1 });
-        const auto sigma_raw = ComputeSpectralSigma(weight_mat, entry.u, entry.v);
+        const auto sigma_raw = ComputeEntrySpectralSigma(entry);
         const auto sigma_report = entry.mode == WeightNormMode::kSpectralCap
             ? sigma_raw.abs()
             : sigma_raw;
-        const auto denominator = entry.mode == WeightNormMode::kSpectralCap
-            ? sigma_raw.abs().clamp_min(1.0)
-            : sigma_raw;
+        const auto denominator = ComputeSpectralDenominator(entry.mode, sigma_raw);
 
         // parameter norm の既存契約に合わせ、学習対象weightだけを実効値へ置換する。
         if (entry.weight.requires_grad()) {
@@ -2138,11 +2381,7 @@ NetworkParameterNormSplit Network::ComputeParameterNormSplit(const std::string& 
         }
 
         sigma_max = sigma_max.defined() ? torch::maximum(sigma_max, sigma_report) : sigma_report;
-        auto invalid = torch::logical_not(torch::isfinite(sigma_raw));
-        if (entry.mode == WeightNormMode::kSpectral) {
-            invalid = torch::logical_or(invalid, sigma_raw.le(0.0));
-        }
-        invalid_count.add_(invalid.to(torch::kFloat32));
+        invalid_count.add_(IsSpectralSigmaInvalid(entry.mode, sigma_raw).to(torch::kFloat32));
     };
 
     // branchを依存閉包の内外で分け、headは常にreadoutへ帰属させる。
@@ -2156,15 +2395,11 @@ NetworkParameterNormSplit Network::ComputeParameterNormSplit(const std::string& 
         accumulate(*branch, squared_norm);
         accumulate(*branch, effective_squared_norm);
 
-        const auto network_struct = branch->GetNetworkStruct();
-        if (!network_struct) continue;
-        for (const auto& block : network_struct->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (!module) continue;
+        body_->VisitBranchModules(branch, [&](const auto&, const auto& module) {
             for (const auto& entry : module->GetSpectralNormEntries()) {
                 accumulate_spectral(entry, effective_squared_norm, sigma_max);
             }
-        }
+        });
     }
     if (head_) {
         accumulate(*head_, readout_squared_norm);
@@ -2204,13 +2439,8 @@ torch::Tensor Network::ComputeSpectralNormValidity() const
     }
     auto invalid_count = torch::zeros({}, torch::TensorOptions().dtype(torch::kFloat32).device(device));
     for (const auto& entry : entries) {
-        const auto sigma = ComputeSpectralSigma(
-            entry.weight.reshape({ entry.weight.size(0), -1 }), entry.u, entry.v);
-        auto invalid = torch::logical_not(torch::isfinite(sigma));
-        if (entry.mode == WeightNormMode::kSpectral) {
-            invalid = torch::logical_or(invalid, sigma.le(0.0));
-        }
-        invalid_count.add_(invalid.to(torch::kFloat32));
+        const auto sigma = ComputeEntrySpectralSigma(entry);
+        invalid_count.add_(IsSpectralSigmaInvalid(entry.mode, sigma).to(torch::kFloat32));
     }
     return invalid_count;
 }
@@ -2219,16 +2449,12 @@ std::vector<SpectralNormEntry> Network::GetSpectralNormEntries() const
 {
     std::vector<SpectralNormEntry> entries;
     for (const auto& branch : body_->GetBranches()) {
-        const auto network_struct = branch->GetNetworkStruct();
-        if (!network_struct) continue;
-        for (const auto& block : network_struct->GetBlocks()) {
-            const auto module = block->GetModule();
-            if (!module) continue;
+        body_->VisitBranchModules(branch, [&](const auto& block, const auto& module) {
             for (auto entry : module->GetSpectralNormEntries()) {
                 entry.name = branch->GetName() + "." + block->GetName() + "." + entry.name;
                 entries.push_back(std::move(entry));
             }
-        }
+        });
     }
     return entries;
 }
@@ -2292,6 +2518,12 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
     }
 
     std::unordered_map<std::string, std::string> branch_output_nodes;
+    // 通常の bind とは別に、実際にマスクを指定した branch または block に線を引く。
+    const auto connect_mask = [&](const std::optional<TokenMaskSource>& source, const std::string& target) {
+        if (!source) return;
+        const auto& nodes = source->dependency.empty() ? input_nodes : branch_output_nodes;
+        tree->AddEdge(nodes.at(source->key), target).label.SetText(std::string(kTokenMaskKey) + "=" + source->key);
+    };
     for (const auto& branch : body_->GetBranches()) {
         const std::string branch_name = branch->GetName();
         const std::string branch_id = MakeDotNodeId("branch", branch_name);
@@ -2309,50 +2541,43 @@ std::unique_ptr<anet::graphviz::GraphViz> Network::MakeGraphViz(const NetworkGra
 
         for (const auto& bind_term : branch->GetBindTerms()) {
             for (const auto& bind_factor : bind_term) {
-                auto input_it = input_nodes.find(bind_factor);
-                auto branch_it = branch_output_nodes.find(bind_factor);
-                if (input_it != input_nodes.end()) {
-                    auto& edge = tree->AddEdge(input_it->second, branch_id);
-                    edge.label.SetText(bind_factor);
-                } else if (branch_it != branch_output_nodes.end()) {
-                    auto& edge = tree->AddEdge(branch_it->second, branch_id);
-                    edge.label.SetText(bind_factor);
-                }
+                const auto& nodes = bind_factor.from_input ? input_nodes : branch_output_nodes;
+                auto& edge = tree->AddEdge(nodes.at(bind_factor.key), branch_id);
+                edge.label.SetText(bind_factor.key);
             }
         }
 
+        connect_mask(branch->mask_source, branch_id);
         std::string prev_id = branch_id;
-        if (auto network_struct = branch->GetNetworkStruct()) {
-            int block_index = 0;
-            for (const auto& block : network_struct->GetBlocks()) {
-                const std::string block_id = MakeDotNodeId(
-                    "block",
-                    branch_name + "." + block->GetName() + "." + std::to_string(block_index++));
-                auto& block_node = tree->AddNode(block_id, "block");
-                block_node.label.SetTitle(block->GetName());
+        int block_index = 0;
+        body_->VisitBranchModules(branch, [&](const auto& block, const auto& module) {
+            const std::string block_id = MakeDotNodeId(
+                "block",
+                branch_name + "." + block->GetName() + "." + std::to_string(block_index++));
+            auto& block_node = tree->AddNode(block_id, "block");
+            block_node.label.SetTitle(block->GetName());
+            connect_mask(block->mask_source, block_id);
 
-                if (viz_config.show_param_shapes) {
-                    if (auto module = block->GetModule()) {
-                        const auto current_config = module->GetCurrentConfigData();
-                        for (const auto& [key, value] : current_config.Map()) {
-                            AddConfigAttr(block_node.label, key, value, viz_config.float_precision);
-                        }
-                    }
+            if (viz_config.show_param_shapes) {
+                const auto current_config = module->GetCurrentConfigData();
+                for (const auto& [key, value] : current_config.Map()) {
+                    AddConfigAttr(block_node.label, key, value, viz_config.float_precision);
                 }
-
-                if (viz_config.show_param_count) {
-                    int64_t param_count = 0;
-                    for (const auto& param : block->parameters(true)) {
-                        param_count += param.numel();
-                    }
-                    block_node.label.AddAttr("params", param_count);
-                }
-
-                tree->AddEdge(prev_id, block_id);
-                prev_id = block_id;
             }
-        }
+
+            if (viz_config.show_param_count) {
+                int64_t param_count = 0;
+                for (const auto& param : block->parameters(true)) {
+                    param_count += param.numel();
+                }
+                block_node.label.AddAttr("params", param_count);
+            }
+
+            tree->AddEdge(prev_id, block_id);
+            prev_id = block_id;
+        });
         branch_output_nodes[branch_name] = prev_id;
+        if (branch->CanExportTokenMask()) branch_output_nodes[branch_name + kTokenMaskSuffix] = prev_id;
     }
 
     std::vector<std::string> body_output_nodes;
@@ -2429,25 +2654,39 @@ std::shared_ptr<Network> Network::Clone(std::optional<torch::Device> device) con
     return cloned_net;
 }
 
+static auto GetNetworkTensorMaps(const Network& source, Network& target, bool buffers)
+{
+    // Debug の assert は式を診断文に出すので、parameter と buffer の式名を保つ。
+    if (buffers) {
+        auto src_buffers = source.named_buffers(true);
+        auto dst_buffers = target.named_buffers(true);
+        ANET_ASSERT(src_buffers.size() == dst_buffers.size());
+        return std::pair{std::move(src_buffers), std::move(dst_buffers)};
+    }
+    auto src_params = source.named_parameters(true);
+    auto dst_params = target.named_parameters(true);
+    ANET_ASSERT(src_params.size() == dst_params.size());
+    return std::pair{std::move(src_params), std::move(dst_params)};
+}
+
+// 次の名前を引く前に対を処理し、途中で失敗してもコピー済みの値を保つ。
+static void ForEachMatchedNetworkTensor(const auto& source, const auto& target, const auto& visit)
+{
+    for (const auto& item : source) {
+        visit(item.value(), target[item.key()]);
+    }
+}
+
 void Network::CopyTo(Network& target) const
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard no_grad;
 
-    // パラメータ (Weight, Bias等) のコピー
-    auto src_params = this->named_parameters(true);
-    auto dst_params = target.named_parameters(true);
-    ANET_ASSERT(src_params.size() == dst_params.size());
-    for (const auto& kv : src_params) {
-        dst_params[kv.key()].copy_(kv.value());
-    }
-
-    // バッファ (BatchNormの移動平均等) のコピー
-    auto src_buffers = this->named_buffers(true);
-    auto dst_buffers = target.named_buffers(true);
-    ANET_ASSERT(src_buffers.size() == dst_buffers.size());
-    for (const auto& kv : src_buffers) {
-        dst_buffers[kv.key()].copy_(kv.value());
+    for (const bool buffers : {false, true}) {
+        const auto [source, destination] = GetNetworkTensorMaps(*this, target, buffers);
+        ForEachMatchedNetworkTensor(source, destination, [](const auto& src, const auto& dst) {
+            dst.copy_(src);
+        });
     }
 }
 
@@ -2469,56 +2708,51 @@ void Network::SoftCopyTo(Network& target, double tau) const
         : std::vector<SpectralNormEntry>{};
 
     // パラメータのブレンド: target = tau * src + (1 - tau) * target
-    auto src_params = this->named_parameters(true);
-    auto dst_params = target.named_parameters(true);
-    ANET_ASSERT(src_params.size() == dst_params.size());
+    const auto [src_params, dst_params] = GetNetworkTensorMaps(*this, target, false);
     std::vector<torch::Tensor> src_param_tensors;
     std::vector<torch::Tensor> dst_param_tensors;
     src_param_tensors.reserve(src_params.size());
-    dst_param_tensors.reserve(dst_params.size());
-    for (const auto& kv : src_params) {
-        src_param_tensors.push_back(kv.value());
-        dst_param_tensors.push_back(dst_params[kv.key()]);
-    }
+    dst_param_tensors.reserve(src_params.size());
+    ForEachMatchedNetworkTensor(src_params, dst_params, [&](const auto& src, const auto& dst) {
+        src_param_tensors.push_back(src);
+        dst_param_tensors.push_back(dst);
+    });
     if (!dst_param_tensors.empty()) {
         torch::_foreach_lerp_(dst_param_tensors, src_param_tensors, tau);
     }
 
     // バッファのブレンド
-    auto src_buffers = this->named_buffers(true);
-    auto dst_buffers = target.named_buffers(true);
-    ANET_ASSERT(src_buffers.size() == dst_buffers.size());
+    const auto [src_buffers, dst_buffers] = GetNetworkTensorMaps(*this, target, true);
     std::vector<torch::Tensor> src_float_buffers;
     std::vector<torch::Tensor> dst_float_buffers;
     src_float_buffers.reserve(src_buffers.size());
-    dst_float_buffers.reserve(dst_buffers.size());
-    for (const auto& kv : src_buffers) {
-        // float系のテンソル以外(intのカウンタ等)はlerpできないためそのままcopy_
-        if (kv.value().is_floating_point()) {
-            src_float_buffers.push_back(kv.value());
-            dst_float_buffers.push_back(dst_buffers[kv.key()]);
+    dst_float_buffers.reserve(src_buffers.size());
+    ForEachMatchedNetworkTensor(src_buffers, dst_buffers, [&](const auto& src, const auto& dst) {
+        if (src.is_floating_point()) {
+            src_float_buffers.push_back(src);
+            dst_float_buffers.push_back(dst);
         } else {
-            dst_buffers[kv.key()].copy_(kv.value());
+            dst.copy_(src);
         }
-    }
+    });
     if (!dst_float_buffers.empty()) {
         torch::_foreach_lerp_(dst_float_buffers, src_float_buffers, tau);
     }
 
     if (!target_sn_entries.empty()) {
         ANET_PROFILE_SCOPE(spectral_norm_buffers);
-        constexpr double kEps = 1.0e-12;
-        // soft update 後も次回 forward が単位ベクトルを前提にできるよう buffer を復元する。
+            // soft update 後も次回 forward が単位ベクトルを前提にできるよう buffer を復元する。
         for (const auto& entry : target_sn_entries) {
-            entry.u.copy_(entry.u / entry.u.norm().clamp_min(kEps));
-            entry.v.copy_(entry.v / entry.v.norm().clamp_min(kEps));
+            entry.u.copy_(NormalizeSpectralVector(entry.u));
+            entry.v.copy_(NormalizeSpectralVector(entry.v));
         }
     }
 }
 
-// ===========================================================================
+
+// ======================================================
 // NetworkModuleRepository & Standard Factories
-// ===========================================================================
+// ======================================================
 
 NetworkModuleRepository& NetworkModuleRepository::Instance()
 {
@@ -2547,11 +2781,9 @@ std::shared_ptr<NetworkModuleFactory> NetworkModuleRepository::GetFactory(const 
 }
 
 
-
-
-// ===========================================================================
+// ======================================================
 // NetworkBuilder
-// ===========================================================================
+// ======================================================
 
 std::shared_ptr<Network> NetworkBuilder::BuildNetwork(
     const NetworkConfig& network_config,
@@ -2593,6 +2825,16 @@ std::shared_ptr<Network> NetworkBuilder::BuildNetwork(
         dummy_feature = body->Forward(dummy_input, anet::nn::NetworkForwardContext::GetDefault());
     }   // あえて例外キャッチしない
 
+    // 遅延初期化された層も含め、Head が受け取る特徴の形を検査する前に判定する。
+    if (head_factory && !head_factory->CanUseNoisyBody()) {
+        for (const auto& branch : body->GetBranches()) {
+            body->VisitBranchModules(branch, [&](const auto&, const auto& module) {
+                if (!module->GetNoisyParameterEntries().empty())
+                    ANET_SYSTEM_ERROR("Invalid Noisy layer in branch " << branch->GetName() << " ("
+                        << network_config.branches.at(branch->GetName()).structure_str << "); expected a deterministic layer.");
+            });
+        }
+    }
     // Headを構築 (Bodyの出力TensorDictをそのまま渡す)
     std::shared_ptr<anet::nn::NetworkHead> head = head_factory ? head_factory->CreateHead(dummy_feature) : nullptr;
 

@@ -459,7 +459,7 @@ public class MetricsIngestor {
 			session.tagStates.put(record.tag(), state);
 		}
 		if (state.quarantined) return;
-		if (state.count > 0L && record.step() < state.previousStep) {
+		if (state.stats.getCount() > 0L && record.step() < state.previousStep) {
 			session.quarantineWarnings.add(new TagQuarantineWarning(
 					session.runId,
 					record.tag(),
@@ -503,7 +503,7 @@ public class MetricsIngestor {
 			try (ResultSet result = statement.executeQuery()) {
 				if (result.next()) {
 					final TagWriteState state = TagWriteState.fromResult(result);
-					state.lodState = lodWriter.restore(connection, state.tagId, state.count);
+					state.lodState = lodWriter.restore(connection, state.tagId, state.stats.getCount());
 					return state;
 				}
 			}
@@ -574,14 +574,14 @@ public class MetricsIngestor {
 			for (TagWriteState state : states.values()) {
 				if (!state.dirty) continue;
 				statement.setLong(1, state.tagId);
-				statement.setLong(2, state.count);
-				statement.setDouble(3, state.mean);
-				statement.setDouble(4, state.m2);
-				statement.setDouble(5, state.minValue);
-				statement.setDouble(6, state.maxValue);
+				statement.setLong(2, state.stats.getCount());
+				statement.setDouble(3, state.stats.getMean());
+				statement.setDouble(4, state.stats.getM2());
+				statement.setDouble(5, state.stats.getMinValue());
+				statement.setDouble(6, state.stats.getMaxValue());
 				statement.setLong(7, state.minStep);
 				statement.setLong(8, state.maxStep);
-				statement.setDouble(9, state.lastValue);
+				statement.setDouble(9, state.stats.getLastValue());
 				statement.addBatch();
 			}
 			statement.executeBatch();
@@ -922,14 +922,9 @@ public class MetricsIngestor {
 	private static final class TagWriteState {
 		private final long tagId;
 		private long nextOrdinal;
-		private long count;
-		private double mean;
-		private double m2;
-		private double minValue;
-		private double maxValue;
+		private ScalarStatsAccumulator stats = new ScalarStatsAccumulator();
 		private long minStep;
 		private long maxStep;
-		private double lastValue;
 		private long previousStep;
 		private boolean quarantined;
 		private boolean dirty;
@@ -940,49 +935,33 @@ public class MetricsIngestor {
 		}
 
 		private static TagWriteState empty(long tagId) {
-			final TagWriteState state = new TagWriteState(tagId);
-			state.minValue = Double.POSITIVE_INFINITY;
-			state.maxValue = Double.NEGATIVE_INFINITY;
-			return state;
+			return new TagWriteState(tagId);
 		}
 
 		private static TagWriteState fromResult(ResultSet result) throws SQLException {
 			final TagWriteState state = new TagWriteState(result.getLong(1));
 			state.quarantined = "error".equals(result.getString(2));
-			state.count = result.getLong(3);
+			final long count = result.getLong(3);
 			if (!result.wasNull()) {
-				state.mean = result.getDouble(4);
-				state.m2 = result.getDouble(5);
-				state.minValue = result.getDouble(6);
-				state.maxValue = result.getDouble(7);
+				state.stats = new ScalarStatsAccumulator(count, result.getDouble(4), result.getDouble(5),
+						result.getDouble(6), result.getDouble(7), result.getDouble(10));
 				state.minStep = result.getLong(8);
 				state.maxStep = result.getLong(9);
-				state.lastValue = result.getDouble(10);
 				state.previousStep = state.maxStep;
-			} else {
-				state.minValue = Double.POSITIVE_INFINITY;
-				state.maxValue = Double.NEGATIVE_INFINITY;
 			}
 			state.nextOrdinal = result.getLong(11);
 			return state;
 		}
 
 		private void record(long step, double value) {
-			final long nextCount = count + 1L;
-			final double delta = value - mean;
-			mean += delta / nextCount;
-			m2 += delta * (value - mean);
-			count = nextCount;
-			minValue = Math.min(minValue, value);
-			maxValue = Math.max(maxValue, value);
-			if (count == 1L) {
+			stats.add(value);
+			if (stats.getCount() == 1L) {
 				minStep = step;
 				maxStep = step;
 			} else {
 				minStep = Math.min(minStep, step);
 				maxStep = Math.max(maxStep, step);
 			}
-			lastValue = value;
 			previousStep = step;
 			nextOrdinal++;
 			dirty = true;

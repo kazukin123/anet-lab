@@ -1,5 +1,7 @@
 # NetworkModel は primary の Network に加えて補助 Network を持ち、補助は primary の公開出力を入力に取る。補助の target は bootstrap に使わず、target を元にする Actor の行動にだけ使う
 
+> 2026-12-26 注記（[RFD0235](../memo/0235_state_value_network_10rfd.md) D2・D3、[ADR 0113](0113-state-value-is-second-auxiliary-network-without-target.md)）: 補助の Network の 2 つ目として、状態価値の Network を足した。こちらは行動にも bootstrap にも使わないので target を持たず、optimizer も専用にする。skip の補助が online と target の対を持つことと、補助が primary の公開出力を入力に取ることは変わらない。
+>
 > 2026-11-12 注記（[PRD121](../memo/0121_extrinsic_intrinsic_value_decomposition_10rfd.md) D2、[ADR 0074](0074-intrinsic-value-head-lives-in-primary-network-as-composite-head.md)）: 価値の分解の内的の Head は、補助 Network ではなく、primary の Network の合成 Head に置いた。Considered Options の「1 つの Network」を退けた理由のうち、行動を入力に取る構成の forward の話が、内的の Head には当たらないためである。skip を補助 Network に置く判断と、補助の target を行動にだけ使うことは変わらない。
 >
 > 2026-10-28 注記（[PRD103](../memo/done/0103_temporl_reference_alignment_10rfd.md) D2・D5）: `feature_gradient` に 3 値目 `split`（合算のまま、Adam のモーメントを loss ごとに分ける）を足した。`split` では、Consequences の「optimizer の param group は Network ごとに持つ」が「Network ごとに持ち、primary は Q 側と skip 側の 2 組のモーメントを持つ」に変わり、checkpoint の optimizer の状態に役割が 1 つ増える。global norm クリップを Network 別に取ること（`split` では loss ごとにも分ける）、補助の target を行動にだけ使うこと、checkpoint の 4 object と補助の有無の印は変わらない。

@@ -20,9 +20,9 @@ using namespace anet::rl::gui;
 namespace LOG = anet::log;
 
 
-// =============================================================
+// ======================================================
 // ForwardedMouseEvent
-// =============================================================
+// ======================================================
 
 ForwardedMouseEvent::ForwardedMouseEvent(wxEventType commandType, int id)
     : wxCommandEvent(commandType, id), source_window_(nullptr)
@@ -42,9 +42,9 @@ wxEvent* ForwardedMouseEvent::Clone() const
 }
 
 
-// =============================================================
+// ======================================================
 // ForwardedKeyEvent
-// =============================================================
+// ======================================================
 
 ForwardedKeyEvent::ForwardedKeyEvent(wxEventType commandType, int id)
     : wxCommandEvent(commandType, id), source_window_(nullptr)
@@ -64,9 +64,9 @@ wxEvent* ForwardedKeyEvent::Clone() const
 }
 
 
-// =============================================================
+// ======================================================
 // Panel
-// =============================================================
+// ======================================================
 
 Panel::Panel(wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size, long style, const wxString& name)
     // 停止中もサイズで変わる描画の古い位置を消す。明示styleにも同じ保証を適用する。
@@ -133,7 +133,6 @@ namespace aui_layout_detail {
     public:
         LayoutRestorer(wxAuiManager& manager, std::vector<wxAuiPaneLayoutInfo> panes)
             : wxAuiDeserializer(manager), panes_(std::move(panes)) {}
-
         std::vector<wxAuiPaneLayoutInfo> LoadPanes() override { return std::move(panes_); }
         std::vector<wxAuiTabLayoutInfo> LoadNotebookTabs(const wxString&) override { return {}; }
     private:
@@ -385,9 +384,9 @@ void AuiLayoutFrame::CheckPaneMenuItem(int menu_id, bool checked)
 }
 
 
-// =============================================================
+// ======================================================
 // ViewRepository
-// =============================================================
+// ======================================================
 
 void ViewRepository::Register(std::shared_ptr<ViewCreator> creator)
 {
@@ -407,9 +406,9 @@ std::shared_ptr<ViewCreator> ViewRepository::GetViewCreator(const std::string& c
 }
 
 
-// =============================================================
+// ======================================================
 // DefaultViewFactory
-// =============================================================
+// ======================================================
 
 DefaultViewFactory::DefaultViewFactory(const anet::ConfigData& config_data)
     : config_data_(config_data)
@@ -434,6 +433,11 @@ std::shared_ptr<View> DefaultViewFactory::CreateView(
 // =============================================================
 
 namespace {
+
+    // ======================================================
+    // 表の列の移動
+    // ======================================================
+
     // 見出しのドラッグの途中の状態。見出しwindowへBindした処理が共有し、そのwindowと同じ寿命で持つ。
     struct ColumnDragState {
         int column = wxNOT_FOUND; ///< 掴んだ列の番号。掴めない位置で押したときはwxNOT_FOUND
@@ -593,6 +597,11 @@ wxBitmapBundle anet::rl::gui::MakePlaybackBitmap(PlaybackIcon icon, const wxColo
     return wxBitmapBundle::FromSVG(svg.utf8_str(), wxSize(16, 16));
 }
 
+
+// ======================================================
+// Trace 行の並べ替え
+// ======================================================
+
 void TraceRowSorter::Reset(std::optional<size_t> step_column)
 {
     // 開き直しでは保持値と並べ替えの両方を既定へ戻す。
@@ -669,6 +678,10 @@ std::vector<int64_t> TraceRowSorter::GetDisplayOrder() const
 
 namespace {
 
+// ======================================================
+// Trace の出力
+// ======================================================
+
 std::string TraceDumpPrefix(const anet::rl::StepTrace& trace)
 {
     return "Trace dump step=" + std::to_string(trace.step) + " lane=" + std::to_string(trace.lane) + ":";
@@ -708,12 +721,31 @@ void AppendTraceTensorSummary(std::ostream& output, const torch::Tensor& value)
 }
 
 template<class Dictionary>
-void AppendTraceTensorFields(std::ostream& output, const char* prefix, const Dictionary& values)
+void AppendTraceTensorFields(std::ostream& output, const char* prefix, const Dictionary& values,
+    const anet::TensorSpecMap* specs = nullptr)
 {
     // mapの実装によらず、同じ通知の項目は同じ順で読めるようにする。
     std::vector<std::pair<std::string, torch::Tensor>> ordered(values.begin(), values.end());
     std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& [key, value] : ordered) {
+        if (specs && value.defined()) {
+            const auto spec = specs->find(key);
+            if (spec != specs->end() && !spec->second.labels.empty()) {
+                const auto& labels = spec->second.labels;
+                ANET_CHECK_MSG(value.numel() == static_cast<int64_t>(labels.size()),
+                    "Trace dump: " << prefix << key << " has " << value.numel()
+                    << " elements, expected " << labels.size() << " labels.");
+                // ダンプを求められたときだけ、Tensor をまとめて CPU で読める形にする。
+                const auto flat = TraceDumpCpuTensor(value).flatten().to(torch::kFloat64).contiguous();
+                const auto* scalars = flat.data_ptr<double>();
+                for (size_t i = 0; i < labels.size(); ++i) {
+                    if (!std::isnan(scalars[i])) {
+                        output << ' ' << prefix << key << '.' << labels[i] << '=' << scalars[i];
+                    }
+                }
+                continue;
+            }
+        }
         output << ' ' << prefix << key << '=';
         AppendTraceTensorSummary(output, value);
     }
@@ -723,7 +755,7 @@ void AppendTraceTensorFields(std::ostream& output, const char* prefix, const Dic
 
 std::string TraceDumpFormatter::FormatInfo(const Data& data, const anet::rl::StepTrace& trace,
     std::span<const anet::rl::StepTraceColumnSpec> columns, std::span<const float> displayed_values,
-    const anet::rl::ActionSpec& actions)
+    const anet::rl::EnvSpec& env_spec)
 {
     ANET_PROFILE_FUNC();
     ANET_CHECK_MSG(data.action_info && data.step_result,
@@ -734,6 +766,7 @@ std::string TraceDumpFormatter::FormatInfo(const Data& data, const anet::rl::Ste
     std::ostringstream output;
     output.precision(4);
     output << TraceDumpPrefix(trace);
+    const auto& actions = env_spec.action_spec;
     // 列の構成によらない通知項目は、列のあとへ必ず付ける。
     for (size_t i = 0; i < columns.size(); ++i) {
         output << ' ' << columns[i].label << '=';
@@ -756,7 +789,7 @@ std::string TraceDumpFormatter::FormatInfo(const Data& data, const anet::rl::Ste
     AppendTraceTensorFields(output, "action_info.info.", data.action_info->GetInfo());
     AppendTraceTensorFields(output, "action_info.aux.", data.action_info->GetAuxData());
     for (const auto& aux : data.step_result->GetAuxDataList(static_cast<int>(trace.lane))) {
-        AppendTraceTensorFields(output, "step_result.aux.", aux);
+        AppendTraceTensorFields(output, "step_result.aux.", aux, &env_spec.aux_spec);
     }
     auto text = output.str();
     std::replace(text.begin(), text.end(), '\r', ' ');
@@ -788,6 +821,11 @@ std::string TraceDumpFormatter::FormatVerbose(const Data& data, const anet::rl::
     output << "\nstep_result=" << result.ToString();
     return output.str();
 }
+
+
+// ======================================================
+// Trace の再生
+// ======================================================
 
 void TracePlayer::SetRows(std::vector<int64_t> playback_order)
 {
@@ -939,14 +977,14 @@ std::string anet::rl::gui::FormatTraceValue(const StepTraceColumnSpec& column, f
 {
     // 空欄は非有限値だけに使い、大きな整数を有効数字で丸めない。
     if (!std::isfinite(value)) return {};
-    if (column.target == "$action_info" && column.key == "action") {
+    if (column.IsDiscreteActionColumn()) {
         ANET_CHECK_MSG(actions.is_discrete && std::trunc(value) == value && value >= 0
             && value < static_cast<float>(actions.value_labels.size()),
             "Trace action is out of range. column=" << column.number << " value=" << value
                 << " expected=[0," << actions.value_labels.size() << ").");
         const auto index = static_cast<size_t>(value);
-        if (column.display == "name") return actions.value_labels[index];
-        if (column.display == "value_name") return std::to_string(index) + ":" + actions.value_labels[index];
+        if (column.display == anet::rl::StepTraceDisplay::NAME) return actions.value_labels[index];
+        if (column.display == anet::rl::StepTraceDisplay::VALUE_NAME) return std::to_string(index) + ":" + actions.value_labels[index];
     }
     return std::trunc(value) == value ? std::format("{:.0f}", value) : std::format("{:.4g}", value);
 }

@@ -1,4 +1,4 @@
-<!-- translated-from: 120_environments.jp.md blob:3fede7bf243005699373bcec92e8c6684b71d863 date:2026-11-23 progress:done -->
+<!-- translated-from: 120_environments.jp.md blob:ac649323e585f3a3ada89768587a8eaec0b3088f date:2026-12-17 progress:done -->
 # Environments
 
 > Primary perspective: function (Env, with internal processing stages in chronological order)
@@ -30,10 +30,13 @@ This document covers current `SingleDiscreteEnv`, `BatchEnv`, batch wrappers, na
 - `ActionSpec`: discrete Action labels or continuous Action dimensions
 - `reward_range`: expected range of Rewards returned by Env
 - `info`: additional Env-specific metadata
+- `aux_spec`: specification of auxiliary data that Env optionally declares. Each key uses a `TensorSpec` to describe shape, dtype, and element labels. JSON includes it even when the declaration is empty. It is excluded from Observation and Action compatibility checks.
 
 Standard Observation keys are `vector`, `grid`, and `action_mask`. `action_mask` is legal-action metadata and is treated separately from ordinary Network inputs.
 
-`BatchEnvSpec` contains `num_envs`, `num_threads`, and `episode_scope`. With `episode_scope=PER_LANE`, each lane is one episode group; with `SHARED`, the entire batch is one episode group. JSON uses `per_lane` / `shared`.
+For A discrete actions, the `TensorSpec` of `action_mask` has shape `[A]`, `num_classes = 0` and a bool or integer dtype. Nonzero entries in the `[B, A]` observation indicate legal actions. `ReadActionMask` returns a bool mask. Every state with `done` false must have at least one legal action, including the pre-Reset observation at truncation. Set `done` to true for states without legal actions.
+
+`BatchEnvSpec` contains `num_envs`, `num_threads`, and `episode_scope`. With `episode_scope=PER_LANE`, each lane is one episode group; with `SHARED`, the entire batch is one episode group. JSON uses `per_lane` / `shared`. `GroupCount()` returns the number of groups. `LaneOfGroup()` and `EnvIndexOfGroup()` return the representative lane and the Env index used in notifications. `GroupOfLane()` returns the group containing a lane.
 
 ### 2.2 Reset, Step, and Result Ownership
 
@@ -211,12 +214,14 @@ Batch-wrapper and Runner contracts determine when completed episode groups are r
 
 ### 7.1 Shared Settings
 
+A discrete BatchEnv uses the specification of lane 0 for all lanes. Reset and Step, including Reset after a terminal step, report an ERROR before copying a row if observation keys are missing or unexpected, shapes or dtypes differ, or tensors are undefined or sparse.
+
 | Key | Meaning |
 |---|---|
 | `env.class_id` | Concrete Env factory class ID |
-| `env.worker_type` | Selects `AUTO`, single-thread, or thread-pool |
-| `env.worker_threads` | Thread-pool worker count. Negative values select predefined automatic resolution modes |
-| `env.device` | Env device: `auto`, `cpu`, `cuda`, or `cuda:N`; defaults to `cpu`, with the effective device recorded in `json/env.json` |
+| `env.worker_type` | When running single Envs together, `0` (auto, default) runs sequentially for one lane and uses a thread pool for multiple lanes. `1` runs all lanes sequentially. `2` selects a thread pool, but one lane still runs sequentially |
+| `env.worker_threads` | Number of pool threads. A positive integer is the specified count. `-1` (default) is the smaller of the lane count and `max(1, logical cores − 2)`, `-2` is the lane count, `-3` is `max(1, logical cores − 2)`, and `-4` is the logical core count |
+| `env.device` | Env device. `cpu` (default) selects the CPU, `cuda` the current GPU, and `cuda:N` GPU number N. `auto` selects the current GPU when CUDA is available and the CPU otherwise. The effective device is recorded in `json/env.json` |
 | `run.train.num_envs` | Main Train Env batch size |
 
 Each factory reads Env-specific settings from the same ConfigData. Unknown class IDs, invalid worker settings, and inconsistent specs fail rather than being silently corrected.
@@ -229,6 +234,8 @@ Each factory reads Env-specific settings from the same ConfigData. Unknown class
 - Treat EnvSpec as the post-construction connection contract; do not change shapes or Action counts during a Run.
 
 ### 7.3 Performance
+
+Workers write only their assigned rows. For CPU results, they write flags and rewards directly and copy contiguous CPU observations into the destination row. Noncontiguous observations and GPU tensors use row views.
 
 - With small `num_envs` or lightweight Env Steps, thread-pool synchronization costs may outweigh benefits.
 - Measure parallelism benefits when each lane performs expensive work such as Box2D or image decoding.
@@ -258,13 +265,17 @@ Arcs are centered directly above the lander, with positive values drawn counterc
 
 ### 7.6 DropMerge NOOP Penalties
 
-`noop_penalty` is added once per Env Step only when the selected command is NOOP in its action mode. `direct` has no NOOP; column zero is also DROP. Action zero is NOOP in `direct_noop`, `move`, and `move_fast`. A NOOP converted to movement by `noop_override` still receives the penalty. A DROP rejected while the dropper is busy remains DROP. The same penalty is included in the Step reward and current episode return; raw score and physical transitions are unchanged.
+Add `reward.noop` once per Env step only when the selected command denotes NOOP in the current action mode. `direct` has no NOOP and column 0 is also DROP. Action 0 is NOOP in `direct_noop`, `move` and `move_fast`. The penalty still applies when `noop_override` converts NOOP to movement. A DROP that cannot execute, for example during a fall, does not count as NOOP. Apply the same penalty to the step reward and cumulative episode reward. Raw score and physics transitions stay unchanged.
 
 ## 8. Tests and Extension Checks
 
+- Check that observations from every lane match the BatchEnv spec at both Reset and Step. A mismatch raises an ERROR. Check the Env name and the list of missing and unexpected keys, or the expected and actual details for the first mismatched key in name order. Device checks can fail earlier in Debug and RelWithDebInfo.
+
+Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check DropMerge boards, rewards, and statistics for each action mode.
+
 See the [extension point table in the framework overview](010_framework_overview.en.md#43-extension-points) for the public extension points.
 
-The DropMerge `[noop_penalty]` tests compare two instances with the same seed and action sequence, changing only the penalty. They cover all four action modes, NOOP overrides, rejected DROP commands, terminal steps, cumulative rewards, and multiple physics steps. Execution conditions are described in the [RFD0115 verification materials](../../src/core/base/testdata/rfd0115/README.md).
+The DropMerge `[reward_noop]` test varies only the penalty between two instances with the same seed and action sequence. It compares four action modes, NOOP conversion, unexecuted DROP, the final step and cumulative reward, and multiple physics steps. See [RFD0115 validation assets](../../src/core/base/testdata/rfd0115/README.md) for the conditions.
 
 When adding or modifying an Env, check the following:
 
@@ -291,6 +302,10 @@ Concrete single-Env tests also include paths through `VectorizedDiscreteBatchEnv
 See the [RFD0100 validation assets](../../src/core/base/testdata/rfd0100/README.md) for GridMaze golden maps, reachability, coordinate errors, log counts and exact short-Run scalar comparisons.
 
 See the [RFD0102 validation assets](../../src/core/base/testdata/rfd0102/README.md) for seed precedence, automatic scope, concurrent initialization, recreation, RunManager integration, optional configuration and resolved-value differences.
+
+### DropMerge termination logs and episode numbers
+
+A training lane writes one VERBOSE line per ending. It distinguishes blocked spawn, overflow, immediate or persistent absence of a legal DROP, maximum steps and both inactivity outcomes. Match the lane in the Env name and `episode_count` to the Learner admission's `source_lane` and `episode_count`. Read `episode_score`, `step_count` and dropper position `x` from the matched line.
 
 ## 9. Related Documents
 

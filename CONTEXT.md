@@ -12,11 +12,11 @@ anet-lab は libtorch を基盤とした強化学習実験プロジェクトで�
 _Avoid_: Q Agent, value agent
 
 **Train Actor network snapshot**:
-`DefaultDQNAgent`のTrain Actorがaction forwardに使用する、Learner online networkから複製されたparameterとbufferの時点コピー。snapshot間で固定されるのはnetworkだけで、ActionPolicy、ObservationNormalizer、RNGは含まない。定期同期の周期は Actor 設定 `actor.[train].sync_interval` が持ち、宣言されたときだけ定期 snapshot を行う。
+`clone_model` が真の `DefaultDQNAgent` の Train Actor が行動選択に使う、Learner の online network の parameter と buffer の時点コピーで、ActionPolicy・ObservationNormalizer・乱数状態は含まない。`actor.[train].sync_interval` を宣言すると定期的に取り直す。
 _Avoid_: policy snapshot, frozen policy, 方策固定
 
 **価値ストリーム**:
-Dueling DQN 系の Q ネットワークで、状態価値 V を推定するための特徴表現と最終射影の流れ。
+Dueling DQN 系の Q ネットワークで、Q を合成する部品 V を推定するための特徴表現と最終射影の流れ。この V は Q の一部で、別に学ぶ「状態価値」とは違う。
 _Avoid_: V branch, value branch
 
 **アドバンテージストリーム**:
@@ -31,8 +31,8 @@ _Avoid_: 価値ストリームの分離（Dueling の語と紛れる）, Q の�
 学習側の Agent が、全 lane ぶんの経験を 1 回受け取ること。Replay へ入れる前の受け取りで、lane の数だけ exp step が進む。
 _Avoid_: 取り込み（wiki の取り込みと紛れる）
 
-**rollout（補助学習）**:
-補助学習で、学ぶ前にためる、続いた intake のまとまり。長さは intake の数で数える。
+**rollout**:
+学ぶ前にためる、続いた intake のまとまり。長さは intake の数で数える。
 _Avoid_: エピソード（Env の区切りと紛れる）, 軌跡
 
 **Bellmanターゲット**:
@@ -40,12 +40,36 @@ _Avoid_: エピソード（Env の区切りと紛れる）, 軌跡
 _Avoid_: target Q, TD target
 
 **target return**:
-実報酬の N-step 割引和。ReplayBuffer に保持される値で、bootstrap 価値は含まない（学習時に次状態のブートストラップ価値が加算されて Bellmanターゲットになる）。
+実報酬の N-step 割引和で、bootstrap 価値は含まない。γ が定数の成分では ReplayBuffer へ投入時に保存した値を使い、γ が schedule の成分では抽選時に保存済みの 1 step ごとの報酬から求める。
 _Avoid_: n-step reward, stored return
 
 **報酬の成分**:
 ReplayBuffer が 1 step ごとに別々に記録する報酬の並びの 1 本。成分ごとに target return を持ち、成分の意味は利用側が決める。
 _Avoid_: 報酬チャネル, サブ報酬
+
+**割引収益**:
+ある step からエピソードの終わりまでの報酬の割引和で、bootstrap 価値を含まない。target return を、エピソードの終わりまで延ばした値に当たる。
+_Avoid_: モンテカルロ収益, return-to-go
+
+**状態価値**:
+ある状態から先の割引収益の期待値で、行動によらず状態だけで決まる値。単に状態価値と書くときは、Q と別に実際の報酬から学ぶ V を指し、行動価値の最大などで代えた値は「Q から求めた状態価値」と書き分ける。
+_Avoid_: V_s（Q から求めた値の意味で）, MC value, episode value
+
+**上位エピソード記憶**:
+報酬の和が上位のエピソードから写した遷移を、ReplayBuffer の上書きとは別に持ち続ける器。今のエピソードで見た観測を覚えて新しさを出す、NGU のエピソード内の記憶とは別のものである。
+_Avoid_: エピソード記憶, SIL バッファ
+
+**下限の損失**:
+実際に得た割引収益が Q を上回るときだけ、Q を割引収益へ引き上げる損失。Q が割引収益以上なら 0 になる。
+_Avoid_: SIL 損失, 下限ロス
+
+**margin 損失**:
+上位エピソード記憶の行動の Q を、ほかのどの行動の Q より決まった幅以上高くする損失で、history margin とは別のものである。差が幅に届いていれば 0 になる。
+_Avoid_: 幅つき損, 模倣損失
+
+**SAIL項**:
+Bellmanターゲットの報酬側へ加える補正項で、割引収益と取った行動の Q の大きいほうから、その状態の基準の値（ふつうは Q の最大）を引いた差を、決めた範囲に切って作り、減点の部分（取った行動の Q が基準の値より低いぶん）と、自己模倣の部分（割引収益が取った行動の Q を上回るぶん）の和に分けられる。上位エピソード記憶から来た行だけに加える形と、通常の損失を掛ける行の全部に加える形がある。
+_Avoid_: SAIL の足す値, SAIL 報酬（報酬そのものではない）
 
 **Q空間**:
 学習器が Q 値として扱う値の表現空間。TBO 有効時は圧縮済みの h 空間を、TBO 無効時は実空間を指す。
@@ -90,6 +114,12 @@ _Avoid_: 観測キー扱い, tau テンソル（曖昧）
 **tau配置方式**:
 taus の並べ方の区分（random / fixed / stratified / systematic / antithetic）。被覆を強める軸と範囲中点対称を強める軸を持ち、`fixed`は指定範囲をK個の等幅区間に分けた中点へ固定配置してRNGを消費しない。UQE の τ の時間の値（`uqe.tau` の schedule）とは別概念。
 _Avoid_: sampling mode, tau schedule（減衰スケジュールと混同）
+
+### 方策ベースの学習
+
+**PPO系エージェント**:
+方策を表す Network を、方策勾配で直接学ぶ Agent 群。rollout の経験だけで更新する PPOAgent と、同じ部品を分け合う派生手法を指す。
+_Avoid_: policy agent, actor-critic agent（Actor は行動選択の部品の名前で、紛れる）
 
 ### スキップ（TempoRL）
 
@@ -162,7 +192,7 @@ _Avoid_: 時間の両端とlaneの両端を兼ねる記法（意味が二義的�
 _Avoid_: Actor優先度, Actor priority, Actor-computed priority, final priority
 
 **Actor Qヒント**:
-Replay初期優先度ヒントへ格納するDQN固有payload。実行行動の価値、bootstrap用の状態価値、Munchausen項（OFFでは0）、内的Headの実行行動の価値とbootstrap用の状態価値をActorから初期優先度推定器へ渡す。常時5列で、価値の分解が無効なら内的の2列は0である。
+Replay初期優先度ヒントへ格納するDQN固有payload。実行行動の価値、bootstrap用にQから求めた状態価値、Munchausen項（OFFでは0）、内的Headの実行行動の価値とbootstrap用にQから求めた状態価値をActorから初期優先度推定器へ渡す。常時5列で、価値の分解が無効なら内的の2列は0である。
 _Avoid_: Actor優先度, Actor priority, Actor TD error, final priority
 
 **近似Actor初期優先度**:
@@ -178,11 +208,11 @@ ReplayBufferからsampleした時点の優先度sourceが`fixed_initial`、`max_
 _Avoid_: 初回sample, 初回minibatch, initial priority投入
 
 **raw priority**:
-`per_alpha`適用前の非負優先度。Learnerと近似Actorでは`abs(TD error) + per_eps`へ必要なclipを適用した値を指す。
+指数 α を適用する前の非負の優先度。Learner と近似 Actor では TD 誤差の絶対値に ε を足し、必要に応じて上限を適用した値を指す。
 _Avoid_: leaf priority, sampling probability, TD error
 
 **SumTree leaf priority**:
-raw priorityへ`per_alpha`を適用した、SumTreeに保存されサンプリング質量として使われる値。最大優先度初期化とActor/Learner比較はこの空間を扱う。
+raw priority を α 乗し、SumTree に保存して抽選の質量に使う値。最大優先度初期化と Actor/Learner の比較にはこの値を使う。
 _Avoid_: raw priority, TD error, sampling probability
 
 **replay item key**:
@@ -202,7 +232,7 @@ ready rangeへ、wrap後のhistory marginと、窓の規則（可変長の区間
 _Avoid_: valid indices（実装上の列挙結果であって概念名ではない）, ready range（未来側条件のみの広い区間と混同する）
 
 **history margin**:
-ring折り返し後に、保持最古のlogical timeから`stack_count - 1`件をsample不可とする下限側の余白。過去stack frameが上書きで失われたtransitionを候補から除外するためのもので、wrap前は0。履歴開始のpaddingとは別概念（上書き由来の履歴喪失はpaddingしない）。
+履歴が一周した場合や、途中から切り出したエピソードでは、最古の行から系列の指定が過去に届く行数だけ抽選対象から外す。たとえば観測4枚なら3行、直前行動4つなら4行を空ける。エピソード開始の印が先頭にあれば、その前は指定した方法で埋められる。
 _Avoid_: stack margin（NN構成の語と紛れる）, padding幅（padding可否とは独立の除外幅）
 
 **履歴開始**:
@@ -350,12 +380,12 @@ _Avoid_: 時間切れtruncation, タイムアウト打ち切り
 ### DropMerge観測拡張
 
 **直前行動観測**:
-直前stepでAgentが選択した行動をObservationに含める拡張の総称。obsには「そのobsへ至らせた行動」を入れ、episode先頭は未行動（全ゼロ・マーカー無し）とする。記録するのは選択した命令であり、執行の成否は問わない。
+直前stepでAgentが選択した行動を、Observation（env が足す）か Perception（Agent が `prev_action` のキーで足す）に含める拡張の総称。obsには「そのobsへ至らせた行動」を入れ、episode先頭は未行動とする（env が足す形は全ゼロ・マーカー無し、Perception の `prev_action` は −1 で、Network の入口で全ゼロになる）。記録するのは選択した命令であり、執行の成否は問わない。
 _Avoid_: action feedback, action echo
 
 **prev-action trio**:
 DropMergeのvector観測末尾へ連結する [valid, noop, drop_x] の3 scalar。drop_xは直前DROP命令列の中心を [-1,1] 正規化した値で、非DROPは0。独立した観測キーではない。
-_Avoid_: prev_actionキー（RFD0142の別キー設計と混同）, action one-hot
+_Avoid_: prev_actionキー（Perception の `prev_action` と混同）, action one-hot
 
 **DROP列マーカー**:
 direct系action modeでは未使用になるgridのdropper classを再利用し、直前DROPの命令列をtop rowに描画するマーカー。move系の「現在のdropper位置」表示とは別意味。
@@ -372,7 +402,7 @@ Atariゲームのモード×難易度の組合せ（`setMode`/`setDifficulty`、
 _Avoid_: game variant, ステージ
 
 **生スコア**:
-reward clip適用前の環境スコア。AtariEnvでは`game_score`（Step結果のGetScalar、通常は速報値・実game over/truncationで確定）が持ち、事例比較に使うのは常にこちら。`Step()`が返すreward（`reward_clip=true`ならsign化済みの学習報酬）とは別物。集計単位はRLのエピソードではなくゲーム1回であり、`episodic_life=true`では両者が一致しない。
+reward clip適用前の環境スコア。AtariEnvでは`game_score`（Step結果のGetScalar、通常は速報値・実game over/truncationで確定）が持ち、事例比較に使うのは常にこちら。`Step()`が返すreward（`reward.mode` による変換と、Life を失った step の設定値を含む学習報酬）とは別物。集計単位はRLのエピソードではなくゲーム1回であり、`episodic_life=true`では両者が一致しない。
 _Avoid_: reward（学習報酬と曖昧）, episode reward（どちらを指すか不明）, episode_score（旧キー名。エピソード単位と誤読させる）
 
 **人間正規化スコア**（HNS）:
@@ -388,11 +418,11 @@ AtariEnv 固有の、ALE RAM 1 バイトのエミュレータフレームごと�
 _Avoid_: slot（ReplayBuffer / eval の語）, channel（metrics チャネル）, index, ram_watch（原案の語）, RAM 番地キー（`ram_min.[0xCC]` 型）
 
 **RAM 定義**（RAM definition）:
-ゲーム別に名前を付けた「バス番地 + 畳み方」（`AtariEnv.ram_metric.[game].[label] = 0xCC dec_count`）。番地は `0x80`〜`0xFF` で書き、その意味は利用側が持つ。番号付けされて初めて評価され、番号の無い定義は RAM 知識の置き場として残せる。ラベルはオーバーレイとログに出る名前で、metrics 側の参照には使わない。
+ゲーム別に名前を付けた「バス番地 + 畳み方」（`AtariEnv.ram_metric.[game].[label] = 0xCC dec_count`）で、数える畳み方には、別の番地の値の条件を `when` で付けられる（`0xBA dec_count when 0x83 == 22`）。番地は `0x80`〜`0xFF` で書き、その意味は利用側が持つ。番号付けされて初めて評価され、番号の無い定義は RAM 知識の置き場として残せる。ラベルはオーバーレイとログに出る名前で、metrics 側の参照には使わない。
 _Avoid_: RAM ウォッチ, プローブ（plasticity の probe チャネルと混同）, イベント定義（回数だけでなく到達値も含む）
 
 **畳み方**（reducer）:
-RAM 定義がエミュレータフレームごとの列を 1 値に畳む規則。`max_seen` / `min_seen` / `distinct_seen` は v0 を含む到達値（`distinct_seen` は見た値の種類数）、`inc_count` / `dec_count` / `reach_count:N` / `bit_rise_count:MASK` / `bit_fall_count:MASK` は遷移の回数（`reach_count` はレベルではなく N に入った回数、`bit_*_count` は MASK の中で立った・落ちたビットの数）。時間方向（ゲーム内のエミュレータフレームの列）の畳み込みであり、lane 方向の集約 prefix（`mean.` / `max.` / `min.` / `std.`）やキー側の演算（`.ge.[N]`）とは層が違う。
+RAM 定義がエミュレータフレームごとの列を 1 値に畳む規則。`max_seen` / `min_seen` / `distinct_seen` / `last_seen` は v0 を含む到達値（`distinct_seen` は見た値の種類数、`last_seen` は最後に読んだ値）、`inc_count` / `dec_count` / `reach_count:N` / `change_count:A:B` / `bit_rise_count:MASK` / `bit_fall_count:MASK` は遷移の回数（`reach_count` はレベルではなく N に入った回数、`change_count` は値が A から B に変わった回数、`bit_*_count` は MASK の中で立った・落ちたビットの数）、`stay_steps:N` / `first_seen_steps:N` は step を単位にする値（step の終わりの値が N だった step の数と、初めて N になった時点の step の数。後者は一度も N にならなければ値なし）。時間方向（ゲーム内のエミュレータフレームの列）の畳み込みであり、lane 方向の集約 prefix（`mean.` / `max.` / `min.` / `std.`）やキー側の演算（`.ge.[N]`）とは層が違う。
 _Avoid_: 集約（lane 方向と混同）, min / max（集約 prefix の語）, 統計（回数を含まない印象）
 
 ### 実行系統
@@ -437,12 +467,35 @@ _Avoid_: lane group（lane分割一般と混同）, eval batch, worker group
 一つのepisode groupが開始から完了までに得たrewardの総和。`PER_LANE`では当該laneの総和、`SHARED`では全lane・全stepの総和になる。評価session内の複数returnにはmean / max / min / stdを適用できる。
 _Avoid_: TotalReward, eps_total_reward, episode reward（step rewardとの区別が曖昧）
 
+**train step**:
+TrainRunner の反復回数。
+
+**exp step**:
+Env から得た遷移の数。
+
+**update step**:
+Learner に Experience を渡した更新処理の回数。
+
+**learn step**:
+Learner が実行した学習更新の回数。
+
+**agent step**:
+行動選択で得た行動を受け、1 lane の Env が 1 回進む単位で、Atari では設定に応じて複数のエミュレータフレームを含む。N lane すべてが遷移する BatchEnv では、各 lane が 1 agent step 進むと exp step は N 進む。
+_Avoid_: `$agent_step`（Evaluation Trace の列で値を読む target）
+
+**lane**:
+BatchEnv 内で一つの Env に相当する単位。
+
+**有効な行**（active row）:
+lane ごとに 1 行ずつ渡る観測と経験の行のうち、受け取った Agent が扱う行で、行動選択ではその Agent が行動を決める行、経験ではその Agent から見た 1 つの遷移としてそろった行を指す。印を付けない構成では、すべての行が有効な行である。
+_Avoid_: 判断（スキップの語）, 手番の行（ゲームの語を持ち込まない）, valid row（Replay の語と紛れる）
+
 **エピソード長**（episode length）:
 一つのepisode groupが開始から完了までに要したEnvの`Step()`回数。`PER_LANE`では当該laneのstep数、`SHARED`ではbatch全体の`Step()`回数でlane数は掛けない——episode returnが全lane・全stepの総和なのとは意図的に非対称で、長さは量ではなく時間だから`num_envs`を変えても値の意味が変わらないようにする。全envで`$runner`から`mean./max./min./std.episode_steps`として取れる。単位はagent stepで、frameskip前のエミュレータフレームの数ではない。
-_Avoid_: episode_len（GridMazeの旧env固有キー）, game_len（Atari固有。episodic_life下ではepisode境界が別）, game_frames（エミュレータフレームの数）, エピソードステップ数
+_Avoid_: episode_len（GridMazeの旧env固有キー）, game_steps（Atari固有。episodic_life下ではepisode境界が別）, game_frames（エミュレータフレームの数）, エピソードステップ数
 
 **評価セッション**（evaluation session）:
-eval scheduleの1回の発火で行う評価の単位。一つのnetwork snapshotを使い、全episode groupを新しいepisodeの開始状態に揃えてから、採用episode N本（`eval_episodes`）を完走させ、その集約を`@session_end` 1点として記録する。採用episodeの完了はそれぞれ`@episode_end`としても発火し、個体単位のtraceはそちらに乗る。lane数（`eval_batch_size`）は並列度であって本数ではない。
+eval schedule の 1 回の発火で、全 episode group を開始状態に揃えて採用 episode N 本（`eval_episodes`）を完走させる評価の単位で、`clone_model` が真なら一つの network snapshot を使い、偽なら学習中の network を共有する。`eval_batch_size` は並列度を表し、`@session_end` は N 本の集約を記録する通知、`@episode_end` は各採用 episode の完了と個体値の trace を記録する通知である。
 _Avoid_: 評価エピソード（1本と誤読させる）, eval 1回（何本かが伝わらない）, eval batch
 
 **採用エピソード**（adopted episode）:
@@ -478,7 +531,7 @@ Runner 画面中央で Train pane・Eval pane が占める領域。Centre を占
 _Avoid_: main area, センター領域
 
 **補助 pane**:
-HeatMap・Conv2d のように View メニューから動的追加される右端の可視化 pane 群。名前は生成時刻で一意化され、追加時に既存の補助 pane 列（最外周の右列）へ同じ幅で縦積みされる。Train/Eval/QValue/Log の常設 pane とは寿命も配置規約も異なる。
+HeatMap・Conv2d のように View メニューから動的追加される右端の可視化 pane 群。名前は生成時刻で一意化され、追加時に既存の補助 pane 列（最外周の右列）へ同じ幅で縦積みされる。Train/Eval/Evaluation Actions/Log の常設 pane とは寿命も配置規約も異なる。
 _Avoid_: aux panel, ツールパネル, サブパネル
 
 **ツールバー pane**:
@@ -498,7 +551,7 @@ Runner の遷移 1 つを 1 件とし、行動を選ぶ時点の値（行動・Q
 _Avoid_: step 行, 履歴行, step log, ステップ履歴
 
 **追従 pane**:
-鏡写しインスタンス（EvalPanel）の step から描き、Live モード／Trace モードを持つ pane（EvalPanel・QValuePanel・Conv2d）。学習側の更新で描く HeatMap は含まない。
+鏡写しインスタンス（EvalPanel）の step から描き、Live モード／Trace モードを持つ pane（EvalPanel・EvalActionPanel・Conv2d）。学習側の更新で描く HeatMap は含まない。
 _Avoid_: 連動パネル, 同期パネル
 
 **Live モード／Trace モード**:
@@ -516,11 +569,11 @@ _Avoid_: プロジェクト, プロファイル（`@` 側の語。ワークス�
 _Avoid_: workspace設定ファイル（あいまい）, プロファイルconfig
 
 **Agent checkpoint**:
-Agent が `Save` で書く archive（Run 終了時の `agent_close.anet` など）。DefaultDQN では header、保存時の Config 文字列、online/target Network、optimizer を含み、Run 全体（Replay、step、RNG）は含まない。
+Agent が `Save` で書く archive（Run 終了時の `agent_close.anet` など）で、DefaultDQN では header、保存時の Config 文字列、online/target Network、optimizer と、構成に応じて RND 本体、補助学習の credit・抽選の乱数状態・累計成功回数、内的・外的報酬スケーラを含む。Replay、Run の step、Actor と Replay の乱数状態は含まない。
 _Avoid_: snapshot（Train Actor network snapshot と紛れる）, セーブデータ, モデルファイル
 
 **checkpoint 引き継ぎ**:
-新しい Run の Agent 構築中に Agent checkpoint の Network と optimizer を読み込む操作（`auto_load_file`）。旧 Run の再開ではなく、Replay・step・RNG は新しい Run のもの。
+新しい Run の Agent 構築中に `auto_load_file` で Agent checkpoint を読み込み、Network・optimizer と、構成に応じて RND 本体・補助学習・報酬スケーラの状態を引き継ぐ操作。Replay、Run の step、Actor と Replay の乱数状態は新しい Run のものを使う。
 _Avoid_: 再開, 継続（Run 全体を同じ進行位置から続ける操作と紛れる）
 
 ### Metrics基盤
@@ -583,7 +636,7 @@ _Avoid_: metrics設定（設定ファイル側と混同）, スキーマ（レ�
 
 **trace**（トレース）:
 統計（scalar）とは別に、1件の個体（laneのエピソード完了など）を1レコードとして識別子付きで記帳するメトリクスチャネル。固定属性と個別値の集合を持ち、集約しない。系列はチャネルとtagの組で識別するため、同じtagのscalarとは別系列である。NNの途中の出力を可視化へ流すnn_traceとは別概念。
-_Avoid_: activationトレース（nn_trace側の呼び名）, record（config dump等のjson行と区別できない）, journal（144のEpisode Journalはforensic側の別概念）, ログ
+_Avoid_: activationトレース（nn_trace側の呼び名）, record（config dump等のjson行と区別できない）, journal（RFD0144 の Episode Journalはforensic側の別概念）, ログ
 
 **速報値／確定値**:
 Step の結果から読む env の値の、読むイベントで決まる意味。`@train` で読むとその step の途中の値（速報値）、`@episode_end` で読むとそのエピソードの終わりの値（確定値）になる。
@@ -623,8 +676,20 @@ _Avoid_: obs tensor, state input
 Observation `TensorDict` の各エントリを識別する文字列キー。`vector`（低次元ベクトル観測）、`grid`（画像・格子観測）、`action_mask`（合法手マスク。学習入力には含めない）。
 _Avoid_: obs field, channel, feature key
 
+**空きの要素**:
+要素の数が足りないときに、長さの決まった並びの観測キーに残る、中身の無い位置。番号の並びでは −1 で表す。
+_Avoid_: パディング, 欠損（値が取れなかったことと紛れる）, 未行動（直前の行動が無いこと）
+
+**有効な token**:
+Network が扱う token の並びのうち、空きの要素から作られたのではない token。並びの先頭に足す、学習する token も含む。
+_Avoid_: valid token, 実 token
+
+**token のマスク**:
+token の並びの、どれが有効な token かを表す真偽の並び。真が有効を表す。
+_Avoid_: padding mask（真が空きを表す向きと紛れる）, attention mask（query と key の組ごとのマスクと紛れる）, mask（それだけでは合法手マスクと紛れる）
+
 **Frame**:
-ReplayBuffer に保存する、観測側の 1 step 分で、Observation に Agent が足した情報を合わせた `TensorDict`。slot のうち観測にあたる部分で、行動・報酬・終了は含まない。
+ReplayBuffer に保存する、観測側の 1 step 分で、Observation のうち Agent が残すキー（Env の観測のキーの一部）に、Agent が足した情報を合わせた `TensorDict`。slot のうち観測にあたる部分で、行動・報酬・終了は含まない。
 _Avoid_: フレーム（ALE のエミュレータフレームと紛れる）, slot（行動・報酬・終了も含む ReplayBuffer の 1 件）, stacked obs
 
 **Perception（知覚）**:
@@ -632,24 +697,40 @@ Agent が、Observation と自分の持つ関連情報（直前の行動など�
 _Avoid_: percept（生の入力の側を指す語）, agent state, state input, 特徴（Network の Body の出力）
 
 **Forwarder**:
-`TensorDict` を受けて `TensorDict` を返す変換で、lane ごとの履歴のような、用途ごとの状態は持たない（重みや統計のような、どの用途にも共通の値は持つ）。Network と、観測を加工する部品（重ねる、正規化する、キーを落とす）がこれに当たる。
+`TensorDict` を受けて `TensorDict` を返す変換。Network と、Forwarder の並びが依頼に合わせて作ったものがこれに当たり、後者は、その使い道の状態（行ごとの履歴など）を持てる。
 _Avoid_: Transform（NN の Transformer と紛れる）, パイプライン（`PipelineTrainRunner` と紛れる）, preprocessor（Network の入口の整形と紛れる）, wrapper（Env 側の語）
 
-**Forwarder の並び**（ForwarderChain）:
-設定に書いた順に Forwarder をつないだもの。Perception を作る並びは、その使い道の 1 つ。
+**Forwarder の並び**（ForwarderBuilder）:
+設定に書いた順に Forwarder の部品を並べた定義で、依頼に合った Forwarder を作る（自分は Forwarder ではない）。Perception を作る並びは、その使い道の 1 つ。
 _Avoid_: 観測パイプライン, stage chain, レイヤ（NN の層と紛れる）
 
-**Forward の依頼**（ForwardRequest）:
-Forwarder の並びに頼む変換の種類。何を渡して何が欲しいかで区別し、統計を更新しつつ Frame を作る、重ねた束から Perception を作る、1 枚の Frame から Perception を作る、の 3 つがある。
+**Forwarder の部品**（ForwarderModule）:
+Forwarder の並びの 1 つぶんの定義で、依頼に合った Forwarder を作る。重ねる範囲を答える、正規化する、キーを落とす、spec の宣言を変える、直前の行動を足す、置き場の列を範囲で取って名前を付ける、の 6 種類が標準である。
+_Avoid_: ステージ, フィルタ
+
+**Forwarder の依頼**（ForwarderRequest）:
+Forwarder の並びに、Forwarder を作ってもらうときに渡すもの。Forward の種類と、付帯の情報を持つ。
+_Avoid_: Forward の依頼（Forward そのものへの依頼と読める）
+
+**Forward の種類**（ForwardKind）:
+依頼で作る Forwarder が行う変換の種類の名前。何を渡して何が欲しいかで名付け、統計を更新しつつ Frame を作る、束から Perception を作る、の 2 つがある。
 _Avoid_: 場面, Scene（呼ぶ側の状況の名前）, モード, フェーズ, 経路
 
 **stack 軸**:
-観測キーを時刻の順に重ねた枚数の軸。Perception の stack の対象のキーは必ずこの軸を持ち、重ねないときは長さ 1 になる。
+置き場から範囲で取った列（観測キー、行動）を時刻の順に重ねた軸。範囲で取った列は必ずこの軸を持ち、範囲の長さが 1 でも長さ 1 の軸になる。
 _Avoid_: 時系列の軸, time axis, スタック次元
 
-**値の尺度**（ValueScale）:
-観測キーの値の尺度が決まっているか（Scaled）、決まっていないか（Unscaled）の区分で、値に上下限があるかは表さない。キーを作る側が宣言し、正規化の対象は Unscaled のキーである。
-_Avoid_: Fixed / Unfixed, 正規化フラグ（加工の名前で表さない）
+**束**:
+基準点と範囲の指定で、直近の系列の置き場（`LaneTimeTensorStore` の実体）から切り出した値の組で、Perception を作る Forwarder の入力になる。キーは、範囲の指定が付けた束での名前で、置き場の列の名前と違ってよい。
+_Avoid_: バンドル, バッチ（学習用のバッチと混同）
+
+**範囲の指定**（SeriesRange）:
+置き場の 1 つの列について、束での名前と、基準点（系列を取る lane と時刻の組）からの相対位置の最初と最後と、エピソードの開始より前の埋め方を書いたもの。同じ列を、違う名前で、別々の範囲で取れる。
+_Avoid_: 窓, 枚数とずらし, アンカー（基準点の意味で）
+
+**値のスケール**（ValueScale）:
+観測キーの値のスケールが決まっているか（Scaled）、決まっていないか（Unscaled）の区分で、値に上下限があるかは表さない。キーを作る側が宣言し、正規化の対象は Unscaled のキーである。
+_Avoid_: 尺度（scale の直訳）, Fixed / Unfixed, 正規化フラグ（加工の名前で表さない）
 
 **probe**:
 可視化のために experience / agent / network いずれかの source から、キーと index を指定して数値列を取り出すデータ抽出子。
@@ -732,7 +813,7 @@ Spectral Normalization 適用層で forward が実際に使う正規化後の重
 _Avoid_: normalized weight（手法名の Weight Normalization と紛れる）, W_eff（記号は文書内の式でのみ使う）
 
 **attention エントロピー**:
-TransformerEncoder の層で、各 head の各クエリの attention 分布のエントロピーを ln n（n は系列長）で割り、head・クエリ・sample で平均した値。1 が一様、0 が 1 トークンへの集中。
+TransformerEncoder の層で、各 head の各クエリの attention 分布のエントロピーを ln n（n は有効な token の数。token のマスクが無ければ系列長）で割り、n が 2 以上の sample の有効な token のクエリの全部を、head と sample をまたいで同じ重みで平均した値。1 が一様、0 が 1 トークンへの集中。
 _Avoid_: 反復エントロピー（ノイズ probe の行動頻度の指標）, attention collapse（現象の名前であって指標ではない）, 注意エントロピー（表記ゆれ）
 
 **層平均**:
@@ -768,7 +849,7 @@ _Avoid_: ノイズスケール（NoisyNet の ε・ノイズ probe と紛れる�
 _Avoid_: テストユーティリティ, テストサポート
 
 **Agent の系統**:
-共通部品を分け合う Agent の実装の括り。DQN 系、MuZero 系など。
+共通部品を分け合う Agent の実装の括り。DQN 系、PPO 系、MuZero 系など。
 _Avoid_: ファミリー
 
 ### 開発の工程

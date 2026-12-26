@@ -18,7 +18,6 @@
 #include "anet/nn.hpp"
 
 namespace anet::rl {
-    class FrameStacker;
 }
 
 namespace anet::rl::dqn {
@@ -37,14 +36,14 @@ namespace anet::rl::dqn {
         static constexpr char kIntrinsicLearnIntake[] = "intake";
         static constexpr char kIntrinsicLearnRollout[] = "rollout";
         static constexpr bool kDefaultIntrinsicUseDoneMask = true;
+
         std::map<std::string, anet::ConfigData> nn_forward;
         NetworkModelConfig model;
-        StuckerConfig stucker;
+        ConfigData perception_config;
         std::map<std::string, DQNActorConfig> actor;
         ActionPolicyConfig target_policy;
         LearnerConfig learner;
         RewardScalerConfig reward_scaler;
-        ObservationNormalizerConfig obs_norm;
         struct {
             bool enabled = false;
             std::string value_mode = kValueModeCombined;
@@ -82,6 +81,7 @@ namespace anet::rl::dqn {
             anet::ConfigData projection; ///< 構築設定の解釈は選択された Head の具象クラスが所有する。
         } head;
         SkipConfig skip;
+        StateValueConfig state_value;
         anet::ConfigData skip_net;
         anet::nn::NetworkGraphVizConfig nn_viz;
         std::string auto_load_file;
@@ -91,14 +91,12 @@ namespace anet::rl::dqn {
         } qr;
         std::string quantile_mode = ActionPolicyConfig::kQuantileModeQr;
         bool use_optimistic_target = false;
-
     public:
         /// Agentの接頭辞を含む、選択されたNN実行設定の完全なキーを返す。
         std::string MakeForwardConfigKey(const std::string& key) const
         {
             return MakeDefaultConfigKey(MakeNetworkForwardConfigKey(key));
         }
-
         explicit DefaultDQNAgentConfig(const ConfigData& config_data = EmptyConfigData)
             : anet::Config(config_data, "DefaultDQNAgent")
         {
@@ -109,8 +107,9 @@ namespace anet::rl::dqn {
             ReadTargetPolicy(config_data);
             ReadLearner(config_data);
             ReadRewardScaler(config_data);
-            ReadObservationNormalizer(config_data);
+            perception_config = MakeReadScope(config_data, "perception");
             ReadHeadSelection(config_data);
+            ReadStateValue(config_data);
             ReadSkip(config_data);
             ReadValueDecomposition(config_data, actor_read_scopes);
             ReportFreshEvaluation();
@@ -121,6 +120,25 @@ namespace anet::rl::dqn {
             learner.full_keys = GetFullKeys().Extract("learner");
             learner.full_keys.CopyFieldFrom("quantile_mode", GetFullKeys(), "quantile_mode");
             learner.full_keys.CopyFieldFrom("num_quantiles", GetFullKeys(), "qr.num_quantiles");
+            learner.ValidateTrainingValues();
+            // 履歴に依らず決まる制約を確かめ、実際の範囲に対する下限は Learner で検査する。
+            learner.ValidateTopEpisodeLearning(1, skip.enabled ? skip.max_length : 1);
+            if (learner.sail.enabled) {
+                ValidateRange(!reward_scaler.use_dynamic_scaling, GetFullKey("reward_scaler.use_dynamic_scaling"),
+                    reward_scaler.use_dynamic_scaling, "false with replay SAIL");
+                ValidateRange(!reward_scaler.use_auto_post_scale, GetFullKey("reward_scaler.use_auto_post_scale"),
+                    reward_scaler.use_auto_post_scale, "false with replay SAIL");
+                ValidateRange(!intrinsic.enabled || learner.intrinsic.decomposed, GetFullKey("intrinsic.value_mode"),
+                    intrinsic.value_mode, "decomposed when using intrinsic rewards with replay SAIL");
+            }
+            if (learner.top_episode.enabled) {
+                ValidateRange(!intrinsic.enabled || learner.intrinsic.decomposed, GetFullKey("intrinsic.value_mode"),
+                    intrinsic.value_mode, "decomposed when using intrinsic rewards with top episodes");
+                ValidateRange(!reward_scaler.use_dynamic_scaling, GetFullKey("reward_scaler.use_dynamic_scaling"),
+                    reward_scaler.use_dynamic_scaling, "false with top episodes");
+                ValidateRange(!reward_scaler.use_auto_post_scale, GetFullKey("reward_scaler.use_auto_post_scale"),
+                    reward_scaler.use_auto_post_scale, "false with top episodes");
+            }
         }
     private:
         // 元の接頭辞と記録先を明示し、opaque な値の型と受け取る部品のキー形式を保つ。
@@ -230,16 +248,7 @@ namespace anet::rl::dqn {
             learner.intrinsic.decomposed = intrinsic.value_mode == kValueModeDecomposed;
             ANET_READ_CONFIG(config_data, learner.intrinsic.discount_mode);
             const auto gamma_key = MakeDefaultConfigKey("learner.intrinsic.gamma");
-            const auto gamma_override = MakeOverrideConfigKey("learner.intrinsic.gamma");
-            bool has_gamma = false;
-            for (const auto& [key, value] : config_data.Map()) {
-                if (key == gamma_key || key.starts_with(gamma_key + ".")
-                    || (!GetOverridePrefix().empty()
-                        && (key == gamma_override || key.starts_with(gamma_override + ".")))) {
-                    has_gamma = true;
-                    break;
-                }
-            }
+            const bool has_gamma = HasConfigValueOrChildren(config_data, "learner.intrinsic.gamma");
             ANET_READ_CONFIG(config_data, learner.intrinsic.terminal_mode);
             ANET_READ_CONFIG(config_data, learner.intrinsic.loss_weight);
             ANET_READ_CONFIG(config_data, learner.intrinsic.priority_lambda);
@@ -372,10 +381,6 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, nn_viz.float_precision);
             anet::nn::ValidateNetworkGraphVizConfig(nn_viz, "DefaultDQNAgent.nn_viz");
 
-            ANET_READ_CONFIG(config_data, stucker.use_stacker);
-            ANET_READ_CONFIG(config_data, stucker.stack_count);
-            ANET_READ_CONFIG(config_data, stucker.stack_keys);
-
             ANET_READ_CONFIG(config_data, model.soft_update_tau);
             ANET_READ_CONFIG(config_data, model.hard_update_interval);
 
@@ -409,13 +414,10 @@ namespace anet::rl::dqn {
                 ReadConfig(actor_data, prefix + ".clone_model", entry.clone_model);
                 ValidateForwardReference(actor_data, prefix + ".nn_forward_key", entry.nn_forward_key);
                 ValidateChoice(GetFullKey(prefix + ".network"), entry.network, {"online", "target"});
-                for (const auto& [leaf, value] : sub.Map()) {
-                    if (leaf == "sync_interval" || leaf.starts_with("sync_interval.")) {
-                        entry.sync_interval.emplace(anet::ProfiledValueConfig<step_t>{
-                            .type = "constant", .value = 400, .min_value = 1});
-                        ReadConfig(actor_data, prefix + ".sync_interval", *entry.sync_interval);
-                        break;
-                    }
+                if (HasConfigValueOrChildren(actor_data, prefix + ".sync_interval")) {
+                    entry.sync_interval.emplace(anet::ProfiledValueConfig<step_t>{
+                        .type = "constant", .value = 400, .min_value = 1});
+                    ReadConfig(actor_data, prefix + ".sync_interval", *entry.sync_interval);
                 }
             }
             return actor_read_scopes;
@@ -483,18 +485,41 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, learner.td_clip_value);
             ANET_READ_CONFIG(config_data, learner.replay_capacity);
             ANET_READ_CONFIG(config_data, learner.replay_batch_size);
+            ANET_READ_CONFIG(config_data, learner.sail.enabled);
+            ANET_READ_CONFIG(config_data, learner.sail.alpha);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_min);
+            ANET_READ_CONFIG(config_data, learner.sail.clip_max);
+            ANET_READ_CONFIG(config_data, learner.sail.unknown_return_mode);
+            ANET_READ_CONFIG(config_data, learner.sail.truncation_mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.alpha);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.clip_min);
+            ANET_READ_CONFIG(config_data, learner.top_episode.td.sail.clip_max);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.enabled);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.width);
+            ANET_READ_CONFIG(config_data, learner.top_episode.margin.loss_weight);
+            ANET_READ_CONFIG(config_data, learner.top_episode.episodes);
+            ANET_READ_CONFIG(config_data, learner.top_episode.max_episode_length);
+            ANET_READ_CONFIG(config_data, learner.top_episode.truncation_mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.tie.mode);
+            ANET_READ_CONFIG(config_data, learner.top_episode.tie.fresh_shorter.lifetime_steps);
+            ANET_READ_CONFIG(config_data, learner.top_episode.batch_size);
+            ANET_READ_CONFIG(config_data, learner.top_episode.lower_bound.loss_weight);
             ANET_READ_CONFIG(config_data, learner.update_warmup_steps);
             ANET_READ_CONFIG(config_data, learner.update_interval);
             ANET_READ_CONFIG(config_data, learner.replay_ratio);
             ANET_READ_CONFIG(config_data, learner.use_rb_prefetch);
             ANET_READ_CONFIG(config_data, learner.n_step);
-            ANET_READ_CONFIG(config_data, learner.per_alpha);
-            ANET_READ_CONFIG(config_data, learner.per_beta);
-            ANET_READ_CONFIG(config_data, learner.per_eps);
-            ANET_READ_CONFIG(config_data, learner.per_initial_priority);
-            ANET_READ_CONFIG(config_data, learner.per_initial_priority_mode);
-            ANET_READ_CONFIG(config_data, learner.use_per_prio_clip);
-            ANET_READ_CONFIG(config_data, learner.per_prio_clip_value);
+            ANET_READ_CONFIG(config_data, learner.per.alpha);
+            ANET_READ_CONFIG(config_data, learner.per.is_weight_norm_mode);
+            ANET_READ_CONFIG(config_data, learner.per.beta);
+            ANET_READ_CONFIG(config_data, learner.per.eps);
+            ANET_READ_CONFIG(config_data, learner.per.initial_priority.fixed.value);
+            ANET_READ_CONFIG(config_data, learner.per.initial_priority.mode);
+            ANET_READ_CONFIG(config_data, learner.per.priority_clip.enabled);
+            ANET_READ_CONFIG(config_data, learner.per.priority_clip.value);
             ANET_READ_CONFIG(config_data, learner.quantile_huber_kappa);
             ANET_READ_CONFIG(config_data, learner.use_double_dqn);
             ANET_READ_CONFIG(config_data, learner.munchausen.enabled);
@@ -510,7 +535,7 @@ namespace anet::rl::dqn {
             ValidateRange(std::isfinite(munchausen.clip_value_min) && munchausen.clip_value_min <= 0.0f,
                 GetFullKey("learner.munchausen.clip_value_min"), munchausen.clip_value_min, "finite <= 0");
             ANET_READ_CONFIG(config_data, learner.use_n_step);
-            ANET_READ_CONFIG(config_data, learner.use_per);
+            ANET_READ_CONFIG(config_data, learner.per.enabled);
             ANET_READ_CONFIG(config_data, learner.use_tbo);
             ANET_READ_CONFIG(config_data, learner.tbo_epsilon);
             ANET_READ_CONFIG(config_data, learner.use_amp);
@@ -567,31 +592,61 @@ namespace anet::rl::dqn {
             }
         }
 
-        void ReadObservationNormalizer(const ConfigData& config_data)
-        {
-            ANET_READ_CONFIG(config_data, obs_norm.pass_through);
-            ANET_READ_CONFIG(config_data, obs_norm.use_clipping);
-            ANET_READ_CONFIG(config_data, obs_norm.clip_range);
-            ANET_READ_CONFIG(config_data, obs_norm.use_dynamic_scaling);
-            ANET_READ_CONFIG(config_data, obs_norm.use_centering);
-            ANET_READ_CONFIG(config_data, obs_norm.epsilon);
-            ANET_READ_CONFIG(config_data, obs_norm.constant_mean);
-            ANET_READ_CONFIG(config_data, obs_norm.constant_std);
-            ANET_READ_CONFIG(config_data, obs_norm.use_robust_update);
-            ANET_READ_CONFIG(config_data, obs_norm.robust_warmup_count);
-            ANET_READ_CONFIG(config_data, obs_norm.robust_std_threshold);
-            ANET_READ_CONFIG(config_data, obs_norm.post_process_type);
-            ANET_READ_CONFIG(config_data, obs_norm.post_process_threshold);
-            obs_norm.full_keys = GetFullKeys().Extract("obs_norm");
-            ValidateObservationNormalizerConfig(obs_norm);
-        }
-
         void ReadHeadSelection(const ConfigData& config_data)
         {
             ANET_READ_CONFIG(config_data, auto_load_file);
             ANET_READ_CONFIG(config_data, quantile_mode);
             ANET_READ_CONFIG(config_data, qr.num_quantiles);
             ANET_READ_CONFIG(config_data, head.use_dueling);
+        }
+
+        void ReadStateValue(const ConfigData& config_data)
+        {
+            ANET_READ_CONFIG(config_data, state_value.enabled);
+            ANET_READ_CONFIG(config_data, learner.state_value.learning_rate);
+            ANET_READ_CONFIG(config_data, learner.state_value.feature_gradient);
+            ANET_READ_CONFIG(config_data, learner.state_value.loss_weight);
+            ANET_READ_CONFIG(config_data, learner.state_value.reward_scale);
+            ANET_READ_CONFIG(config_data, learner.state_value.truncation_mode);
+
+            // 無効でも各キーの値域を検査し、組み合わせの制約だけを有効時に限る。
+            const auto& value = learner.state_value;
+            ValidateChoice(GetFullKey("learner.state_value.feature_gradient"), value.feature_gradient,
+                {LearnerConfig::kFeatureGradientStop, LearnerConfig::kFeatureGradientMerge});
+            ValidateChoice(GetFullKey("learner.state_value.truncation_mode"), value.truncation_mode,
+                {LearnerConfig::kTopEpisodeExclude, LearnerConfig::kTopEpisodeTerminal});
+            ValidateRange(std::isfinite(value.loss_weight) && value.loss_weight >= 0,
+                GetFullKey("learner.state_value.loss_weight"), value.loss_weight, "finite value >= 0");
+            ValidateRange(std::isfinite(value.reward_scale) && value.reward_scale > 0,
+                GetFullKey("learner.state_value.reward_scale"), value.reward_scale, "finite value > 0");
+            anet::detail::ValidateProfiledValueConfig(value.learning_rate);
+            if (state_value.enabled && learner.use_amp && !learner.use_amp_bf16)
+                ANET_SYSTEM_ERROR(GetFullKey("state_value.enabled") << "=true requires " << GetFullKey("learner.use_amp")
+                    << "=false or " << GetFullKey("learner.use_amp_bf16") << "=true.");
+            if (state_value.enabled && learner.gamma.type != "constant")
+                ANET_SYSTEM_ERROR("Invalid " << GetFullKey("learner.gamma") << ".type=" << learner.gamma.type
+                    << "; expected constant because state value returns are written at episode end.");
+
+            // 共有ブロックの定義は構築する Network にだけ渡す。
+            const auto prefix = MakeDefaultConfigKey("state_value.net");
+            CopyAndRecordPrefix(config_data, prefix + ".", "state_value.net.", &state_value.net, true);
+            for (const auto& [key, field] : state_value.net.Map()) {
+                if (field.empty())
+                    ANET_SYSTEM_ERROR("Invalid " << config_data.GetFullKey(key) << "=''; expected a nonempty network setting.");
+            }
+            if (!state_value.enabled) {
+                // 明示された構造は Network を生成せずに型を検査する。
+                if (state_value.net.Map().begin() != state_value.net.Map().end())
+                    (void)anet::nn::NetworkConfig(state_value.net, prefix);
+                config_data.MarkInventory(prefix);
+                return;
+            }
+            if (state_value.net.Map().begin() == state_value.net.Map().end())
+                ANET_SYSTEM_ERROR("Missing " << config_data.GetFullKey(prefix) << "; expected a state value network definition.");
+            for (const auto& [key, source] : config_data.Map()) {
+                if (key.starts_with("net.block.") || key.starts_with("net.config_profile."))
+                    state_value.net.CopyValueFrom(key, config_data, key);
+            }
         }
 
         void ReadSkip(const ConfigData& config_data)
@@ -703,17 +758,11 @@ namespace anet::rl::dqn {
                 // Jが確定したあとで、bareと配下の指定を検出して共通の値域検証へ渡す。
                 const auto length_key = skip_prefix + ".max_length";
                 const auto default_key = MakeDefaultConfigKey(length_key);
-                const auto override_key = MakeOverrideConfigKey(length_key);
-                for (const auto& [name, value] : config_data.Map()) {
-                    if (name == default_key || name.starts_with(default_key + ".")
-                        || (!GetOverridePrefix().empty()
-                            && (name == override_key || name.starts_with(override_key + ".")))) {
-                        entry.skip.max_length.emplace();
-                        entry.skip.max_length->min_value = 1;
-                        if (skip.enabled) entry.skip.max_length->max_value = skip.max_length;
-                        ReadConfig(config_data, length_key, *entry.skip.max_length);
-                        break;
-                    }
+                if (HasConfigValueOrChildren(config_data, length_key)) {
+                    entry.skip.max_length.emplace();
+                    entry.skip.max_length->min_value = 1;
+                    if (skip.enabled) entry.skip.max_length->max_value = skip.max_length;
+                    ReadConfig(config_data, length_key, *entry.skip.max_length);
                 }
                 if (skip.enabled && entry.skip.max_length_mode == DQNActorConfig::kMaxLengthVariable
                     && !entry.skip.max_length) {
@@ -822,9 +871,6 @@ namespace anet::rl::dqn {
                 ValidateActionPolicy(entry.skip_policy);
             }
 
-            ValidateRange(quantile_mode != ActionPolicyConfig::kQuantileModeIqn || (std::isfinite(learner.quantile_huber_kappa) && learner.quantile_huber_kappa > 0.0f),
-                GetFullKey("learner.quantile_huber_kappa"), learner.quantile_huber_kappa,
-                "finite value > 0 when " + GetFullKey("quantile_mode") + "=" + ActionPolicyConfig::kQuantileModeIqn);
         }
 
         void ValidateForwardReference(
@@ -861,10 +907,11 @@ namespace anet::rl::dqn {
 			const anet::nn::NetworkConfig& net_config,
             const anet::rl::BatchEnvSpec& batc_env_spec, const anet::rl::EnvSpec& env_spec, const torch::Device device,
             std::optional<seed_t> seed = std::nullopt);
-
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
+    public:
         std::unique_ptr<AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const AgentStepDiagnosticsRequest& request) const override;
+    public:
         void ConfigureScalarMetricSubscriptions(
             const std::vector<ScalarMetricSubscription>& subscriptions) override;
     public:
@@ -875,12 +922,10 @@ namespace anet::rl::dqn {
     public:
         int64_t Save(anet::OutputArchive& archive) const override;
     private:
-        std::unique_ptr<FrameStacker> CreateFrameStacker(const ActorRequest& request) const;
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences);
     private:
         std::shared_ptr<anet::nn::NetworkHeadFactory> SelectHeadFactory() const;
-        anet::TensorSpecMap MakeNetworkInputSpec(const EnvSpec& env_spec) const;
-        void RecordNetworkStructure() const;
+        void RecordNetworkStructure(const anet::SpecForwarder& visualization) const;
         void InitializeLearner(const BatchEnvSpec& batch_env_spec, const EnvSpec& env_spec,
             anet::seed_t replay_seed, anet::seed_t learner_seed);
         void LoadNetwork(const std::string& filename);
@@ -890,11 +935,14 @@ namespace anet::rl::dqn {
         struct IntrinsicRewardCoordinatorDeleter {
             void operator()(IntrinsicRewardCoordinator* value) const;
         };
+    private:
         DefaultDQNAgentConfig config_;
         std::map<std::string, std::shared_ptr<const anet::nn::NetworkForwardConfig>> forward_configs_; ///< Agent 所有の実行設定 Resource
-        std::unique_ptr<anet::rl::dqn::RuntimeVars> vars_;
         std::unique_ptr<anet::rl::dqn::NetworkModel> model_;
-        std::shared_ptr<anet::rl::ObservationNormalizer> obs_norm_ = nullptr;
+        std::unique_ptr<anet::ForwarderBuilder> perception_;
+        std::shared_ptr<anet::SpecForwarder> frame_intake_;
+        anet::TensorSpecMap frame_specs_; ///< 受入れに残るキーの Env 宣言
+        std::shared_ptr<anet::SpecForwarder> visualization_perception_;
         std::unique_ptr<anet::rl::RewardScaler> reward_scaler_ = nullptr;
         std::unique_ptr<IntrinsicRewardCoordinator, IntrinsicRewardCoordinatorDeleter> intrinsic_;
         std::shared_ptr<anet::rl::dqn::ActionPolicy> target_policy_;    ///< 学習時ターゲット用ポリシー
@@ -904,7 +952,6 @@ namespace anet::rl::dqn {
     class DefaultDQNAgentFactory : public anet::rl::AgentFactory {
     public:
         DefaultDQNAgentFactory() {}
-
         std::shared_ptr<anet::rl::Agent> CreateAgent(
             const EnvSpec& env_spec,
             const BatchEnvSpec& batch_env_spec,
@@ -913,9 +960,7 @@ namespace anet::rl::dqn {
             std::shared_ptr<anet::rl::Notifier> notifier = nullptr,
             std::optional<anet::seed_t> seed = std::nullopt
         ) const override;
-
         std::string GetTargetAgentClassId() const override { return "DefaultDQNAgent"; }
-
     private:
         static void ValidateQuantileNetworkContract(
             const DefaultDQNAgentConfig& config,

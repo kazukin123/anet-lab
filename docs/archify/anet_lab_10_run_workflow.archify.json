@@ -110,7 +110,7 @@
       "lane": "app",
       "col": 5,
       "type": "backend",
-      "label": "終了と排水",
+      "label": "終了処理",
       "sublabel": "OnClose・OnExit"
     },
     {
@@ -197,23 +197,23 @@
       "title": "設定と構築",
       "items": [
         "--workspace・選択 dialog・前回の順で決め、無ければ _default。--config は直接モード",
-        "構築は背景 thread。設定の誤りは完全キーで示して止め、構築中の Close は完了後に閉じる"
+        "構築は背景 thread。設定の誤りと Perception の spec の食い違いで止め、構築中の Close は完了後に閉じる"
       ]
     },
     {
       "dot": "emerald",
       "title": "反復と評価",
       "items": [
-        "DoUpdateFrame(1) を COMPLETED まで繰り返す。Pause は step の境目で効く",
-        "interval>0 の評価タグだけが LearnEvent で発火し、offset と warmup_count で発火を遅らせる"
+        "RunnerThread が DoUpdateFrame(1) を呼ぶ。Evaluation Actions はマスクがあれば既定で合法手と強調行を表示する。",
+        "評価タグは interval が正のとき LearnEvent で判定し、offset と warmup_count で開始を遅らせる。"
       ]
     },
     {
       "dot": "rose",
       "title": "終了と分析",
       "items": [
-        "Close は agent_close.anet を保存して排水し、ログを閉じる。worker の例外は exit code 1",
-        "Viewer は Graphs と Config のタブで、scalar・範囲の統計・設定の差を Run ごとに並べる"
+        "Close は agent_close.anet を保存して処理の完了を待ち、ログを閉じる。worker の例外は exit code 1",
+        "Viewer は Run ごとの統計と設定を表示する。読み込みが追いつくと、同じファイルへの追記を5 秒を目安にまとめて取り込む。"
       ]
     }
   ]

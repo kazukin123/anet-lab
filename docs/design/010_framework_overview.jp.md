@@ -46,7 +46,7 @@ ANET は、環境との相互作用から方策を学習する強化学習実験
 | 用語 | ANET での意味 |
 |---|---|
 | Env | 行動を受け取り、次の Observation、Reward、終了状態を返す環境 |
-| State | Env のある時点の状態。Observation と `done`、`truncated`、`episode_start` をまとめ、単体は `SingleState`、batch は `BatchState` で表す |
+| State | Env のある時点の状態。Observation と `done`、`truncated`、`episode_start` をまとめ、単体は `SingleState`、batch は `BatchState` で表す。`BatchState::active` は受け取った Agent が扱う行を示す。未定義なら全行が有効 |
 | Observation | Env が Agent へ渡す観測。複数の観測キーを持つ `TensorDict` として表現する |
 | Action | Agent が選択し Env へ渡す行動。離散値または連続値の仕様を `ActionSpec` が定義する |
 | Reward | Action の結果を評価する値 |
@@ -112,7 +112,7 @@ flowchart TB
     end
 
     subgraph implementations["具象実装"]
-        agent_impl["DefaultDQN / Rainbow<br/>MuZero 試作 / ImageCls"]
+        agent_impl["DefaultDQN / Rainbow / PPO<br/>MuZero 試作 / ImageCls"]
         env_impl["CartPole / LunarLander / DropMerge<br/>GridMaze / ImageCls"]
     end
 
@@ -145,7 +145,7 @@ flowchart TB
 |---|---|
 | `src/core/base/include/anet/` | フレームワークの公開ヘッダ |
 | `src/core/base/src/` | 共通基盤、Agent、NN、ReplayBuffer、Observer、テスト |
-| `src/algo/` | DQN、MuZero、ImageCls の Agent 実装と系統別テスト |
+| `src/algo/` | DQN、PPO、MuZero、ImageCls の Agent 実装と系統別テスト |
 | `src/env/` | CartPole、LunarLander、DropMerge、GridMaze、ImageCls の Env 実装 |
 | `apps/runner/` | `AnetRLRunner`、画面パネル、設定、起動・分析用スクリプト |
 | `apps/metrics-viewer/` | Java/Spring 製 Metrics Viewer |
@@ -162,9 +162,12 @@ flowchart TB
 | View | `ViewCreator` | `anet/gui.hpp` の View | `RegisterViewCreator` | 書ける | GridMaze の View |
 | Agent | `AgentFactory`、`Agent`、`Actor` | `anet/agent.hpp`、`anet/rl.hpp` | `RegisterAgentFactory` | 書ける | DefaultDQN |
 | NN Head | `NetworkHead`、`NetworkHeadFactory` | `anet/nn_head.hpp` の実行器、初期化、汎用 Head | `NetworkBuilder::BuildNetwork` の Head factory | 書ける | Dueling Head |
-| NN module | `NetworkModule` | `anet/nn_head.hpp` に見える基底型 | 内部の module 登録口 | 登録口が非公開のため書けない | Linear module |
+| NN module | `NetworkModule` | `anet/nn_head.hpp` の基底型。引数なしの `GetTokenMaskHandling() const` は `TokenMaskRule`（従来の扱いか `TokenMaskSlice`）を返す | 内部の module 登録口 | 登録口が非公開のため書けない | Linear、[Slice](130_neural_networks.jp.md#slice) |
+| Forwarder の部品 | `ForwarderModule`、`ForwarderModuleFactory` | `anet/forwarder.hpp` の `SpecForwarder`、`ForwarderModule::GetRequiredSeries`、`MakePassThroughForwarder` と `anet/tensor_store.hpp` の `SeriesRange` | `RegisterForwarderModuleFactory` | 書ける | FrameStack、PrevAction、Series、SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`、`anet/observers.hpp` | `Notifier::Attach` | コードで付けるなら書ける | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | 共通 ReplayBuffer の実装内部 | 差し替えはできない | N-step の ReplayBuffer |
+| ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController`、`ReplayBufferConfig::episode_discounted_returns`、`ReplayPerConfig` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
+
+各 lane の Reset・Step が返す観測のキー・形・型を [BatchEnv の宣言](120_environments.jp.md#71-共通設定)に合わせる。
 
 ## 5. 機能一覧
 
@@ -178,7 +181,7 @@ flowchart TB
 | 強化学習共通基盤 | Env、Agent、Actor、Learner、Runner、Event の契約と共通実装 | [6.2](#62-強化学習共通基盤) |
 | Env共通 | Env の仕様表現、単体 Env の batch 化、worker thread による並列 Step | [6.3](#63-env共通) |
 | Agent共通 | Actor/Learner生成、State/Resource所有権、観測・報酬のscaler、schedule、seed管理 | [6.4](#64-agent共通) |
-| ReplayBuffer | Experienceの蓄積とsample、N-step、PER、frame stack、prefetchとdevice転送 | [6.5](#65-replaybuffer) |
+| ReplayBuffer | Experienceの蓄積とsample、N-step、PER の抽選と重要度重みの正規化、frame stack、prefetchとdevice転送 | [6.5](#65-replaybuffer) |
 | ニューラルネットワーク | 設定ベースの NetworkModel 構築、各種 module・head、初期化、optimizer | [6.6](#66-ニューラルネットワーク) |
 | Run管理 | TrainRunner、EvalRunner、直列実行、学習と Env 処理を重ねる pipeline 実行 | [6.7](#67-run管理) |
 | メトリクス | scalar、画像、動画、GraphViz、設定情報を Run 単位で記録 | [6.8](#68-メトリクス) |
@@ -194,6 +197,7 @@ flowchart TB
 |---|---|---|
 | Agent | `DefaultDQNAgent` | DQN 系の価値学習を行う標準実装 |
 | Agent | `RainbowAgent` | DQN 系の共通部品の責務分担を確かめる2つ目の Agent。Run では使わない |
+| Agent | `PPOAgent` | 方策を直接学ぶ PPO 系の実装（離散行動）。Replay を使わず、rollout をためて学ぶ |
 | Agent | `MuZeroAgent` | 決定論的 Env を対象とする MuZero 試作実装 |
 | Agent | `ImageClsAgent` | 画像分類を学習する教師あり学習実装 |
 | Env | `CartPoleEnv` | ベクトル Observation の倒立振子環境 |
@@ -238,11 +242,13 @@ Env の実装規約と batch 化は[環境](120_environments.jp.md)を参照し�
 
 Agent共通機能は、Train/Eval用ActorとLearnerの生成、具象Agentごとに対応範囲を定める保存・復元interface、seedの払い出し、およびscaler、scheduleなどの再利用部品を提供します。変化するStateは更新するモジュール、NetworkModel、optimizer、ReplayBufferなどのResourceはAgentがlifetimeを所有し、PolicyからLearnerへの依存を作りません。
 
-所有関係と共通contractは[Agent と学習](110_agents_and_learning.jp.md)、DQN固有の構成は[DQN系Agent](200_dqn_agents.jp.md)を参照してください。
+所有関係と共通contractは[Agent と学習](110_agents_and_learning.jp.md)、DQN固有の構成は[DQN系Agent](200_dqn_agents.jp.md)、PPO系の構成は[PPO系Agent](230_ppo_agents.jp.md)、方策ベースのAgentが使う共通部品は[方策ベースの学習の共通部品](115_on_policy_learning.jp.md)を参照してください。
 
 ### 6.5 ReplayBuffer
 
 ReplayBufferは、RunnerからLearnerへ渡されたExperienceをlane別のring storageへ蓄積し、学習可能なindexからminibatchをsampleします。N-step return、frame stack、PERのpriorityとgeneration-aware key、CPU/CUDA間の転送、1-deep prefetchを共通部品として提供します。利用するかどうかと学習更新への組込み方は具象Agentが決めます。
+
+`ReplayBufferConfig::per` に抽選用の `ReplayPerConfig` を渡します。DQN 系では `learner.per.is_weight_norm_mode` で重要度重みの正規化を選びます。既定の `max` は、通常 Replay の抽選ごとに最大値で割ります。
 
 公開contract、内部構造、lifetime、並行性は[ReplayBuffer](150_replay_buffer.jp.md)を参照してください。
 
@@ -360,7 +366,7 @@ Event、Observer、成果物形式は[可観測性](140_observability.jp.md)を�
 
 プロファイリング機能は、Actor 推論、Env Step、Learner 更新、ReplayBuffer、device 転送、可視化などの主要境界へ安定した計測名を付与します。Tracy で CPU thread と処理時間、NVTX 対応環境で GPU 処理との対応を確認し、Serial/Pipeline や設定間の性能差を同じ範囲で比較できるようにします。
 
-計測を追加・変更する規約は[実装 品質確認観点](../quality/impl.md#計測)の「計測」の規約を参照してください。
+計測を追加・変更する規約は[実装 レビュー観点](../quality/impl.md#計測)の「計測」の規約を参照してください。
 
 ### 6.11 テスト
 
@@ -372,7 +378,7 @@ Event、Observer、成果物形式は[可観測性](140_observability.jp.md)を�
 
 Agent と Env の具象実装は、共通 interface に対する選択可能な実装です。設定の class ID を repository/factory が解決し、Agent は利用する Actor、Learner、NetworkModel を、Env は `EnvSpec` と Reset/Step の挙動を提供します。新しい実装は共通基盤の契約を維持したまま登録し、固有設定と可視化だけを追加します。
 
-Agent共通の拡張契約は[Agent と学習](110_agents_and_learning.jp.md)、DQN系の具象構成は[DQN系Agent](200_dqn_agents.jp.md)、Envの拡張箇所は[環境](120_environments.jp.md)を参照してください。
+Agent共通の拡張契約は[Agent と学習](110_agents_and_learning.jp.md)、DQN系の具象構成は[DQN系Agent](200_dqn_agents.jp.md)、PPO系の具象構成は[PPO系Agent](230_ppo_agents.jp.md)、Envの拡張箇所は[環境](120_environments.jp.md)を参照してください。
 
 ### 6.13 アプリケーションと分析
 

@@ -416,6 +416,27 @@ TEST_CASE("Unavailable last workspace can fall back through isolated public work
 }
 
 #ifdef _WIN32
+TEST_CASE("Standard stream redirection warns with the UTF-8 path", "[rfd0214][workspace]")
+{
+    const auto root = std::filesystem::current_path() / "out/test-tmp" / u8"rfd0214-日本語";
+    std::filesystem::create_directories(root / "stdout.log");
+    std::filesystem::create_directories(root / "stderr.log");
+    anet::test::LogCaptureGuard logs;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        anet::StandardStreamLogger logger;
+        logger.Start(root);
+        logger.LogStatus();
+        logger.Stop();
+    }
+    logs.Flush();
+    REQUIRE(anet::test::CountRecords(logs.Records(), wxLOG_Warning) == 2);
+    for (const auto* stream : {"stdout", "stderr"}) {
+        CHECK(anet::test::HasRecordContaining(logs.Records(), wxLOG_Warning,
+            {std::string("Failed to redirect ") + stream + " to ", "日本語", std::string(stream) + ".log"}));
+    }
+    std::filesystem::remove_all(root);
+}
+
 TEST_CASE("Standard stream redirection failures warn once per path", "[workspace][rfd0117][stream_failure]")
 {
     // 通常ファイルの代わりに同名directoryを置き、標準ハンドルを変更する前に失敗させる。

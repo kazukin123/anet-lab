@@ -19,15 +19,16 @@
 
 namespace anet {
 
-    // ===========================================================================
+    // ======================================================
 	// Tensor Function Providers
-    // ===========================================================================
+    // ======================================================
 
     using TensorDictFunction = std::function<anet::TensorDict(const anet::TensorDict&)>;
 
     class TensorDictFunctionProvider {
     public:
         virtual std::optional<TensorDictFunction> GetTensorDictFunction(const std::string& key) { return std::nullopt; }
+    public:
         virtual ~TensorDictFunctionProvider() = default;
     };
 
@@ -59,11 +60,13 @@ namespace anet {
     class Module {
     public:
         virtual std::optional<ConfigData> GetConfigData() const { return std::nullopt; }
+    public:
         /// 指定 key が未知の場合だけ std::nullopt を返す。
         /// key が既知だが現在値を出力できない場合は quiet_NaN() を返す。
         virtual std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const = 0;
         virtual std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const = 0;
         virtual std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const = 0;
+    public:
         virtual ~Module() = default;
     };
 
@@ -75,13 +78,14 @@ namespace anet {
             { return std::nullopt; }
         virtual std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t = -1) const override
             { return std::nullopt; }
+    public:
         virtual ~ModuleBase() = default;
     };
 
 
-    // ===========================================================================
+    // ======================================================
     // TensorSpec
-    // ===========================================================================
+    // ======================================================
 
     // 空間トポロジー
     enum class SpaceType {
@@ -90,8 +94,16 @@ namespace anet {
         Sequence    // 時間的な順序を持つ系列 (通常はTransformer/RNNで受ける)
     };
 
+    /// 観測の正規化でスケールをそろえる必要があるかを表す。
+    enum class ValueScale { Scaled, Unscaled };
+
     /// Tensorの仕様情報
     struct TensorSpec {
+        static constexpr char kShapeField[] = "shape";
+        static constexpr char kDtypeField[] = "dtype";
+        static constexpr char kScaleField[] = "scale";
+        static constexpr char kStackAxisField[] = "stack_axis";
+
         /// 空間トポロジー
         SpaceType type = SpaceType::Vector;
 
@@ -112,6 +124,12 @@ namespace anet {
 
         /// 最大値 (サイズ1なら全体適用(Broadcast)、要素数と同じなら要素別)
         std::vector<double> max_values;
+
+        /// 値のスケールが決まっているときは Scaled とする。
+        ValueScale scale = ValueScale::Scaled;
+
+        /// バッチ軸を除く形の先頭に stack 軸を持つ。
+        bool has_stack_axis = false;
 
         // --- ユーティリティメソッド ---
 

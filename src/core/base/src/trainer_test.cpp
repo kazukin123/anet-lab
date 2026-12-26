@@ -56,6 +56,11 @@ TEST_CASE("Pane open state survives temporary maximize hiding", "[gui][rfd0094][
     CHECK_FALSE(anet::rl::gui::IsPaneOpen(wxAuiPaneInfo(), true));
 }
 
+constexpr char kLeftActionLabel[] = "left";
+constexpr char kRightActionLabel[] = "right";
+constexpr char kForcedActionsKey[] = "forced";
+constexpr char kEvalActorKey[] = "eval";
+
 constexpr char kRfd0170TraceInput[] = "nn_trace/main/00_Input";
 
 namespace {
@@ -115,6 +120,11 @@ rl::EnvSpec MakeEnvSpec()
     return spec;
 }
 
+rl::MakeActionOptions ForceFirstLane(int64_t action, bool nn_trace = false)
+{
+    return {.nn_trace = nn_trace, .forced_actions = rl::ForcedActions::ByLane(0, action)};
+}
+
 class ThrowingRunner final : public rl::Runner {
 public:
     rl::StepCounts DoStep(const anet::rl::MakeActionOptions& options = {}) override
@@ -135,11 +145,11 @@ public:
     std::shared_ptr<rl::Agent> GetAgent() const override { return nullptr; }
     std::shared_ptr<rl::Actor> GetActor() const override { return nullptr; }
     std::shared_ptr<rl::Notifier> GetNotifier() const override { return nullptr; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
         const std::string&, int64_t) const override { return std::nullopt; }
-
 private:
     std::string name_ = "ThrowingRunner";
 };
@@ -151,13 +161,11 @@ public:
         , num_envs_(num_envs)
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int64_t num_envs_ = 0;
 };
@@ -174,13 +182,11 @@ public:
         , num_envs_(num_envs)
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int64_t num_envs_ = 0;
 };
@@ -202,33 +208,37 @@ public:
         , device_(std::move(device))
     {
     }
-
     rl::EnvSpec GetSpec() const override { ++spec_read_count; return spec; }
-
+public:
     // 公開Runner経路で、拒否した入力の副作用と仕様の再取得を観測する。
     rl::EnvSpec spec = MakeEnvSpec();
     mutable int spec_read_count = 0;
     int reset_count = 0;
+    torch::Tensor reset_mask;
     std::vector<int64_t> actions;
+    torch::Tensor last_actions;
+public:
     rl::BatchEnvSpec GetBatchSpec() const override { return batch_spec_; }
     torch::Device GetDevice() const override { return device_; }
 
     std::shared_ptr<const rl::BatchResetResult> Reset() override
     {
         ++reset_count;
-        return std::make_shared<TestResetResult>(batch_spec_.num_envs);
+        auto reset = std::make_shared<TestResetResult>(batch_spec_.num_envs);
+        if (reset_mask.defined()) reset->state.obs.Set(rl::ObsKeys::kActionMask, reset_mask);
+        return reset;
     }
 
     std::shared_ptr<const rl::BatchStepResult> Step(std::shared_ptr<rl::BatchActionInfo> action_info) override
     {
+        last_actions = action_info->GetAction().clone();
         actions.push_back(action_info->GetAction()[0].item<int64_t>());
         return std::make_shared<TestStepResult>(batch_spec_.num_envs);
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     torch::Device device_;
@@ -236,13 +246,16 @@ private:
 
 class TestActor final : public rl::Actor {
 public:
-    explicit TestActor(int64_t num_envs)
+    explicit TestActor(int64_t num_envs, int64_t num_actions)
         : num_envs_(num_envs)
+        , num_actions_(num_actions)
     {
     }
 
+    bool fail = false;
     std::shared_ptr<rl::BatchActionInfo> MakeAction(const rl::StepCounts& counts, const rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override
     {
+        if (fail) throw std::runtime_error("probe failure");
         // 次の判断へ渡された観測を公開経路の試験で確かめる。
         observed_states_.push_back(state.obs.At(rl::ObsKeys::kVector)[0][0].item<float>());
         last_counts_ = counts;
@@ -250,8 +263,10 @@ public:
             1, num_envs_ * 3 + 1, torch::TensorOptions().dtype(torch::kFloat32)).reshape({ num_envs_, 3 });
         rl::AuxData aux;
         if (options.nn_trace) aux[kRfd0170TraceInput] = torch::ones({1, 1});
+        auto actions = torch::zeros({ num_envs_ }, torch::kInt64);
+        if (options.forced_actions) actions = options.forced_actions->Apply(actions, num_actions_);
         return std::make_shared<rl::BatchActionInfo>(
-            torch::zeros({ num_envs_ }, torch::kInt64),
+            std::move(actions),
             anet::TensorDict{},
             std::move(aux),
             rl::ReplayInitialPriorityHint(std::move(payload)));
@@ -262,9 +277,9 @@ public:
     int GetSyncCount() const { return sync_count_; }
     rl::StepCounts GetLastCounts() const { return last_counts_; }
     const std::vector<float>& GetObservedStates() const { return observed_states_; }
-
 private:
     int64_t num_envs_ = 1;
+    int64_t num_actions_;
     int sync_count_ = 0;
     mutable rl::StepCounts last_counts_;
     mutable std::vector<float> observed_states_;
@@ -287,12 +302,14 @@ public:
     void Sample(rl::ExperienceSamples&, int64_t, float, std::span<const float> gammas) const override {}
     bool SampleUniqueUniform(
         rl::ExperienceSamples&, int64_t, anet::RandomGenerator&, std::span<const float>) const override { return false; }
+    const anet::TensorSpecMap& GetSampleObsSpecs() const override { return sample_obs_specs; }
     int64_t Size() const override { return 0; }
     rl::ReplayPriorityUpdateResult UpdatePriorities(
         const std::vector<int64_t>&, const std::vector<float>&) override
     {
         return {};
     }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -300,19 +317,19 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     torch::Tensor GetPayload() const
     {
         std::lock_guard<std::mutex> lock(mutex_);
         return payload_.defined() ? payload_.clone() : torch::Tensor();
     }
-
     int GetPushCount() const
     {
         std::lock_guard<std::mutex> lock(mutex_);
         return push_count_;
     }
-
+public:
+    anet::TensorSpecMap sample_obs_specs;
 private:
     mutable std::mutex mutex_;
     torch::Tensor payload_;
@@ -337,7 +354,6 @@ public:
         , result_count_(result_count), fail_(fail)
     {
     }
-
     rl::BatchUpdateResultList UpdateFromBatch(
         const rl::StepCounts&, const rl::BatchExperience& batch_exp) override
     {
@@ -349,7 +365,6 @@ public:
         }
         return results;
     }
-
 private:
     std::shared_ptr<rl::ReplayBuffer> replay_buffer_;
     int result_count_ = 0;
@@ -369,10 +384,12 @@ public:
         const auto& batch_env_spec = request.batch_env_spec;
         last_actor_key_ = request.actor_key;
         requests_.push_back(request);
-        last_actor_ = std::make_shared<TestActor>(batch_env_spec.num_envs);
+        last_actor_ = std::make_shared<TestActor>(batch_env_spec.num_envs, request.env_spec.action_spec.GetNumActions());
+        last_actor_->fail = fail_actor;
         return last_actor_;
     }
 
+    bool fail_actor = false;
     const std::string& GetLastActorKey() const { return last_actor_key_; }
     const std::vector<rl::ActorRequest>& GetRequests() const { return requests_; }
 
@@ -389,11 +406,10 @@ public:
     std::shared_ptr<const HintRecordingReplayBuffer> GetReplayBuffer() const { return replay_buffer_; }
 
     torch::Device GetDevice() const override { return device_; }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     torch::Device device_;
     mutable std::string last_actor_key_;
@@ -409,6 +425,7 @@ class NotificationSingleEnv final : public rl::SingleDiscreteEnvBase {
 public:
     explicit NotificationSingleEnv(const std::string& name)
         : rl::SingleDiscreteEnvBase(name) {}
+
     rl::EnvSpec GetSpec() const override { return MakeEnvSpec(); }
     std::shared_ptr<const rl::SingleResetResult> Reset() override
     {
@@ -422,11 +439,13 @@ public:
         class Result final : public rl::SingleStepResult {
         public:
             explicit Result(rl::SingleState state) : SingleStepResult(1.0f, std::move(state)) {}
+        public:
             std::optional<float> GetScalar(const std::string& key) const override
             { return key == "value" ? std::optional(1.0f) : std::nullopt; }
         };
         return std::make_shared<Result>(State(false, true));
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t) const override
     {
         return key == "value" ? std::optional(value_) : std::nullopt;
@@ -445,6 +464,7 @@ private:
             .obs = {rl::ObsKeys::kVector, torch::tensor({value_})},
             .done = done, .truncated = false, .episode_start = start};
     }
+private:
     float value_ = 0.0f;
 };
 
@@ -468,6 +488,7 @@ public:
         tensors.push_back(event.step_result->next_state.obs.At(rl::ObsKeys::kVector).item<float>());
     }
     std::string ToString() const override { return "NotificationEpisodeObserver"; }
+public:
     std::vector<float> values;
     std::vector<float> tensors;
 };
@@ -503,7 +524,7 @@ public:
             .episode_start = false,
         });
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -547,7 +568,6 @@ public:
     }
 
     std::string GetTargetEnvClassId() const override { return "RunManagerNameTestEnv"; }
-
 private:
     struct Config final : anet::Config {
         int value = 1;
@@ -557,6 +577,7 @@ private:
             ANET_READ_CONFIG(data, value);
         }
     };
+private:
     std::shared_ptr<RunManagerEnvFactoryState> state_;
 };
 
@@ -576,7 +597,6 @@ public:
         return std::make_shared<TestBatchEnv>(
             name, num_envs, device, run_mode, episode_scope);
     }
-
     std::string GetTargetEnvClassId() const override
     {
         return "RunManagerSharedBatchEnv";
@@ -591,7 +611,6 @@ public:
     {
         return std::make_shared<TestAgent>(device);
     }
-
     std::string GetTargetAgentClassId() const override { return "RunManagerNameTestAgent"; }
 };
 
@@ -612,7 +631,6 @@ public:
         anet::MetricsLogger::Init(
             std::make_unique<RunManagerNoopMetricsBackend>(), logger_config, "C:/tmp");
     }
-
     ~ScopedRunManagerMetricsLogger()
     {
         anet::MetricsLogger::Reset();
@@ -973,6 +991,90 @@ TEST_CASE("Train runners fire LearnEvent only for a non-empty update result list
     }
 }
 
+TEST_CASE("ReadActionMask validates discrete observations before forced selection", "[trainer][rfd0222]")
+{
+    using Catch::Matchers::ContainsSubstring;
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    CHECK_FALSE(rl::ReadActionMask({}, 4));
+    CHECK_THROWS_WITH(rl::ReadActionMask({}, 0), ContainsSubstring("action_count"));
+    auto legal = torch::tensor({{false, true, false}, {true, false, false}});
+    CHECK(torch::equal(*rl::ReadActionMask(anet::TensorDict{{key, legal}}, 3), legal));
+    auto bytes = torch::tensor({{0, 1, 2, -1}}, torch::kInt8);
+    const auto mask = rl::ReadActionMask(anet::TensorDict{{key, bytes}}, 4);
+    REQUIRE(mask);
+    CHECK(mask->scalar_type() == torch::kBool);
+    CHECK(torch::equal(*mask, torch::tensor({{false, true, true, true}})));
+    for (auto shape : std::vector<std::vector<int64_t>>{{2, 5}, {4}, {2, 3, 4}, {1, 2, 3, 4}, {0, 4}}) {
+        auto obs = anet::TensorDict{{key, torch::ones(shape, torch::kBool)}};
+        CHECK_THROWS_WITH(rl::ReadActionMask(obs, 4), ContainsSubstring(rl::ObsKeys::kActionMask)
+            && ContainsSubstring("shape") && ContainsSubstring("action_count=4"));
+    }
+    auto invalid = anet::TensorDict{{key, torch::ones({2, 4})}};
+    CHECK_THROWS_WITH(rl::ReadActionMask(invalid, 4), ContainsSubstring(rl::ObsKeys::kActionMask) && ContainsSubstring("dtype"));
+    auto lanes = torch::tensor({false, true});
+    CHECK_NOTHROW(rl::ForcedActions::ByMask(lanes, torch::tensor({-1, 0}, torch::kLong)).ValidateLegal(legal));
+    CHECK_THROWS_WITH(rl::ForcedActions::ByMask(lanes, torch::tensor({-1, 1}, torch::kLong)).ValidateLegal(legal),
+        ContainsSubstring("lane=1 action=1 is not legal"));
+}
+
+TEST_CASE("EvalRunner checks the first forced action after a single reset", "[trainer][rfd0222]")
+{
+    auto env = std::make_shared<TestBatchEnv>("masked-env", 1, torch::kCPU);
+    env->spec.action_spec.value_labels = {"A", "B", "C"};
+    env->reset_mask = torch::tensor({{1, 1, 0}}, torch::kInt8);
+    auto agent = std::make_shared<TestAgent>(torch::kCPU);
+    const rl::ActorRequest request{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+        .device = torch::kCPU, .seed = 123, .actor_key = "eval"};
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, std::make_shared<rl::Notifier>(), request);
+
+    CHECK_FALSE(runner->IsActionLegal(0, 2).has_value());
+    const auto check_bounds = [&] {
+        for (auto [lane, action] : {std::pair{1, 1}, std::pair{0, -1}, std::pair{0, 3}}) {
+            CHECK_THROWS_WITH(runner->IsActionLegal(lane, action), Catch::Matchers::ContainsSubstring(
+                "lane=" + std::to_string(lane) + " action=" + std::to_string(action)
+                + " expected lane=[0, 0] action=[0, 2]"));
+        }
+    };
+    check_bounds();
+    CHECK(env->reset_count == 0);
+    CHECK_THROWS_WITH(runner->DoStep(ForceFirstLane(2)),
+        Catch::Matchers::ContainsSubstring("Invalid forced action. lane=0 action=2 is not legal in action_mask.")
+        && !Catch::Matchers::ContainsSubstring("actor_key="));
+    runner->EnsureEnvReset();
+    runner->EnsureEnvReset();
+    CHECK(runner->IsActionLegal(0, 2) == false);
+    CHECK(runner->IsActionLegal(0, 1) == true);
+    check_bounds();
+    CHECK(env->actions.empty());
+    CHECK(agent->GetLastActor()->GetObservedStates().empty());
+    CHECK(runner->GetCounts().exp_step == 0);
+    runner->DoStep(ForceFirstLane(1));
+    CHECK(env->actions == std::vector<int64_t>{1});
+    CHECK(env->reset_count == 1);
+    CHECK(runner->GetScalar(rl::EvalRunner::kKeyForced, 0) == 1.0f);
+    CHECK_FALSE(runner->IsActionLegal(0, 2).has_value());
+    runner->DoStep(ForceFirstLane(2));
+    CHECK(env->actions.back() == 2);
+}
+
+TEST_CASE("Runner error context covers arbitrary action selection failures", "[trainer][rfd0222]")
+{
+    const int mode = GENERATE(0, 1, 2);
+    auto env = std::make_shared<TestBatchEnv>("test-env", 1, torch::kCPU);
+    auto agent = std::make_shared<TestAgent>(torch::kCPU);
+    agent->fail_actor = true;
+    auto notifier = std::make_shared<rl::Notifier>();
+    rl::ActorRequest request{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+        .device = torch::kCPU, .seed = 123, .actor_key = "probe"};
+    std::shared_ptr<rl::RunnerBase> runner;
+    if (mode == 0) runner = std::make_shared<rl::EvalRunner>(env, agent, notifier, request);
+    if (mode == 1) runner = std::make_shared<rl::SerialTrainRunner>(env, agent, notifier, request);
+    if (mode == 2) runner = std::make_shared<rl::PipelineTrainRunner>(env, agent, notifier, request);
+    CHECK_THROWS_WITH(runner->DoStep({}), Catch::Matchers::ContainsSubstring("Env 'test-env', actor_key='probe': probe failure"));
+    CHECK(env->actions.empty());
+    runner->Shutdown();
+}
+
 TEST_CASE("EvalRunner rejects unavailable forced actions before side effects", "[trainer][eval_runner][manual_action]")
 {
     const bool configured_session = GENERATE(false, true);
@@ -994,16 +1096,16 @@ TEST_CASE("EvalRunner rejects unavailable forced actions before side effects", "
     notifier->Attach(std::make_shared<rl::FunctionTrainObserver>([&](const rl::TrainEvent&) {
         ++notifications;
     }));
-    if (already_started) runner->DoStep(0);
+    if (already_started) runner->DoStep(ForceFirstLane(0));
 
     // 初回も継続中も、拒否だけではReset・Actor・Step・通知・時計を動かさない。
     const auto before = runner->GetCounts();
     const int spec_reads = env->spec_read_count;
     const int steps = already_started ? 1 : 0;
-    CHECK_THROWS_WITH(runner->DoStep(4),
-        Catch::Matchers::ContainsSubstring("EvalRunner 'manual-eval' forced action=4 is out of range. expected=[0, 3]."));
-    CHECK_THROWS_WITH(runner->DoStep(9, {}),
-        Catch::Matchers::ContainsSubstring("EvalRunner 'manual-eval' forced action=9 is out of range. expected=[0, 3]."));
+    CHECK_THROWS_WITH(runner->DoStep(ForceFirstLane(4)),
+        Catch::Matchers::ContainsSubstring("lane=0 action=4 expected lane=[0, 0] action=[0, 3]"));
+    CHECK_THROWS_WITH(runner->DoStep({}, ForceFirstLane(9)),
+        Catch::Matchers::ContainsSubstring("lane=0 action=9 expected lane=[0, 0] action=[0, 3]"));
     CHECK(env->reset_count == steps);
     CHECK(env->actions.size() == steps);
     CHECK(agent->GetLastActor()->GetObservedStates().size() == steps);
@@ -1014,14 +1116,15 @@ TEST_CASE("EvalRunner rejects unavailable forced actions before side effects", "
     CHECK(env->spec_read_count == spec_reads);
 
     // 拒否後にも有効な操作を続けられる。
-    runner->DoStep(3);
+    runner->DoStep(ForceFirstLane(3));
     CHECK(env->actions.back() == 3);
     CHECK(notifications == steps + 1);
 }
 
 TEST_CASE("EvalRunner accepts action boundaries and actor selection", "[trainer][eval_runner][manual_action]")
 {
-    const int64_t action = GENERATE(0, 3, -1, -2);
+    const int64_t action = GENERATE(0, 3);
+    const bool force = GENERATE(false, true);
     auto env = std::make_shared<TestBatchEnv>("manual-env", 1, torch::Device(torch::kCPU));
     env->spec.action_spec.value_labels = { "Up", "Left", "Down", "Right" };
     auto agent = std::make_shared<TestAgent>(torch::Device(torch::kCPU));
@@ -1032,14 +1135,14 @@ TEST_CASE("EvalRunner accepts action boundaries and actor selection", "[trainer]
     const int spec_reads = env->spec_read_count;
     int notifications = 0;
     notifier->Attach(std::make_shared<rl::FunctionTrainObserver>([&](const rl::TrainEvent& event) {
-        CHECK(event.action_info->GetAction()[0].item<int64_t>() == (action >= 0 ? action : 0));
+        CHECK(event.action_info->GetAction()[0].item<int64_t>() == (force ? action : 0));
         ++notifications;
     }));
 
-    runner->DoStep(action);
+    runner->DoStep(force ? ForceFirstLane(action) : rl::MakeActionOptions{});
     CHECK(env->reset_count == 1);
     REQUIRE(env->actions.size() == 1);
-    CHECK(env->actions[0] == (action >= 0 ? action : 0));
+    CHECK(env->actions[0] == (force ? action : 0));
     CHECK(agent->GetLastActor()->GetObservedStates().size() == 1);
     CHECK(notifications == 1);
     CHECK(runner->GetCounts().train_step == 1);
@@ -1095,7 +1198,7 @@ TEST_CASE("RunManager validates train runner types before constructing Env", "[t
     }
 }
 
-TEST_CASE("RunManager rejects reserved configured Eval names before constructing Env", "[env_name][run_manager]")
+TEST_CASE("RunManager rejects reserved configured Eval names before constructing Env", "[env_name][run_manager][rfd0206][reserved_names]")
 {
     ScopedRunManagerMetricsLogger metrics_logger;
     SECTION("train") {
@@ -1109,14 +1212,23 @@ TEST_CASE("RunManager rejects reserved configured Eval names before constructing
         CHECK(factory_state->creation_count == 0);
     }
 
-    SECTION("EvalPanel") {
+    SECTION("no app reservation") {
+        auto factory_state = RegisterRunManagerNameTestFactories();
+        auto config = MakeRunManagerNameTestConfig();
+        config.Set("run.eval.[EvalPanel].run_mode", "eval1");
+
+        CHECK_NOTHROW(std::make_shared<rl::RunManager>(config));
+        CHECK(factory_state->creation_count == 1);
+    }
+
+    SECTION("explicit app reservation") {
         auto factory_state = RegisterRunManagerNameTestFactories();
         auto config = MakeRunManagerNameTestConfig();
         config.Set("run.eval.[EvalPanel].run_mode", "eval1");
 
         CHECK_THROWS_WITH(
-            std::make_shared<rl::RunManager>(config),
-            Catch::Matchers::ContainsSubstring("Duplicate Env name 'EvalPanel' within Run"));
+            std::make_shared<rl::RunManager>(config, std::vector<std::string>{"EvalPanel"}),
+            Catch::Matchers::ContainsSubstring("Duplicate Env name 'EvalPanel' within Run: existing_owner='EvalPanel'"));
         CHECK(factory_state->creation_count == 0);
     }
 }
@@ -1872,7 +1984,7 @@ TEST_CASE("Runners retain transition results through evaluation cancellation and
     CHECK(agent->GetLastActor()->GetObservedStates() == std::vector<float>(mode == 3 ? 4 : 3, 0.0f));
 }
 
-TEST_CASE("Pipeline shutdown propagates its last learner failure without another Step", "[trainer][rfd0097_shutdown]")
+TEST_CASE("Pipeline shutdown propagates its last learner failure without another Step", "[trainer][rfd0222][rfd0097_shutdown]")
 {
     ScopedRunManagerMetricsLogger metrics_logger;
     auto env = std::make_shared<TestBatchEnv>("shutdown-failure", 1, torch::Device(torch::kCPU));
@@ -1883,7 +1995,10 @@ TEST_CASE("Pipeline shutdown propagates its last learner failure without another
         .device = torch::kCPU, .seed = 1, .actor_key = "train"});
     runner->DoStep();
     runner->DoStep();
-    CHECK_THROWS_WITH(runner->Shutdown(), "last learner failure");
+    CHECK_THROWS_WITH(runner->Shutdown(), Catch::Matchers::ContainsSubstring("Runner 'train'")
+        && Catch::Matchers::ContainsSubstring("shutdown-failure")
+        && Catch::Matchers::ContainsSubstring("actor_key='train'")
+        && Catch::Matchers::ContainsSubstring("last learner failure"));
     CHECK_NOTHROW(runner->Shutdown());
 }
 
@@ -1912,6 +2027,29 @@ TEST_CASE("EvalRunner publishes a transition reward as a step trace", "[trainer]
     CHECK(rows[0]->step == 1);
 }
 
+TEST_CASE("EvalRunner executes and reports a forced action for only the selected lane", "[trainer][forced_action]")
+{
+    const bool by_mask = GENERATE(false, true);
+    auto env = std::make_shared<TestBatchEnv>("forced-lane", 2, torch::Device(torch::kCPU));
+    env->spec.action_spec.value_labels = {kLeftActionLabel, kRightActionLabel};
+    auto agent = std::make_shared<TestAgent>(torch::Device(torch::kCPU));
+    auto notifier = std::make_shared<rl::Notifier>();
+    const rl::ActorRequest request{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+        .device = torch::kCPU, .seed = 123, .actor_key = kEvalActorKey};
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, notifier, request);
+
+    rl::MakeActionOptions options;
+    options.forced_actions = by_mask
+        ? rl::ForcedActions::ByMask(torch::tensor({true, false}, torch::kBool), torch::tensor({1, -1}, torch::kInt64))
+        : rl::ForcedActions::ByLane(0, 1);
+    runner->DoStep(rl::StepCounts{}, options);
+
+    REQUIRE(env->last_actions.sizes() == torch::IntArrayRef{2});
+    CHECK(torch::equal(env->last_actions, torch::tensor({1, 0}, torch::kInt64)));
+    CHECK(runner->GetScalar(kForcedActionsKey, 0) == 1.0f);
+    CHECK(runner->GetScalar(kForcedActionsKey, 1) == 0.0f);
+}
+
 TEST_CASE("Forced Eval step publishes its flag through the transition notification", "[trainer][rfd0105][forced_trace]")
 {
     // 実Runnerから同期通知で読む列までを、一つの強制stepで通す。
@@ -1932,7 +2070,7 @@ TEST_CASE("Forced Eval step publishes its flag through the transition notificati
     CHECK(runner->GetScalar("forced", 0) == 0.0f);
     CHECK_FALSE(runner->GetScalar("forced").has_value());
     CHECK_THROWS_WITH(runner->GetScalar("forced", 1), Catch::Matchers::ContainsSubstring("lane=1"));
-    runner->DoStep(0);
+    runner->DoStep(ForceFirstLane(0));
     REQUIRE(rows.size() == 1);
     REQUIRE(rows.front()->values.size() == 1);
     CHECK(rows.front()->values.front() == 1.0f);
@@ -1942,6 +2080,45 @@ TEST_CASE("Forced Eval step publishes its flag through the transition notificati
     CHECK(rows.back()->values.front() == 0.0f);
     CHECK(runner->GetScalar("forced", 0) == 0.0f);
     CHECK(rows.front()->values.front() == 1.0f);
+}
+
+TEST_CASE("EvalRunner rejects invalid forced actions before resetting the Env", "[trainer][forced_action]")
+{
+    auto env = std::make_shared<TestBatchEnv>("invalid-force", 2, torch::kCPU);
+    env->spec.action_spec.value_labels = {kLeftActionLabel, kRightActionLabel};
+    SECTION("continuous action space") {
+        env->spec.action_spec.is_discrete = false;
+        env->spec.action_spec.dims.resize(1);
+        auto agent = std::make_shared<TestAgent>(torch::kCPU);
+        auto runner = std::make_shared<rl::EvalRunner>(env, agent, std::make_shared<rl::Notifier>(),
+            rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+                .device = torch::kCPU, .seed = 123, .actor_key = kEvalActorKey});
+        CHECK_THROWS_WITH(runner->DoStep(rl::MakeActionOptions{.forced_actions = rl::ForcedActions::ByLane(0, 1)}),
+            Catch::Matchers::ContainsSubstring("requires a discrete action space"));
+        CHECK(env->reset_count == 0);
+    }
+    SECTION("invalid lane, action or mask") {
+        auto agent = std::make_shared<TestAgent>(torch::kCPU);
+        auto runner = std::make_shared<rl::EvalRunner>(env, agent, std::make_shared<rl::Notifier>(),
+            rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+                .device = torch::kCPU, .seed = 123, .actor_key = kEvalActorKey});
+        const auto reject = [&](rl::ForcedActions actions, const char* message) {
+            CHECK_THROWS_WITH(runner->DoStep(rl::MakeActionOptions{.forced_actions = std::move(actions)}),
+                Catch::Matchers::ContainsSubstring(message));
+        };
+        reject(rl::ForcedActions::ByLane(2, 1), "lane=2 action=1");
+        reject(rl::ForcedActions::ByLane(0, -1), "lane=0 action=-1");
+        const auto mask = torch::tensor({false, true}, torch::kBool);
+        const auto actions = torch::tensor({0, 1}, torch::kInt64);
+        reject(rl::ForcedActions::ByMask(mask, torch::tensor({0, 2}, torch::kInt64)), "lane=1 action=2");
+        reject(rl::ForcedActions::ByMask(mask.slice(0, 0, 1), actions), "expected bool mask and int64 actions");
+        reject(rl::ForcedActions::ByMask(mask.to(torch::kInt64), actions), "expected bool mask and int64 actions");
+        reject(rl::ForcedActions::ByMask(mask, actions.to(torch::kFloat32)), "expected bool mask and int64 actions");
+        reject(rl::ForcedActions::ByMask(torch::Tensor(), actions), "expected bool mask and int64 actions");
+        CHECK(env->reset_count == 0);
+        CHECK(agent->GetLastActor()->GetObservedStates().empty());
+        CHECK(env->actions.empty());
+    }
 }
 
 TEST_CASE("Forced flag is EvalRunner lane data and is unknown to TrainRunner", "[trainer][rfd0105][forced_scope]")
@@ -1992,8 +2169,8 @@ TEST_CASE("Step trace reads one transition across Runner counters and terminal r
     notifier->Attach(std::make_shared<rl::FunctionTrainObserver>([&](const rl::TrainEvent& event) {
         builder.OnTrain(event);
     }));
-    runner->DoStep(0);
-    runner->DoStep(0);
+    runner->DoStep(ForceFirstLane(0));
+    runner->DoStep(ForceFirstLane(0));
     REQUIRE(rows.size() == 2);
     for (int i = 0; i < 2; ++i) {
         CHECK(rows[i]->values[0] == (terminal ? 1.0f : 0.0f));
@@ -2015,14 +2192,17 @@ TEST_CASE("View snapshots freeze one transition and return to the latest live da
     public:
         int displayed = -1;
         bool shown = true;
+    public:
         void ApplyData(const int& data) { displayed = data; }
         bool Show(bool value = true) override { shown = value; return true; }
     };
     class View final : public rl::gui::ViewBase<int, Window> {
     public:
         View() : ViewBase(nullptr) { window_ = &output; }
+    public:
         mutable int created = 0;
         Window output;
+    public:
         int CreateViewData(const rl::TrainEvent& event) const override
         {
             ++created;
@@ -2094,9 +2274,9 @@ TEST_CASE("Runner forwards per-step nn_trace to every action and notification", 
     for (int i = 0; i < 3; ++i) runner->DoStep();
     CHECK_FALSE(trace.back());
     if (const auto eval = std::dynamic_pointer_cast<rl::EvalRunner>(runner)) {
-        eval->DoStep(0, {}, {.nn_trace = true});
+        eval->DoStep({}, ForceFirstLane(0, true));
         CHECK(trace.back());
-        eval->DoStep(0, {});
+        eval->DoStep({}, ForceFirstLane(0));
         CHECK_FALSE(trace.back());
     }
     runner->Shutdown();

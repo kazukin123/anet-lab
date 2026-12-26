@@ -11,6 +11,11 @@
 
 using namespace anet::rl::env::atari;
 
+
+// ======================================================
+// RollingMaxPool
+// ======================================================
+
 void RollingMaxPool::Push(std::vector<uint8_t> frame)
 {
     if (!latest_.empty()) previous_ = std::move(latest_);
@@ -28,6 +33,11 @@ void RollingMaxPool::Finish(std::vector<uint8_t>& output) const
         PixelwiseMax(previous_, latest_, output);
     }
 }
+
+
+// ======================================================
+// 画素の変換
+// ======================================================
 
 void anet::rl::env::atari::PixelwiseMax(
     const std::vector<uint8_t>& first,
@@ -62,6 +72,11 @@ torch::Tensor anet::rl::env::atari::InterleavedRgbToChw(
     output.copy_(input.permute({ 2, 0, 1 }));
     return output;
 }
+
+
+// ======================================================
+// GrayscaleResizer
+// ======================================================
 
 GrayscaleResizer::GrayscaleResizer(
     int source_height, int source_width, int destination_size, ResizeMode mode)

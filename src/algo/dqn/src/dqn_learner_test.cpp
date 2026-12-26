@@ -1,6 +1,1916 @@
 #include "anet/test/catch.hpp"
 #include "anet/test/nn.hpp"
+#include "anet/nn_util.hpp"
+#include "anet/tensor_check.hpp"
 #include "dqn_fixture_test.hpp"
+constexpr char kTopLossKey[] = "top_episode_lb_loss";
+constexpr char kTopActiveKey[] = "top_episode_lb_active";
+constexpr char kPerWeightMean[] = "per_is_weight_mean";
+constexpr char kTdMeanKey[] = "td_mean";
+constexpr char kLossKey[] = "loss";
+constexpr char kTrueValue[] = "true";
+constexpr char kNoneMode[] = "none";
+constexpr char kValueNorm[] = "state_value_grad_norm";
+constexpr char kValueLinearBlock[] = "Linear";
+constexpr char kTopEpisodeQrBias[] = "head.linear.bias";
+constexpr rl::BatchEnvSpec kTopEpisodeSingleLane{.num_envs = 1, .num_threads = 1};
+
+namespace {
+    enum class ValueCase { Q, Skip, SkipSplit, Combined, Heads, HeadsSplit };
+
+    class ValueLearnerProbe final : public dqn::Learner {
+    public:
+        using dqn::Learner::Learner;
+    public:
+        void Prepare(const rl::EnvSpec& env)
+        {
+            SetupReplayBuffer(kTopEpisodeSingleLane, env, 235);
+            SetupOptimizer();
+        }
+    public:
+        std::shared_ptr<dqn::BatchUpdateResult> UpdateFromSamples(const rl::ExperienceSamples& samples) override
+        {
+            rows = samples.replay_item_keys.clone();
+            returns = samples.target_returns;
+            info = samples.info;
+            return dqn::Learner::UpdateFromSamples(samples);
+        }
+    public:
+        auto& GetPrimary() { return *optimizer_; }
+        auto& GetValue() { return *state_value_optimizer_; }
+        bool HasValueOptimizer() const { return state_value_optimizer_ != nullptr; }
+    public:
+        torch::Tensor rows;
+        torch::Tensor returns;
+        anet::TensorDict info;
+    };
+
+    struct ValueTraining {
+        explicit ValueTraining(ValueCase mode, bool enabled, dqn::LearnerConfig config, torch::Device device = torch::kCPU)
+        {
+            torch::manual_seed(235);
+            const auto env = MakeLearnerEnvSpec();
+            const anet::nn::WeightInitConfig init;
+            config.intrinsic.decomposed = mode == ValueCase::Heads || mode == ValueCase::HeadsSplit;
+            config.intrinsic.feature_gradient = mode == ValueCase::HeadsSplit
+                ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
+            config.skip.feature_gradient = mode == ValueCase::SkipSplit
+                ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
+            config.current = {};
+            config.target = {};
+            config.use_amp = device.is_cuda() && config.use_amp;
+            config.use_fused_optimizer = config.use_n_step = config.use_rb_prefetch = false;
+            config.replay_capacity = 64;
+            config.update_warmup_steps = 4;
+            config.update_interval = 1;
+            config.replay_ratio = -1;
+            config.final_feature_branch_key = kFixtureMainBranch;
+            anet::ConfigData data;
+            data.Set("net.block.[Shared].type", kValueLinearBlock);
+            data.Set("net.block.[Shared].linear.out_features", 2);
+            if (mode == ValueCase::Combined) data.Set("net.block.[Shared].weight_norm.mode", "spectral");
+            data.Set("net.block.[Flatten].type", kFixtureFlatten);
+            data.Set("net.branch.[main].bind", kVectorKey);
+            data.Set("net.branch.[main].structure", "Flatten > Shared");
+            data.Set("net.body.output.[features]", kFixtureMainBranch);
+            std::shared_ptr<anet::nn::NetworkHeadFactory> head = std::make_shared<dqn::LinearHeadFactory>(1, init);
+            if (config.intrinsic.decomposed)
+                head = std::make_shared<dqn::DecomposedHeadFactory>(std::make_shared<dqn::LinearHeadFactory>(1, init),
+                    std::make_shared<dqn::LinearHeadFactory>(1, init), false, false,
+                    anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
+            anet::nn::NetworkConfig features;
+            features.output_keys[anet::nn::kKey_DefaultOutput] = anet::nn::kKey_DefaultOutput;
+            dqn::StateValueNetworkDefinition value{.network_config = features,
+                .head_factory = std::make_shared<dqn::StateValueHeadFactory>(init), .seed = 20235};
+            dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 1}, .network_config = features,
+                .head_factory = std::make_shared<dqn::SkipHeadFactory>(1, 1, dqn::SkipNetworkMode::ActionOut, kNoneMode, 1, init), .seed = 99};
+            model = std::make_unique<dqn::NetworkModel>(dqn::NetworkModelConfig{}, device, anet::nn::NetworkConfig(data),
+                env.state_spec.obs_spec, 1, head, false, 235, mode == ValueCase::Skip || mode == ValueCase::SkipSplit ? &skip : nullptr,
+                enabled ? &value : nullptr);
+            learner = std::make_unique<ValueLearnerProbe>(config, *model, kTopEpisodeSingleLane, env, device, 235,
+                kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), dqn::LearnerForwardResources{});
+            learner->Prepare(env);
+        }
+        std::unique_ptr<dqn::NetworkModel> model;
+        std::unique_ptr<ValueLearnerProbe> learner;
+    };
+} // namespace
+
+static void CheckStateValueControl(const std::vector<torch::Tensor>& left, const std::vector<torch::Tensor>& right)
+{
+    REQUIRE(left.size() == right.size());
+    for (size_t i = 0; i < left.size(); ++i) CHECK(left[i].equal(right[i]));
+}
+
+
+
+TEST_CASE("Stop preserves replay draws, Q optimizer moments and both sets of Q weights", "[dqn][rfd0235][value_control]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto mode = GENERATE(ValueCase::Q, ValueCase::Skip, ValueCase::SkipSplit, ValueCase::Combined, ValueCase::Heads, ValueCase::HeadsSplit);
+    CAPTURE(static_cast<int>(mode));
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 4;
+    config.per.enabled = true;
+    ValueTraining active(mode, true, config), control(mode, false, config);
+    REQUIRE(active.learner->HasValueOptimizer());
+    REQUIRE_FALSE(control.learner->HasValueOptimizer());
+    REQUIRE_FALSE(control.model->GetStateValueNetworks().value);
+    int count = 0;
+    for (rl::step_t t = 0; t < 48 && count < 20; ++t) {
+        auto exp = MakeDeterminismExperience(t, 1);
+        const auto raw = exp.reward;
+        const auto bonus = torch::full_like(raw, 0.25f);
+        if (mode == ValueCase::Combined) exp.reward = raw + bonus;
+        if (mode == ValueCase::Heads || mode == ValueCase::HeadsSplit) exp.reward = torch::stack({raw, bonus}, 1);
+        const auto b = control.learner->UpdateFromBatch({.exp_step = t}, exp, 0.5f);
+        exp.reward = torch::cat({exp.reward.reshape({1, -1}), raw.unsqueeze(1)}, 1);
+        const auto a = active.learner->UpdateFromBatch({.exp_step = t}, exp, 0.5f);
+        REQUIRE(a.size() == b.size());
+        if (a.empty()) continue;
+        CHECK(active.learner->rows.equal(control.learner->rows));
+        CHECK_FALSE(control.learner->info.Contains(dqn::kStateValueReturn));
+        CHECK_FALSE(control.learner->info.Contains(dqn::kStateValueKnown));
+        CHECK(active.learner->info.Contains(dqn::kStateValueReturn));
+        CHECK(active.learner->info.Contains(dqn::kStateValueKnown));
+        const auto components = mode == ValueCase::Heads || mode == ValueCase::HeadsSplit ? 2 : 1;
+        CHECK(control.learner->returns.numel() == config.replay_batch_size * components);
+        CHECK(active.learner->returns.reshape({config.replay_batch_size, -1}).narrow(1, 0, components)
+            .equal(control.learner->returns.reshape({config.replay_batch_size, components})));
+        const auto x = std::dynamic_pointer_cast<const dqn::BatchUpdateResult>(a.front());
+        const auto y = std::dynamic_pointer_cast<const dqn::BatchUpdateResult>(b.front());
+        REQUIRE(x);
+        REQUIRE(y);
+        CHECK(x->per_priorities.equal(y->per_priorities));
+        CheckStateValueControl(active.model->GetOnlineParameters(), control.model->GetOnlineParameters());
+        CheckStateValueControl(active.model->GetTargetNetwork()->parameters(), control.model->GetTargetNetwork()->parameters());
+        auto& left = active.learner->GetPrimary();
+        auto& right = control.learner->GetPrimary();
+        REQUIRE(left.state().size() == right.state().size());
+        for (size_t g = 0; g < left.param_groups().size(); ++g) {
+            const auto& pa = left.param_groups()[g].params();
+            const auto& pb = right.param_groups()[g].params();
+            REQUIRE(pa.size() == pb.size());
+            for (size_t i = 0; i < pa.size(); ++i) {
+                const auto u = left.state().find(pa[i].unsafeGetTensorImpl());
+                const auto v = right.state().find(pb[i].unsafeGetTensorImpl());
+                REQUIRE((u == left.state().end()) == (v == right.state().end()));
+                if (u == left.state().end()) continue;
+                const auto& first = static_cast<const torch::optim::AdamWParamState&>(*u->second);
+                const auto& second = static_cast<const torch::optim::AdamWParamState&>(*v->second);
+                CHECK(first.step() == second.step());
+                CHECK(first.exp_avg().equal(second.exp_avg()));
+                CHECK(first.exp_avg_sq().equal(second.exp_avg_sq()));
+            }
+        }
+        ++count;
+    }
+    CHECK(count == 20);
+}
+
+TEST_CASE("Merged state value gradients reach only the primary backward", "[dqn][rfd0235][value_merge]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto mode = GENERATE(ValueCase::Q, ValueCase::SkipSplit, ValueCase::HeadsSplit);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = config.use_grad_clip = false;
+    config.state_value.feature_gradient = dqn::LearnerConfig::kFeatureGradientMerge;
+    config.state_value.loss_weight = 2.f;
+    ValueTraining active(mode, true, config), control(mode, false, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.next_state.terminals.fill_(true);
+    batch.info.Set(dqn::kStateValueReturn, torch::tensor({2.f, 3.f}));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    if (mode == ValueCase::HeadsSplit)
+        batch.target_returns = torch::stack({batch.target_returns, batch.target_returns * 2.f}, 1);
+    if (mode == ValueCase::SkipSplit) {
+        batch.window.lengths = batch.window.max_lengths = batch.n_steps;
+        batch.window.returns = batch.target_returns;
+        batch.window.next_obs = batch.next_state.next_obs;
+        batch.window.terminals = batch.next_state.terminals;
+        batch.window.truncated = torch::zeros_like(batch.window.terminals);
+    }
+    const auto shared = [](ValueTraining& training) -> torch::Tensor {
+        for (const auto& entry : training.model->GetOnlineNetwork()->named_parameters())
+            if (!entry.key().starts_with("head.") && entry.value().dim() == 2) return entry.value();
+        return {};
+    };
+    // V だけで計算した共有部の勾配を基準にする。実更新の backward ごとの値はフックで読む。
+    const auto& nets = active.model->GetStateValueNetworks();
+    const auto primary = nets.primary->Forward(batch.obs);
+    const auto v = nets.value->Forward(nets.MakeInput(batch.obs, primary, 2, false)).At(dqn::StateValueHeadFactory::kOutputKey);
+    const auto loss = (v.flatten() - batch.info.At(dqn::kStateValueReturn)).square().mean();
+    const auto weight = shared(active);
+    REQUIRE(weight.defined());
+    const auto extra = torch::autograd::grad({loss}, {weight}).front();
+    REQUIRE(extra.abs().sum().item<float>() > 0);
+    const auto gradients = [&](ValueTraining& training) {
+        std::vector<torch::Tensor> result;
+        auto param = shared(training);
+        const auto handle = param.register_hook([&](torch::Tensor g) { result.push_back(g.detach().clone()); });
+        training.learner->UpdateFromSamples(batch);
+        param.remove_hook(handle);
+        return result;
+    };
+    const auto reference = gradients(control), actual = gradients(active);
+    REQUIRE(actual.size() == (mode == ValueCase::Q ? 1 : 2));
+    REQUIRE(actual.size() == reference.size());
+    CHECK(torch::allclose(actual[0], reference[0] + config.state_value.loss_weight * extra, 1e-5, 1e-6));
+    if (actual.size() == 2) CHECK(actual[1].equal(reference[1]));
+}
+
+TEST_CASE("Only primary rows change state value weights and coverage", "[dqn][rfd0235][value_memory]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 6;
+    config.per.enabled = false;
+    config.top_episode.enabled = true;
+    config.top_episode.max_episode_length = 8;
+    config.top_episode.batch_size.value = 2;
+    config.top_episode.lower_bound.enabled = false;
+    ValueTraining first(ValueCase::Q, true, config), second(ValueCase::Q, true, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.obs.Set(kVectorKey, torch::ones({6, 2}));
+    batch.next_state.next_obs.Set(kVectorKey, torch::ones({6, 2}));
+    batch.next_state.terminals = torch::ones({6}, torch::kBool);
+    batch.actions = torch::zeros({6}, torch::kInt64);
+    batch.n_steps = torch::ones_like(batch.actions);
+    batch.replay_item_keys = torch::arange(6, torch::kInt64);
+    batch.replay_index = torch::tensor({0, 0, 0, 0, 1, 1}, torch::kInt64);
+    batch.target_returns = torch::ones({6});
+    batch.info.Set(dqn::kStateValueKnown, torch::tensor({true, true, false, true, false, false}));
+    batch.info.Set(dqn::kStateValueReturn, torch::tensor({3.f, 4.f, 0.f, 4.f, 0.f, 0.f}));
+    const auto a = first.learner->UpdateFromSamples(batch);
+    batch.obs.At(kVectorKey).narrow(0, 4, 2).fill_(20);
+    batch.target_returns.narrow(0, 4, 2).fill_(-30);
+    const auto b = second.learner->UpdateFromSamples(batch);
+    CHECK(a->GetScalar(dqn::kStateValueKnown).value() == 0.75f);
+    CHECK(b->GetScalar(dqn::kStateValueKnown).value() == 0.75f);
+    CHECK(a->state_value_metrics.equal(b->state_value_metrics));
+    CheckStateValueControl(first.model->GetStateValueNetworks().value->parameters(), second.model->GetStateValueNetworks().value->parameters());
+}
+
+TEST_CASE("Independent learning rates freeze only the selected network", "[dqn][rfd0235][value_rates]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const bool freeze_q = GENERATE(false, true);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    config.learning_rate.value = freeze_q ? 0.f : 0.001f;
+    config.state_value.learning_rate.value = freeze_q ? 0.001f : 0.f;
+    ValueTraining active(ValueCase::Q, true, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.info.Set(dqn::kStateValueReturn, torch::full({2}, 10.f));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    const auto q = active.model->GetOnlineParameters();
+    const auto v = active.model->GetStateValueNetworks().value->parameters();
+    const auto copy = [](const auto& params) {
+        std::vector<torch::Tensor> result;
+        for (const auto& p : params) result.push_back(p.detach().clone());
+        return result;
+    };
+    const auto original_q = copy(q), original_v = copy(v);
+    active.learner->UpdateFromSamples(batch);
+    const auto same = [](const auto& x, const auto& y) { return x.equal(y); };
+    CHECK(std::equal(q.begin(), q.end(), original_q.begin(), same) == freeze_q);
+    CHECK(std::equal(v.begin(), v.end(), original_v.begin(), same) != freeze_q);
+}
+
+TEST_CASE("State value inference uses the features published by online Q", "[dqn][rfd0235][value_online]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    ValueTraining active(ValueCase::Q, true, config);
+    torch::NoGradGuard guard;
+    for (auto& p : active.model->GetTargetNetwork()->parameters()) p.zero_();
+    const auto obs = MakeAutocastProbeSamples(torch::kCPU).obs;
+    const auto& networks = active.model->GetStateValueNetworks();
+    const auto direct = [&](const auto& net) {
+        const auto input = networks.MakeInput(obs, net->Forward(obs), 2, true);
+        return networks.value->Forward(input).At(dqn::StateValueHeadFactory::kOutputKey);
+    };
+    const auto expected = direct(active.model->GetOnlineNetwork());
+    CHECK_FALSE(expected.equal(direct(active.model->GetTargetNetwork())));
+    const auto predict = active.model->GetTensorDictFunction("state-value-net.forward", torch::kCPU).value();
+    CHECK(expected.equal(predict(obs).At(dqn::StateValueHeadFactory::kOutputKey)));
+}
+
+TEST_CASE("Value inference resolves a same-name branch and a discrete input published directly", "[dqn][rfd0235][value_inputs]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    torch::NoGradGuard guard;
+    constexpr char kChoice[] = "choice";
+    constexpr char kDirect[] = "direct";
+    anet::TensorSpecMap specs;
+    specs[kVectorKey] = {.shape = {2}};
+    specs[kChoice] = {.shape = {1}, .dtype = torch::kInt64, .num_classes = 3};
+    anet::ConfigData data;
+    data.Set("net.block.[Shared].type", kValueLinearBlock);
+    data.Set("net.block.[Shared].linear.out_features", 4);
+    data.Set("net.branch.[vector].bind", kVectorKey);
+    data.Set("net.branch.[vector].structure", "Shared");
+    data.Set("net.body.output.[features]", kVectorKey);
+    data.Set("net.body.output.[direct]", kChoice);
+    anet::ConfigData combined;
+    combined.Set("net.branch.[both].bind", "features, direct");
+    combined.Set("net.branch.[both].bind_concat_dim", -1);
+    combined.Set("net.body.output.[features]", "both");
+    const anet::nn::WeightInitConfig init;
+    const dqn::StateValueNetworkDefinition value{.network_config = anet::nn::NetworkConfig(combined),
+        .head_factory = std::make_shared<dqn::StateValueHeadFactory>(init), .seed = 20235};
+    dqn::NetworkModel model(dqn::NetworkModelConfig{}, torch::kCPU, anet::nn::NetworkConfig(data),
+        specs, 1, std::make_shared<dqn::LinearHeadFactory>(1, init), false, 235, nullptr, &value);
+    const anet::TensorDict obs{{kVectorKey, torch::ones({2, 2})}, {kChoice, torch::tensor({{1}, {2}}, torch::kInt64)}};
+    const auto output = model.GetOnlineNetwork()->Forward(obs);
+    CHECK_THROWS_WITH(model.GetOnlineNetwork()->ForwardUpTo(obs, kChoice), Catch::Matchers::ContainsSubstring(kChoice));
+    CHECK(output.At(anet::nn::kKey_DefaultOutput).sizes() == torch::IntArrayRef({2, 4}));
+    CHECK(output.At(kDirect).equal(torch::tensor({{0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}})));
+    const auto& nets = model.GetStateValueNetworks();
+    const auto expected = nets.value->Forward(nets.MakeInput(obs, output, 2, true));
+    const auto key = dqn::StateValueHeadFactory::kOutputKey;
+    CHECK(nets.Predict(obs).At(key).equal(expected.At(key)));
+}
+
+TEST_CASE("State value uses its own scheduled AdamW and separate clipping", "[dqn][rfd0235][value_optimizer]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    config.state_value.learning_rate.type = "linear";
+    config.state_value.learning_rate.start = 0.f;
+    config.state_value.learning_rate.end = 0.01f;
+    config.state_value.learning_rate.steps = 10;
+    config.use_grad_clip = true;
+    config.grad_clip_tau = 10.f;
+    config.adam_eps = 0.01f;
+    ValueTraining training(ValueCase::Q, true, config);
+    ValueTraining control(ValueCase::Q, false, config);
+    config.use_grad_clip = false;
+    ValueTraining unlimited(ValueCase::Q, true, config);
+    const auto params = training.model->GetStateValueNetworks().value->parameters();
+    const auto initial = params.front().detach().clone();
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.info.Set(dqn::kStateValueReturn, torch::full({2}, 10000.f));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    for (rl::step_t t = 0; t < 3; ++t) {
+        auto exp = MakeDeterminismExperience(t, 1);
+        exp.reward = torch::stack({exp.reward, exp.reward}, 1);
+        training.learner->UpdateFromBatch({.exp_step = t}, exp);
+        unlimited.learner->UpdateFromBatch({.exp_step = t}, exp);
+        exp.reward = exp.reward.select(1, 0);
+        control.learner->UpdateFromBatch({.exp_step = t}, exp);
+        const auto& options = static_cast<const torch::optim::AdamWOptions&>(training.learner->GetValue().param_groups().front().options());
+        CHECK(options.lr() == Catch::Approx(0.001 * t));
+        CHECK(options.eps() == config.adam_eps);
+        CHECK(options.weight_decay() == config.weight_decay.value);
+        const auto result = training.learner->UpdateFromSamples(batch);
+        control.learner->UpdateFromSamples(batch);
+        unlimited.learner->UpdateFromSamples(batch);
+        CheckStateValueControl(training.model->GetOnlineParameters(), control.model->GetOnlineParameters());
+        CHECK(anet::ForeachGradNorm(anet::CollectDefinedGrads(training.model->GetOnlineParameters())).item<float>() < config.grad_clip_tau);
+        if (t == 1) {
+            const auto other = unlimited.model->GetStateValueNetworks().value->parameters().front();
+            CHECK((params.front() - initial).norm().item<float>() < (other - initial).norm().item<float>());
+        }
+        CHECK(result->GetScalar(kValueNorm).value() > config.grad_clip_tau);
+        CHECK(anet::ForeachGradNorm(anet::CollectDefinedGrads(params)).item<float>() == Catch::Approx(config.grad_clip_tau));
+        CHECK(initial.equal(params.front()) == (t == 0));
+    }
+}
+
+TEST_CASE("State value restores the next AdamW step using the configured rate", "[dqn][rfd0235][value_resume]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto mode = GENERATE(ValueCase::Q, ValueCase::HeadsSplit, ValueCase::SkipSplit);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    config.state_value.learning_rate.value = 0.001f;
+    ValueTraining source(mode, true, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.next_state.terminals.fill_(true);
+    batch.info.Set(dqn::kStateValueReturn, torch::tensor({2.f, 3.f}));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    if (mode == ValueCase::HeadsSplit)
+        batch.target_returns = torch::stack({batch.target_returns, batch.target_returns * 2.f}, 1);
+    if (mode == ValueCase::SkipSplit) {
+        batch.window.lengths = batch.window.max_lengths = batch.n_steps;
+        batch.window.returns = batch.target_returns;
+        batch.window.next_obs = batch.next_state.next_obs;
+        batch.window.terminals = batch.next_state.terminals;
+        batch.window.truncated = torch::zeros_like(batch.window.terminals);
+    }
+    source.learner->UpdateFromSamples(batch);
+    std::stringstream bytes(std::ios::in | std::ios::out | std::ios::binary);
+    anet::OutputArchive output(bytes);
+    REQUIRE(source.model->Save(output) > 0);
+    REQUIRE(source.learner->Save(output) > 0);
+    const auto restore = [&](ValueTraining& training) {
+        bytes.seekg(0);
+        anet::InputArchive input(bytes);
+        REQUIRE(training.model->Load(input) > 0);
+        REQUIRE(training.learner->Load(input) > 0);
+    };
+    ValueTraining resumed(mode, true, config);
+    restore(resumed);
+    const auto a = source.learner->UpdateFromSamples(batch);
+    const auto b = resumed.learner->UpdateFromSamples(batch);
+    CHECK(torch::allclose(a->state_value_metrics, b->state_value_metrics, 0, 0, true));
+    CheckStateValueControl(source.model->GetOnlineParameters(), resumed.model->GetOnlineParameters());
+    CheckStateValueControl(source.model->GetStateValueNetworks().value->parameters(),
+        resumed.model->GetStateValueNetworks().value->parameters());
+    config.state_value.learning_rate.value = 0.f;
+    ValueTraining frozen(mode, true, config);
+    restore(frozen);
+    const auto param = frozen.model->GetStateValueNetworks().value->parameters().front();
+    const auto original = param.detach().clone();
+    frozen.learner->UpdateFromSamples(batch);
+    CHECK(original.equal(param));
+}
+
+#if ANET_ENABLE_TENSOR_NAN_CHECK
+TEST_CASE("Nonfinite value gradient stops both optimizers before the first step", "[dqn][rfd0235][value_nonfinite]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    config.use_amp = device.is_cuda() && GENERATE(false, true);
+    config.use_amp_bf16 = config.use_amp;
+    CAPTURE(device, config.use_amp);
+    ValueTraining training(ValueCase::Q, true, config, device);
+    auto batch = MakeAutocastProbeSamples(device);
+    batch.info.Set(dqn::kStateValueReturn, torch::ones({2}, device));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::TensorOptions().device(device).dtype(torch::kBool)));
+    auto params = training.model->GetOnlineParameters();
+    for (auto& p : training.model->GetStateValueNetworks().value->parameters()) params.push_back(p);
+    params.back().detach().fill_(std::numeric_limits<float>::infinity());
+    std::vector<torch::Tensor> initial;
+    for (const auto& p : params) initial.push_back(p.detach().clone());
+    CHECK_THROWS_WITH(training.learner->UpdateFromSamples(batch),
+        Catch::Matchers::ContainsSubstring("Nonfinite gradient norms before optimizer step"));
+    CheckStateValueControl(initial, params);
+    CHECK(training.learner->GetPrimary().state().empty());
+    CHECK(training.learner->GetValue().state().empty());
+}
+#endif
+
+TEST_CASE("State value loss uses importance weights only for the gradient", "[dqn][rfd0235][state_value_loss]")
+{
+    const auto v = torch::tensor({1.f, 2.f, 3.f, 4.f}).requires_grad_(true);
+    const auto returns = torch::tensor({3.f, 4.f, 9.f, 4.f});
+    const auto mask = torch::tensor({true, true, false, true});
+    const auto weights = torch::tensor({1.f, 0.5f, 1.f, 2.f});
+    const auto result = dqn::ComputeStateValueLoss(v, returns, mask, weights, 0.5f);
+    CHECK(result.weighted.item<float>() == 2.75f);
+    CHECK(std::abs(result.loss.item<float>() - 1.4166667f) < 1e-6f);
+    CHECK(result.known.item<float>() == 0.75f);
+    CHECK(std::abs(result.mean.item<float>() - 2.3333333f) < 1e-6f);
+    CHECK(std::abs(result.target_mean.item<float>() - 1.8333333f) < 1e-6f);
+    CHECK(std::abs(result.explained_variance.item<float>() + 20.f) < 2e-4f);
+    (2.f * result.weighted).backward();
+    CHECK(torch::allclose(v.grad(), torch::tensor({-2.f, 0.f, 0.f, 16.f}) / 3));
+    CHECK_THROWS(dqn::ComputeStateValueLoss(v, returns.unsqueeze(1), mask, weights, 1.f));
+
+    const auto empty = dqn::ComputeStateValueLoss(v, returns, torch::zeros_like(mask), {}, 1.f);
+    CHECK(empty.weighted.item<float>() == 0.f);
+    CHECK(empty.known.item<float>() == 0.f);
+    for (const auto& metric : {empty.loss, empty.mean, empty.target_mean, empty.explained_variance})
+        CHECK(std::isnan(metric.item<float>()));
+    for (const auto& selected : {torch::tensor({false, true, false, false}), torch::tensor({false, true, false, true})}) {
+        const auto sparse = dqn::ComputeStateValueLoss(v, returns, selected, {}, 1.f);
+        CHECK(std::isnan(sparse.explained_variance.item<float>()));
+        CHECK(std::isfinite(sparse.loss.item<float>()));
+    }
+    dqn::BatchUpdateResult disabled;
+    for (const auto* key : {"state_value_loss", "state_value_return_known", "state_value_mean",
+        "state_value_target_mean", "state_value_explained_variance", kValueNorm})
+        CHECK(std::isnan(disabled.GetScalar(key).value()));
+}
+
+
+TEST_CASE("Rows without value targets still advance AdamW and keep the primary update", "[dqn][rfd0235][value_empty]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    ValueTraining active(ValueCase::Q, true, config), control(ValueCase::Q, false, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.info.Set(dqn::kStateValueReturn, torch::zeros({2}));
+    batch.info.Set(dqn::kStateValueKnown, torch::zeros({2}, torch::kBool));
+    control.learner->UpdateFromSamples(batch);
+    const auto result = active.learner->UpdateFromSamples(batch);
+    CHECK(result->GetScalar(dqn::kStateValueKnown).value() == 0.f);
+    CHECK(result->GetScalar(kValueNorm).value() == 0.f);
+    CheckStateValueControl(active.model->GetOnlineParameters(), control.model->GetOnlineParameters());
+    const auto& optimizer = active.learner->GetValue();
+    REQUIRE_FALSE(optimizer.state().empty());
+    for (const auto& [key, entry] : optimizer.state())
+        CHECK(static_cast<const torch::optim::AdamWParamState&>(*entry).step() == 1);
+}
+
+// ======================================================
+// TopEpisodeMemory
+// ======================================================
+
+TEST_CASE("Learner includes previous actions in the top episode length limit", "[dqn][top_episode][rfd0142]")
+{
+    const int length = GENERATE(5, 6);
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", true);
+    data.Set("DefaultDQNAgent.learner.top_episode.td.mode", kNoneMode);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.enabled", true);
+    data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", length);
+    data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    data.Set("DefaultDQNAgent.learner.use_n_step", false);
+    data.Set("perception.structure", "prev");
+    data.Set("perception.block.[prev].type", "PrevAction");
+    data.Set("perception.block.[prev].count", 4);
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    config.replay_capacity = 128;
+    config.replay_batch_size = 4;
+    const auto spec = MakeLearnerEnvSpec();
+    const anet::ForwarderBuilder builder(data, "perception", 161);
+    const auto forwarder = builder.BuildForwarder(rl::MakePerceptionFromSeriesRequest(),
+        spec.state_spec.obs_spec, rl::MakeActionSeriesSpecs(spec.action_spec));
+    const dqn::LearnerPerceptionSetup setup{.builder = builder, .frame_specs = spec.state_spec.obs_spec,
+        .expected_specs = forwarder->GetOutputSpecs()};
+    const auto head = std::make_shared<dqn::LinearHeadFactory>(1, anet::nn::WeightInitConfig{});
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(),
+        spec.state_spec.obs_spec, 1, head, false, 201);
+    TestLearner learner(config, model, kTopEpisodeSingleLane, spec, SelectLearnerForwardResources(data));
+    if (length == 5) {
+        CHECK_THROWS_WITH(learner.SetupReplayBuffer(kTopEpisodeSingleLane, spec, 201, &setup),
+            Catch::Matchers::ContainsSubstring("max_episode_length=5; expected >= 6"));
+    } else {
+        CHECK_NOTHROW(learner.SetupReplayBuffer(kTopEpisodeSingleLane, spec, 201, &setup));
+    }
+}
+
+TEST_CASE("A completed positive episode contributes lower bound loss through DQN replay", "[dqn][top_episode]")
+{
+    const bool prefetch = GENERATE(false, true);
+    const bool fresh_shorter = GENERATE(false, true);
+    CAPTURE(prefetch, fresh_shorter);
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", true);
+    data.Set("DefaultDQNAgent.learner.top_episode.td.mode", kNoneMode);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.enabled", true);
+    data.Set("DefaultDQNAgent.learner.top_episode.episodes", 1);
+    data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 32);
+    data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    if (fresh_shorter) {
+        data.Set("DefaultDQNAgent.learner.top_episode.tie.mode", dqn::LearnerConfig::kTopEpisodeFreshShorter);
+        data.Set("DefaultDQNAgent.learner.top_episode.tie.fresh_shorter.lifetime_steps", 1);
+    }
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    config.use_rb_prefetch = prefetch;
+    config.use_n_step = false;
+    config.use_amp = false;
+    config.use_fused_optimizer = false;
+    config.update_interval = 1;
+    config.update_warmup_steps = 0;
+    config.replay_capacity = 128;
+    config.replay_batch_size = 4;
+    config.learning_rate.value = 0;
+
+    JitterBatchEnv env("top_episode", 2, nullptr);
+    const auto spec = env.GetSpec();
+    const auto head = std::make_shared<dqn::LinearHeadFactory>(1, anet::nn::WeightInitConfig{});
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(),
+        spec.state_spec.obs_spec, 1, head, false, 201);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& parameter : model.GetOnlineNetwork()->parameters()) parameter.zero_();
+        for (const auto& parameter : model.GetTargetNetwork()->parameters()) parameter.zero_();
+    }
+    const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
+    // TD Learner と同じ初期化・更新経路で抽選結果を捕捉する。上位のキーだけを更新し本体の優先度を比較する。
+    struct InspectingLearner final : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupOptimizer;
+        using Learner::SetupReplayBuffer;
+
+        std::shared_ptr<dqn::BatchUpdateResult> UpdateFromSamples(const rl::ExperienceSamples& samples) override {
+            const auto top_keys = samples.replay_item_keys.masked_select(samples.replay_index.eq(1));
+            if (!saw_top_rows && top_keys.numel() > 0) {
+                const auto before = replay_buffer_->GetScalar(rl::ReplayBuffer::PER_TOTAL);
+                REQUIRE(before.has_value());
+                const auto update = mixed_replay_->UpdatePriorities({top_keys[0].item<int64_t>()}, {12345.0f});
+                CHECK(update.applied_count == 0);
+                // 先読み中は別スレッドの Push も合計を更新する。
+                if (!config_.use_rb_prefetch) {
+                    CHECK(replay_buffer_->GetScalar(rl::ReplayBuffer::PER_TOTAL) == before);
+                }
+                saw_top_rows = true;
+            }
+            const auto result = Learner::UpdateFromSamples(samples);
+            if (top_keys.numel() > 0) {
+                const auto primary = samples.is_weights.masked_select(samples.replay_index.eq(0));
+                const auto mean = primary.mean().item<float>();
+                CHECK(result->GetScalar(kPerWeightMean).value() == mean);
+                if (mean != samples.is_weights.mean().item<float>()) distinguished_mean = true;
+            }
+            return result;
+        }
+        bool saw_top_rows = false;
+        bool distinguished_mean = false;
+    };
+    config.per.enabled = true;
+    anet::test::LogCaptureGuard logs(wxLOG_Info);
+    InspectingLearner learner(config, model, env.GetBatchSpec(), spec, torch::kCPU,
+        201, kTestAgentSeed, policy, SelectLearnerForwardResources(data));
+    learner.SetupReplayBuffer(env.GetBatchSpec(), spec, 201);
+    learner.SetupOptimizer();
+    constexpr std::array length_keys{"top_episode_length_min", "top_episode_length_mean", "top_episode_length_max"};
+    for (const auto* key : length_keys) {
+        const auto value = learner.GetScalar(key);
+        REQUIRE(value.has_value());
+        CHECK(std::isnan(*value));
+    }
+    auto state = env.Reset()->state;
+    const auto action = std::make_shared<rl::BatchActionInfo>(torch::zeros({2}, torch::kLong));
+    bool observed_lower_bound = false;
+    for (int step = 0; step < 64; ++step) {
+        const auto transition = env.Step(action);
+        const auto results = learner.UpdateFromBatch({.exp_step = static_cast<rl::step_t>(step * 2)},
+            {state, action, transition->reward, transition->next_state});
+        for (const auto& result : results) {
+            const auto loss = result->GetScalar(kTopLossKey);
+            if (loss && *loss > 0.0f) observed_lower_bound = true;
+        }
+        state = transition->continue_state;
+    }
+    CHECK(learner.saw_top_rows);
+    CHECK(learner.distinguished_mean);
+    CHECK(observed_lower_bound);
+    logs.Flush();
+    std::vector<std::string> admissions;
+    for (const auto& record : logs.Records()) {
+        if (record.message.starts_with("Top episode admitted:") || record.message.starts_with("Top episode replaced:")) {
+            admissions.push_back(record.message);
+        }
+    }
+    CHECK(admissions == (std::vector<std::string>{
+        "Top episode admitted: source_lane=1 episode_count=1 slot=0 episode_reward_sum=1.75 suffix_reward_sum=1.75 episode_length=10",
+        std::string("Top episode replaced: source_lane=1 episode_count=7 slot=0 episode_reward_sum=2.4 suffix_reward_sum=2.4 episode_length=3 replaced_source_lane=1 replaced_episode_count=1 replaced_episode_length=10 replaced_expired=")
+            + (fresh_shorter ? "1" : "0")}));
+    for (const auto* key : length_keys) CHECK(learner.GetScalar(key) == 3.0f);
+    CHECK(learner.GetScalar("top_episode_length_lost") == 0.0f);
+    CHECK(learner.GetScalar("top_episode_expired_replaced") == (fresh_shorter ? 1.0f : 0.0f));
+    CHECK(learner.GetScalar("top_episode_expired_count") == (fresh_shorter ? 1.0f : 0.0f));
+}
+
+TEST_CASE("Top episode configuration rejects incompatible settings at construction", "[dqn][top_episode][config]")
+{
+    const auto [field, value] = GENERATE(
+        std::pair{"learner.top_episode.episodes", ""}, std::pair{"learner.top_episode.episodes", "1.5"},
+        std::pair{"learner.top_episode.td.mode", "sil"}, std::pair{"learner.top_episode.truncation_mode", "bootstrap"},
+        std::pair{"learner.top_episode.max_episode_length", "0"}, std::pair{"learner.top_episode.batch_size", "-1"},
+        std::pair{"learner.top_episode.lower_bound.loss_weight", "-1"},
+        std::pair{"learner.top_episode.lower_bound.loss_weight", kRfd0121Nan},
+        std::pair{"reward_scaler.use_dynamic_scaling", kTrueValue}, std::pair{"reward_scaler.use_auto_post_scale", kTrueValue},
+        std::pair{"learner.gamma.type", kRfd0121Linear},
+        std::pair{"learner.top_episode.max_episode_length", "1"}, std::pair{"learner.top_episode.batch_size", "128"});
+    const auto key = std::string("DefaultDQNAgent.") + field;
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", true);
+    data.Set("DefaultDQNAgent.learner.top_episode.td.mode", kNoneMode);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.enabled", true);
+    data.Set("DefaultDQNAgent.learner.replay_batch_size", 128);
+    data.Set("DefaultDQNAgent.learner.gamma.start", 0.9);
+    data.Set("DefaultDQNAgent.learner.gamma.end", 0.9);
+    data.Set("DefaultDQNAgent.learner.gamma.steps", 100);
+    data.Set(key, value);
+    CAPTURE(key, value);
+    const auto expected_key = std::string_view(field) == "learner.gamma.type" ? "DefaultDQNAgent.learner.gamma" : key;
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(expected_key));
+}
+
+TEST_CASE("Top episode tie settings are validated even when the memory and lifetime are inactive", "[rfd0218][dqn][top_episode][config]")
+{
+    static constexpr char mode_key[] = "DefaultDQNAgent.learner.top_episode.tie.mode";
+    static constexpr char lifetime_key[] = "DefaultDQNAgent.learner.top_episode.tie.fresh_shorter.lifetime_steps";
+    struct InvalidSetting {
+        const char* key;
+        const char* value;
+        bool parse_failure;
+    };
+    const auto setting = GENERATE(
+        (InvalidSetting{.key = mode_key, .value = "", .parse_failure = false}),
+        (InvalidSetting{.key = mode_key, .value = "longer", .parse_failure = false}),
+        (InvalidSetting{.key = lifetime_key, .value = "0", .parse_failure = false}),
+        (InvalidSetting{.key = lifetime_key, .value = "-1", .parse_failure = false}),
+        (InvalidSetting{.key = lifetime_key, .value = "1.5", .parse_failure = true}),
+        (InvalidSetting{.key = lifetime_key, .value = "", .parse_failure = true}),
+        (InvalidSetting{.key = lifetime_key, .value = "9223372036854775808", .parse_failure = true}));
+    const bool enabled = GENERATE(false, true);
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", enabled);
+    data.Set(mode_key, "newer");
+    data.Set(setting.key, setting.value);
+    CAPTURE(setting.key, setting.value, enabled);
+    if (setting.parse_failure) {
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(
+            std::string("key=") + setting.key + " value=\"" + setting.value + "\" expected=int64_t"));
+    } else {
+        const char* expected = std::string_view(setting.key) == mode_key ? "newer, shorter or fresh_shorter" : "integer >= 1";
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(
+            std::string("Invalid ") + setting.key + "=" + setting.value + "; expected " + expected + "."));
+    }
+}
+
+TEST_CASE("Replay SAIL validates modes and numeric domains even when disabled", "[dqn][sail][config]")
+{
+    const auto [field, value] = GENERATE(
+        std::pair{"unknown_return_mode", ""}, std::pair{"unknown_return_mode", "skip"},
+        std::pair{"truncation_mode", ""}, std::pair{"truncation_mode", "keep"},
+        std::pair{"alpha", "-0.1"}, std::pair{"alpha", kRfd0121Nan},
+        std::pair{"clip_min", "0.1"}, std::pair{"clip_min", "-inf"},
+        std::pair{"clip_max", "0"}, std::pair{"clip_max", "-1"}, std::pair{"clip_max", kRfd0121Inf});
+    auto data = WithDefaultForwardConfig();
+    const auto key = std::string("DefaultDQNAgent.learner.sail.") + field;
+    data.Set(key, value);
+    CAPTURE(key, value);
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(key));
+}
+
+TEST_CASE("Top episode concerns validate inactive values and active combinations", "[dqn][top_episode][config]")
+{
+    auto data = WithDefaultForwardConfig();
+    const std::string top = "DefaultDQNAgent.learner.top_episode.";
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    SECTION("finite domains apply even to disabled memory") {
+        const auto [field, value] = GENERATE(
+            std::pair{"td.sail.alpha", "-0.1"}, std::pair{"td.sail.alpha", kRfd0121Nan},
+            std::pair{"td.sail.clip_min", "0.1"}, std::pair{"td.sail.clip_min", "-inf"},
+            std::pair{"td.sail.clip_max", "0"}, std::pair{"td.sail.clip_max", "-1"}, std::pair{"td.sail.clip_max", kRfd0121Inf},
+            std::pair{"margin.width", "0"}, std::pair{"margin.width", "-1"}, std::pair{"margin.width", kRfd0121Nan},
+            std::pair{"margin.loss_weight", "-0.1"}, std::pair{"margin.loss_weight", kRfd0121Inf});
+        CAPTURE(field, value);
+        data.Set(top + field, value);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(top + field));
+    }
+    SECTION("active memory requires a loss") {
+        data.Set(top + "td.mode", kNoneMode);
+        REQUIRE_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+        data.Set(top + "enabled", true);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(top + "td.mode")
+            && Catch::Matchers::ContainsSubstring(top + "lower_bound.enabled")
+            && Catch::Matchers::ContainsSubstring(top + "margin.enabled"));
+    }
+    SECTION("scheduled discount permits margin and requires fixed returns only for active SAIL") {
+        data.Set("DefaultDQNAgent.learner.gamma.type", kRfd0121Linear);
+        data.Set("DefaultDQNAgent.learner.gamma.start", 0.9);
+        data.Set("DefaultDQNAgent.learner.gamma.end", 0.99);
+        data.Set("DefaultDQNAgent.learner.gamma.steps", 100);
+        data.Set(top + "td.mode", dqn::LearnerConfig::kTopEpisodeSail);
+        REQUIRE_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+        data.Set(top + "enabled", true);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring("DefaultDQNAgent.learner.gamma"));
+        data.Set(top + "td.mode", dqn::LearnerConfig::kTopEpisodePlain);
+        data.Set(top + "margin.enabled", true);
+        auto config = dqn::DefaultDQNAgentConfig(data).learner;
+        config.current = {};
+        config.target = {};
+        config.use_rb_prefetch = config.use_fused_optimizer = false;
+        TestNetworkModel model;
+        CHECK_NOTHROW(dqn::TDLearner(config, model, nullptr, kTopEpisodeSingleLane, MakeLearnerEnvSpec(), torch::kCPU, 201, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {}));
+    }
+    SECTION("Munchausen can accompany each memory loss") {
+        const auto [mode, lower, margin] = GENERATE(
+            std::tuple{kNoneMode, true, false}, std::tuple{dqn::LearnerConfig::kTopEpisodePlain, true, false},
+            std::tuple{dqn::LearnerConfig::kTopEpisodeSail, false, false}, std::tuple{dqn::LearnerConfig::kTopEpisodePlain, false, true});
+        const bool munch = GENERATE(false, true);
+        data.Set(top + "enabled", true);
+        data.Set(top + "td.mode", mode);
+        data.Set(top + "lower_bound.enabled", lower);
+        data.Set(top + "margin.enabled", margin);
+        data.Set("DefaultDQNAgent.learner.use_double_dqn", false);
+        data.Set("DefaultDQNAgent.learner.munchausen.enabled", munch);
+        auto config = dqn::DefaultDQNAgentConfig(data).learner;
+        config.current = {};
+        config.target = {};
+        config.use_rb_prefetch = config.use_fused_optimizer = false;
+        TestNetworkModel model;
+        CHECK_NOTHROW(dqn::TDLearner(config, model, nullptr, kTopEpisodeSingleLane, MakeLearnerEnvSpec(), torch::kCPU, 201, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {}));
+    }
+}
+
+TEST_CASE("Replay SAIL shifts ordinary scalar targets in real space", "[dqn][sail][rfd0222]")
+{
+    struct TargetProbe : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupReplayBuffer;
+        using Learner::MakeTargetEvaluation;
+        using Learner::MakeLearningTargets;
+    };
+    const auto [g, known, zero, expected] = GENERATE(
+        std::tuple{4.5f, true, false, 0.45f}, std::tuple{19.f, true, false, 0.9f},
+        std::tuple{4.f, true, false, 0.f}, std::tuple{3.5f, true, false, -0.45f},
+        std::tuple{1.f, true, false, -0.9f}, std::tuple{0.f, false, false, -0.9f},
+        std::tuple{0.f, false, true, 0.f});
+    const bool tbo = GENERATE(false, true);
+    const bool munch = GENERATE(false, true);
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"a0", "a1"};
+    auto config = WithDefaultLearnerForwardConfig();
+    config.use_tbo = tbo;
+    config.current = {};
+    config.target = {};
+    config.use_double_dqn = config.per.enabled = config.use_rb_prefetch = false;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    config.munchausen.enabled = munch;
+    config.sail.unknown_return_mode = zero ? dqn::LearnerConfig::kSailZero : dqn::LearnerConfig::kSailAdvantageOnly;
+    TestNetworkModel model(false, 2);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.copy_(torch::eye(2));
+        for (const auto& p : model.GetOnlineNetwork()->parameters()) p.zero_();
+    }
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    auto real_q = torch::tensor({{0.f, 2.f}, {2.f, 4.f}});
+    samples.obs.Set(kVectorKey, tbo ? dqn::TransformH(real_q, config.tbo_epsilon) : real_q);
+    samples.next_state.terminals.fill_(true);
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({2.f, g}));
+    samples.info.Set(rl::kEpisodeDiscountedReturnKnownKey, torch::tensor({true, known}, torch::kBool));
+    const auto targets = [&](bool enabled, bool diagnostic) {
+        config.sail.enabled = enabled;
+        TargetProbe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 217, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 217);
+        return learner.MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs, torch::zeros({2, 2}),
+            learner.MakeTargetEvaluation(diagnostic)).primary;
+    };
+    const auto base = targets(false, false);
+    const auto corrected = (tbo ? dqn::TransformHInv(base, config.tbo_epsilon) : base) + torch::tensor({0.f, expected});
+    CHECK(torch::allclose(targets(true, false), tbo ? dqn::TransformH(corrected, config.tbo_epsilon) : corrected, 1e-4, 1e-4));
+    CHECK(targets(true, true).equal(targets(false, true)));
+    if (!tbo && !munch && known && g == 4.5f) {
+        // 行動 1 の Q=4 が無効なときの基準は、行動 0 の Q=2。
+        samples.actions.zero_();
+        samples.obs.Set(rl::ObsKeys::kActionMask, torch::tensor({{true, false}, {true, false}}));
+        samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({0.f, 2.5f}));
+        CHECK(torch::allclose(targets(true, false) - targets(false, false), torch::tensor({0.f, 0.45f})));
+    }
+}
+
+TEST_CASE("Replay SAIL schedules alpha without memory and emits one Munchausen warning", "[dqn][sail]")
+{
+    const bool munch = GENERATE(false, true);
+    const float floor = GENERATE(-1.f, 0.f);
+    auto data = WithDefaultForwardConfig();
+    const std::string prefix = "DefaultDQNAgent.";
+    data.Set(prefix + "reward_scaler.use_auto_post_scale", false);
+    data.Set(prefix + "reward_scaler.use_dynamic_scaling", false);
+    data.Set(prefix + "learner.sail.enabled", true);
+    data.Set(prefix + "learner.sail.alpha.type", kRfd0121Linear);
+    data.Set(prefix + "learner.sail.alpha.start", 0.f);
+    data.Set(prefix + "learner.sail.alpha.end", 0.8f);
+    data.Set(prefix + "learner.sail.alpha.steps", 2);
+    data.Set(prefix + "learner.sail.clip_min", floor);
+    data.Set(prefix + "learner.munchausen.enabled", munch);
+    data.Set(prefix + "learner.use_double_dqn", false);
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    config.current = {};
+    config.target = {};
+    config.use_amp = config.use_fused_optimizer = config.use_rb_prefetch = config.per.enabled = false;
+    config.use_n_step = config.use_tbo = false;
+    config.update_warmup_steps = 0;
+    config.update_interval = 1;
+    config.replay_batch_size = 1;
+    config.replay_capacity = 16;
+    config.learning_rate.value = 0;
+    TestNetworkModel model;
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.zero_();
+        for (const auto& p : model.GetOnlineNetwork()->parameters()) p.zero_();
+    }
+    anet::test::LogCaptureGuard logs;
+    anet::log::ResetNotifications();
+    dqn::TDLearner learner(config, model, nullptr, kTopEpisodeSingleLane, MakeLearnerEnvSpec(), torch::kCPU,
+        217, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    const rl::BatchState start({kVectorKey, torch::zeros({1, 2})}, torch::zeros({1}, torch::kBool),
+        torch::zeros({1}, torch::kBool), torch::ones({1}, torch::kBool));
+    auto end = start;
+    end.done = torch::ones({1}, torch::kBool);
+    const auto action = std::make_shared<rl::BatchActionInfo>(torch::zeros({1}, torch::kLong));
+    int updates = 0;
+    for (int step = 0; step < 5; ++step) {
+        const auto results = learner.UpdateFromBatch({.exp_step = static_cast<rl::step_t>(step)},
+            {start, action, torch::full({1}, 3.f), end});
+        for (const auto& result : results) {
+            ++updates;
+            CHECK(result->GetScalar(dqn::kSailUpdateMetricKeys[dqn::SailUpdateMetric::Bonus]).value()
+                == Catch::Approx(0.4 * std::min(step, 2)));
+        }
+    }
+    CHECK(updates >= 2);
+    logs.Flush();
+    int warnings = 0;
+    for (const auto& record : logs.Records())
+        if (record.level == wxLOG_Warning && record.message.find(prefix + "learner.sail.clip_min") != std::string::npos
+            && record.message.find(prefix + "learner.munchausen.enabled") != std::string::npos) ++warnings;
+    CHECK(warnings == (munch && floor < 0 ? 1 : 0));
+}
+
+TEST_CASE("Replay SAIL reports primary rows and shares plain TD targets with memory", "[dqn][sail]")
+{
+    struct Probe : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupOptimizer;
+        using Learner::SetupReplayBuffer;
+        using Learner::MakeLearningTargets;
+        using Learner::MakeTargetEvaluation;
+    };
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"a0", "a1"};
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.use_tbo = config.use_double_dqn = config.per.enabled = config.use_rb_prefetch = false;
+    config.use_amp = config.use_fused_optimizer = config.munchausen.enabled = false;
+    config.replay_batch_size = 4;
+    config.replay_capacity = 32;
+    config.top_episode.enabled = config.top_episode.lower_bound.enabled = true;
+    config.top_episode.batch_size.value = 1;
+    config.top_episode.max_episode_length = 8;
+    config.learning_rate.value = 0;
+    const bool plain = GENERATE(true, false);
+    config.top_episode.td.mode = plain ? dqn::LearnerConfig::kTopEpisodePlain : dqn::LearnerConfig::kTopEpisodeNone;
+    const float alpha = GENERATE(0.9f, 0.f);
+    config.sail.alpha.value = alpha;
+    TestNetworkModel model(false, 2);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.copy_(torch::eye(2));
+        for (const auto& p : model.GetOnlineNetwork()->parameters()) p.zero_();
+    }
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    samples.ForEachTensor([](torch::Tensor& t) { t = torch::cat({t, t}, 0); });
+    samples.obs.Set(kVectorKey, torch::tensor({{1.f, 0.f}}).repeat({4, 1}));
+    samples.actions.fill_(1);
+    samples.next_state.terminals.fill_(true);
+    samples.replay_index = torch::tensor({0, 0, 0, 1}, torch::kInt64);
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({1.5f, 0.5f, 0.f, 8.f}));
+    samples.info.Set(rl::kEpisodeDiscountedReturnKnownKey, torch::tensor({true, true, false, true}, torch::kBool));
+    const auto evaluate = [&](bool enabled) {
+        config.sail.enabled = enabled;
+        Probe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 217, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 217);
+        learner.SetupOptimizer();
+        auto targets = learner.MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs,
+            torch::zeros({4, 2}), learner.MakeTargetEvaluation(false));
+        return std::pair{targets.primary, learner.UpdateFromSamples(samples)};
+    };
+    const auto [original, off] = evaluate(false);
+    const auto [target, on] = evaluate(true);
+    CHECK(torch::allclose(target, original + alpha * torch::tensor({0.5f, -0.5f, -1.f, plain ? 1.f : 0.f})));
+    CHECK(on->GetScalar(kTopLossKey).value() == off->GetScalar(kTopLossKey).value());
+    const std::array expected{-alpha / 3.f, 1.f / 3, 2.f / 3, 2 * alpha / 3};
+    for (size_t i = 0; i < expected.size(); ++i) {
+        const auto key = dqn::kSailUpdateMetricKeys[i];
+        CHECK(on->GetScalar(key).value() == Catch::Approx(expected[i]));
+        CHECK(std::isnan(off->GetScalar(key).value()));
+    }
+}
+
+TEST_CASE("Replay SAIL validates active combinations and permits compatible memory modes", "[dqn][sail][config]")
+{
+    auto data = WithDefaultForwardConfig();
+    const std::string root = "DefaultDQNAgent.";
+    const std::string sail = root + "learner.sail.";
+    const std::string memory = root + "learner.top_episode.";
+    data.Set(root + "reward_scaler.use_dynamic_scaling", false);
+    data.Set(root + "reward_scaler.use_auto_post_scale", false);
+    data.Set(sail + "enabled", true);
+    SECTION("conflicting target modes") {
+        data.Set(memory + "td.mode", dqn::LearnerConfig::kTopEpisodeSail);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+        data.Set(memory + "enabled", true);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(sail + "enabled")
+            && Catch::Matchers::ContainsSubstring(memory + "td.mode"));
+        data.Set(sail + "enabled", false);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    }
+    SECTION("truncation policies") {
+        data.Set(memory + "enabled", true);
+        data.Set(memory + "lower_bound.enabled", true);
+        data.Set(memory + "truncation_mode", dqn::LearnerConfig::kTopEpisodeTerminal);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(memory + "truncation_mode")
+            && Catch::Matchers::ContainsSubstring(sail + "truncation_mode"));
+        data.Set(sail + "enabled", false);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+        data.Set(sail + "enabled", true);
+        data.Set(memory + "td.mode", dqn::LearnerConfig::kTopEpisodeNone);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+        data.Set(memory + "td.mode", dqn::LearnerConfig::kTopEpisodePlain);
+        data.Set(memory + "truncation_mode", dqn::LearnerConfig::kTopEpisodeExclude);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+        data.Set(memory + "truncation_mode", dqn::LearnerConfig::kTopEpisodeTerminal);
+        data.Set(sail + "truncation_mode", dqn::LearnerConfig::kTopEpisodeTerminal);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    }
+    SECTION("scheduled discount") {
+        data.Set(root + "learner.gamma.type", kRfd0121Linear);
+        data.Set(root + "learner.gamma.start", 0.9);
+        data.Set(root + "learner.gamma.end", 0.99);
+        data.Set(root + "learner.gamma.steps", 10);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(root + "learner.gamma"));
+        data.Set(sail + "enabled", false);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    }
+    SECTION("dynamic reward scaling") {
+        const std::string key = root + GENERATE(std::string("reward_scaler.use_dynamic_scaling"), std::string("reward_scaler.use_auto_post_scale"));
+        data.Set(key, true);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(key));
+        data.Set(sail + "enabled", false);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    }
+    SECTION("mixed intrinsic reward") {
+        data.Set(root + "intrinsic.enabled", true);
+        CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(root + "intrinsic.value_mode"));
+        data.Set(sail + "enabled", false);
+        CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    }
+}
+
+TEST_CASE("SAIL shifts only memory targets in real space", "[dqn][top_episode]")
+{
+    struct TargetProbe : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupReplayBuffer;
+        using Learner::MakeTargetEvaluation;
+        using Learner::MakeLearningTargets;
+    };
+    const auto [episode_return, clip_min, action, expected] = GENERATE(
+        std::tuple{4.5f, 0.0f, 0, 0.45f}, std::tuple{9.0f, 0.0f, 0, 0.9f},
+        std::tuple{4.0f, 0.0f, 0, 0.0f}, std::tuple{1.0f, 0.0f, 0, 0.0f},
+        std::tuple{1.0f, -1.0f, 1, 0.0f}, std::tuple{3.5f, -1.0f, 0, -0.45f},
+        std::tuple{1.0f, -1.0f, 0, -0.9f});
+    const auto munch = GENERATE(std::string(kRfd0121Off), std::string(dqn::MunchausenValues::kLogPolicyTarget), std::string(dqn::MunchausenValues::kLogPolicyOnline), std::string(dqn::MunchausenValues::kLogPolicyOnlineReuse));
+    const bool tbo = GENERATE(false, true);
+    CAPTURE(episode_return, clip_min, action, expected, munch, tbo);
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"a0", "a1"};
+    auto config = WithDefaultLearnerForwardConfig();
+    config.use_tbo = tbo;
+    config.current = {};
+    config.target = {};
+    config.use_double_dqn = config.per.enabled = config.use_rb_prefetch = false;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    config.top_episode.enabled = true;
+    config.top_episode.batch_size.value = 1;
+    config.top_episode.max_episode_length = 8;
+    config.top_episode.td.sail.clip_min = clip_min;
+    config.munchausen.enabled = munch != kRfd0121Off;
+    if (config.munchausen.enabled) config.munchausen.log_policy_mode = munch;
+    TestNetworkModel model(false, 2);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.copy_(torch::eye(2));
+        for (const auto& p : model.GetOnlineNetwork()->parameters()) p.zero_();
+    }
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    const auto real_q = torch::tensor({{0.0f, 2.0f}, {2.0f, 4.0f}});
+    samples.obs.Set(kVectorKey, tbo ? dqn::TransformH(real_q, config.tbo_epsilon) : real_q);
+    samples.actions = torch::tensor({0, action}, torch::kInt64);
+    samples.next_state.terminals.fill_(true);
+    samples.replay_index = torch::tensor({0, 1}, torch::kInt64);
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({99.0f, episode_return}));
+    const auto targets = [&](const char* mode) {
+        config.top_episode.td.mode = mode;
+        TargetProbe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 201, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 201);
+        return learner.MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs, torch::zeros({2, 2}),
+            learner.MakeTargetEvaluation(false)).primary;
+    };
+    const auto plain = targets(dqn::LearnerConfig::kTopEpisodePlain);
+    const auto sail = targets(dqn::LearnerConfig::kTopEpisodeSail);
+    const auto base = tbo ? dqn::TransformHInv(plain, config.tbo_epsilon) : plain;
+    const auto real_target = base + torch::tensor({0.0f, expected});
+    CHECK(sail[0].equal(plain[0]));
+    CHECK(torch::allclose(sail, tbo ? dqn::TransformH(real_target, config.tbo_epsilon) : real_target, 1e-4, 1e-4));
+}
+
+TEST_CASE("Memory margin uses action selection values and updates only extrinsic heads", "[dqn][top_episode]")
+{
+    const bool split = GENERATE(false, true);
+    anet::test::RegisterStandardNetworkModules();
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"recorded", "other"};
+    const anet::nn::WeightInitConfig init;
+    const auto head = std::make_shared<dqn::DecomposedHeadFactory>(std::make_shared<dqn::LinearHeadFactory>(2, init),
+        std::make_shared<dqn::LinearHeadFactory>(2, init), false, false,
+        anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 2, head, false, 201);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetOnlineNetwork()->parameters()) p.zero_();
+        auto params = model.GetOnlineNetwork()->named_parameters();
+        params[kRfd0121HeadExtrinsicLinearBias].copy_(torch::tensor({1.850f, 1.852f}));
+        params[kRfd0121HeadIntrinsicLinearBias].copy_(torch::tensor({0.10f, 0.30f}));
+    }
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.intrinsic.decomposed = true;
+    config.intrinsic.feature_gradient = split ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
+    config.top_episode.enabled = true;
+    config.top_episode.td.mode = kNoneMode;
+    config.top_episode.margin.enabled = true;
+    config.top_episode.batch_size.value = 1;
+    config.top_episode.max_episode_length = 8;
+    config.replay_capacity = 32;
+    config.replay_batch_size = 2;
+    config.per.enabled = config.use_amp = config.use_grad_clip = config.use_fused_optimizer = config.use_rb_prefetch = false;
+    config.use_tbo = false;
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 201, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    const auto flags = torch::zeros({2}, torch::kBool);
+    const rl::BatchState state(samples.obs, flags, flags, torch::ones_like(flags));
+    const rl::BatchState next(samples.next_state.next_obs, flags, flags, flags);
+    const auto action = std::make_shared<rl::BatchActionInfo>(samples.actions);
+    learner.UpdateFromBatch({.exp_step = 0}, {state, action, torch::zeros({2, 2}), next}, 0.5f);
+    samples.target_returns = torch::tensor({{1.850f, 0.10f}, {-9.0f, -9.0f}});
+    samples.next_state.terminals.fill_(true);
+    samples.replay_index = torch::tensor({0, 1}, torch::kInt64);
+    // split の第2 backward は外的ヘッドの .grad を解放するため、backward 時点で受け取る。
+    torch::Tensor external_gradient;
+    auto external_bias = model.GetOnlineNetwork()->named_parameters()[kRfd0121HeadExtrinsicLinearBias];
+    const auto hook = external_bias.register_hook([&](torch::Tensor grad) { external_gradient = grad.detach().clone(); });
+    const auto result = learner.UpdateFromSamples(samples);
+    external_bias.remove_hook(hook);
+    REQUIRE(result->GetScalar(dqn::kTopEpisodeUpdateMetricKeys[dqn::TopEpisodeUpdateMetric::MarginLoss]).value_or(-1) == Catch::Approx(0.202f).margin(1e-5));
+    CHECK(result->GetScalar(dqn::kTopEpisodeUpdateMetricKeys[dqn::TopEpisodeUpdateMetric::MarginActive]).value() == 1);
+    CHECK(result->GetScalar(dqn::kTopEpisodeUpdateMetricKeys[dqn::TopEpisodeUpdateMetric::ActionMatch]).value() == 0);
+    const auto params = model.GetOnlineNetwork()->named_parameters();
+    REQUIRE(external_gradient.defined());
+    CHECK(torch::allclose(external_gradient, torch::tensor({-0.5f, 0.5f})));
+    const auto internal = params[kRfd0121HeadIntrinsicLinearBias].grad();
+    CHECK((!internal.defined() || internal.count_nonzero().item<int>() == 0));
+}
+
+TEST_CASE("SAIL preserves IQN sampling and the skip window targets", "[dqn][top_episode]")
+{
+    struct QuantileTargets : dqn::QuantileLearnerBase {
+        using QuantileLearnerBase::QuantileLearnerBase;
+        using Learner::MakeLearningTargets;
+        using Learner::MakeTargetEvaluation;
+        using Learner::SetupReplayBuffer;
+    };
+    const bool iqn = GENERATE(false, true);
+    const bool munch = GENERATE(false, true);
+    CAPTURE(iqn, munch);
+    anet::test::RegisterStandardNetworkModules();
+    const auto env = MakeIqnTracerEnvSpec();
+    const auto network = iqn ? anet::nn::NetworkConfig(MakeIqnTracerConfigData(), "DefaultDQNAgent.net")
+        : MakeAgentForwardNetworkConfig();
+    const anet::nn::WeightInitConfig init;
+    const std::string mode = iqn ? dqn::ActionPolicyConfig::kQuantileModeIqn : dqn::ActionPolicyConfig::kQuantileModeQr;
+    std::shared_ptr<anet::nn::NetworkHeadFactory> head;
+    if (iqn) head = std::make_shared<dqn::IQNHeadFactory>(2, init);
+    else head = std::make_shared<dqn::QuantileHeadFactory>(2, 4, init);
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 3}, .network_config = network,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(2, 3, dqn::SkipNetworkMode::ActionOut, mode, 4, init), .seed = 99};
+    auto spec = env.state_spec.obs_spec;
+    if (iqn) spec[dqn::kKey_Taus] = anet::TensorSpec{.shape = {64}, .dtype = torch::kFloat32};
+    dqn::NetworkModel model({}, torch::kCPU, network, spec, 2, head, true, 98, &skip);
+    const auto states = torch::tensor({{0.5f, 1.0f, 1.5f, 2.0f}, {1.0f, 2.0f, 3.0f, 4.0f}});
+    if (!iqn) {
+        torch::NoGradGuard guard;
+        for (const auto& parameter : model.GetTargetNetwork()->parameters()) parameter.zero_();
+        model.GetTargetNetwork()->named_parameters()[kTopEpisodeQrBias].copy_(
+            dqn::TransformH(torch::tensor({-3.f, 1.f, 4.f, 6.f, -1.f, 0.f, 1.f, 0.f}), 0.01f));
+    }
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.quantile_mode = mode;
+    config.num_quantiles = 4;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    config.use_tbo = !iqn;
+    config.tbo_epsilon = 0.01f;
+    config.use_rb_prefetch = config.use_double_dqn = config.per.enabled = false;
+    config.munchausen.enabled = munch;
+    config.top_episode.enabled = true;
+    config.top_episode.max_episode_length = 8;
+    config.top_episode.batch_size.value = 1;
+    dqn::ActionPolicyConfig policy_config;
+    policy_config.quantile_mode = mode;
+    const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy_config);
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    samples.obs.Set(kVectorKey, states);
+    samples.next_state.next_obs.Set(kVectorKey, states + 1);
+    samples.window.next_obs.Set(kVectorKey, states + 2);
+    samples.window.returns = torch::tensor({-1.0f, 2.5f});
+    samples.window.lengths = torch::tensor({2, 3}, torch::kInt64);
+    samples.window.terminals = samples.next_state.terminals;
+    samples.replay_index = torch::tensor({0, 1}, torch::kInt64);
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({99.0f, iqn ? 10000.0f : 2.5f}));
+    const auto targets = [&](const char* td) {
+        config.top_episode.td.mode = td;
+        QuantileTargets learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 201, kTestAgentSeed, policy, {}, 701);
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 201);
+        std::vector<dqn::LearningTargets> results;
+        for (int update = 0; update < 2; ++update)
+            results.push_back(learner.MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs,
+                torch::zeros({2, 2, 4}), learner.MakeTargetEvaluation(false)));
+        return results;
+    };
+    const auto plain = targets(dqn::LearnerConfig::kTopEpisodePlain);
+    const auto sail = targets(dqn::LearnerConfig::kTopEpisodeSail);
+    if (iqn) REQUIRE_FALSE(plain[0].primary[0].equal(plain[1].primary[0]));
+    for (size_t i = 0; i < plain.size(); ++i) {
+        CHECK(plain[i].primary[0].equal(sail[i].primary[0]));
+        CHECK(plain[i].window.equal(sail[i].window));
+        const auto expected = iqn ? plain[i].primary[1] + 0.9f
+            : dqn::TransformH(dqn::TransformHInv(plain[i].primary[1], config.tbo_epsilon) + 0.45f, config.tbo_epsilon);
+        CHECK(torch::allclose(sail[i].primary[1], expected, 1e-4, 1e-4));
+    }
+}
+
+TEST_CASE("Replay SAIL shifts every quantile of both windows by the same real target bonus", "[dqn][sail]")
+{
+    struct Probe : dqn::QuantileLearnerBase {
+        using QuantileLearnerBase::QuantileLearnerBase;
+        using Learner::MakeLearningTargets;
+        using Learner::MakeTargetEvaluation;
+        using Learner::SetupReplayBuffer;
+    };
+    anet::test::RegisterStandardNetworkModules();
+    const auto env = MakeIqnTracerEnvSpec();
+    const auto network = MakeAgentForwardNetworkConfig();
+    const anet::nn::WeightInitConfig init;
+    const std::string mode = dqn::ActionPolicyConfig::kQuantileModeQr;
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 3}, .network_config = network,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(2, 3, dqn::SkipNetworkMode::ActionOut, mode, 4, init), .seed = 99};
+    dqn::NetworkModel model({}, torch::kCPU, network, env.state_spec.obs_spec, 2,
+        std::make_shared<dqn::QuantileHeadFactory>(2, 4, init), true, 98, &skip);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.zero_();
+        model.GetTargetNetwork()->named_parameters()[kTopEpisodeQrBias].copy_(
+            dqn::TransformH(torch::tensor({-3.f, 1.f, 4.f, 6.f, -1.f, 0.f, 1.f, 0.f}), 0.01f));
+    }
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.quantile_mode = mode;
+    config.num_quantiles = 4;
+    config.use_tbo = true;
+    config.tbo_epsilon = 0.01f;
+    config.use_rb_prefetch = config.use_double_dqn = config.per.enabled = false;
+    config.munchausen.enabled = GENERATE(false, true);
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    dqn::ActionPolicyConfig policy;
+    policy.quantile_mode = mode;
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    const auto states = torch::ones({2, 4});
+    samples.obs.Set(kVectorKey, states);
+    samples.next_state.next_obs.Set(kVectorKey, states + 1);
+    samples.window.next_obs.Set(kVectorKey, states + 2);
+    samples.window.returns = torch::tensor({-1.f, 2.5f});
+    samples.window.lengths = torch::tensor({2, 3}, torch::kInt64);
+    samples.window.terminals = samples.next_state.terminals;
+    samples.actions = torch::tensor({0, 1}, torch::kInt64);
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({2.5f, 0.f}));
+    samples.info.Set(rl::kEpisodeDiscountedReturnKnownKey, torch::tensor({true, false}, torch::kBool));
+    const auto targets = [&](bool enabled) {
+        config.sail.enabled = enabled;
+        Probe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 217, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy), {}, 701);
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 217);
+        return learner.MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs,
+            torch::zeros({2, 2, 4}), learner.MakeTargetEvaluation(false));
+    };
+    const auto base = targets(false);
+    const auto sail = targets(true);
+    const auto shift = torch::tensor({{0.45f}, {-0.9f}});
+    for (const auto& [before, after] : {std::pair{base.primary, sail.primary}, std::pair{base.window, sail.window}}) {
+        REQUIRE(after.sizes() == torch::IntArrayRef({2, 4}));
+        CHECK(torch::allclose(after, dqn::TransformH(dqn::TransformHInv(before, config.tbo_epsilon) + shift, config.tbo_epsilon), 1e-4, 1e-4));
+    }
+}
+
+TEST_CASE("Hard targets select independently for the next state and the decision window", "[dqn][rfd0222]")
+{
+    struct Probe : dqn::Learner {
+        using Learner::Learner;
+        using Learner::MakeLearningTargets;
+        using Learner::MakeTargetEvaluation;
+        using Learner::SetupReplayBuffer;
+    };
+    anet::test::RegisterStandardNetworkModules();
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"A", "B", "C"};
+    const auto network = MakeAgentForwardNetworkConfig();
+    const anet::nn::WeightInitConfig init;
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 3}, .network_config = network,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(3, 3, dqn::SkipNetworkMode::ActionOut,
+            dqn::ActionPolicyConfig::kQuantileModeNone, 1, init), .seed = 99};
+    dqn::NetworkModel model({}, torch::kCPU, network, env.state_spec.obs_spec, 3,
+        std::make_shared<dqn::LinearHeadFactory>(3, init), false, 98, &skip);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& net : {model.GetOnlineNetwork(), model.GetTargetNetwork()})
+            for (const auto& p : net->parameters()) p.zero_();
+        constexpr char bias[] = "head.linear.bias";
+        model.GetOnlineNetwork()->named_parameters()[bias].copy_(torch::tensor({2.f, 9.f, 100.f}));
+        model.GetTargetNetwork()->named_parameters()[bias].copy_(torch::tensor({10.f, 5.f, 100.f}));
+    }
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.use_double_dqn = GENERATE(false, true);
+    config.use_tbo = config.per.enabled = config.use_rb_prefetch = false;
+    config.gamma.value = 0.5f;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    Probe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 222, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 222);
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    constexpr auto key = rl::ObsKeys::kActionMask;
+    samples.obs.Set(key, torch::ones({2, 3}, torch::kBool));
+    samples.n_steps = torch::ones({2}, torch::kInt64);
+    samples.target_returns = torch::ones({2});
+    samples.next_state.terminals = torch::zeros({2}, torch::kBool);
+    samples.next_state.next_obs.Set(key, torch::tensor({{true, true, false}, {false, true, false}}));
+    samples.window.next_obs = samples.next_state.next_obs;
+    samples.window.next_obs.Set(key, torch::tensor({{true, false, false}, {false, false, false}}));
+    samples.window.returns = torch::full({2}, 3.f);
+    samples.window.lengths = torch::full({2}, 2, torch::kInt64);
+    samples.window.terminals = samples.next_state.terminals;
+    const auto targets = learner.MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs,
+        torch::zeros({2, 3}), learner.MakeTargetEvaluation(false));
+    CHECK(torch::allclose(targets.primary, torch::tensor({config.use_double_dqn ? 3.5f : 6.f, 3.5f})));
+    CHECK(torch::allclose(targets.window, torch::tensor({5.5f, 3.f})));
+}
+
+
+TEST_CASE("Replay SAIL selects the bootstrap reference action and caps the recorded action", "[dqn][sail][rfd0222]")
+{
+    struct Probe : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupReplayBuffer;
+        using Learner::MakeDecomposedTargets;
+        using Learner::MakeTargetEvaluation;
+    };
+    anet::test::RegisterStandardNetworkModules();
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"A", "B", "C"};
+    const anet::nn::WeightInitConfig init;
+    auto head = std::make_shared<dqn::DecomposedHeadFactory>(std::make_shared<dqn::LinearHeadFactory>(3, init),
+        std::make_shared<dqn::LinearHeadFactory>(3, init), false, false,
+        anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 3, head, false, 217);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.zero_();
+        auto params = model.GetTargetNetwork()->named_parameters();
+        params[kRfd0121HeadExtrinsicLinearBias].copy_(torch::tensor({0.30f, 0.28f, 0.20f}));
+        params[kRfd0121HeadIntrinsicLinearBias].copy_(torch::tensor({0.f, 0.10f, 0.f}));
+    }
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.intrinsic.decomposed = true;
+    const bool combined = GENERATE(false, true);
+    config.intrinsic.extrinsic_bootstrap_mode = combined ? dqn::LearnerConfig::kBootstrapCombined : dqn::LearnerConfig::kBootstrapExtrinsic;
+    config.munchausen.enabled = GENERATE(false, true);
+    config.use_tbo = config.use_double_dqn = config.per.enabled = config.use_rb_prefetch = false;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    const int action = GENERATE(0, 1, 2);
+    samples.actions = torch::tensor({action, 1}, torch::kInt64);
+    samples.target_returns = torch::tensor({{1.f, -1.f}, {2.f, -2.f}});
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({0.1f, 0.4f}));
+    samples.info.Set(rl::kEpisodeDiscountedReturnKnownKey, torch::ones({2}, torch::kBool));
+    const auto targets = [&](bool enabled) {
+        config.sail.enabled = enabled;
+        Probe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 217, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 217);
+        // 最初の経験を通常の更新入口から渡し、同じ更新で使う β を設定する。
+        auto experience = MakeNoisyOptimizerExperience(0, 0.f);
+        experience.reward = torch::zeros({1, 2});
+        learner.UpdateFromBatch({.exp_step = 0}, experience, 0.5f);
+        const dqn::CurrentForwardResult current{.output = model.GetOnlineNetwork()->Forward(samples.obs)};
+        return learner.MakeDecomposedTargets(samples, samples.obs, samples.next_state.next_obs, current, learner.MakeTargetEvaluation(false));
+    };
+    const auto before = targets(false);
+    const auto after = targets(true);
+    const std::array combined_shift{0.f, 0.f, -0.072f}, extrinsic_shift{0.f, -0.018f, -0.09f};
+    CHECK(torch::allclose(after.primary, before.primary + torch::tensor({combined ? combined_shift[action] : extrinsic_shift[action],
+        combined ? 0.108f : 0.09f}), 1e-5, 1e-5));
+    CHECK(before.intrinsic.equal(after.intrinsic));
+
+    if (action != 1 || config.munchausen.enabled) return;
+    // 合成で選ぶと外的 Q は 5、外的だけなら 10。行動 2 の 100 は選べない。
+    {
+        torch::NoGradGuard guard;
+        auto params = model.GetTargetNetwork()->named_parameters();
+        params[kRfd0121HeadExtrinsicLinearBias].copy_(torch::tensor({10.f, 5.f, 100.f}));
+        params[kRfd0121HeadIntrinsicLinearBias].copy_(torch::tensor({0.f, 20.f, 0.f}));
+    }
+    samples.obs.Set(rl::ObsKeys::kActionMask, torch::tensor({{true, true, false}, {true, true, false}}));
+    samples.next_state.next_obs.Set(rl::ObsKeys::kActionMask, samples.obs.At(rl::ObsKeys::kActionMask));
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({5.5f, 10.5f}));
+    const auto masked = targets(false);
+    const auto shifted = targets(true);
+    CHECK((shifted.primary - masked.primary)[combined ? 0 : 1].item<float>() == Catch::Approx(0.45f).margin(1e-5f));
+    const auto [bonus, active] = dqn::ComputeTopEpisodeSailBonus(torch::tensor({{10.f, 5.f, 100.f}, {10.f, 5.f, 100.f}}),
+        samples.actions, samples.info.At(rl::kEpisodeDiscountedReturnKey), 0.9f, 0.f, 1.f, samples.obs.At(rl::ObsKeys::kActionMask));
+    CHECK(torch::allclose(bonus, torch::tensor({0.f, 0.45f})));
+    CHECK(active.equal(torch::tensor({false, true})));
+}
+
+TEST_CASE("SAIL compares only the extrinsic target head in decomposed DQN", "[dqn][top_episode]")
+{
+    struct TargetProbe : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupReplayBuffer;
+        using Learner::MakeDecomposedTargets;
+        using Learner::intrinsic_beta_;
+        using Learner::MakeTargetEvaluation;
+    };
+    anet::test::RegisterStandardNetworkModules();
+    const bool munch = GENERATE(false, true);
+    auto env = MakeLearnerEnvSpec();
+    const anet::nn::WeightInitConfig init;
+    const auto head = std::make_shared<dqn::DecomposedHeadFactory>(std::make_shared<dqn::LinearHeadFactory>(1, init),
+        std::make_shared<dqn::LinearHeadFactory>(1, init), false, false,
+        anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 1, head, false, 201);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.zero_();
+        auto params = model.GetTargetNetwork()->named_parameters();
+        params[kRfd0121HeadExtrinsicLinearBias].fill_(2);
+        params[kRfd0121HeadIntrinsicLinearBias].fill_(20);
+    }
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.intrinsic.decomposed = true;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    config.use_tbo = config.use_rb_prefetch = config.use_double_dqn = config.per.enabled = false;
+    config.munchausen.enabled = munch;
+    config.top_episode.enabled = true;
+    config.top_episode.batch_size.value = 1;
+    config.top_episode.max_episode_length = 8;
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    samples.target_returns = torch::tensor({{1.f, -1.f}, {2.f, -2.f}});
+    samples.replay_index = torch::tensor({0, 1}, torch::kInt64);
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({90.f, 2.5f}));
+    const auto targets = [&](const char* td) {
+        config.top_episode.td.mode = td;
+        TargetProbe learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 201, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 201);
+        learner.intrinsic_beta_ = 0.5f;
+        const dqn::CurrentForwardResult current{.output = model.GetOnlineNetwork()->Forward(samples.obs)};
+        return learner.MakeDecomposedTargets(samples, samples.obs, samples.next_state.next_obs, current,
+            learner.MakeTargetEvaluation(false));
+    };
+    const auto plain = targets(dqn::LearnerConfig::kTopEpisodePlain);
+    const auto sail = targets(dqn::LearnerConfig::kTopEpisodeSail);
+    CHECK(torch::allclose(sail.primary, plain.primary + torch::tensor({0.f, 0.45f})));
+    CHECK(plain.intrinsic.equal(sail.intrinsic));
+}
+
+TEST_CASE("Masked action reductions exclude illegal values and retain legal competitors", "[dqn][rfd0222]")
+{
+    const auto legal = torch::tensor({{true, true, false}, {false, true, false}});
+    const auto choices = torch::tensor({1, 1}, torch::kLong);
+    const auto q = torch::tensor({{10.f, 5.f, 100.f}, {50.f, 3.f, 9.f}});
+    const auto [loss, match] = dqn::ComputeTopEpisodeMargin(q, choices, 0.25f, legal);
+    CHECK(torch::equal(loss, torch::tensor({5.25f, 0.f})));
+    const auto [shift, active] = dqn::ComputeTopEpisodeSailBonus(q, choices, torch::tensor({11.f, 5.f}),
+        1.f, -10.f, 10.f, legal);
+    CHECK(torch::equal(shift, torch::tensor({1.f, 2.f})));
+
+    dqn::ActorQHintValues hint;
+    hint.legal = legal;
+    const auto decode = [&] { return dqn::DecodeActorQHint(dqn::MakeActorQHint(q, choices, hint)); };
+    CHECK(torch::equal(decode().actor_q_state_value, torch::tensor({10.f, 3.f})));
+    hint.extrinsic_q = q;
+    hint.intrinsic_q = torch::tensor({{0.f, 10.f, 50.f}, {20.f, 4.f, 9.f}});
+    hint.combined_scores = q + hint.intrinsic_q;
+    CHECK(torch::equal(decode().actor_q_state_value, torch::tensor({5.f, 3.f})));
+    CHECK(torch::equal(decode().intrinsic_q_state_value, torch::tensor({10.f, 4.f})));
+    hint.extrinsic_bootstrap = true;
+    CHECK(torch::equal(decode().actor_q_state_value, torch::tensor({10.f, 3.f})));
+
+    const auto probe = torch::tensor({{true, false, false}, {true, true, true}});
+    const auto delta = torch::tensor({{2.f, 500.f, -500.f}, {4.f, 6.f, 8.f}});
+    const auto noisy = dqn::MeasureNoisyQProbe(q, 2, [&](int) { return q + delta; }, probe);
+    CHECK(noisy[0] == Catch::Approx(5.f));
+    CHECK(noisy[1] == 0.f);
+    CHECK(noisy[2] == 0.f);
+}
+
+TEST_CASE("NoisyNet probe ignores the scores of illegal actions on each draw", "[dqn][rfd0222]")
+{
+    anet::test::RegisterStandardNetworkModules();
+    anet::ConfigData projection;
+    projection.Set("noisy.enabled", true);
+    const auto env = MakeLearnerEnvSpec();
+    const anet::nn::WeightInitConfig init;
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 3,
+        std::make_shared<dqn::LinearHeadFactory>(3, init, projection), false, 222);
+    anet::ConfigData data;
+    data.Set("probe.noisy.mode", "sample");
+    data.Set("probe.noisy.hold", "call");
+    data.Set("probe.noisy.share", "batch");
+    constexpr char probe[] = "probe";
+    const anet::nn::NetworkForwardConfig config(probe, SelectForwardConfigData(data, probe));
+    auto network = model.GetOnlineNetwork();
+    auto executor = network->CreateForwardExecutor(config, anet::nn::NetworkForwardClock::kTransientRows, 222);
+    const auto obs = MakeAutocastProbeSamples(torch::kCPU).obs;
+    const auto key = dqn::HeadFactoryBase::kQOutputKey;
+    const auto mean = network->Forward(obs).At(key);
+    const auto legal = torch::tensor({{true, false, false}, {true, true, false}});
+    std::vector<torch::Tensor> draws;
+    for (int i = 0; i < 4; ++i) {
+        const anet::nn::NetworkForwardCallInfo info({.clock = static_cast<uint64_t>(i + 1)});
+        draws.push_back(executor->Forward(obs, info).At(key));
+    }
+    CHECK_FALSE(draws.front().equal(draws.back()));
+    const auto measure = [&](float outside) {
+        return dqn::MeasureNoisyQProbe(mean.masked_fill(~legal, outside), 4,
+            [&](int i) { return draws.at(i).masked_fill(~legal, -outside); }, legal);
+    };
+    const auto before = measure(-100.f);
+    const auto after = measure(100.f);
+    for (size_t i = 0; i < before.size(); ++i) {
+        REQUIRE(std::isfinite(before[i]));
+        CHECK(before[i] == after[i]);
+    }
+}
+
+TEST_CASE("Munchausen normalizes each state over its own legal choices", "[dqn][rfd0222]")
+{
+    dqn::MunchausenValues config;
+    config.entropy_tau = config.alpha = 1.f;
+    config.clip_value_min = -10.f;
+    const auto actions = torch::zeros({1}, torch::kLong);
+    const auto current = torch::tensor({{true, true, false, false}});
+    const auto next = torch::tensor({{true, false, true, false}});
+    const auto limit = std::numeric_limits<float>::max();
+    const auto scores = torch::tensor({{limit, -limit, 0.f, 0.f}});
+    auto extreme_terms = dqn::MakeMunchausenTargetTerms(scores, scores, scores, actions, config, true, -1, current, current);
+    CHECK(extreme_terms.next_scaled_log_policy.isfinite().all().item<bool>());
+    CHECK(extreme_terms.diagnostics.isfinite().all().item<bool>());
+    const auto tied = torch::zeros({2, 4});
+    for (bool empty : {false, true}) {
+        auto rows = torch::zeros({2, 4}, torch::kBool);
+        if (!empty) rows[0].copy_(next[0]);
+        auto terms = dqn::MakeMunchausenTargetTerms(tied, tied, tied, actions.repeat({2}), config, true, -1, rows, rows);
+        for (auto metric : {dqn::MunchausenMetric::SoftGap, dqn::MunchausenMetric::NextEntropy}) {
+            const auto value = terms.diagnostics[metric].item<float>();
+            if (empty) CHECK(std::isnan(value));
+            else CHECK(value == Catch::Approx(std::log(2.f)));
+        }
+    }
+    for (float extreme : {1.e6f, -1.e6f}) {
+        auto q = torch::tensor({{1.f, 2.f, extreme, extreme}});
+        auto next_q = torch::tensor({{3.f, extreme, 5.f, extreme}});
+        auto terms = dqn::MakeMunchausenTargetTerms(q, next_q, next_q, actions, config, true, -1, current, next);
+        const auto value = (terms.next_policy * (next_q - terms.next_scaled_log_policy)).sum();
+        CHECK(value.item<float>() == Catch::Approx(5.f + std::log1p(std::exp(-2.f))).epsilon(1e-5));
+        CHECK(terms.bonus.item<float>() == Catch::Approx(-std::log1p(std::exp(1.f))).epsilon(1e-5));
+        CHECK(terms.diagnostics[dqn::MunchausenMetric::SoftGap].item<float>() == Catch::Approx(std::log1p(std::exp(-2.f))).epsilon(1e-5));
+        CHECK(terms.next_scaled_log_policy.isfinite().all().item<bool>());
+        dqn::ActorQHintValues hint{.munchausen = config, .legal = next};
+        hint.munchausen.enabled = true;
+        auto decoded = dqn::DecodeActorQHint(dqn::MakeActorQHint(next_q, actions, hint));
+        CHECK(decoded.actor_q_state_value.item<float>() == Catch::Approx(value.item<float>()));
+    }
+}
+
+TEST_CASE("Memory margins use the quantile mean and stop at the requested gap", "[dqn][top_episode]")
+{
+    // 分位点を先に平均してから比較する。行動ごとに分位点の順位を変えてある。
+    auto values = torch::tensor({{{0.f, 2.f}, {0.f, 1.5f}}, {{0.f, 2.f}, {2.f, 0.f}},
+        {{0.f, 2.f}, {2.5f, 0.f}}, {{0.f, 2.f}, {0.f, 0.f}}}, torch::requires_grad());
+    const auto q = dqn::DecomposedValueCombiner::ComputeMarginScores(values, torch::zeros_like(values), 0.f, false, 0.01f);
+    const auto actions = torch::zeros({4}, torch::kInt64);
+    const auto [loss, match] = dqn::ComputeTopEpisodeMargin(q, actions, 0.25f);
+    REQUIRE(torch::equal(loss, torch::tensor({0.f, 0.25f, 0.5f, 0.f})));
+    CHECK(torch::equal(match, torch::tensor({true, false, false, true})));
+    loss.sum().backward();
+    CHECK(values.grad()[0].count_nonzero().item<int>() == 0);
+    CHECK(values.grad()[3].count_nonzero().item<int>() == 0);
+    const auto [single_loss, single_match] = dqn::ComputeTopEpisodeMargin(q.narrow(1, 0, 1), actions, 0.25f);
+    CHECK(single_loss.count_nonzero().item<int>() == 0);
+    CHECK(single_match.all().item<bool>());
+}
+
+TEST_CASE("A decomposed TBO margin uses the greedy score and preserves its gradient at zero", "[dqn][top_episode]")
+{
+    constexpr float epsilon = 0.01f;
+    constexpr float beta = 0.5f;
+    // 最初の行は外的と内的がともに0、次の行は符号と大きさが異なる。
+    const auto external_real = torch::tensor({{0.f, 0.f}, {2.f, -1.f}});
+    const auto internal_real = torch::tensor({{0.f, 0.f}, {-3.f, 5.f}});
+    auto external = dqn::TransformH(external_real, epsilon).detach().set_requires_grad(true);
+    auto internal = dqn::TransformH(internal_real, epsilon).detach().set_requires_grad(true);
+    const auto score = dqn::DecomposedValueCombiner::ComputeMarginScores(external, internal, beta, true, epsilon);
+    const auto combined_real = external_real + beta * internal_real;
+    CHECK(torch::allclose(score, dqn::TransformH(combined_real, epsilon), 1e-5, 1e-6));
+    score.sum().backward();
+    const auto expected = (epsilon + 0.5f / torch::sqrt(1 + combined_real.abs()))
+        / (epsilon + 0.5f / torch::sqrt(1 + external_real.abs()));
+    CHECK(torch::allclose(external.grad(), expected));
+    CHECK_FALSE(internal.grad().defined());
+}
+
+TEST_CASE("Completed episodes train QR margins and lower bounds with Munchausen", "[dqn][top_episode]")
+{
+    anet::test::RegisterStandardNetworkModules();
+    JitterBatchEnv env("top_episode", 2, nullptr);
+    auto spec = env.GetSpec();
+    spec.action_spec = MakeIqnTracerEnvSpec().action_spec;
+    const auto head = std::make_shared<dqn::QuantileHeadFactory>(2, 2, anet::nn::WeightInitConfig{});
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), spec.state_spec.obs_spec, 2, head, false, 201);
+    {
+        torch::NoGradGuard guard;
+        for (const auto& parameter : model.GetOnlineNetwork()->parameters()) parameter.zero_();
+        model.GetOnlineNetwork()->named_parameters()[kTopEpisodeQrBias].copy_(torch::tensor({-2.f, 2.f, 3.f, -2.f}));
+    }
+    // 学習率を 0 に固定し、どの記憶行を引いても分位点の平均は 0 と 0.5 に保つ。
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.quantile_mode = dqn::ActionPolicyConfig::kQuantileModeQr;
+    config.num_quantiles = 2;
+    config.learning_rate.value = 0;
+    config.use_tbo = config.use_n_step = config.use_double_dqn = config.per.enabled = false;
+    config.use_amp = config.use_rb_prefetch = config.use_fused_optimizer = false;
+    config.update_warmup_steps = 0;
+    config.update_interval = 1;
+    config.replay_batch_size = 4;
+    config.replay_capacity = 128;
+    config.top_episode.enabled = config.top_episode.lower_bound.enabled = config.top_episode.margin.enabled = true;
+    config.top_episode.batch_size.value = 1;
+    config.top_episode.max_episode_length = 32;
+    config.top_episode.episodes = 1;
+    config.top_episode.margin.width = 0.25f;
+    config.munchausen.enabled = true;
+    dqn::ActionPolicyConfig policy;
+    policy.quantile_mode = config.quantile_mode;
+    dqn::QRLearner learner(config, model, nullptr, env.GetBatchSpec(), spec, torch::kCPU, 201, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy), {});
+
+    // 終了した正のエピソードを実際に保存・抽選した更新で、両方の損失を確かめる。
+    const auto action = std::make_shared<rl::BatchActionInfo>(torch::zeros({2}, torch::kLong));
+    auto state = env.Reset()->state;
+    bool observed = false;
+    for (int step = 0; step < 64 && !observed; ++step) {
+        const auto transition = env.Step(action);
+        const auto results = learner.UpdateFromBatch({.exp_step = static_cast<rl::step_t>(step * 2)},
+            {state, action, transition->reward, transition->next_state});
+        for (const auto& result : results) {
+            if (result->GetScalar(kTopLossKey).value_or(0) > 0) {
+                const auto margin = result->GetScalar(dqn::kTopEpisodeUpdateMetricKeys[dqn::TopEpisodeUpdateMetric::MarginLoss]);
+                REQUIRE(margin.has_value());
+                CHECK(*margin == Catch::Approx(0.75f));
+                observed = true;
+            }
+        }
+        state = transition->continue_state;
+    }
+    CHECK(observed);
+}
+
+TEST_CASE("SAIL rejects returns that would broadcast across memory rows", "[dqn][top_episode]")
+{
+    const auto q = torch::zeros({2, 2});
+    const auto actions = torch::zeros({2}, torch::kInt64);
+    const auto returns = torch::zeros({2});
+    CHECK_THROWS(dqn::ComputeTopEpisodeSailBonus(q, actions, returns.unsqueeze(1), 0.9f, 0.f, 1.f));
+    CHECK_THROWS(dqn::ComputeTopEpisodeSailBonus(q, actions.narrow(0, 0, 1), returns, 0.9f, 0.f, 1.f));
+    CHECK_THROWS(dqn::ComputeTopEpisodeSailBonus(q.unsqueeze(2), actions, returns, 0.9f, 0.f, 1.f));
+}
+
+TEST_CASE("Top episode settings retain the ordinary replay by default", "[dqn][top_episode][config]")
+{
+    struct ReplayLayout : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupReplayBuffer;
+        bool HasOnlyOrdinaryReplay() const {
+            return std::dynamic_pointer_cast<rl::EpisodeLaneController>(replay_buffer_) &&
+                !mixed_replay_ && !top_episode_memory_ && !top_episode_replay_;
+        }
+    };
+    auto data = WithDefaultForwardConfig();
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    REQUIRE(!config.top_episode.enabled);
+    config.use_rb_prefetch = false;
+    config.current = {};
+    config.target = {};
+    TestNetworkModel model;
+    auto env = MakeLearnerEnvSpec();
+    ReplayLayout learner(config, model, {1, 1}, env, torch::kCPU, 201, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    learner.SetupReplayBuffer({1, 1}, env, 201);
+    CHECK(learner.HasOnlyOrdinaryReplay());
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", true);
+    data.Set("DefaultDQNAgent.learner.top_episode.truncation_mode", "exclude");
+    REQUIRE_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    data.Set("DefaultDQNAgent.intrinsic.enabled", true);
+    data.Set("DefaultDQNAgent.intrinsic.value_mode", "combined");
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring("DefaultDQNAgent.intrinsic.value_mode"));
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.loss_weight", -1);
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring("DefaultDQNAgent.learner.top_episode.lower_bound.loss_weight"));
+}
+
+TEST_CASE("DQN reports only primary replay rows while optimizing the mixed batch", "[dqn][top_episode]")
+{
+    const auto mode = GENERATE(
+        std::pair{dqn::LearnerConfig::kTopEpisodeNone, true}, std::pair{dqn::LearnerConfig::kTopEpisodePlain, true},
+        std::pair{dqn::LearnerConfig::kTopEpisodePlain, false});
+    const auto [td_mode, bound_enabled] = mode;
+    const bool clip = GENERATE(false, true);
+    const float weight = GENERATE(1.0f, 2.0f);
+    auto data = WithDefaultForwardConfig();
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", false);
+    data.Set("DefaultDQNAgent.reward_scaler.use_auto_post_scale", false);
+    data.Set("DefaultDQNAgent.learner.top_episode.enabled", true);
+    data.Set("DefaultDQNAgent.learner.top_episode.td.mode", td_mode);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.enabled", bound_enabled);
+    data.Set("DefaultDQNAgent.learner.top_episode.batch_size", 1);
+    data.Set("DefaultDQNAgent.learner.top_episode.max_episode_length", 8);
+    data.Set("DefaultDQNAgent.learner.top_episode.lower_bound.loss_weight", weight);
+    auto config = dqn::DefaultDQNAgentConfig(data).learner;
+    config.replay_batch_size = 2;
+    config.replay_capacity = 32;
+    config.use_n_step = config.use_amp = config.use_fused_optimizer = config.use_rb_prefetch = config.per.enabled = false;
+    config.use_td_clip = clip;
+    config.td_clip_value = 1;
+    config.use_grad_clip = false;
+    config.learning_rate.value = 0;
+    config.use_tbo = false;
+    config.current = {};
+    config.target = {};
+    TestNetworkModel model;
+    {
+        torch::NoGradGuard guard;
+        for (const auto& p : model.GetOnlineNetwork()->parameters()) p.zero_();
+        for (const auto& p : model.GetTargetNetwork()->parameters()) p.zero_();
+    }
+    const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
+    dqn::TDLearner learner(config, model, nullptr, {1, 1}, MakeLearnerEnvSpec(), torch::kCPU,
+        201, kTestAgentSeed, policy, {});
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    samples.next_state.terminals.fill_(true);
+    samples.target_returns = torch::tensor({0.5f, -3.0f});
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::tensor({0.0f, 3.0f}));
+    samples.replay_index = torch::tensor({0, 1}, torch::kInt64);
+    const auto result = learner.UpdateFromSamples(samples);
+    CAPTURE(mode, clip, weight);
+    CHECK(result->GetScalar(kLossKey).value() == Catch::Approx(0.125));
+    CHECK(result->GetScalar(kTdMeanKey).value() == Catch::Approx(0.5));
+    const auto bound = result->GetScalar(kTopLossKey).value();
+    if (!bound_enabled) CHECK(std::isnan(bound));
+    else {
+        CHECK(bound == Catch::Approx(2.5));
+        CHECK(result->GetScalar(kTopActiveKey).value() == Catch::Approx(1));
+    }
+    // 出力biasは両行に共通。元の2行の平均に対して、各経路の勾配を足す。
+    const float expected_bias = (-0.5f + (std::string_view(td_mode) == kNoneMode || clip ? 0.0f : 1.0f)
+        - (!bound_enabled ? 0.0f : weight)) / 2;
+    for (const auto& p : model.GetOnlineNetwork()->named_parameters()) {
+        if (p.key().ends_with("bias")) CHECK(p.value().grad().item<float>() == Catch::Approx(expected_bias).margin(1e-6));
+    }
+
+    // 本体から来た同じ1行を、通常のLearnerへ単独で渡して診断値を照合する。
+    config.top_episode.enabled = false;
+    config.replay_batch_size = 1;
+    dqn::TDLearner ordinary(config, model, nullptr, {1, 1}, MakeLearnerEnvSpec(), torch::kCPU,
+        201, kTestAgentSeed, policy, {});
+    rl::ExperienceSamples primary;
+    primary.obs.Set(kVectorKey, samples.obs.At(kVectorKey).narrow(0, 0, 1));
+    primary.next_state.next_obs.Set(kVectorKey, samples.next_state.next_obs.At(kVectorKey).narrow(0, 0, 1));
+    primary.next_state.terminals = samples.next_state.terminals.narrow(0, 0, 1);
+    primary.actions = samples.actions.narrow(0, 0, 1);
+    primary.target_returns = samples.target_returns.narrow(0, 0, 1);
+    primary.n_steps = samples.n_steps.narrow(0, 0, 1);
+    const auto reference = ordinary.UpdateFromSamples(primary);
+    for (const auto* key : {kLossKey, kTdMeanKey})
+        CHECK(result->GetScalar(key).value() == Catch::Approx(reference->GetScalar(key).value()));
+}
+
+TEST_CASE("Top episode Huber differentiates transformed action values on the active side", "[dqn][top_episode]")
+{
+    CHECK_THROWS_WITH(dqn::ComputeTopEpisodeLowerBound(torch::zeros({3}), torch::zeros({3, 1}), 1.0),
+        Catch::Matchers::ContainsSubstring("returns [B]"));
+    auto q = torch::tensor({1.0f, 0.0f, -2.5f}, torch::requires_grad());
+    const auto target = torch::tensor({0.5f, 0.5f, 0.5f});
+    const auto [loss, active] = dqn::ComputeTopEpisodeLowerBound(q, target, 1);
+    CHECK(torch::allclose(loss, torch::tensor({0.0f, 0.125f, 2.5f})));
+    CHECK(torch::equal(active, torch::tensor({false, true, true})));
+    loss.sum().backward();
+    CHECK(torch::allclose(q.grad(), torch::tensor({0.0f, -0.5f, -1.0f})));
+
+    const auto quantiles = torch::tensor({{-8.0f, 1.0f, 3.0f, 3.0f}});
+    const auto [transformed_loss, transformed_active] = dqn::ComputeTopEpisodeLowerBound(
+        dqn::TransformH(quantiles, 0.001f), dqn::TransformH(torch::zeros({1}), 0.001f), 1);
+    CHECK(transformed_loss.item<float>() == 0);
+    CHECK_FALSE(transformed_active.item<bool>());
+}
+
+TEST_CASE("Top episode rows leave intrinsic head gradients zero", "[dqn][top_episode]")
+{
+    const bool split = GENERATE(false, true);
+    const auto env = MakeLearnerEnvSpec();
+    const anet::nn::WeightInitConfig init;
+    auto head = std::make_shared<dqn::DecomposedHeadFactory>(std::make_shared<dqn::LinearHeadFactory>(1, init),
+        std::make_shared<dqn::LinearHeadFactory>(1, init), false, false,
+        anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 1, head, false, 201);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.current = {};
+    config.target = {};
+    config.intrinsic.decomposed = true;
+    config.intrinsic.feature_gradient = split ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
+    config.top_episode.enabled = true;
+    config.top_episode.td.mode = kNoneMode;
+    config.top_episode.lower_bound.enabled = true;
+    config.top_episode.batch_size.value = 1;
+    config.top_episode.max_episode_length = 8;
+    config.replay_capacity = 32;
+    config.replay_batch_size = 2;
+    config.per.enabled = config.use_amp = config.use_fused_optimizer = config.use_rb_prefetch = false;
+    config.use_tbo = false;
+    dqn::TDLearner learner(config, model, nullptr, {2, 1}, env, torch::kCPU, 201, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    auto samples = MakeAutocastProbeSamples(torch::kCPU);
+    samples.target_returns = torch::tensor({{1.0f, 5.0f}, {1.0f, 7.0f}});
+    samples.next_state.terminals.fill_(true);
+    samples.replay_index = torch::ones({2}, torch::kInt64);
+    samples.info.Set(rl::kEpisodeDiscountedReturnKey, torch::full({2}, 20.0f));
+    const auto result = learner.UpdateFromSamples(samples);
+    REQUIRE(result->GetScalar(kTopActiveKey).value() == 1);
+    CHECK(std::isnan(result->GetScalar("q_max_max").value()));
+    int checked = 0;
+    for (const auto& entry : model.GetOnlineNetwork()->named_parameters()) {
+        if (entry.key().find("intrinsic") == std::string::npos) continue;
+        ++checked;
+        const auto grad = entry.value().grad();
+        CHECK((!grad.defined() || grad.count_nonzero().item<int>() == 0));
+    }
+    CHECK(checked > 0);
+}
+
+
+// ======================================================
+// 分位点損失
+// ======================================================
 
 TEST_CASE("Quantile huber loss matches known QR-DQN inputs", "[dqn][quantile]")
 {
@@ -87,6 +1997,11 @@ TEST_CASE("IQN diagnostics preserve cancellation and N-normalized loss contracts
         == Catch::Approx(same_sign.element_loss.item<float>()).margin(1.0e-6f));
 }
 
+
+// ======================================================
+// TBO
+// ======================================================
+
 TEST_CASE("DQN TBO scalar transforms match tensor transforms", "[dqn][tbo][per][actor_initial][math]")
 {
     const std::array<float, 9> values{
@@ -115,9 +2030,8 @@ TEST_CASE("TBO real-space q scalars are exposed from batch update result", "[dqn
 
     auto env_spec = MakeLearnerEnvSpec();
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     rl::BatchEnvSpec batch_env_spec{ 1, 1 };
-    TestLearner learner(config, model, vars, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
 
     auto raw_max_q = torch::tensor({ -10.0f, 0.0f, 100.0f });
     auto raw_q_sa = torch::tensor({ -1.0f, 10.0f, 1000.0f });
@@ -148,7 +2062,7 @@ TEST_CASE("TBO real-space q scalars are exposed from batch update result", "[dqn
     CHECK(*sa_mean == Catch::Approx(raw_q_sa.mean().item<float>()).margin(1.0e-4f));
 
     dqn::LearnerConfig off_config = WithDefaultLearnerForwardConfig();
-    TestLearner off_learner(off_config, model, vars, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
+    TestLearner off_learner(off_config, model, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
     auto off_result = off_learner.MakeBatchUpdateResult(
         torch::tensor(0.0f),
         torch::zeros({ 3 }),
@@ -160,6 +2074,11 @@ TEST_CASE("TBO real-space q scalars are exposed from batch update result", "[dqn
     CHECK(off_result->GetScalar("q_sa_real_mean", -1).has_value());
 }
 
+
+// ======================================================
+// Learner の更新条件
+// ======================================================
+
 TEST_CASE("Learner stops polling replay buffer size after minibatch threshold is reached", "[dqn][replay_buffer][performance]")
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
@@ -170,18 +2089,17 @@ TEST_CASE("Learner stops polling replay buffer size after minibatch threshold is
 
     auto env_spec = MakeLearnerEnvSpec();
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     rl::BatchEnvSpec batch_env_spec{ 1, 1 };
-    TestLearner learner(config, model, vars, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
     replay_buffer->SetSizeValues({ 0, config.replay_batch_size, 0 });
     learner.UseReplayBuffer(replay_buffer);
 
-    auto make_counts = [&vars](rl::step_t step) {
+    auto make_counts = [&learner](rl::step_t step) {
         rl::StepCounts counts;
         counts.train_step = step;
         counts.exp_step = step;
-        counts.learn_step = vars.learn_step;
+        counts.learn_step = learner.GetLearnStep();
         return counts;
     };
 
@@ -207,7 +2125,6 @@ TEST_CASE("Disabled learner leaves the replay buffer and the network untouched",
     // 学習停止時はReplayBuffer・forward・parameterのどれも動かさない。
     auto probe_state = std::make_shared<AutocastProbeState>();
     AutocastProbeNetworkModel model(probe_state, torch::Device(torch::kCPU));
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.enabled = false;
     config.replay_batch_size = 2;
@@ -216,7 +2133,7 @@ TEST_CASE("Disabled learner leaves the replay buffer and the network untouched",
     config.replay_ratio = -1.0f;
 
     auto env_spec = MakeLearnerEnvSpec();
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
     // 有効ならUpdateFromSamplesがforwardするので、probeが0のままならupdate自体が起きていない。
     learner.EnablePlasticityForward(false);
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
@@ -245,7 +2162,7 @@ TEST_CASE("Disabled learner leaves the replay buffer and the network untouched",
     CHECK(replay_buffer->size_count == 0);
     CHECK(replay_buffer->update_count == 0);
     CHECK(probe_state->forward_count == 0);
-    CHECK(vars.learn_step == 0);
+    CHECK(learner.GetLearnStep() == 0);
 
     const auto after = model.GetOnlineParameters();
     REQUIRE(after.size() == before.size());
@@ -258,12 +2175,11 @@ TEST_CASE("Disabled learner reports known diagnostic keys as NaN", "[dqn][learne
 {
     // 未測定の既知keyはnullopt(未知扱い)でも 0(偽装)でもなくNaNで返す。
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.enabled = false;
 
     auto env_spec = MakeLearnerEnvSpec();
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
     const auto results = learner.UpdateFromBatch(rl::StepCounts{}, rl::BatchExperience{});
     REQUIRE(results.size() == 1);
     const auto& result = results.front();
@@ -335,20 +2251,24 @@ TEST_CASE("DefaultDQNAgentConfig warns when learning is disabled without a check
         loaded_logs.Records(), wxLOG_Warning, { "learner.enabled=false" }));
 }
 
+
+// ======================================================
+// PER の優先度
+// ======================================================
+
 TEST_CASE("PER priority prepare/apply counts only priorities changed by clipping", "[dqn][per][clip]")
 {
     const bool with_diagnostics = GENERATE(false, true);
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-    config.use_per = true;
-    config.per_eps = 0.1f;
-    config.use_per_prio_clip = true;
-    config.per_prio_clip_value = 1.0f;
+    config.per.enabled = true;
+    config.per.eps = 0.1f;
+    config.per.priority_clip.enabled = true;
+    config.per.priority_clip.value = 1.0f;
 
     auto env_spec = MakeLearnerEnvSpec();
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     rl::BatchEnvSpec batch_env_spec{ 1, 1 };
-    TestLearner learner(config, model, vars, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
     replay_buffer->priority_update_result = rl::ReplayPriorityUpdateResult{
         .applied_count = 2,
@@ -443,13 +2363,12 @@ TEST_CASE("Upper-tail priority Spearman handles rank direction and undefined cas
 {
     auto calculate = [](const torch::Tensor& td_error, const torch::Tensor& upper_tail_std, bool use_per) {
         dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-        config.use_per = use_per;
-        config.per_eps = 0.0f;
+        config.per.enabled = use_per;
+        config.per.eps = 0.0f;
 
         auto env_spec = MakeLearnerEnvSpec();
         TestNetworkModel model;
-        dqn::RuntimeVars vars;
-        TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
+        TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
         auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
         learner.UseReplayBuffer(replay_buffer);
 
@@ -488,13 +2407,12 @@ TEST_CASE("Upper-tail priority Spearman handles rank direction and undefined cas
 TEST_CASE("PER IQN diagnostics classify only explicit initial priority sources", "[dqn][per][iqn][metrics]")
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-    config.use_per = true;
-    config.per_eps = 0.0f;
+    config.per.enabled = true;
+    config.per.eps = 0.0f;
 
     auto env_spec = MakeLearnerEnvSpec();
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
     learner.UseReplayBuffer(replay_buffer);
 
@@ -522,6 +2440,197 @@ TEST_CASE("PER IQN diagnostics classify only explicit initial priority sources",
     CHECK(torch::equal(result.iqn_diagnostics, diagnostics));
 }
 
+
+// ======================================================
+// Optimizer と演算精度
+// ======================================================
+
+constexpr char kUpdateNorm[] = "q_param_update_norm";
+constexpr char kUpdateRatio[] = "q_param_update_ratio";
+
+static rl::ScalarMetricSubscription MakeUpdateSubscription(const char* key, int interval = 1)
+{
+    return {.source_key = key, .event = rl::EventType::LEARN, .target = rl::EventField::UPDATE_RESULT,
+        .interval = interval, .scope = rl::RunnerScope::TRAIN};
+}
+
+static torch::Tensor SnapshotOnlineQ(const dqn::NetworkModel& model)
+{
+    std::vector<torch::Tensor> rows;
+    for (const auto& p : model.GetOnlineParameters()) rows.push_back(p.detach().flatten());
+    return torch::cat(rows).to(torch::kDouble);
+}
+
+static void CheckOnlineUpdate(const rl::BatchUpdateResult& result, const torch::Tensor& before,
+    const dqn::NetworkModel& model, bool norm = true, bool ratio = true)
+{
+    const auto width = (SnapshotOnlineQ(model) - before).norm().item<double>();
+    const auto base = before.norm().item<double>();
+    const auto check = [&](const char* key, bool requested, double expected) {
+        CAPTURE(key, requested, expected);
+        const auto actual = result.GetScalar(key);
+        REQUIRE(actual.has_value());
+        if (requested && std::isfinite(expected)) {
+            CHECK(std::abs(*actual - expected) <= 1e-6 + 1e-5 * std::abs(expected));
+        } else {
+            CHECK(std::isnan(*actual));
+        }
+    };
+    check(kUpdateNorm, norm, width);
+    check(kUpdateRatio, ratio && base > 0, base > 0 ? width / base : 0);
+}
+
+TEST_CASE("Online Q update diagnostics measure one actual step only when requested", "[dqn][rfd0232][q_update]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const int selection = GENERATE(0, 1, 2, 3, 4);
+    const auto region = GENERATE("Learner::UpdateFromSamples.q_snapshot", "Learner::UpdateFromSamples.q_delta");
+    const auto data = MakeNoisyOptimizerTestData();
+    auto config = MakeNoisyOptimizerLearnerConfig(data);
+    config.enabled = selection != 4;
+    config.use_fused_optimizer = false;
+    const auto env = MakeLearnerEnvSpec();
+    dqn::NetworkModel model({}, torch::kCPU, anet::nn::NetworkConfig(data), env.state_spec.obs_spec, 1,
+        std::make_shared<dqn::LinearHeadFactory>(1, anet::nn::WeightInitConfig{}), false, 921);
+    dqn::TDLearner learner(config, model, nullptr, kTopEpisodeSingleLane, env, torch::kCPU, 98, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data));
+    std::vector<rl::ScalarMetricSubscription> subscriptions;
+    if (selection != 0 && selection != 2) subscriptions.push_back(MakeUpdateSubscription(kUpdateNorm, 2));
+    if (selection >= 2) subscriptions.push_back(MakeUpdateSubscription(kUpdateRatio, 3));
+    learner.ConfigureScalarMetricSubscriptions(subscriptions);
+
+    // ウォームアップと学習休止中を含め、区間ごとに同じ更新列を流して測定回数を数える。
+    int step = 0;
+    for (rl::step_t t = 0; t < 12 && step < 7; ++t) {
+        CAPTURE(selection, step, region);
+        const auto before = SnapshotOnlineQ(model);
+        const bool norm = (selection == 1 || selection == 3) && step % 2 == 0;
+        const bool ratio = (selection == 2 || selection == 3) && step % 3 == 0;
+        const int previous_step = step;
+        const auto calls = CountProfileOperator([&] {
+            const auto updates = learner.UpdateFromBatch({.exp_step = t}, MakeNoisyOptimizerExperience(t, 2));
+            REQUIRE(updates.size() <= 1);
+            if (!updates.empty()) {
+                CheckOnlineUpdate(*updates.front(), before, model, norm, ratio);
+                ++step;
+            }
+        }, region);
+        CHECK(calls == ((norm || ratio) && step != previous_step ? 1 : 0));
+    }
+    CHECK(step == 7);
+}
+
+TEST_CASE("Q subscriptions preserve losses parameters and subsequent replay draws", "[dqn][rfd0232][q_update]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const int selection = GENERATE(1, 2, 3);
+    const bool per = GENERATE(false, true);
+    CAPTURE(selection, per);
+    const auto data = MakeNoisyOptimizerTestData();
+    auto config = MakeNoisyOptimizerLearnerConfig(data);
+    config.per.enabled = per;
+    config.replay_batch_size = 3;
+    config.replay_capacity = 32;
+    const auto env = MakeLearnerEnvSpec();
+    // TD と同じ更新を行い、抽選結果を上書きされる前に控える。
+    struct RecordingLearner final : dqn::Learner {
+        using Learner::Learner;
+        using Learner::SetupOptimizer;
+        using Learner::SetupReplayBuffer;
+
+        std::shared_ptr<dqn::BatchUpdateResult> UpdateFromSamples(const rl::ExperienceSamples& samples) override
+        {
+            keys = samples.replay_item_keys.clone();
+            return Learner::UpdateFromSamples(samples);
+        }
+
+        torch::Tensor keys;
+    };
+    struct Step {
+        torch::Tensor keys;
+        torch::Tensor parameters;
+        float loss;
+    };
+    const auto run = [&](int mask) {
+        torch::manual_seed(921);
+        dqn::NetworkModel model({}, torch::kCPU, anet::nn::NetworkConfig(data), env.state_spec.obs_spec, 1,
+            std::make_shared<dqn::LinearHeadFactory>(1, anet::nn::WeightInitConfig{}), false, 921);
+        RecordingLearner learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 98, kTestAgentSeed,
+            std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data), 443);
+        learner.SetupReplayBuffer(kTopEpisodeSingleLane, env, 98);
+        learner.SetupOptimizer();
+        std::vector<rl::ScalarMetricSubscription> subscriptions;
+        if (mask & 1) subscriptions.push_back(MakeUpdateSubscription(kUpdateNorm, 2));
+        if (mask & 2) subscriptions.push_back(MakeUpdateSubscription(kUpdateRatio, 3));
+        learner.ConfigureScalarMetricSubscriptions(subscriptions);
+        std::vector<Step> trace;
+        for (rl::step_t t = 0; t < 16 && trace.size() < 8; ++t) {
+            const auto updates = learner.UpdateFromBatch({.exp_step = t}, MakeNoisyOptimizerExperience(t, float(t + 1)));
+            REQUIRE(updates.size() <= 1);
+            if (updates.empty()) continue;
+            trace.push_back({.keys = learner.keys, .parameters = SnapshotOnlineQ(model),
+                .loss = updates.front()->GetScalar(kLossKey).value()});
+        }
+        return trace;
+    };
+    const auto ordinary = run(0);
+    const auto measured = run(selection);
+    REQUIRE(ordinary.size() == 8);
+    REQUIRE(measured.size() == ordinary.size());
+    // step 6 の次に引く行まで順序を含めて比較する。
+    for (size_t i = 0; i < ordinary.size(); ++i) {
+        CAPTURE(i);
+        CHECK(measured[i].keys.equal(ordinary[i].keys));
+        CHECK(measured[i].parameters.equal(ordinary[i].parameters));
+        CHECK(measured[i].loss == ordinary[i].loss);
+    }
+}
+
+TEST_CASE("Q diagnostics distinguish a zero base, FP16 overflow and nonfinite parameters", "[dqn][rfd0232][q_update]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    enum class Scenario { Zero, Overflow, Nonfinite };
+    const auto scenario = GENERATE(Scenario::Zero, Scenario::Overflow, Scenario::Nonfinite);
+    CAPTURE(scenario);
+    const bool fp16 = scenario == Scenario::Overflow;
+    const bool amp = scenario != Scenario::Zero;
+    if (amp && !torch::cuda::is_available()) SKIP("CUDA AMP unavailable");
+    const torch::Device device(amp ? torch::kCUDA : torch::kCPU);
+    const auto data = MakeNoisyOptimizerTestData();
+    auto config = MakeNoisyOptimizerLearnerConfig(data);
+    config.use_fused_optimizer = false;
+    config.use_amp = amp;
+    config.use_amp_bf16 = scenario == Scenario::Nonfinite;
+    const auto env = MakeLearnerEnvSpec();
+    dqn::NetworkModel model({}, device, anet::nn::NetworkConfig(data), env.state_spec.obs_spec, 1,
+        std::make_shared<dqn::LinearHeadFactory>(1, anet::nn::WeightInitConfig{}), false, 921);
+    dqn::TDLearner learner(config, model, nullptr, kTopEpisodeSingleLane, env, device, 98, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data));
+    learner.ConfigureScalarMetricSubscriptions({MakeUpdateSubscription(kUpdateNorm), MakeUpdateSubscription(kUpdateRatio)});
+    for (auto& parameter : model.GetOnlineParameters()) {
+        if (scenario == Scenario::Zero) {
+            parameter.detach().zero_();
+        } else {
+            // 勾配だけを非有限にする。FP16 は GradScaler が更新を見送り、BF16 は実際に重みが壊れる。
+            parameter.register_hook([](torch::Tensor grad) {
+                return torch::full_like(grad, std::numeric_limits<float>::infinity());
+            });
+        }
+    }
+    const auto before = SnapshotOnlineQ(model);
+    REQUIRE(learner.UpdateFromBatch({}, MakeNoisyOptimizerExperience(0, 2)).empty());
+    const auto updates = learner.UpdateFromBatch({.exp_step = 1}, MakeNoisyOptimizerExperience(1, 2));
+    REQUIRE(updates.size() == 1);
+    CheckOnlineUpdate(*updates.front(), before, model);
+    const auto after = SnapshotOnlineQ(model);
+    if (fp16) CHECK(after.equal(before));
+    else if (scenario == Scenario::Zero) CHECK(after.norm().item<double>() > 0);
+    else CHECK_FALSE(after.isfinite().all().item<bool>());
+}
+
 TEST_CASE("Optimizer helper keeps QR-DQN FP32 grad clip result contract", "[dqn][optimizer]")
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
@@ -532,9 +2641,8 @@ TEST_CASE("Optimizer helper keeps QR-DQN FP32 grad clip result contract", "[dqn]
 
     auto env_spec = MakeLearnerEnvSpec();
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     rl::BatchEnvSpec batch_env_spec{ 1, 1 };
-    TestLearner learner(config, model, vars, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, batch_env_spec, env_spec, dqn::LearnerForwardResources{});
     learner.UseSgd(0.1f);
 
     auto weight_before = model.GetOnlineParameters()[0].detach().clone().cpu();
@@ -565,7 +2673,6 @@ TEST_CASE("DQN learner BF16 autocast follows learner device", "[dqn][learner][am
 
         auto probe_state = std::make_shared<AutocastProbeState>();
         AutocastProbeNetworkModel model(probe_state, device);
-        dqn::RuntimeVars vars;
         auto env_spec = MakeLearnerEnvSpec();
         rl::BatchEnvSpec batch_env_spec{ 2, 1 };
 
@@ -574,7 +2681,7 @@ TEST_CASE("DQN learner BF16 autocast follows learner device", "[dqn][learner][am
         config.use_amp_bf16 = true;
         config.use_fused_optimizer = false;
         config.use_grad_clip = false;
-        config.use_per = false;
+        config.per.enabled = false;
         config.replay_batch_size = 2;
         config.replay_capacity = 8;
 
@@ -592,7 +2699,6 @@ TEST_CASE("DQN learner BF16 autocast follows learner device", "[dqn][learner][am
         dqn::TDLearner learner(
             config,
             model,
-            vars,
             nullptr,
             batch_env_spec,
             env_spec,
@@ -601,7 +2707,6 @@ TEST_CASE("DQN learner BF16 autocast follows learner device", "[dqn][learner][am
             kTestAgentSeed,
             target_policy,
             dqn::LearnerForwardResources{},
-            std::nullopt,
             456);
 
         auto result = learner.UpdateFromSamples(MakeAutocastProbeSamples(device));
@@ -613,6 +2718,11 @@ TEST_CASE("DQN learner BF16 autocast follows learner device", "[dqn][learner][am
         CHECK(at::autocast::is_autocast_enabled(device_type) == original_enabled);
     }
 }
+
+
+// ======================================================
+// Skip 学習
+// ======================================================
 
 TEST_CASE("Skip forward mode validates recognized values even when skip is disabled", "[dqn][rfd0106][rfd0106-mode]")
 {
@@ -735,6 +2845,68 @@ TEST_CASE("Skip scalar readback timing", "[.][rfd0098-readback]")
     }
 }
 
+TEST_CASE("TempoRL exposes only the ordinary bootstrap rows in target capture", "[rfd0212][dqn][plasticity][rfd0098]")
+{
+    class CaptureLearner final : public dqn::Learner {
+    public:
+        using dqn::Learner::Learner;
+        void PrepareTargetCapture()
+        {
+            SetupOptimizer();
+            plasticity_.target_request.Add(anet::nn::PlasticityMetric::FEATURE_NORM);
+        }
+    };
+
+    static constexpr char kMunchausenDisabled[] = "off";
+    const std::string mode = GENERATE(kMunchausenDisabled, dqn::MunchausenValues::kLogPolicyTarget,
+        dqn::MunchausenValues::kLogPolicyOnline, dqn::MunchausenValues::kLogPolicyOnlineReuse);
+    CAPTURE(mode);
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto env = MakeLearnerEnvSpec();
+    anet::nn::NetworkConfig skip_net;
+    skip_net.output_keys[anet::nn::kKey_DefaultOutput] = anet::nn::kKey_DefaultOutput;
+    const anet::nn::WeightInitConfig init;
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 1}, .network_config = skip_net,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(1, 1, dqn::SkipNetworkMode::ActionOut, "none", 1, init), .seed = 99};
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 1,
+        std::make_shared<dqn::LinearHeadFactory>(1, init), false, 98, &skip);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.final_feature_branch_key = kFixtureMainBranch;
+    config.per.enabled = false;
+    config.use_tbo = false;
+    config.use_amp = false;
+    config.use_fused_optimizer = false;
+    config.munchausen.enabled = mode != kMunchausenDisabled;
+    if (config.munchausen.enabled) config.munchausen.log_policy_mode = mode;
+    CaptureLearner learner(config, model, {2, 1}, env, torch::kCPU, 98, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    learner.ConfigureScalarMetricSubscriptions({{.source_key = kRfd0121PlasticityTargetSrank,
+        .event = rl::EventType::LEARN, .interval = 1, .scope = rl::RunnerScope::TRAIN}});
+    learner.PrepareTargetCapture();
+
+    // Flatten で特徴を作る。current、通常の next、窓の next を値で見分けられるようにする。
+    const auto bootstrap = torch::tensor({{5.0f, 6.0f}, {7.0f, 8.0f}});
+    rl::ExperienceSamples samples;
+    samples.obs = anet::TensorDict(kVectorKey, torch::ones({2, 2}));
+    samples.actions = torch::zeros({2}, torch::kInt64);
+    samples.target_returns = torch::ones({2});
+    samples.n_steps = torch::ones({2}, torch::kInt64);
+    samples.next_state.next_obs = anet::TensorDict(kVectorKey, bootstrap);
+    samples.next_state.terminals = torch::zeros({2}, torch::kBool);
+    samples.window.lengths = samples.n_steps;
+    samples.window.max_lengths = samples.n_steps;
+    samples.window.returns = samples.target_returns;
+    samples.window.next_obs = anet::TensorDict(kVectorKey, torch::full({2, 2}, 12.0f));
+    samples.window.terminals = samples.next_state.terminals;
+    samples.window.truncated = torch::zeros({2}, torch::kBool);
+
+    const auto result = learner.UpdateFromSamples(samples);
+    REQUIRE(result->plasticity_target_features.defined());
+    CHECK(torch::equal(result->plasticity_target_features, bootstrap));
+}
+
 TEST_CASE("DQN checkpoint does not attribute fixed skip-primary decay to config", "[dqn][rfd0194]")
 {
     anet::test::RegisterStandardNetworkModules();
@@ -750,8 +2922,7 @@ TEST_CASE("DQN checkpoint does not attribute fixed skip-primary decay to config"
     config.replay_capacity = 16;
     config.replay_batch_size = 2;
     config.skip.feature_gradient = "split";
-    dqn::RuntimeVars vars;
-    TestLearner learner(config, model, vars, {1, 1}, env, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, {1, 1}, env, dqn::LearnerForwardResources{});
     learner.SetupAdamW();
     auto& options = static_cast<torch::optim::AdamWOptions&>(learner.SkipPrimaryOptimizer().param_groups().front().options());
     options.weight_decay(0.25);
@@ -822,14 +2993,13 @@ TEST_CASE("Skip updates reject nonfinite gradients before either optimizer appli
     auto config = WithDefaultLearnerForwardConfig();
     config.replay_capacity = 16;
     config.replay_batch_size = 2;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_tbo = false;
     config.use_td_clip = false;
     config.use_amp = bf16;
     config.use_amp_bf16 = bf16;
     config.use_fused_optimizer = false;
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
         std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
     const auto network = poison_skip ? model.GetSkipOnlineNetwork() : model.GetOnlineNetwork();
     const auto parameter = network->parameters().front();
@@ -881,15 +3051,14 @@ TEST_CASE("Split skip update adds independent Adam updates from the same paramet
     config.replay_batch_size = 2;
     config.learning_rate.value = 0.01f;
     config.weight_decay.value = 0.2f;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_tbo = false;
     config.use_td_clip = false;
     config.use_amp = false;
     config.use_grad_clip = clipped;
     config.grad_clip_tau = 0.001f;
     config.use_fused_optimizer = fused;
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
         std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
     auto primary_parameters = model.GetOnlineParameters();
     auto skip_parameters = model.GetSkipOnlineNetwork()->parameters();
@@ -952,7 +3121,10 @@ TEST_CASE("Split skip update adds independent Adam updates from the same paramet
     }
 
     // 公開の学習更新を1回通し、共有部は二つ、各Headは一つの更新になることを確認する。
+    learner.ConfigureScalarMetricSubscriptions({MakeUpdateSubscription(kUpdateNorm), MakeUpdateSubscription(kUpdateRatio)});
+    const auto before_q = SnapshotOnlineQ(model);
     const auto result = learner.UpdateFromSamples(samples);
+    CheckOnlineUpdate(*result, before_q, model);
     REQUIRE(result->GetScalar("skip_primary_grad_norm").has_value());
     CHECK(*result->GetScalar("skip_primary_grad_norm") == Catch::Approx(skip_primary_norm));
     REQUIRE(result->GetScalar("skip_primary_clip_ratio").has_value());
@@ -1016,14 +3188,13 @@ TEST_CASE("Skip kmax weights multiply IS weights without changing TD", "[dqn][rf
     config.replay_batch_size = 3;
     config.update_warmup_steps = 1000;
     config.learning_rate.value = 0;
-    config.use_per = per;
+    config.per.enabled = per;
     config.use_tbo = false;
     config.use_td_clip = false;
     config.use_amp = false;
     config.use_grad_clip = false;
     config.use_fused_optimizer = false;
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, {.num_envs = 3, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 3, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
         std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
     // PERの更新先を、warmup中の公開Push経路で実在する世代にする。
     for (rl::step_t step = 0; step < 6; ++step) {
@@ -1044,7 +3215,10 @@ TEST_CASE("Skip kmax weights multiply IS weights without changing TD", "[dqn][rf
     samples.window.next_obs = samples.obs;
     samples.window.terminals = samples.next_state.terminals;
     samples.window.truncated = torch::zeros({3}, torch::kBool);
+    learner.ConfigureScalarMetricSubscriptions({MakeUpdateSubscription(kUpdateNorm), MakeUpdateSubscription(kUpdateRatio)});
+    const auto before_q = SnapshotOnlineQ(model);
     const auto result = learner.UpdateFromSamples(samples);
+    CheckOnlineUpdate(*result, before_q, model);
     auto expected = torch::tensor({0.5f, 1.5f, 2.5f});
     if (per) expected *= samples.is_weights;
     if (weighting == "kmax") expected *= torch::tensor({0.5f, 1.0f, 1.5f});
@@ -1079,14 +3253,13 @@ TEST_CASE("Skip target uses window return and duration and masks only terminal b
     config.learning_rate.value = 0;
     config.gamma.value = 0.5f;
     config.use_fused_optimizer = false;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_tbo = false;
     config.use_td_clip = false;
     config.use_amp = false;
     config.use_grad_clip = true;
     config.grad_clip_tau = 0.1f;
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
         std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
     rl::ExperienceSamples samples;
     samples.obs = anet::TensorDict{{kVectorKey, torch::zeros({2, 2})}};
@@ -1162,7 +3335,7 @@ TEST_CASE("Skip Munchausen targets match numeric returns for TD QR IQN and TBO",
     config.learning_rate.value = 0;
     config.gamma.value = 0.5f;
     config.use_fused_optimizer = false;
-    config.use_per = true;
+    config.per.enabled = true;
     config.use_double_dqn = false;
     config.use_tbo = tbo;
     config.tbo_epsilon = 0.01f;
@@ -1175,15 +3348,14 @@ TEST_CASE("Skip Munchausen targets match numeric returns for TD QR IQN and TBO",
     config.munchausen.clip_value_min = -1;
     config.skip.priority_lambda = 0.4f;
     config.update_warmup_steps = 1000;
-    dqn::RuntimeVars vars;
     dqn::ActionPolicyConfig policy_config;
     policy_config.quantile_mode = mode;
     const auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy_config);
     std::unique_ptr<dqn::Learner> learner;
     const rl::BatchEnvSpec batch_spec{.num_envs = 2, .num_threads = 1};
-    if (mode == "none") learner = std::make_unique<dqn::TDLearner>(config, model, vars, nullptr, batch_spec, env, torch::kCPU, 98, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
-    else if (mode == "qr") learner = std::make_unique<dqn::QRLearner>(config, model, vars, nullptr, batch_spec, env, torch::kCPU, 98, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
-    else learner = std::make_unique<dqn::IQNLearner>(config, model, vars, nullptr, batch_spec, env, torch::kCPU, 98, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
+    if (mode == "none") learner = std::make_unique<dqn::TDLearner>(config, model, nullptr, batch_spec, env, torch::kCPU, 98, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
+    else if (mode == "qr") learner = std::make_unique<dqn::QRLearner>(config, model, nullptr, batch_spec, env, torch::kCPU, 98, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
+    else learner = std::make_unique<dqn::IQNLearner>(config, model, nullptr, batch_spec, env, torch::kCPU, 98, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
     // PERの更新先は実在する世代のslotを使う。warmup中の公開Push経路で用意する。
     const auto flags = torch::zeros({2}, torch::kBool);
     for (int index = 0; index < 6; ++index) {
@@ -1221,12 +3393,17 @@ TEST_CASE("Skip Munchausen targets match numeric returns for TD QR IQN and TBO",
     const auto expected_priority = torch::tensor({
         std::abs(transform(2.0f) - transform(2.0f + bonus + 0.25f * (4.0f + entropy))) + 0.4f * (first - current),
         std::abs(transform(2.0f) - transform(2.0f + bonus)) + 0.4f * (terminal - current)});
-    CHECK(torch::allclose(result->per_priorities, expected_priority + config.per_eps, 1e-4, 2e-4));
+    CHECK(torch::allclose(result->per_priorities, expected_priority + config.per.eps, 1e-4, 2e-4));
     if (mode == "none") {
         const auto huber = [](float error) { return error < 1 ? 0.5f * error * error : error - 0.5f; };
         CHECK(*result->GetScalar("skip_loss") == Catch::Approx((0.25f * huber(first - current) + huber(terminal - current)) * 0.5f).margin(2e-4f));
     }
 }
+
+
+// ======================================================
+// チェックポイント
+// ======================================================
 
 TEST_CASE("Primary checkpoint group mismatch reports saved and expected counts when enabling skip", "[dqn][rfd0098][serialize][rfd0098-review-checkpoint]")
 {
@@ -1250,9 +3427,8 @@ TEST_CASE("Primary checkpoint group mismatch reports saved and expected counts w
     auto config = WithDefaultLearnerForwardConfig();
     config.enabled = false;
     config.use_fused_optimizer = false;
-    dqn::RuntimeVars source_vars, destination_vars;
-    TestLearner first(config, *source, source_vars, {.num_envs = 1, .num_threads = 1}, env, {});
-    TestLearner second(config, *destination, destination_vars, {.num_envs = 1, .num_threads = 1}, env, {});
+    TestLearner first(config, *source, {.num_envs = 1, .num_threads = 1}, env, {});
+    TestLearner second(config, *destination, {.num_envs = 1, .num_threads = 1}, env, {});
     first.SetupAdamW();
     second.SetupAdamW();
     std::stringstream stream(std::ios::in | std::ios::out | std::ios::binary);
@@ -1360,6 +3536,11 @@ TEST_CASE("RFD0061 captures fixed checkpoint inference", "[.][rfd0061-inference]
     }
 }
 
+
+// ======================================================
+// Head の選択と価値分解
+// ======================================================
+
 TEST_CASE("DefaultDQN selects six Head shapes and three Learner kinds", "[rfd0128][dqn][head]")
 {
     ScopedNoopMetricsLogger metrics_logger;
@@ -1367,14 +3548,16 @@ TEST_CASE("DefaultDQN selects six Head shapes and three Learner kinds", "[rfd012
     const bool dueling = GENERATE(false, true);
     auto data = mode == "iqn" ? MakeIqnTracerConfigData() : anet::ConfigData{};
     if (mode != "iqn") {
+        data.Set("DefaultDQNAgent.net.block.[Flatten].type", kFixtureFlatten);
         data.Set("DefaultDQNAgent.net.branch.[main].bind", kVectorKey);
+        data.Set("DefaultDQNAgent.net.branch.[main].structure", kFixtureFlatten);
         data.Set("DefaultDQNAgent.net.body.output.[features]", "main");
     }
     data.Set("DefaultDQNAgent.quantile_mode", mode);
     data.Set("DefaultDQNAgent.head.use_dueling", dueling);
     data.Set("DefaultDQNAgent.learner.replay_capacity", 16);
     data.Set("DefaultDQNAgent.learner.replay_batch_size", 2);
-    data.Set("DefaultDQNAgent.stucker.use_stacker", false);
+
     anet::test::LogCaptureGuard logs;
     dqn::DefaultDQNAgentFactory factory;
     const auto agent = factory.CreateAgent(MakeIqnTracerEnvSpec(), rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1},
@@ -1412,7 +3595,7 @@ TEST_CASE("QR selected crossing depth aggregates BF16 quantiles in float32", "[d
     dqn::EpsilonGreedyActionPolicy policy(config);
     const anet::nn::NetworkForwardCallInfo call_info_4({});
     auto action_info = policy.SelectAction(
-        obs, /*greedy_only=*/true, *MakeDefaultExecutor(MakePassthroughNetwork(1, 5)),
+        obs, /*greedy_only=*/true, dqn::DqnForwardExecutor{*MakeDefaultExecutor(MakePassthroughNetwork(1, 5))},
         std::make_shared<anet::RandomGenerator>(123), call_info_4, {});
 
     CHECK(*action_info->GetScalar("policy_selected_crossing_depth_p90_ratio")
@@ -1572,7 +3755,7 @@ TEST_CASE("Decomposed learners match component Bellman targets and losses", "[rf
     config.use_tbo = tbo;
     config.tbo_epsilon = 0.01f;
     config.use_double_dqn = double_dqn;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_td_clip = false;
     config.use_amp = false;
     config.learning_rate.value = 0;
@@ -1588,10 +3771,9 @@ TEST_CASE("Decomposed learners match component Bellman targets and losses", "[rf
     policy_config.policy_type = anet::rl::dqn::kActionPolicyTypeStr_Greedy;
     policy_config.quantile_mode = mode;
     auto policy = dqn::DqnComponentAssembler::CreateActionPolicy(policy_config, mode, false, 4, torch::kCPU);
-    dqn::RuntimeVars vars;
     std::shared_ptr<dqn::Learner> learner;
     const auto create = [&]<typename T>() {
-        return std::make_shared<T>(config, model, vars, nullptr, rl::BatchEnvSpec{4, 1}, env, torch::kCPU, 121, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
+        return std::make_shared<T>(config, model, nullptr, rl::BatchEnvSpec{4, 1}, env, torch::kCPU, 121, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
     };
     if (mode == anet::rl::dqn::ActionPolicyConfig::kQuantileModeNone) learner = create.operator()<dqn::TDLearner>();
     else if (mode == anet::rl::dqn::ActionPolicyConfig::kQuantileModeQr) learner = create.operator()<dqn::QRLearner>();
@@ -1715,7 +3897,7 @@ TEST_CASE("Shared episodic component targets reproduce a combined learner target
         config.use_tbo = tbo;
         config.tbo_epsilon = 0.01f;
         config.use_double_dqn = false;
-        config.use_per = false;
+        config.per.enabled = false;
         config.use_td_clip = false;
         config.use_amp = false;
         config.learning_rate.value = 0;
@@ -1729,8 +3911,7 @@ TEST_CASE("Shared episodic component targets reproduce a combined learner target
         policy_config.policy_type = anet::rl::dqn::kActionPolicyTypeStr_Greedy;
         policy_config.quantile_mode = mode;
         auto policy = dqn::DqnComponentAssembler::CreateActionPolicy(policy_config, mode, false, 2, torch::kCPU);
-        dqn::RuntimeVars vars;
-        const auto create = [&]<typename T>() { return std::make_shared<T>(config, model, vars, nullptr,
+        const auto create = [&]<typename T>() { return std::make_shared<T>(config, model, nullptr,
             rl::BatchEnvSpec{2, 1}, env, torch::kCPU, 121, kTestAgentSeed, policy, dqn::LearnerForwardResources{}); };
         std::shared_ptr<dqn::Learner> learner;
         if (mode == anet::rl::dqn::ActionPolicyConfig::kQuantileModeNone) learner = create.operator()<dqn::TDLearner>();
@@ -1776,13 +3957,12 @@ TEST_CASE("Decomposed updates reject nonfinite gradients before both optimizer s
     config.intrinsic.feature_gradient = split ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
     config.replay_capacity = 16;
     config.replay_batch_size = 2;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_tbo = false;
     config.use_td_clip = false;
     config.use_amp = false;
     config.use_fused_optimizer = false;
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 121, kTestAgentSeed,
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 121, kTestAgentSeed,
         std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
     const auto parameters = model.GetOnlineParameters();
     std::vector<torch::Tensor> before;
@@ -1809,6 +3989,77 @@ TEST_CASE("Decomposed updates reject nonfinite gradients before both optimizer s
 #else
     SUCCEED("Gradient NaN checks are disabled in this build");
 #endif
+}
+
+constexpr auto kFinishedDuelingValue = dqn::HeadFactoryBase::kDuelingValueKey;
+constexpr auto kFinishedDuelingAdvantage = dqn::HeadFactoryBase::kDuelingAdvantageKey;
+constexpr auto kFinishedIntrinsicDuelingValue = "intrinsic_dueling_value";
+constexpr auto kFinishedIntrinsicDuelingAdvantage = "intrinsic_dueling_advantage";
+constexpr auto kFinishedValue = "value";
+constexpr auto kFinishedInputMode = "input_mode";
+
+TEST_CASE("Split updates dedicated Body outputs with zero Head gradient norms", "[dqn][rfd0234]")
+{
+    anet::test::RegisterStandardNetworkModules();
+    auto env = MakeLearnerEnvSpec();
+    env.action_spec.value_labels = {"a0", "a1"};
+    anet::ConfigData data;
+    for (const std::string key : {kFinishedDuelingValue, kFinishedDuelingAdvantage, kFinishedIntrinsicDuelingValue, kFinishedIntrinsicDuelingAdvantage}) {
+        data.Set("net.block.[" + key + "].type", "Linear");
+        data.Set("net.block.[" + key + "].linear.out_features", key.ends_with(kFinishedValue) ? 1 : 2);
+        data.Set("net.branch.[" + key + "].bind", kVectorKey);
+        data.Set("net.branch.[" + key + "].structure", key);
+        data.Set("net.body.output.[" + key + "]", key);
+    }
+    const auto single = std::make_shared<dqn::DuelingHeadFactory>(2, anet::nn::WeightInitConfig{});
+    auto head = std::make_shared<dqn::DecomposedHeadFactory>(single, single, true, true, kFinishedInputMode);
+    dqn::NetworkModel model({}, torch::kCPU, anet::nn::NetworkConfig(data, "net"), env.state_spec.obs_spec, 2, head, false, 98);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.intrinsic.decomposed = true;
+    config.intrinsic.feature_gradient = "split";
+    config.intrinsic.loss_weight = 0.2f;
+    config.replay_capacity = 16;
+    config.replay_batch_size = 2;
+    config.learning_rate.value = 0.01f;
+    config.weight_decay.value = 0;
+    config.per.enabled = false;
+    config.use_tbo = false;
+    config.use_amp = false;
+    config.use_fused_optimizer = false;
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
+    constexpr auto external_norm = "extrinsic_head_grad_norm";
+    constexpr auto internal_norm = "intrinsic_head_grad_norm";
+    learner.ConfigureScalarMetricSubscriptions({MakeUpdateSubscription(external_norm),
+        MakeUpdateSubscription(internal_norm)});
+    auto params = model.GetOnlineParameters();
+    REQUIRE(params.size() == 8);
+    {
+        torch::NoGradGuard guard;
+        for (auto& parameter : params) parameter.fill_(0.1f);
+    }
+    rl::ExperienceSamples samples;
+    samples.obs = anet::TensorDict{{kVectorKey, torch::ones({2, 2})}};
+    samples.actions = torch::zeros({2}, torch::kInt64);
+    samples.target_returns = torch::tensor({{3.0f, -2.0f}, {3.0f, -2.0f}});
+    samples.n_steps = torch::ones({2}, torch::kInt64);
+    samples.next_state.next_obs = samples.obs;
+    samples.next_state.terminals = torch::ones({2}, torch::kBool);
+    samples.next_state.truncated = torch::zeros({2}, torch::kBool);
+    std::map<std::string, torch::Tensor> gradients;
+    const auto named = model.GetOnlineNetwork()->named_parameters();
+    for (const auto& entry : named) {
+        entry.value().register_hook([&, key = entry.key()](torch::Tensor grad) { gradients[key] = grad.detach().clone(); });
+    }
+    learner.UpdateFromSamples(samples);
+    for (const auto& entry : named) {
+        CAPTURE(entry.key());
+        REQUIRE(gradients.contains(entry.key()));
+        CHECK(gradients.at(entry.key()).abs().sum().item<float>() > 0);
+        CHECK_FALSE(torch::equal(entry.value(), torch::full_like(entry.value(), 0.1f)));
+    }
+    CHECK(learner.GetScalar(external_norm).value() == 0);
+    CHECK(learner.GetScalar(internal_norm).value() == 0);
 }
 
 TEST_CASE("Decomposed split adds independently clipped Adam updates", "[rfd0121][dqn][split_numeric]")
@@ -1851,15 +4102,14 @@ TEST_CASE("Decomposed split adds independently clipped Adam updates", "[rfd0121]
     }
     const float effective_lr = scheduled ? 0.02f : 0.01f;
     const float effective_decay = scheduled ? decay + 0.1f : decay;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_tbo = false;
     config.use_td_clip = false;
     config.use_amp = false;
     config.use_grad_clip = clipped;
     config.grad_clip_tau = 0.5f;
     config.use_fused_optimizer = fused;
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
+    dqn::TDLearner learner(config, model, nullptr, {.num_envs = 2, .num_threads = 1}, env, torch::kCPU, 98, kTestAgentSeed,
         std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), {});
     const auto advance_schedule = [&](bool first) {
         const auto flags = torch::zeros({2}, torch::kBool);
@@ -1918,7 +4168,10 @@ TEST_CASE("Decomposed split adds independently clipped Adam updates", "[rfd0121]
         }
         parameters[i].mutable_grad() = torch::Tensor();
     }
-    learner.UpdateFromSamples(samples);
+    learner.ConfigureScalarMetricSubscriptions({MakeUpdateSubscription(kUpdateNorm), MakeUpdateSubscription(kUpdateRatio)});
+    const auto before_q = SnapshotOnlineQ(model);
+    const auto result = learner.UpdateFromSamples(samples);
+    CheckOnlineUpdate(*result, before_q, model);
     for (size_t i = 0; i < parameters.size(); ++i) {
         CAPTURE(i, fused, clipped);
         CHECK(torch::allclose(parameters[i], expected[i], 1e-5, 1e-6));
@@ -1954,8 +4207,8 @@ TEST_CASE("DQN initial priorities sum independent head errors", "[rfd0121][dqn][
     config.intrinsic.decomposed = true;
     config.intrinsic.priority_lambda = weight;
     config.use_tbo = tbo;
-    config.per_eps = 0.01f;
-    config.use_per_prio_clip = false;
+    config.per.eps = 0.01f;
+    config.per.priority_clip.enabled = false;
     auto estimator = dqn::CreateInitialPriorityEstimator(config);
     const auto value = [&](float input) { return tbo ? dqn::TransformH(input, config.tbo_epsilon) : input; };
     const std::array<float, 5> start{value(5), 0, 0, value(2), 0};
@@ -1965,8 +4218,13 @@ TEST_CASE("DQN initial priorities sum independent head errors", "[rfd0121][dqn][
     const auto priority = estimator->Estimate({.start_hint = start, .bootstrap_hint = bootstrap,
         .target_return = 1, .discount = 0.5f, .extra_component_returns = returns, .extra_component_discounts = discounts});
     REQUIRE(priority);
-    CHECK(*priority == Catch::Approx(std::abs(value(2) - value(5)) + weight * std::abs(value(8) - value(2)) + config.per_eps));
+    CHECK(*priority == Catch::Approx(std::abs(value(2) - value(5)) + weight * std::abs(value(8) - value(2)) + config.per.eps));
 }
+
+
+// ======================================================
+// 空間パラメータと行動選択
+// ======================================================
 
 TEST_CASE("ActionPolicy spatial tensor generation handles supported scale types", "[dqn][action_policy][spatial]")
 {
@@ -2021,6 +4279,11 @@ TEST_CASE("ActionPolicy reverses spatial parameter tuples for env lane assignmen
     CHECK(single[0].item<float>() == Catch::Approx(0.25f).margin(1.0e-6f));
 }
 
+
+// ======================================================
+// Replay の先読み
+// ======================================================
+
 TEST_CASE("Learner allows sample prefetch on CPU device", "[dqn][prefetch]")
 {
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
@@ -2028,11 +4291,10 @@ TEST_CASE("Learner allows sample prefetch on CPU device", "[dqn][prefetch]")
     config.replay_batch_size = 1;
 
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     auto env_spec = MakeLearnerEnvSpec();
     rl::BatchEnvSpec batch_env_spec{ 1, 1 };
 
-    CHECK_NOTHROW(TestLearner(config, model, vars, batch_env_spec, env_spec, dqn::LearnerForwardResources{}));
+    CHECK_NOTHROW(TestLearner(config, model, batch_env_spec, env_spec, dqn::LearnerForwardResources{}));
 }
 
 TEST_CASE("DQN learner prefetch path is deterministic under fixed jitter", "[dqn][prefetch][determinism]")
@@ -2081,6 +4343,11 @@ TEST_CASE("DQN learner prefetch path is deterministic under extended jitter stre
     constexpr size_t kSleepStride = 64;
     RequireLearnerDeterminismPairs(kTrialPairs, kNumSteps, kMaxSleepUs, kSleepStride);
 }
+
+
+// ======================================================
+// 学習結果と診断
+// ======================================================
 
 TEST_CASE("DQN update result exposes captured plasticity metrics lazily", "[dqn][plasticity]")
 {
@@ -2137,56 +4404,70 @@ TEST_CASE("DQN spectral normalization sentinel reports the invalid network and l
             && Catch::Matchers::ContainsSubstring("feature.Linear_0.linear"));
 }
 
-TEST_CASE("DQN learner reports greedy action churn for one optimizer update", "[dqn][policy_churn]")
+TEST_CASE("DQN learner reports greedy action churn for one optimizer update", "[dqn][policy_churn][rfd0222]")
 {
     // 1 update で action 0 から action 1 へ反転する合成 network と probe を準備する。
-    TestNetworkModel model(/*distributional=*/false, /*n_actions=*/2);
-    {
-        torch::NoGradGuard no_grad;
-        model.GetOnlineParameters().front().copy_(torch::tensor({
-            { 1.0f, 0.0f },
-            { 0.0f, 0.0f },
-        }));
-        model.GetOnlineNetwork()->CopyTo(*model.GetTargetNetwork());
-    }
-    dqn::RuntimeVars vars;
-    dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
-    config.replay_batch_size = 1;
-    config.update_warmup_steps = 0;
-    config.update_interval = 1;
-    config.replay_ratio = -1.0f;
-    config.use_per = false;
-    auto env_spec = MakeLearnerEnvSpec();
-    env_spec.action_spec.value_labels = { "a0", "a1" };
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
-    learner.UseSgd(1.0f);
-    learner.EnablePolicyChurnOptimizerUpdate();
-    auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
-    replay_buffer->SetSizeValues({ 1 });
-    replay_buffer->unique_sample_enabled = true;
-    replay_buffer->vector_value = 1.0f;
-    learner.UseReplayBuffer(replay_buffer);
-    std::vector<rl::ScalarMetricSubscription> subscriptions;
-    for (const auto* key : std::span(dqn::kPolicyChurnMetricKeys).first(dqn::PolicyChurnMetric::TargetPolicyDisagreement)) {
-        subscriptions.push_back(rl::ScalarMetricSubscription{
-            .source_key = key,
-            .event = rl::EventType::LEARN,
-            .target = rl::EventField::UPDATE_RESULT,
-            .interval = 1,
-            .scope = rl::RunnerScope::TRAIN,
-        });
-    }
-    learner.ConfigureScalarMetricSubscriptions(subscriptions);
+    const bool masked = GENERATE(false, true);
+    const auto measure = [&](float other) {
+        TestNetworkModel model(false, masked ? 3 : 2);
+        {
+            torch::NoGradGuard no_grad;
+            auto weights = torch::zeros({masked ? 3 : 2, 2});
+            weights[0][0] = 1.f;
+            model.GetOnlineParameters().front().copy_(weights);
+            model.GetOnlineNetwork()->CopyTo(*model.GetTargetNetwork());
+        }
+        dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
+        config.replay_batch_size = 1;
+        config.update_warmup_steps = 0;
+        config.update_interval = 1;
+        config.replay_ratio = -1.0f;
+        config.per.enabled = false;
+        auto env_spec = MakeLearnerEnvSpec();
+        env_spec.action_spec.value_labels = { "a0", "a1" };
+        if (masked) {
+            env_spec.action_spec.value_labels.push_back("a2");
+            config.policy_churn.probe.batch_size = 2;
+        }
+        TestLearner learner(config, model, rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env_spec, dqn::LearnerForwardResources{});
+        learner.UseSgd(1.0f);
+        learner.EnablePolicyChurnOptimizerUpdate();
+        auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
+        replay_buffer->SetSizeValues({ 1 });
+        replay_buffer->unique_sample_enabled = true;
+        replay_buffer->vector_value = 1.0f;
+        if (masked) {
+            // 1 行目は固定、2 行目だけ行動が変わる。Q の変化は合法な 4 要素のうち 1 要素で +2。
+            replay_buffer->probe_other = other;
+            replay_buffer->probe_legal = torch::tensor({{true, false, false}, {true, true, true}});
+        }
+        learner.UseReplayBuffer(replay_buffer);
+        std::vector<rl::ScalarMetricSubscription> subscriptions;
+        for (const auto* key : std::span(dqn::kPolicyChurnMetricKeys).first(dqn::PolicyChurnMetric::TargetPolicyDisagreement)) {
+            subscriptions.push_back(rl::ScalarMetricSubscription{
+                .source_key = key,
+                .event = rl::EventType::LEARN,
+                .target = rl::EventField::UPDATE_RESULT,
+                .interval = 1,
+                .scope = rl::RunnerScope::TRAIN,
+            });
+        }
+        learner.ConfigureScalarMetricSubscriptions(subscriptions);
 
-    // public update result から、probe 1 件の greedy action が反転した割合を読む。
-    const auto results = learner.UpdateFromBatch(rl::StepCounts{}, rl::BatchExperience{});
-    REQUIRE(results.size() == 1);
-    const auto churn = results.front()->GetScalar("policy_churn_action_ratio");
-    REQUIRE(churn.has_value());
-    CHECK(*churn == Catch::Approx(1.0f));
-    CHECK(*results.front()->GetScalar("policy_churn_q_delta_abs_mean") == Catch::Approx(1.0f));
-    CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_max") == Catch::Approx(2.0f));
-    CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_min") == Catch::Approx(0.0f));
+        // public update result から、probe 1 件の greedy action が反転した割合を読む。
+        const auto results = learner.UpdateFromBatch(rl::StepCounts{}, rl::BatchExperience{});
+        REQUIRE(results.size() == 1);
+        const auto churn = results.front()->GetScalar("policy_churn_action_ratio");
+        REQUIRE(churn.has_value());
+        CHECK(*churn == Catch::Approx(masked ? 0.5f : 1.0f));
+        CHECK(*results.front()->GetScalar("policy_churn_q_delta_abs_mean") == Catch::Approx(masked ? 0.5f : 1.0f));
+        CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_max") == Catch::Approx(2.0f));
+        CHECK(*results.front()->GetScalar("policy_churn_q_delta_signed_min") == Catch::Approx(0.0f));
+        return *churn;
+    };
+    const auto baseline = measure(1.f);
+    // 1 行目の第 2 特徴だけ変える。合法な行動 0 は第 1 特徴しか参照しない。
+    if (masked) CHECK(measure(-100.f) == baseline);
 }
 
 TEST_CASE("DQN replay fit evaluates the received PER batch before optimization", "[dqn][replay_fit][per_probe]")
@@ -2199,15 +4480,14 @@ TEST_CASE("DQN replay fit evaluates the received PER batch before optimization",
         for (auto& parameter : model.GetOnlineParameters()) parameter.fill_(1.0f);
         model.GetOnlineNetwork()->CopyTo(*model.GetTargetNetwork());
     }
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
-    config.use_per = true;
+    config.per.enabled = true;
     config.gamma.value = 0.5f;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
     const auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({ 2 });
     replay->vector_value = 1.0f;
@@ -2238,14 +4518,13 @@ TEST_CASE("DQN replay fit populations reach the update result without another fo
     for (int64_t step = 0; step < 5; ++step) replay->Push(MakeDeterminismExperience(step, 1), std::array{0.99f});
     auto probe = std::make_shared<AutocastProbeState>();
     AutocastProbeNetworkModel model(probe, torch::kCPU);
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.replay_batch_size = 1;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
-    config.use_per = false;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
+    config.per.enabled = false;
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
     learner.UseReplayBuffer(replay);
     learner.UseSgd(0.01f);
     learner.EnablePolicyChurnOptimizerUpdate();
@@ -2280,17 +4559,16 @@ TEST_CASE("DQN replay fit routes each subscription and retains update-specific v
         for (auto& parameter : model.GetOnlineParameters()) parameter.fill_(1.0f);
         model.GetOnlineNetwork()->CopyTo(*model.GetTargetNetwork());
     }
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = -1.0f;
-    config.use_per = per;
+    config.per.enabled = per;
     config.gamma.value = 0.5f;
     config.use_td_clip = false;
     config.replay_fit.probe.batch_size = 2;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
     const auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({ 2 });
     rl::ExperienceSamples u, s;
@@ -2349,7 +4627,6 @@ TEST_CASE("DQN learner reports subscribed parameter norm without activating feat
 {
     auto probe_state = std::make_shared<AutocastProbeState>();
     AutocastProbeNetworkModel model(probe_state, torch::Device(torch::kCPU));
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
@@ -2357,7 +4634,7 @@ TEST_CASE("DQN learner reports subscribed parameter norm without activating feat
     config.replay_ratio = 2.0f;
     config.final_feature_branch_key = kFeatureKey;
     auto env_spec = MakeLearnerEnvSpec();
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
     learner.EnablePlasticityForward(false);
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
     replay_buffer->SetSizeValues({ 2 });
@@ -2420,14 +4697,13 @@ TEST_CASE("DQN parameter norm records the value before the learner update", "[dq
     AutocastProbeNetworkModel model(probe_state, torch::Device(torch::kCPU));
     const float expected_readout = model.GetOnlineNetwork()
         ->ComputeParameterNormSplit(kFeatureKey).readout.item<float>();
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
     config.replay_ratio = 2.0f;
     config.final_feature_branch_key = kFeatureKey;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
     learner.EnablePlasticityForward(false);
     learner.MutateOnlineParametersDuringUpdate(1.0f);
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
@@ -2454,7 +4730,6 @@ TEST_CASE("DQN plasticity subscriptions gate actual target and probe work indepe
 {
     auto probe_state = std::make_shared<AutocastProbeState>();
     AutocastProbeNetworkModel model(probe_state, torch::Device(torch::kCPU));
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
@@ -2463,7 +4738,7 @@ TEST_CASE("DQN plasticity subscriptions gate actual target and probe work indepe
     config.final_feature_branch_key = kFeatureKey;
     config.plasticity.probe.batch_size = 2;
     auto env_spec = MakeLearnerEnvSpec();
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, dqn::LearnerForwardResources{});
     learner.EnablePlasticityForward(true);
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
     replay_buffer->SetSizeValues({ 2 });
@@ -2535,7 +4810,6 @@ TEST_CASE("DQN plasticity probe survives later updates in the same LearnEvent",
 {
     auto probe_state = std::make_shared<AutocastProbeState>();
     AutocastProbeNetworkModel model(probe_state, torch::Device(torch::kCPU));
-    dqn::RuntimeVars vars;
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
@@ -2544,7 +4818,7 @@ TEST_CASE("DQN plasticity probe survives later updates in the same LearnEvent",
     config.final_feature_branch_key = kFeatureKey;
     config.plasticity.probe.batch_size = 2;
     TestLearner learner(
-        config, model, vars, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
+        config, model, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
     auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
     replay_buffer->SetSizeValues({ 2 });
     replay_buffer->unique_sample_enabled = true;
@@ -2581,7 +4855,6 @@ TEST_CASE("DQN plasticity srank interval reduces SVD executions independently of
     const auto count_svd = [](const int srank_interval) {
         auto probe_state = std::make_shared<AutocastProbeState>();
         AutocastProbeNetworkModel model(probe_state, torch::Device(torch::kCPU));
-        dqn::RuntimeVars vars;
         dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
         config.replay_batch_size = 2;
         config.update_warmup_steps = 0;
@@ -2589,7 +4862,7 @@ TEST_CASE("DQN plasticity srank interval reduces SVD executions independently of
         config.replay_ratio = 2.0f;
         config.final_feature_branch_key = kFeatureKey;
         TestLearner learner(
-            config, model, vars, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
+            config, model, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
         learner.EnablePlasticityForward(true);
         auto replay_buffer = std::make_shared<RecordingReplayBuffer>();
         replay_buffer->SetSizeValues({ 2 });
@@ -2630,6 +4903,11 @@ TEST_CASE("DQN plasticity srank interval reduces SVD executions independently of
     CHECK(count_svd(10) == 1);
 }
 
+
+// ======================================================
+// Munchausen とターゲット計算
+// ======================================================
+
 TEST_CASE("TD Munchausen target adds one bonus and masks only bootstrap", "[dqn][learner][munchausen][tracer]")
 {
     const std::string mode = GENERATE("target", "online", "online_reuse");
@@ -2648,7 +4926,7 @@ TEST_CASE("TD Munchausen target adds one bonus and masks only bootstrap", "[dqn]
     config.use_fused_optimizer = false;
     config.use_grad_clip = false;
     config.use_td_clip = false;
-    config.use_per = false;
+    config.per.enabled = false;
     config.replay_capacity = 8;
     config.replay_batch_size = 2;
     config.gamma.value = 0.9f;
@@ -2660,11 +4938,10 @@ TEST_CASE("TD Munchausen target adds one bonus and masks only bootstrap", "[dqn]
     }
     auto spec = MakeLearnerEnvSpec();
     spec.action_spec.value_labels = { "a0", "a1" };
-    dqn::RuntimeVars vars;
     auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
-    dqn::TDLearner learner(config, model, vars, nullptr, rl::BatchEnvSpec{ 2, 2 }, spec,
+    dqn::TDLearner learner(config, model, nullptr, rl::BatchEnvSpec{ 2, 2 }, spec,
         torch::kCPU, 67002, kTestAgentSeed, policy, dqn::LearnerForwardResources{},
-        std::nullopt, 67003);
+        67003);
     auto samples = MakeAutocastProbeSamples(torch::kCPU);
     samples.n_steps = torch::tensor({ 3, 2 }, torch::kInt64);
     samples.next_state.terminals = torch::tensor({ false, true });
@@ -2713,16 +4990,15 @@ TEST_CASE("DQN Learner uses selected contexts and separate boxes for current and
     config.update_interval = 1;
     config.use_rb_prefetch = false;
     config.use_n_step = false;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_fused_optimizer = false;
     config.use_amp = false;
     config.use_td_clip = false;
     config.munchausen.enabled = munchausen;
     if (munchausen) config.use_double_dqn = false;
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, rl::BatchEnvSpec{2, 1}, env_spec,
+    dqn::TDLearner learner(config, model, nullptr, rl::BatchEnvSpec{2, 1}, env_spec,
         torch::kCPU, 302, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data),
-        std::nullopt, 303);
+        303);
     std::map<std::string, torch::Tensor> before;
     for (const auto& entry : online->named_parameters()) {
         if (entry.key().find("sigma_") != std::string::npos) before.emplace(entry.key(), entry.value().clone());
@@ -2738,7 +5014,7 @@ TEST_CASE("DQN Learner uses selected contexts and separate boxes for current and
         updates += learner.UpdateFromBatch(rl::StepCounts{.exp_step = step}, experience).size();
     }
     REQUIRE(updates > 0);
-    CHECK(vars.learn_step == updates);
+    CHECK(learner.GetLearnStep() == updates);
     for (const auto& entry : online->named_parameters()) {
         if (!before.contains(entry.key())) continue;
         CAPTURE(entry.key());
@@ -2794,9 +5070,8 @@ TEST_CASE("Decomposed target plasticity captures only bootstrap rows", "[rfd0121
     auto head = std::make_shared<dqn::DecomposedHeadFactory>(factory, factory, false, false,
         anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
     dqn::NetworkModel model({}, torch::kCPU, anet::nn::NetworkConfig(data), env.state_spec.obs_spec, 1, head, false, 121);
-    dqn::RuntimeVars vars;
     auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{});
-    dqn::TDLearner learner(config, model, vars, nullptr, rl::BatchEnvSpec{1, 1}, env,
+    dqn::TDLearner learner(config, model, nullptr, rl::BatchEnvSpec{1, 1}, env,
         torch::kCPU, 121, kTestAgentSeed, policy, dqn::LearnerForwardResources{});
     learner.ConfigureScalarMetricSubscriptions({{.source_key = kRfd0121PlasticityTargetSrank,
         .event = rl::EventType::LEARN, .interval = 1, .scope = rl::RunnerScope::TRAIN}});
@@ -2814,6 +5089,11 @@ TEST_CASE("Decomposed target plasticity captures only bootstrap rows", "[rfd0121
     }
     CHECK(updated);
 }
+
+
+// ======================================================
+// Optimizer の復元と NoisyNet
+// ======================================================
 
 TEST_CASE("Learner checkpoint applies current optimizer options and preserves state", "[dqn][learner][serialize][rfd0091]")
 {
@@ -2871,9 +5151,8 @@ TEST_CASE("Learner checkpoint applies current optimizer options and preserves st
     }
     current.use_fused_optimizer = destination_fused;
     current.enabled = !disabled;
-    dqn::RuntimeVars source_vars, restored_vars;
-    TestLearner first(config, source, source_vars, rl::BatchEnvSpec{1, 1}, env_spec, SelectLearnerForwardResources(data));
-    TestLearner second(current, restored, restored_vars, rl::BatchEnvSpec{1, 1}, env_spec, SelectLearnerForwardResources(data));
+    TestLearner first(config, source, rl::BatchEnvSpec{1, 1}, env_spec, SelectLearnerForwardResources(data));
+    TestLearner second(current, restored, rl::BatchEnvSpec{1, 1}, env_spec, SelectLearnerForwardResources(data));
     first.SetupAdamW();
     second.SetupAdamW();
 
@@ -2999,10 +5278,9 @@ TEST_CASE("Noisy sigma has independent AdamW decay and freezes without a gradien
         mean_before.push_back(entry.mean.detach().clone());
         sigma_before.push_back(entry.sigma.detach().clone());
     }
-    dqn::RuntimeVars vars;
-    dqn::TDLearner learner(config, model, vars, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
+    dqn::TDLearner learner(config, model, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
         torch::kCPU, 412, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data),
-        std::nullopt, 413);
+        413);
     // ReplayBufferの先頭状態を公開経路で投入してから、最初の学習可能な遷移を更新する。
     REQUIRE(learner.UpdateFromBatch(rl::StepCounts{}, MakeNoisyOptimizerExperience(0, 0.0f)).empty());
     const auto results = learner.UpdateFromBatch(rl::StepCounts{.exp_step=1}, MakeNoisyOptimizerExperience(1, 0.0f));
@@ -3026,10 +5304,9 @@ TEST_CASE("Noisy sigma has independent AdamW decay and freezes without a gradien
     mean_config.learning_rate.value = config.learning_rate.value;
     mean_config.weight_decay.value = config.weight_decay.value;
     mean_config.use_fused_optimizer = fused;
-    dqn::RuntimeVars mean_vars;
-    dqn::TDLearner mean_learner(mean_config, model, mean_vars, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
+    dqn::TDLearner mean_learner(mean_config, model, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
         torch::kCPU, 414, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(mean_data),
-        std::nullopt, 415);
+        415);
     bytes.seekg(0);
     anet::InputArchive input(bytes);
     REQUIRE(saved_size > 0);
@@ -3065,8 +5342,7 @@ TEST_CASE("Noisy statistics subscriptions capture pre-update values without runn
     config.update_warmup_steps = 0;
     config.replay_ratio = 2;
     config.final_feature_branch_key = "feature";
-    dqn::RuntimeVars vars;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{1, 1}, env_spec, SelectLearnerForwardResources(data));
+    TestLearner learner(config, model, rl::BatchEnvSpec{1, 1}, env_spec, SelectLearnerForwardResources(data));
     learner.EnablePlasticityForward(false);
     learner.MutateOnlineParametersDuringUpdate(1.0f);
     auto replay = std::make_shared<RecordingReplayBuffer>();
@@ -3129,14 +5405,13 @@ TEST_CASE("Noisy probe uses dedicated contexts with batch sharing and subscripti
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
     config.replay_ratio = 2;
-    dqn::RuntimeVars vars;
     anet::ConfigData probe_data;
     probe_data.Set("nn_forward.[probe].noisy.mode", "sample");
     probe_data.Set("nn_forward.[probe].noisy.hold", "call");
     probe_data.Set("nn_forward.[probe].noisy.share", "batch");
     const anet::nn::NetworkForwardConfig probe_config("nn_forward.[probe]", SelectForwardConfigData(probe_data, "nn_forward.[probe]"));
 
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env_spec, SelectLearnerForwardResources(data), std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+    TestLearner learner(config, model, rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env_spec, SelectLearnerForwardResources(data), std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
     learner.EnablePlasticityForward(false);
     auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({2});
@@ -3247,7 +5522,7 @@ TEST_CASE("Noisy diagnostics preserve TD QR IQN updates and spectral buffers acr
     config.replay_capacity = 32;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
-    config.use_per = false;
+    config.per.enabled = false;
     config.use_n_step = false;
     config.use_rb_prefetch = false;
     config.use_fused_optimizer = false;
@@ -3260,27 +5535,26 @@ TEST_CASE("Noisy diagnostics preserve TD QR IQN updates and spectral buffers acr
     config.use_double_dqn = !config.munchausen.enabled;
     auto env_spec = MakeLearnerEnvSpec();
     env_spec.action_spec.value_labels = {"a0", "a1"};
-    dqn::RuntimeVars first_vars, second_vars;
     anet::ConfigData probe_data;
     probe_data.Set("probe.noisy.mode", "sample");
     probe_data.Set("probe.noisy.hold", "call");
     probe_data.Set("probe.noisy.share", "batch");
     const anet::nn::NetworkForwardConfig probe_config("probe", SelectForwardConfigData(probe_data, "probe"));
 
-    auto make_learner = [&](dqn::NetworkModel& model, dqn::RuntimeVars& vars) -> std::unique_ptr<dqn::Learner> {
+    auto make_learner = [&](dqn::NetworkModel& model) -> std::unique_ptr<dqn::Learner> {
         dqn::ActionPolicyConfig policy_config;
         policy_config.quantile_mode = mode;
         policy_config.tau_rule.num_taus = 4;
         auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy_config);
-        if (mode == "none") return std::make_unique<dqn::TDLearner>(config, model, vars, nullptr,
-            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, torch::kCPU, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), std::nullopt, 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
-        if (mode == "qr") return std::make_unique<dqn::QRLearner>(config, model, vars, nullptr,
-            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, torch::kCPU, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), std::nullopt, 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
-        return std::make_unique<dqn::IQNLearner>(config, model, vars, nullptr,
-            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, torch::kCPU, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), std::nullopt, 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+        if (mode == "none") return std::make_unique<dqn::TDLearner>(config, model, nullptr,
+            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, torch::kCPU, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+        if (mode == "qr") return std::make_unique<dqn::QRLearner>(config, model, nullptr,
+            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, torch::kCPU, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+        return std::make_unique<dqn::IQNLearner>(config, model, nullptr,
+            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, torch::kCPU, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
     };
-    auto measured = make_learner(first, first_vars);
-    auto ordinary = make_learner(second, second_vars);
+    auto measured = make_learner(first);
+    auto ordinary = make_learner(second);
     std::vector<rl::ScalarMetricSubscription> subscriptions;
     for (const auto key : dqn::kNoisyMetricKeys) {
         subscriptions.push_back({.source_key=key, .event=rl::EventType::LEARN,
@@ -3318,7 +5592,7 @@ TEST_CASE("Noisy diagnostics preserve TD QR IQN updates and spectral buffers acr
             if (std::isfinite(*value)) ++probes;
             CHECK(std::isnan(*right[update]->GetScalar("noisy_q_abs_diff")));
         }
-        CHECK(first_vars.learn_step == second_vars.learn_step);
+        CHECK(measured->GetLearnStep() == ordinary->GetLearnStep());
         compare_networks(first.GetOnlineNetwork(), second.GetOnlineNetwork());
         compare_networks(first.GetTargetNetwork(), second.GetTargetNetwork());
     }
@@ -3348,15 +5622,14 @@ TEST_CASE("Global gradient norm and clipping include every defined Noisy sigma g
     config.weight_decay.value = 0.0f;
     config.noisy_weight_decay = 0.0f;
     config.use_fused_optimizer = fused;
-    dqn::RuntimeVars reference_vars, clipped_vars;
-    dqn::TDLearner reference_learner(config, reference, reference_vars, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
+    dqn::TDLearner reference_learner(config, reference, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
         torch::kCPU, 453, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data),
-        std::nullopt, 454);
+        454);
     config.use_grad_clip = true;
     config.grad_clip_tau = 0.5f;
-    dqn::TDLearner clipped_learner(config, clipped, clipped_vars, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
+    dqn::TDLearner clipped_learner(config, clipped, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
         torch::kCPU, 453, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data),
-        std::nullopt, 454);
+        454);
     REQUIRE(reference_learner.UpdateFromBatch(rl::StepCounts{}, MakeNoisyOptimizerExperience(0, 100.0f)).empty());
     REQUIRE(clipped_learner.UpdateFromBatch(rl::StepCounts{}, MakeNoisyOptimizerExperience(0, 100.0f)).empty());
     const auto reference_results = reference_learner.UpdateFromBatch(rl::StepCounts{.exp_step=1},
@@ -3422,7 +5695,6 @@ TEST_CASE("Noisy probe compares a prepared sample against the default Head execu
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
     config.replay_ratio = 2;
-    dqn::RuntimeVars vars;
     anet::ConfigData probe_data;
     probe_data.Set("probe.noisy.mode", "sample");
     probe_data.Set("probe.noisy.hold", "call");
@@ -3430,7 +5702,7 @@ TEST_CASE("Noisy probe compares a prepared sample against the default Head execu
     probe_data.Set("probe.probe_test.scale", 7.0f);
     const anet::nn::NetworkForwardConfig probe_config("probe", SelectForwardConfigData(probe_data, "probe"));
 
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env_spec, SelectLearnerForwardResources(data), std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+    TestLearner learner(config, model, rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, env_spec, SelectLearnerForwardResources(data), std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
     learner.EnablePlasticityForward(false);
     auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({2});
@@ -3467,13 +5739,12 @@ TEST_CASE("Noisy optimizer serialization preserves the next update with identica
     config.weight_decay.value = 0.8f;
     config.noisy_weight_decay = 0.4f;
     config.use_fused_optimizer = fused;
-    dqn::RuntimeVars source_vars, restored_vars;
-    dqn::TDLearner first(config, source, source_vars, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
+    dqn::TDLearner first(config, source, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
         torch::kCPU, 473, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data),
-        std::nullopt, 474);
-    dqn::TDLearner second(config, restored, restored_vars, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
+        474);
+    dqn::TDLearner second(config, restored, nullptr, rl::BatchEnvSpec{1, 1}, env_spec,
         torch::kCPU, 473, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), SelectLearnerForwardResources(data),
-        std::nullopt, 474);
+        474);
     // 両方を同じ公開更新回数と抽選列へ進め、両groupの非ゼロmomentを作る。
     for (rl::step_t step = 0; step < 3; ++step) {
         const auto experience = MakeNoisyOptimizerExperience(step, step == 2 ? -100.0f : 100.0f);
@@ -3481,8 +5752,8 @@ TEST_CASE("Noisy optimizer serialization preserves the next update with identica
         REQUIRE(first.UpdateFromBatch(rl::StepCounts{.exp_step=step}, experience).size() == expected);
         REQUIRE(second.UpdateFromBatch(rl::StepCounts{.exp_step=step}, experience).size() == expected);
     }
-    REQUIRE(source_vars.learn_step == 2);
-    REQUIRE(restored_vars.learn_step == source_vars.learn_step);
+    REQUIRE(first.GetLearnStep() == 2);
+    REQUIRE(second.GetLearnStep() == first.GetLearnStep());
     for (const auto& entry : source.GetOnlineNetwork()->GetNoisyParameterEntries()) {
         REQUIRE(entry.mean.grad().defined());
         REQUIRE(entry.sigma.grad().defined());
@@ -3510,12 +5781,16 @@ TEST_CASE("Noisy optimizer serialization preserves the next update with identica
     }
 }
 
+
+// ======================================================
+// Forward の実行設定
+// ======================================================
+
 TEST_CASE("Learner rejects missing forward resources", "[dqn][noisynet][forward-resource]")
 {
     ScopedNoopMetricsLogger metrics_logger;
     anet::test::RegisterStandardNetworkModules();
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     auto config = WithDefaultLearnerForwardConfig();
     const auto purpose = GENERATE(std::string("current"), std::string("target"));
     (purpose == "current" ? config.current : config.target).nn_forward_key = "sample";
@@ -3524,10 +5799,10 @@ TEST_CASE("Learner rejects missing forward resources", "[dqn][noisynet][forward-
     config.use_rb_prefetch = false;
     config.use_fused_optimizer = false;
     const auto construct = [&] {
-        return std::make_unique<dqn::TDLearner>(config, model, vars, nullptr,
+        return std::make_unique<dqn::TDLearner>(config, model, nullptr,
             rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, MakeLearnerEnvSpec(), torch::kCPU, 801, kTestAgentSeed,
             std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), dqn::LearnerForwardResources{},
-            std::nullopt, 802);
+            802);
     };
     CHECK_THROWS_WITH(construct(), Catch::Matchers::ContainsSubstring(purpose + ".nn_forward_key (not read from config)"));
 }
@@ -3538,7 +5813,6 @@ TEST_CASE("Learner forward resources match selections before preparation",
     ScopedNoopMetricsLogger metrics_logger;
     anet::test::RegisterStandardNetworkModules();
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
     auto config = WithDefaultLearnerForwardConfig();
     config.replay_capacity = 16;
     config.replay_batch_size = 2;
@@ -3586,10 +5860,10 @@ TEST_CASE("Learner forward resources match selections before preparation",
     const dqn::LearnerForwardResources resources{
         .current = resource(current_key), .target = resource(target_key)};
     const auto construct = [&] {
-        return std::make_unique<dqn::TDLearner>(config, model, vars, nullptr,
+        return std::make_unique<dqn::TDLearner>(config, model, nullptr,
             rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, MakeLearnerEnvSpec(), torch::kCPU, 811, kTestAgentSeed,
             std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}),
-            resources, std::nullopt, 812);
+            resources, 812);
     };
     if (mismatch.empty()) {
         CHECK_NOTHROW(construct());
@@ -3601,6 +5875,11 @@ TEST_CASE("Learner forward resources match selections before preparation",
             && Catch::Matchers::ContainsSubstring("supplied resource=" + supplied.key));
     }
 }
+
+
+// ======================================================
+// 勾配ノイズの診断
+// ======================================================
 
 TEST_CASE("Gradient noise raw values belong only to subscribed update results", "[dqn][gradnoise]")
 {
@@ -3614,8 +5893,7 @@ TEST_CASE("Gradient noise raw values belong only to subscribed update results", 
     auto config = MakeNoisyOptimizerLearnerConfig(data);
     config.replay_batch_size = 8;
     config.replay_ratio = 8;
-    dqn::RuntimeVars vars;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
     learner.SetupAdamW();
     learner.EnablePolicyChurnOptimizerUpdate();
     auto replay = std::make_shared<RecordingReplayBuffer>();
@@ -3653,8 +5931,7 @@ TEST_CASE("Gradient noise shares measurement points and publishes all fifteen ke
     config.final_feature_branch_key = "feature";
     config.grad_noise.num_micro_batches = 2;
     config.grad_noise.ema_alpha = 1;
-    dqn::RuntimeVars vars;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
     learner.SetupAdamW();
     learner.EnablePolicyChurnOptimizerUpdate();
     auto replay = std::make_shared<RecordingReplayBuffer>();
@@ -3693,7 +5970,7 @@ TEST_CASE("Gradient noise shares measurement points and publishes all fifteen ke
     }
 }
 
-TEST_CASE("Gradient noise is noninterfering through TD QR IQN FP32 and CUDA BF16 updates", "[dqn][gradnoise][noninterference]")
+TEST_CASE("Gradient noise and Q diagnostics are noninterfering through TD QR IQN FP32 and CUDA BF16 updates", "[dqn][gradnoise][noninterference][rfd0232]")
 {
     ScopedNoopMetricsLogger metrics_logger;
     anet::test::RegisterStandardNetworkModules();
@@ -3770,7 +6047,10 @@ TEST_CASE("Gradient noise is noninterfering through TD QR IQN FP32 and CUDA BF16
     config.replay_capacity = 32;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
-    config.use_per = true;
+    config.per.enabled = true;
+    const auto normalization = GENERATE("max", "mean", "none");
+    CAPTURE(normalization);
+    config.per.is_weight_norm_mode = normalization;
     config.use_fused_optimizer = fused;
     config.use_amp = bf16;
     config.use_amp_bf16 = bf16;
@@ -3785,29 +6065,28 @@ TEST_CASE("Gradient noise is noninterfering through TD QR IQN FP32 and CUDA BF16
     config.use_double_dqn = !config.munchausen.enabled;
     auto env_spec = MakeLearnerEnvSpec();
     env_spec.action_spec.value_labels = { "a0", "a1" };
-    dqn::RuntimeVars first_vars, second_vars;
     anet::ConfigData probe_data;
     probe_data.Set("probe.noisy.mode", "sample");
     probe_data.Set("probe.noisy.hold", "call");
     probe_data.Set("probe.noisy.share", "batch");
     const anet::nn::NetworkForwardConfig probe_config("probe", SelectForwardConfigData(probe_data, "probe"));
 
-    auto make_learner = [&](dqn::NetworkModel& model, dqn::RuntimeVars& vars) -> std::unique_ptr<dqn::Learner> {
+    auto make_learner = [&](dqn::NetworkModel& model) -> std::unique_ptr<dqn::Learner> {
         dqn::ActionPolicyConfig policy_config;
         policy_config.quantile_mode = mode;
         policy_config.tau_rule.num_taus = 4;
         auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy_config);
         if (mode == "none")
-            return std::make_unique<dqn::TDLearner>(config, model, vars, nullptr, rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy,
-                SelectLearnerForwardResources(data), std::nullopt, 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+            return std::make_unique<dqn::TDLearner>(config, model, nullptr, rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy,
+                SelectLearnerForwardResources(data), 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
         if (mode == "qr")
-            return std::make_unique<dqn::QRLearner>(config, model, vars, nullptr, rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy,
-                SelectLearnerForwardResources(data), std::nullopt, 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
-        return std::make_unique<dqn::IQNLearner>(config, model, vars, nullptr, rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy,
-            SelectLearnerForwardResources(data), std::nullopt, 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+            return std::make_unique<dqn::QRLearner>(config, model, nullptr, rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy,
+                SelectLearnerForwardResources(data), 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
+        return std::make_unique<dqn::IQNLearner>(config, model, nullptr, rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy,
+            SelectLearnerForwardResources(data), 443, std::make_shared<const anet::nn::NetworkForwardConfig>(probe_config));
     };
-    auto measured = make_learner(first, first_vars);
-    auto ordinary = make_learner(second, second_vars);
+    auto measured = make_learner(first);
+    auto ordinary = make_learner(second);
     std::vector<rl::ScalarMetricSubscription> subscriptions;
     for (const auto key : dqn::kGradientNoiseMetricKeys) {
         subscriptions.push_back({ .source_key = key,
@@ -3816,6 +6095,8 @@ TEST_CASE("Gradient noise is noninterfering through TD QR IQN FP32 and CUDA BF16
             .interval = 1,
             .scope = rl::RunnerScope::TRAIN });
     }
+    subscriptions.push_back(MakeUpdateSubscription(kUpdateNorm));
+    subscriptions.push_back(MakeUpdateSubscription(kUpdateRatio));
     measured->ConfigureScalarMetricSubscriptions(subscriptions);
     ordinary->ConfigureScalarMetricSubscriptions({});
     auto compare_networks = [](const auto& lhs, const auto& rhs) {
@@ -3853,9 +6134,12 @@ TEST_CASE("Gradient noise is noninterfering through TD QR IQN FP32 and CUDA BF16
     size_t probes = 0;
     for (rl::step_t step = 0; step < 7; ++step) {
         const auto experience = MakeDeterminismExperience(step, 2);
+        const auto before = SnapshotOnlineQ(first);
         const auto left = measured->UpdateFromBatch(rl::StepCounts{ .exp_step = step }, experience);
         const auto right = ordinary->UpdateFromBatch(rl::StepCounts{ .exp_step = step }, experience);
         REQUIRE(left.size() == right.size());
+        REQUIRE(left.size() <= 1);
+        if (!left.empty()) CheckOnlineUpdate(*left.front(), before, first);
         for (size_t update = 0; update < left.size(); ++update) {
             for (const auto key : { "loss", "grad_norm", "q_sa_mean", "td_mean" }) {
                 const auto a = left[update]->GetScalar(key);
@@ -3889,7 +6173,7 @@ TEST_CASE("Gradient noise is noninterfering through TD QR IQN FP32 and CUDA BF16
                 CHECK(torch::equal(a.exp_avg_sq(), b.exp_avg_sq()));
             }
         }
-        CHECK(first_vars.learn_step == second_vars.learn_step);
+        CHECK(measured->GetLearnStep() == ordinary->GetLearnStep());
         compare_networks(first.GetOnlineNetwork(), second.GetOnlineNetwork());
         compare_networks(first.GetTargetNetwork(), second.GetTargetNetwork());
     }
@@ -3912,9 +6196,8 @@ TEST_CASE("Gradient noise EMA follows the union once including simultaneous firi
     config.replay_ratio = 8;
     config.grad_noise.num_micro_batches = 2;
     config.grad_noise.ema_alpha = 0.5;
-    dqn::RuntimeVars measured_vars, reference_vars;
-    TestLearner measured(config, measured_model, measured_vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
-    TestLearner reference(config, reference_model, reference_vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
+    TestLearner measured(config, measured_model, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
+    TestLearner reference(config, reference_model, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
     auto measured_replay = std::make_shared<RecordingReplayBuffer>();
     auto reference_replay = std::make_shared<RecordingReplayBuffer>();
     for (const auto& replay : { measured_replay, reference_replay })
@@ -3967,8 +6250,7 @@ TEST_CASE("Gradient noise publishes NaN scales for a nonpositive smoothed signal
     config.replay_ratio = 8;
     config.grad_noise.num_micro_batches = 2;
     config.grad_noise.ema_alpha = 1;
-    dqn::RuntimeVars vars;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, env_spec, SelectLearnerForwardResources(data));
     learner.SetupAdamW();
     learner.EnablePolicyChurnOptimizerUpdate();
     auto replay = std::make_shared<RecordingReplayBuffer>();
@@ -4025,6 +6307,11 @@ TEST_CASE("Gradient noise publishes NaN scales for a nonpositive smoothed signal
     }
 }
 
+
+// ======================================================
+// Attention の診断
+// ======================================================
+
 TEST_CASE("Attention update results expose indexed sparse values", "[dqn][attention][rfd0093]")
 {
     dqn::BatchUpdateResult result;
@@ -4044,11 +6331,10 @@ TEST_CASE("Attention probe uses the union of subscription intervals and returns 
     auto online = MakeAttentionProbeTestNetwork(), target = MakeAttentionProbeTestNetwork();
     online->CopyTo(*target);
     AttentionProbeTestNetworkModel model(online, target);
-    dqn::RuntimeVars vars;
     auto config = WithDefaultLearnerForwardConfig();
     config.final_feature_branch_key = "feature"; config.attention_entropy.probe.batch_size = 2;
     config.replay_batch_size = 2; config.update_warmup_steps = 0; config.update_interval = 1; config.replay_ratio = 2;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
     learner.EnablePlasticityForward(false);
     learner.MutateOnlineParametersDuringUpdate(0.1f);
     auto replay = std::make_shared<RecordingReplayBuffer>();
@@ -4065,7 +6351,7 @@ TEST_CASE("Attention probe uses the union of subscription intervals and returns 
             torch::NoGradGuard no_grad;
             anet::TrainingModeGuard guard(*online, false);
             const auto prefix = std::string(anet::nn::kTransformerEncoderAttentionEntropyCaptureKey) + "/";
-            anet::nn::NetworkForwardCapture capture({ prefix });
+            anet::ForwardCapture capture({ prefix });
             online->ForwardUpTo(anet::TensorDict{ { kVectorKey, torch::ones({ 2, 2 }) } }, "feature", &capture);
             const auto entries = capture.GetAll(prefix);
             expected = torch::cat({ entries[0].second, entries[1].second });
@@ -4096,11 +6382,10 @@ TEST_CASE("Attention subscriptions reject malformed indices and unavailable laye
     const bool transformer = GENERATE(false, true);
     auto online = MakeAttentionProbeTestNetwork(transformer), target = MakeAttentionProbeTestNetwork(transformer);
     AttentionProbeTestNetworkModel model(online, target);
-    dqn::RuntimeVars vars;
     auto config = WithDefaultLearnerForwardConfig();
     config.final_feature_branch_key = "feature"; config.attention_entropy.probe.batch_size = 2;
     config.replay_batch_size = 2; config.update_warmup_steps = 0; config.update_interval = 1; config.replay_ratio = 2;
-    TestLearner learner(config, model, vars, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
+    TestLearner learner(config, model, rl::BatchEnvSpec{ 1, 1 }, MakeLearnerEnvSpec(), dqn::LearnerForwardResources{});
     learner.EnablePlasticityForward(false);
     auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({ 2 }); replay->unique_sample_enabled = true;
@@ -4193,7 +6478,7 @@ TEST_CASE("Attention probe preserves TD QR IQN learning RNG and spectral buffers
     config.replay_capacity = 32;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
-    config.use_per = true;
+    config.per.enabled = true;
     config.use_n_step = false;
     config.use_rb_prefetch = false;
     config.use_fused_optimizer = false;
@@ -4207,27 +6492,34 @@ TEST_CASE("Attention probe preserves TD QR IQN learning RNG and spectral buffers
     config.use_double_dqn = !config.munchausen.enabled;
     auto env_spec = MakeLearnerEnvSpec();
     env_spec.action_spec.value_labels = {"a0", "a1"};
-    rl::ObservationNormalizerConfig normalization_config;
-    normalization_config.use_robust_update = false;
-    auto normalizer = rl::ObservationNormalizerFactory(normalization_config).CreateObservationNormalizer(env_spec.state_spec);
-    normalizer->NormalizeAndUpdateStats(anet::TensorDict{ { kVectorKey, torch::ones({ 2, 2 }, torch::TensorOptions().device(device)) } });
-    const auto count_before = normalizer->GetScalar(rl::ObservationNormalizer::kKeyCount);
+    env_spec.state_spec.obs_spec.at(kVectorKey).scale = anet::ValueScale::Unscaled;
+    anet::ConfigData perception_data;
+    perception_data.Set("perception.structure", "norm");
+    perception_data.Set("perception.block.[norm].type", "Normalize");
+    perception_data.Set("perception.block.[norm].running.use_robust_update", false);
+    const anet::ForwarderBuilder builder(perception_data, "perception", 441);
+    const auto intake = builder.BuildForwarder(rl::MakeFrameWithStatsUpdateRequest(), env_spec.state_spec.obs_spec);
+    intake->Forward(anet::TensorDict{ { kVectorKey, torch::ones({ 2, 2 }, torch::TensorOptions().device(device)) } });
+    const auto count_before = builder.GetScalar(rl::ObservationNormalizer::kKeyCount);
+    auto perception_specs = env_spec.state_spec.obs_spec;
+    perception_specs.at(kVectorKey).scale = anet::ValueScale::Scaled;
+    const dqn::LearnerPerceptionSetup sample_perception{.builder = builder, .frame_specs = env_spec.state_spec.obs_spec,
+        .expected_specs = perception_specs};
     REQUIRE(count_before.has_value());
-    dqn::RuntimeVars first_vars, second_vars;
-    auto make_learner = [&](dqn::NetworkModel& model, dqn::RuntimeVars& vars) -> std::unique_ptr<dqn::Learner> {
+    auto make_learner = [&](dqn::NetworkModel& model) -> std::unique_ptr<dqn::Learner> {
         dqn::ActionPolicyConfig policy_config;
         policy_config.quantile_mode = mode;
         policy_config.tau_rule.num_taus = 4;
         auto policy = std::make_shared<dqn::EpsilonGreedyActionPolicy>(policy_config);
-        if (mode == "none") return std::make_unique<dqn::TDLearner>(config, model, vars, normalizer,
-            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), std::nullopt, 443);
-        if (mode == "qr") return std::make_unique<dqn::QRLearner>(config, model, vars, normalizer,
-            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), std::nullopt, 443);
-        return std::make_unique<dqn::IQNLearner>(config, model, vars, normalizer,
-            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), std::nullopt, 443);
+        if (mode == kNoneMode) return std::make_unique<dqn::TDLearner>(config, model, &sample_perception,
+            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), 443);
+        if (mode == "qr") return std::make_unique<dqn::QRLearner>(config, model, &sample_perception,
+            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), 443);
+        return std::make_unique<dqn::IQNLearner>(config, model, &sample_perception,
+            rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env_spec, device, 442, kTestAgentSeed, policy, SelectLearnerForwardResources(data), 443);
     };
-    auto measured = make_learner(first, first_vars);
-    auto ordinary = make_learner(second, second_vars);
+    auto measured = make_learner(first);
+    auto ordinary = make_learner(second);
     measured->ConfigureScalarMetricSubscriptions({ AttentionSubscription(0), AttentionSubscription(1) });
     ordinary->ConfigureScalarMetricSubscriptions({});
     auto compare_networks = [](const auto& lhs, const auto& rhs) {
@@ -4262,8 +6554,8 @@ TEST_CASE("Attention probe preserves TD QR IQN learning RNG and spectral buffers
             if (std::isfinite(*value)) ++probes;
             CHECK(std::isnan(*right[update]->GetScalar("attention_entropy.[0]")));
         }
-        CHECK(first_vars.learn_step == second_vars.learn_step);
-        CHECK(normalizer->GetScalar(rl::ObservationNormalizer::kKeyCount) == count_before);
+        CHECK(measured->GetLearnStep() == ordinary->GetLearnStep());
+        CHECK(builder.GetScalar(rl::ObservationNormalizer::kKeyCount) == count_before);
         CHECK(torch::equal(measured->GetRandomGenerator()->GetTorchGenerator(device).get_state(),
             ordinary->GetRandomGenerator()->GetTorchGenerator(device).get_state()));
         CHECK(measured->GetRandomGenerator()->RandUint64() == ordinary->GetRandomGenerator()->RandUint64());
@@ -4277,6 +6569,11 @@ TEST_CASE("Attention probe preserves TD QR IQN learning RNG and spectral buffers
     }
     CHECK(probes >= 2);
 }
+
+
+// ======================================================
+// 学習スケジュールと設定検証
+// ======================================================
 
 TEST_CASE("RFD0101 learner evaluates learning rate before warmup and switches phases", "[rfd0101][dqn]")
 {
@@ -4298,8 +6595,7 @@ TEST_CASE("RFD0101 learner evaluates learning rate before warmup and switches ph
     config.update_warmup_steps = 100;
     config.use_rb_prefetch = false;
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
-    CapturingLearner learner(config, model, vars, {4, 1}, MakeLearnerEnvSpec(), 101, nullptr);
+    CapturingLearner learner(config, model, {4, 1}, MakeLearnerEnvSpec(), 101, nullptr);
     REQUIRE(learner.GetScalar("learning_rate").has_value());
     CHECK(learner.GetScalar("learning_rate").value() == Catch::Approx(0.002f));
     rl::StepCounts counts;
@@ -4331,8 +6627,7 @@ TEST_CASE("RFD0101 optimizer schedules update every group and retain sigma decay
         .head_factory = std::make_shared<dqn::SkipHeadFactory>(1, 3, dqn::SkipNetworkMode::ActionOut, "none", 1, anet::nn::WeightInitConfig{}), .seed = 102};
     dqn::NetworkModel model({}, torch::kCPU, anet::nn::NetworkConfig(data), spec.state_spec.obs_spec,
         1, factory, false, 101, skip ? &skip_definition : nullptr);
-    dqn::RuntimeVars vars;
-    TestLearner learner(config, model, vars, {1, 1}, spec, SelectLearnerForwardResources(data));
+    TestLearner learner(config, model, {1, 1}, spec, SelectLearnerForwardResources(data));
     learner.SetupAdamW();
     learner.UseReplayBuffer(std::make_shared<RecordingReplayBuffer>());
     rl::StepCounts counts;
@@ -4350,20 +6645,19 @@ TEST_CASE("RFD0101 optimizer schedules update every group and retain sigma decay
 TEST_CASE("RFD0101 beta begins at zero and schedules the next sampling request", "[rfd0101][dqn]")
 {
     auto data = MakeNoisyOptimizerTestData();
-    data.Set("DefaultDQNAgent.learner.per_beta.type", "phased");
-    data.Set("DefaultDQNAgent.learner.per_beta.phases", "first next");
-    data.Set("DefaultDQNAgent.learner.per_beta.phase.[first].value", 0.2f);
-    data.Set("DefaultDQNAgent.learner.per_beta.phase.[first].steps", 8);
-    data.Set("DefaultDQNAgent.learner.per_beta.phase.[next].value", 0.8f);
-    data.Set("DefaultDQNAgent.learner.per_beta.phase.[next].steps", 100);
+    data.Set("DefaultDQNAgent.learner.per.beta.type", "phased");
+    data.Set("DefaultDQNAgent.learner.per.beta.phases", "first next");
+    data.Set("DefaultDQNAgent.learner.per.beta.phase.[first].value", 0.2f);
+    data.Set("DefaultDQNAgent.learner.per.beta.phase.[first].steps", 8);
+    data.Set("DefaultDQNAgent.learner.per.beta.phase.[next].value", 0.8f);
+    data.Set("DefaultDQNAgent.learner.per.beta.phase.[next].steps", 100);
     auto config = MakeNoisyOptimizerLearnerConfig(data);
     config.current = {};
     config.target = {};
-    config.use_per = true;
+    config.per.enabled = true;
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
-    CapturingLearner learner(config, model, vars, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
-    CHECK(vars.per_beta == Catch::Approx(0.2f));
+    CapturingLearner learner(config, model, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
+    CHECK(learner.GetScalar(dqn::Learner::kPerBetaMetricKey).value() == Catch::Approx(0.2f));
     auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({1});
     learner.UseReplayBuffer(replay);
@@ -4393,8 +6687,7 @@ TEST_CASE("RFD0101 soft target update uses the current scheduled tau", "[rfd0101
         for (auto& p : model.GetOnlineNetwork()->parameters()) p.fill_(1.0f);
         for (auto& p : model.GetTargetNetwork()->parameters()) p.zero_();
     }
-    dqn::RuntimeVars vars;
-    CapturingLearner learner(config, model, vars, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
+    CapturingLearner learner(config, model, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
     auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({1});
     learner.UseReplayBuffer(replay);
@@ -4417,8 +6710,7 @@ TEST_CASE("RFD0101 learner passes its current gamma to push and every sample", "
     config.current = {};
     config.target = {};
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
-    CapturingLearner learner(config, model, vars, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
+    CapturingLearner learner(config, model, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
     auto replay = std::make_shared<RecordingReplayBuffer>();
     replay->SetSizeValues({1});
     learner.UseReplayBuffer(replay);
@@ -4448,8 +6740,7 @@ TEST_CASE("RFD0101 learner exposes the current Munchausen values", "[rfd0101][dq
     config.target = {};
     config.update_warmup_steps = 100;
     TestNetworkModel model;
-    dqn::RuntimeVars vars;
-    CapturingLearner learner(config, model, vars, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
+    CapturingLearner learner(config, model, {1, 1}, MakeLearnerEnvSpec(), 101, nullptr);
     rl::StepCounts counts;
     counts.exp_step = 8;
     learner.UpdateFromBatch(counts, MakeDeterminismExperience(0, 1));
@@ -4476,10 +6767,12 @@ TEST_CASE("Observation post process modes are rejected at construction", "[rfd01
     const bool pass_through = GENERATE(false, true);
     CAPTURE(mode, pass_through);
     anet::ConfigData data;
-    const std::string key = "DefaultDQNAgent.obs_norm.post_process_type";
+    const std::string key = "perception.block.[norm].running.post_process_type";
+    data.Set("perception.structure", "norm");
+    data.Set("perception.block.[norm].type", "Normalize");
     data.Set(key, mode);
-    data.Set("DefaultDQNAgent.obs_norm.pass_through", pass_through);
-    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(data)),
+    data.Set("perception.block.[norm].mode", pass_through ? kNoneMode : "running");
+    CHECK_THROWS_WITH(anet::ForwarderBuilder(data, "perception", 42),
         Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring("0..3"));
     rl::ObservationNormalizerConfig config;
     config.post_process_type = mode;

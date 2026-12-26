@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:918a356cd53a902ee77d7e4b61473445f0ea7677 date:2026-11-19 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:9e6c8450b4246fbf04f833dd05db6a70f31b83d8 date:2026-12-25 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -47,7 +47,7 @@ No single GPU model or minimum VRAM capacity is specified. Requirements depend o
 | Term | Meaning in ANET |
 |---|---|
 | Env | An environment that receives actions and returns the next Observation, Reward, and termination state |
-| State | The state of an Env at a point in time. It combines an Observation with `done`, `truncated`, and `episode_start`, represented by `SingleState` for a single Env and `BatchState` for a batch |
+| State | The state of an Env at a point in time. It combines an Observation with `done`, `truncated`, and `episode_start`, represented by `SingleState` for a single Env and `BatchState` for a batch. `BatchState::active` marks the rows handled by the Agent that receives the state. If it is undefined, all rows are active |
 | Observation | Observations passed from an Env to an Agent, represented as a `TensorDict` with multiple observation keys |
 | Action | An action selected by an Agent and passed to an Env. `ActionSpec` defines its discrete or continuous specification |
 | Reward | A value evaluating the result of an Action |
@@ -113,7 +113,7 @@ flowchart TB
     end
 
     subgraph implementations["具象実装"]
-        agent_impl["DefaultDQN / Rainbow<br/>MuZero 試作 / ImageCls"]
+        agent_impl["DefaultDQN / Rainbow / PPO<br/>MuZero 試作 / ImageCls"]
         env_impl["CartPole / LunarLander / DropMerge<br/>GridMaze / ImageCls"]
     end
 
@@ -163,9 +163,12 @@ flowchart TB
 | View | `ViewCreator` | View in `anet/gui.hpp` | `RegisterViewCreator` | Yes | GridMaze View |
 | Agent | `AgentFactory`, `Agent`, `Actor` | `anet/agent.hpp`, `anet/rl.hpp` | `RegisterAgentFactory` | Yes | DefaultDQN |
 | NN Head | `NetworkHead`, `NetworkHeadFactory` | Executor, initialization, and generic Heads in `anet/nn_head.hpp` | Head factory of `NetworkBuilder::BuildNetwork` | Yes | Dueling Head |
-| NN module | `NetworkModule` | Base type visible in `anet/nn_head.hpp` | Internal module registration point | No, because the registration point is not public | Linear module |
+| NN module | `NetworkModule` | Base type in `anet/nn_head.hpp`. The no-argument `GetTokenMaskHandling() const` returns a `TokenMaskRule` (either the existing handling or a `TokenMaskSlice`) | Internal module registration point | No, because the registration point is not public | Linear, [Slice](130_neural_networks.en.md#slice) |
+| Forwarder modules | `ForwarderModule`, `ForwarderModuleFactory` | `SpecForwarder`, `ForwarderModule::GetRequiredSeries` and `MakePassThroughForwarder` in `anet/forwarder.hpp` and `SeriesRange` in `anet/tensor_store.hpp` | `RegisterForwarderModuleFactory` | Yes | FrameStack, PrevAction, Series, SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`, `anet/observers.hpp` | `Notifier::Attach` | Yes, when attached in code | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | Inside the shared ReplayBuffer implementation | Cannot be replaced | N-step ReplayBuffer |
+| ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_return`, `ReplayPerConfig` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
+
+Observation keys, shapes and dtypes returned by Reset and Step in every lane must match the [BatchEnv spec](120_environments.en.md#71-shared-settings).
 
 ## 5. Feature List
 
@@ -179,7 +182,7 @@ Section 5.1 organizes shared framework features by function and corresponds one-
 | Shared reinforcement learning infrastructure | Contracts and shared implementations for Env, Agent, Actor, Learner, Runner, and Event | [6.2](#62-shared-reinforcement-learning-infrastructure) |
 | Shared Env features | Env specifications, batching single Envs, parallel Step execution with worker threads | [6.3](#63-shared-env-features) |
 | Shared Agent features | Actor/Learner creation, State/Resource ownership, observation and reward scalers, schedules, seed management | [6.4](#64-shared-agent-features) |
-| ReplayBuffer | Experience storage and sampling, N-step, PER, frame stacks, prefetch and device transfer | [6.5](#65-replaybuffer) |
+| ReplayBuffer | Experience storage and sampling, N-step, PER sampling and importance weight normalization, frame stacks, prefetch and device transfer | [6.5](#65-replaybuffer) |
 | Neural networks | Configuration-based construction of NetworkModel, modules and heads, initialization, optimizer | [6.6](#66-neural-networks) |
 | Run management | TrainRunner, EvalRunner, serial execution, pipeline execution overlapping learning and Env processing | [6.7](#67-run-management) |
 | Metrics | Per-Run recording of scalars, images, videos, GraphViz, and configuration | [6.8](#68-metrics) |
@@ -195,6 +198,7 @@ See [6.12](#612-concrete-agent-and-env-implementations) for selecting and extend
 |---|---|---|
 | Agent | `DefaultDQNAgent` | Standard implementation for DQN-based value learning |
 | Agent | `RainbowAgent` | Second Agent used to check responsibility boundaries in shared DQN components; not used for Runs |
+| Agent | `PPOAgent` | PPO implementation for discrete actions. Learns the policy directly from collected rollouts without replay |
 | Agent | `MuZeroAgent` | Prototype MuZero implementation for deterministic Envs |
 | Agent | `ImageClsAgent` | Supervised learning implementation for image classification |
 | Env | `CartPoleEnv` | Inverted pendulum environment with vector Observations |
@@ -239,11 +243,13 @@ See [Environments](120_environments.en.md) for Env implementation rules and batc
 
 Shared Agent features provide Train/Eval Actor and Learner creation, save/restore interfaces whose supported scope is defined by each concrete Agent, seed allocation, and reusable components such as scalers and schedules. Mutable State belongs to the module that updates it. The Agent owns the lifetimes of Resources such as NetworkModel, optimizer, and ReplayBuffer, and Policy must not depend on Learner.
 
-See [Agents and Learning](110_agents_and_learning.en.md) for ownership and shared contracts, and [DQN Agents](200_dqn_agents.en.md) for DQN-specific structure.
+See [Agents and Learning](110_agents_and_learning.en.md) for ownership and shared contracts, [DQN Agents](200_dqn_agents.en.md) for DQN-specific structure, [PPO Agents](230_ppo_agents.en.md) for PPO structure, and [Shared Components for Policy-Based Learning](115_on_policy_learning.en.md) for the components shared by policy-based Agents.
 
 ### 6.5 ReplayBuffer
 
 ReplayBuffer stores Experiences passed from Runner to Learner in per-lane ring storage and samples minibatches from eligible indices. Shared components provide N-step returns, frame stacks, PER priorities and generation-aware keys, CPU/CUDA transfers, and 1-deep prefetch. Each concrete Agent decides whether to use ReplayBuffer and how to integrate it into learning updates.
+
+Pass a `ReplayPerConfig` in `ReplayBufferConfig::per`. DQN agents select importance weight normalization with `learner.per.is_weight_norm_mode`. The default, `max`, divides by the maximum weight in each draw from regular Replay.
 
 See [ReplayBuffer](150_replay_buffer.en.md) for public contracts, internal structure, lifetimes, and concurrency.
 
@@ -361,7 +367,7 @@ See the [Run Execution Guide](020_user_guide_run.en.md) for screen layout and op
 
 Profiling assigns stable measurement names to major boundaries such as Actor inference, Env Step, Learner updates, ReplayBuffer, device transfers, and visualization. Tracy reveals CPU threads and processing times, and NVTX-enabled environments show their correspondence with GPU processing, enabling comparisons between Serial/Pipeline modes and configurations over the same ranges.
 
-See the Instrumentation rules in [Implementation Quality Viewpoints](../quality/impl.md#%E8%A8%88%E6%B8%AC) for rules on adding or changing instrumentation.
+See the Instrumentation rules in [Implementation Review Viewpoints](../quality/impl.md#%E8%A8%88%E6%B8%AC) for rules on adding or changing instrumentation.
 
 ### 6.11 Tests
 
@@ -373,7 +379,7 @@ See the [Development Environment Setup Guide](040_development_environment.en.md)
 
 Concrete Agents and Envs are selectable implementations of shared interfaces. A repository/factory resolves the configured class ID. An Agent provides the Actors, Learners, and NetworkModels it uses, while an Env provides `EnvSpec` and Reset/Step behavior. New implementations are registered while preserving shared infrastructure contracts, adding only their specific configuration and visualization.
 
-See [Agents and Learning](110_agents_and_learning.en.md) for shared Agent extension contracts, [DQN Agents](200_dqn_agents.en.md) for concrete DQN configurations, and [Environments](120_environments.en.md) for Env extension points.
+See [Agents and Learning](110_agents_and_learning.en.md) for shared Agent extension contracts, [DQN Agents](200_dqn_agents.en.md) for concrete DQN configurations, [PPO Agents](230_ppo_agents.en.md) for concrete PPO configurations, and [Environments](120_environments.en.md) for Env extension points.
 
 ### 6.13 Applications and Analysis
 

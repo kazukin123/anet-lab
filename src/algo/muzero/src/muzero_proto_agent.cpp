@@ -84,6 +84,7 @@ std::optional<float> MuZeroAgent::GetScalar(const std::string& key, int64_t inde
     return std::nullopt;
 }
 
+
 // ======================================================
 // MuZeroAgentFactory
 // ======================================================

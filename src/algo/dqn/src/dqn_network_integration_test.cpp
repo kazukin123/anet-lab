@@ -25,6 +25,7 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
+#include "dqn_assembler.hpp"
 
 
 static anet::ConfigData SelectForwardConfigData(const anet::ConfigData& data, const std::string& prefix)
@@ -69,6 +70,119 @@ static void EnsureNNInitialized()
     (void)initialized;
 }
 
+constexpr auto kFinishedDuelingValue = dqn::HeadFactoryBase::kDuelingValueKey;
+constexpr auto kFinishedDuelingAdvantage = dqn::HeadFactoryBase::kDuelingAdvantageKey;
+constexpr auto kFinishedIntrinsicDuelingValue = "intrinsic_dueling_value";
+constexpr auto kFinishedIntrinsicDuelingAdvantage = "intrinsic_dueling_advantage";
+constexpr auto kFinishedIntrinsicPrefix = "intrinsic_";
+constexpr auto kFinishedExtrinsicPrefix = "extrinsic_";
+constexpr auto kFinishedQ = "q";
+constexpr auto kFinishedQDist = "q_dist";
+constexpr auto kFinishedObs = "obs";
+constexpr auto kFinishedQr = "qr";
+constexpr auto kFinishedNone = "none";
+constexpr auto kFinishedValue = "value";
+constexpr auto kFinishedInputMode = "input_mode";
+
+TEST_CASE("Finished Dueling Body weights survive network copy clone and reload", "[rfd0234][dqn]")
+{
+    EnsureNNInitialized();
+    const bool qr = GENERATE(false, true);
+    const bool split = GENERATE(false, true);
+    CAPTURE(qr, split);
+    anet::ConfigData data;
+    for (const std::string key : {kFinishedDuelingValue, kFinishedDuelingAdvantage, kFinishedIntrinsicDuelingValue, kFinishedIntrinsicDuelingAdvantage}) {
+        if (!split && key.starts_with(kFinishedIntrinsicPrefix)) continue;
+        const int width = key.ends_with(kFinishedValue) ? 1 : 3;
+        const auto block = "net.block.[" + key + "].";
+        data.Set(block + "type", "Linear");
+        data.Set(block + "linear.out_features", width * (qr ? 2 : 1));
+        if (qr) {
+            const auto view = "net.block.[" + key + "View].";
+            data.Set(view + "type", "Reshape");
+            data.Set(view + "reshape.dims", std::to_string(width) + " 2");
+        }
+        data.Set("net.branch.[" + key + "].bind", kFinishedObs);
+        data.Set("net.branch.[" + key + "].structure", qr ? key + " > " + key + "View" : key);
+        data.Set("net.body.output.[" + key + "]", key);
+    }
+    const auto single = dqn::DqnComponentAssembler::CreateHeadFactory(qr ? kFinishedQr : kFinishedNone, true, 3, 2, {}, {});
+    std::shared_ptr<anet::nn::NetworkHeadFactory> factory = single;
+    if (split) factory = std::make_shared<dqn::DecomposedHeadFactory>(single, single, true, true, kFinishedInputMode);
+    const auto build = [&](anet::seed_t seed) {
+        return anet::nn::NetworkBuilder::BuildNetwork(anet::nn::NetworkConfig(data),
+            anet::TensorSpecMap{{kFinishedObs, anet::TensorSpec{.type=anet::SpaceType::Vector, .shape={2}, .dtype=torch::kFloat32}}},
+            factory, seed, torch::kCPU);
+    };
+    const anet::TensorDict input{{kFinishedObs, torch::eye(2).narrow(0, 0, qr ? 1 : 2)}};
+    auto source = build(234);
+    // 単位行列で各列を取り出し、通常と QR の固定値を Body から返す。
+    const auto value = qr ? torch::tensor({{2.f, 4.f}, {0.f, 0.f}}) : torch::tensor({{2.f}, {-1.f}});
+    const auto advantage = qr ? torch::tensor({{1.f, 2.f, 3.f, 8.f, 8.f, 5.f}, {0.f, 0.f, 0.f, 0.f, 0.f, 0.f}})
+        : torch::tensor({{1.f, 3.f, 8.f}, {6.f, 0.f, 3.f}});
+    {
+        torch::NoGradGuard guard;
+        for (const auto& entry : source->named_parameters()) {
+            if (entry.value().dim() == 1) entry.value().zero_();
+            else entry.value().copy_((entry.key().find(kFinishedDuelingValue) != std::string::npos ? value : advantage).t());
+        }
+    }
+    const auto expected = source->Forward(input);
+    const std::string outer = split ? kFinishedExtrinsicPrefix : "";
+    CHECK(torch::equal(expected.At(outer + kFinishedQ), qr ? torch::tensor({{0.f, 4.f, 5.f}})
+        : torch::tensor({{-1.f, 1.f, 6.f}, {2.f, -4.f, -1.f}})));
+    if (qr) CHECK(torch::equal(expected.At(outer + kFinishedQDist), torch::tensor({{{-1.f, 1.f}, {1.f, 7.f}, {6.f, 4.f}}})));
+    anet::ConfigData execution;
+    execution.Set("noisy.mode", "mu_only");
+    const anet::nn::NetworkForwardConfig config("test", execution);
+    auto prepared = source->CreateForwardExecutor(config, anet::nn::NetworkForwardClock::kContinuingRows, 234);
+    const auto actual = prepared->Forward(input, anet::nn::NetworkForwardCallInfo({.clock = 1}));
+    REQUIRE(actual.size() == expected.size());
+    for (const auto& [key, value] : expected) CHECK(torch::equal(actual.At(key), value));
+    {
+        anet::Autocast autocast(torch::Device(torch::kCPU), true, torch::kBFloat16);
+        const auto mixed = source->Forward(input);
+        const auto v = mixed.At(kFinishedDuelingValue);
+        const auto a = mixed.At(kFinishedDuelingAdvantage);
+        CHECK(v.scalar_type() == torch::kBFloat16);
+        CHECK(a.scalar_type() == torch::kBFloat16);
+        const auto q = mixed.At(std::string(split ? kFinishedExtrinsicPrefix : "") + (qr ? kFinishedQDist : kFinishedQ));
+        CHECK(q.scalar_type() == torch::kFloat32);
+        CHECK(torch::equal(q, v.to(torch::kFloat32) + (a.to(torch::kFloat32) - a.to(torch::kFloat32).mean(1, true))));
+    }
+    REQUIRE(source->parameters().size() == (split ? 8 : 4));
+    for (const std::string prefix : {kFinishedExtrinsicPrefix, kFinishedIntrinsicPrefix}) {
+        if (!split && prefix == kFinishedIntrinsicPrefix) continue;
+        source->zero_grad();
+        source->Forward(input).At(split ? prefix + kFinishedQ : kFinishedQ)[0][0].backward();
+        int reached = 0;
+        for (const auto& entry : source->named_parameters()) {
+            CHECK_FALSE(entry.key().starts_with("head."));
+            if (entry.value().dim() == 2 && entry.value().grad().defined() && entry.value().grad().abs().sum().item<float>() > 0) ++reached;
+        }
+        CHECK(reached == 2);
+    }
+    auto target = build(235);
+    source->CopyTo(*target);
+    auto restored = build(236);
+    std::stringstream archive(std::ios::in | std::ios::out | std::ios::binary);
+    std::shared_ptr<torch::nn::Module> from = source, to = restored;
+    torch::save(from, archive);
+    archive.seekg(0);
+    torch::load(to, archive);
+    const auto check = [&](const auto& network) {
+        const auto params = network->named_parameters();
+        REQUIRE(params.size() == source->parameters().size());
+        for (const auto& entry : source->named_parameters()) CHECK(torch::equal(params[entry.key()], entry.value()));
+        const auto actual = network->Forward(input);
+        REQUIRE(actual.size() == expected.size());
+        for (const auto& [key, value] : expected) CHECK(torch::equal(actual.At(key), value));
+    };
+    check(target);
+    check(source->Clone(torch::kCPU));
+    check(restored);
+}
+
 namespace {
     class DotTestModule final : public anet::nn::NetworkModule {
     public:
@@ -76,12 +190,10 @@ namespace {
         {
             weight_ = register_parameter("weight", torch::ones({ 2, 3 }));
         }
-    
         torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext& context) override
         {
             return input;
         }
-    
         anet::ConfigData GetCurrentConfigData() const override
         {
             anet::ConfigData cd;
@@ -90,7 +202,6 @@ namespace {
             cd.Set("mode", "test");
             return cd;
         }
-    
     private:
         torch::Tensor weight_;
     };
@@ -451,7 +562,7 @@ TEST_CASE("CUDA autocast preserves Body overrides and FP32 Head and spectral cal
     auto forward = network->CreateForwardExecutor(config, anet::nn::NetworkForwardClock::kContinuingRows, 703);
     const anet::nn::NetworkForwardCallInfo info({.clock = 0});
     const anet::TensorDict input{{"obs", torch::ones({2, 2}, torch::TensorOptions().device(device))}};
-    anet::nn::NetworkForwardCapture capture({ "feature" });
+    anet::ForwardCapture capture({ "feature" });
     {
         anet::Autocast autocast(device, true, torch::kBFloat16);
         const auto output = forward->Forward(input, info, &capture);

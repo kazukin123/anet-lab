@@ -32,9 +32,11 @@ wxDECLARE_EVENT(wxEVT_APP_TRAINER_SHUTDOWN, wxThreadEvent);
 class RunnerApp final : public wxApp {
 public:
     ~RunnerApp() override;
+
     bool OnInit() override;
     int OnRun() override;
     int OnExit() override;
+public:
     bool OnExceptionInMainLoop() override;
     void OnUnhandledException() override;
     void OnQueryEndSession(wxCloseEvent& event);
@@ -46,18 +48,22 @@ public:
     bool IsTrainingPaused() const;
     bool IsTrainingRunning() const;
     bool IsRunInitialized() const { return run_initialized_; }
+public:
     bool PrepareRunClose(bool can_veto);
     bool WillBlockOnDrain() const;
     void DrainBackgroundObservers(anet::rl::ShutdownMode mode);
+public:
     anet::ConfigData GetConfigData() const { return config_mgr_->GetConfigData(); }
     anet::rl::RunManager& GetRunManager() { return *run_manager_; }
     std::shared_ptr<anet::rl::gui::View> CreateExperinceView(wxWindow* parent);
 	wxFrame* GetMainFrame() { return frame_; }
     
     std::filesystem::path GetRunDir();
+public:
     int64_t SaveAgent(const std::filesystem::path& file_path);
     void FlushRunOutputs();
     void ShutdownRunLogging();
+public:
     bool ShouldShowErrorDialog() const { return show_error_dialog_; }
     bool ShouldSaveAgentOnClose() const {
         return save_agent_on_close_ && run_manager_ != nullptr
@@ -65,6 +71,7 @@ public:
     }
 private:
     void SetTrainingPaused(bool paused);
+private:
     void InitTrainer();
     void OnRunConstructionComplete();
     void ReceiveRunConstructionResult();
@@ -73,12 +80,15 @@ private:
     void SetupNonModalErrorLogging();
     void ShutdownNonModalErrorLogging();
     bool WriteLastRunName(const std::string& run_name) const;
+private:
     void SetupLogging();
     void FlushTextLog();
     void OnTextLogFlushTimer(wxTimerEvent& event);
 private:
     std::unique_ptr<anet::ConfigManager> config_mgr_;
+private:
     struct Config;
+private:
     std::unique_ptr<Config> config_;
     
     std::shared_ptr<anet::rl::RunManager> run_manager_;
@@ -91,6 +101,7 @@ private:
     bool close_requested_ = false;
     bool exiting_ = false;
     std::chrono::steady_clock::time_point run_init_started_;
+    std::shared_ptr<StepStatusObserver> step_status_observer_;
     std::unique_ptr<anet::rl::RunnerThread> trainer_thread_;
     std::unique_ptr<anet::rl::gui::DefaultViewFactory> view_factory_;
     std::unique_ptr<anet::rl::ImageProviderManager> img_prov_mgr_;
