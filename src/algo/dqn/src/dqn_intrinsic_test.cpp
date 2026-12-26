@@ -26,6 +26,11 @@
 
 constexpr char kFlattenBlock[] = "Flatten";
 constexpr char kMainBranch[] = "main";
+constexpr char kValueInput[] = "value_input";
+constexpr char kValueFunction[] = "state-value-net.forward";
+constexpr char kValueOutput[] = "state_value";
+constexpr char kValueTargetMean[] = "state_value_target_mean";
+constexpr char kSailKnown[] = "sail_return_known";
 
 constexpr char kTraceActionLabel[] = "a0";
 constexpr char kTraceActorKey[] = "trace";
@@ -80,7 +85,7 @@ constexpr const char* kRfd0121ExtrinsicQ = "extrinsic_q";
 
 constexpr const char* kRfd0121ExtrinsicQSa = "extrinsic_q_sa";
 
-constexpr const char* kRfd0121ExtrinsicStateValue = "extrinsic_state_value";
+constexpr const char* kRfd0121ExtrinsicQStateValue = "extrinsic_q_state_value";
 
 constexpr const char* kRfd0121FixedActorKey = "fixed";
 
@@ -94,7 +99,7 @@ constexpr const char* kRfd0121IntrinsicQSa = "intrinsic_q_sa";
 
 constexpr const char* kRfd0121IntrinsicRewardScalerScale = "intrinsic.reward_scaler.scale";
 
-constexpr const char* kRfd0121IntrinsicStateValue = "intrinsic_state_value";
+constexpr const char* kRfd0121IntrinsicQStateValue = "intrinsic_q_state_value";
 
 constexpr const char* kRfd0121Learner = "learner";
 
@@ -223,6 +228,111 @@ static anet::rl::BatchExperience IntrinsicExperience(float scale, bool done, boo
         torch::ones({2}),
         anet::rl::BatchState(anet::TensorDict(kObservation, RndTestObservation().At(kObservation) * scale),
             torch::full({2}, done, torch::kBool), torch::full({2}, truncated, torch::kBool), flags)};
+}
+
+TEST_CASE("Agent sends raw rewards to value replay independently of bonus and SAIL", "[dqn][rfd0235][value_rewards]")
+{
+    IntrinsicMetricsScope metrics;
+    using Config = anet::rl::dqn::DefaultDQNAgentConfig;
+    enum class Mode { Combined, Decomposed, SailExcluded, ValueExcluded };
+    const auto mode = GENERATE(Mode::Combined, Mode::Decomposed, Mode::SailExcluded, Mode::ValueExcluded);
+    const auto scale = GENERATE(1.f, 0.25f);
+    CAPTURE(static_cast<int>(mode), scale);
+    const bool sail = mode == Mode::SailExcluded || mode == Mode::ValueExcluded;
+    auto data = IntrinsicAgentData(!sail);
+    data.Set("DefaultDQNAgent.intrinsic.value_mode",
+        mode == Mode::Decomposed ? Config::kValueModeDecomposed : Config::kValueModeCombined);
+    data.Set("DefaultDQNAgent.intrinsic.beta", 0.5f);
+    data.Set("DefaultDQNAgent.intrinsic.use_done_mask", false);
+    data.Set("DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.warmup_steps", 0);
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", !sail);
+    data.Set("DefaultDQNAgent.reward_scaler.constant_scale", 0.1f);
+    data.Set("DefaultDQNAgent.learner.use_n_step", false);
+    data.Set("DefaultDQNAgent.learner.per.enabled", false);
+    data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
+    data.Set("DefaultDQNAgent.learner.update_interval", 1);
+    data.Set("DefaultDQNAgent.learner.sail.enabled", sail);
+    data.Set("DefaultDQNAgent.learner.sail.truncation_mode", mode == Mode::SailExcluded ? "exclude" : "terminal");
+    data.Set("DefaultDQNAgent.state_value.enabled", true);
+    data.Set("DefaultDQNAgent.state_value.net.branch.[value_input].bind", anet::nn::kKey_DefaultOutput);
+    data.Set("DefaultDQNAgent.state_value.net.body.output.[features]", kValueInput);
+    data.Set("DefaultDQNAgent.learner.state_value.reward_scale", scale);
+    data.Set("DefaultDQNAgent.learner.state_value.truncation_mode", mode == Mode::ValueExcluded ? "exclude" : "terminal");
+    data.Set("DefaultDQNAgent.learner.gamma", 0.5f);
+    torch::manual_seed(235);
+    const auto agent = MakeIntrinsicAgent(data);
+    const auto learner = agent->CreateLearner();
+    const auto predict = agent->GetTensorDictFunction(kValueFunction).value();
+    const auto obs = RndTestObservation();
+    const auto output = predict(obs);
+    REQUIRE(output.size() == 1);
+    REQUIRE(output.At(kValueOutput).sizes() == torch::IntArrayRef({2, 1}));
+    CHECK(output.At(kValueOutput).equal(predict(obs).At(kValueOutput)));
+    data.Set("DefaultDQNAgent.state_value.enabled", false);
+    torch::manual_seed(235);
+    const auto control = MakeIntrinsicAgent(data);
+    int updates = 0;
+    for (anet::rl::step_t t = 1; t <= 6; ++t) {
+        // 2 step の既知行はどちらも 3（先頭は 1.5 + 0.5 × 3）。奇数回は末尾がまだ不明。
+        const bool last = t % 2 == 0;
+        auto exp = IntrinsicExperience(float(t), last && !sail, last && sail, !last);
+        exp.reward.fill_(last ? 3.f : 1.5f);
+        const auto reference = control->CreateLearner()->UpdateFromBatch({.exp_step = 2 * t}, exp);
+        const auto actual = learner->UpdateFromBatch({.exp_step = 2 * t}, exp);
+        REQUIRE(reference.size() == actual.size());
+        for (size_t row = 0; row < actual.size(); ++row) {
+            const auto& result = actual[row];
+            const auto known = result->GetScalar(anet::rl::dqn::kStateValueKnown).value();
+            if (last) CHECK(known == (mode == Mode::ValueExcluded ? 0.f : 1.f));
+            if (known > 0) CHECK(result->GetScalar(kValueTargetMean).value() == Catch::Approx(3.f * scale));
+            if (sail) {
+                if (last) CHECK(result->GetScalar(kSailKnown).value() == 1.f - known);
+                for (const auto* key : {kSailKnown, "sail_bonus", "sail_imitation"}) {
+                    const auto left = result->GetScalar(key).value(), right = reference[row]->GetScalar(key).value();
+                    CHECK((left == right || (std::isnan(left) && std::isnan(right))));
+                }
+            }
+            for (const auto* key : {"state_value_loss", anet::rl::dqn::kStateValueKnown, "state_value_mean",
+                kValueTargetMean, "state_value_explained_variance", "state_value_grad_norm"})
+                CHECK(std::isnan(reference[row]->GetScalar(key).value()));
+            if (last) ++updates;
+        }
+    }
+    CHECK(updates > 0);
+}
+
+TEST_CASE("Agent checkpoint keeps value with skip, RND and dynamic scaling", "[dqn][rfd0235][value_formats]")
+{
+    IntrinsicMetricsScope metrics;
+    const bool skip = GENERATE(false, true);
+    auto data = IntrinsicAgentData(true);
+    data.Set("DefaultDQNAgent.state_value.enabled", true);
+    data.Set("DefaultDQNAgent.state_value.net.branch.[value_input].bind", anet::nn::kKey_DefaultOutput);
+    data.Set("DefaultDQNAgent.state_value.net.body.output.[features]", kValueInput);
+    data.Set("DefaultDQNAgent.reward_scaler.use_dynamic_scaling", true);
+    if (skip) {
+        data.Set("DefaultDQNAgent.skip.enabled", true);
+        data.Set("DefaultDQNAgent.skip.max_length", 2);
+        data.Set("DefaultDQNAgent.skip.net.branch.[skip_feature].bind", kSkipContext);
+        data.Set("DefaultDQNAgent.skip.net.body.output.[features]", "skip_feature");
+    }
+    auto source = MakeIntrinsicAgent(data);
+    source->CreateLearner()->UpdateFromBatch({}, IntrinsicExperience(1, false, false, true));
+    const auto path = std::filesystem::temp_directory_path() / ("anet-value-"
+        + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + kCheckpointExtension);
+    IntrinsicCheckpointCleanup cleanup{.path = path};
+    {
+        std::ofstream stream(path, std::ios::binary);
+        anet::OutputArchive archive(stream);
+        source->Save(archive);
+    }
+    data.Set("DefaultDQNAgent.auto_load_file", path.string());
+    const auto restored = MakeIntrinsicAgent(data);
+    const auto obs = RndTestObservation();
+    const auto predict = [&](const auto& agent) {
+        return agent->GetTensorDictFunction(kValueFunction).value()(obs).At(kValueOutput);
+    };
+    CHECK(predict(source).equal(predict(restored)));
 }
 
 TEST_CASE("DQN records target and predictor network graphs when RND is enabled", "[rfd0191][intrinsic][rnd_graphs]")
@@ -1606,7 +1716,7 @@ TEST_CASE("Decomposed Q-only Trace avoids RND followers and scoring", "[rfd0121]
     auto actor = MakeIntrinsicTraceActor(agent);
     // Actorを渡さないQ専用の要求も通り、RNDのsync followerを接続しない。
     auto trace = agent->CreateStepDiagnosticsProvider({.num_lanes = 2,
-        .keys = {kRfd0121ExtrinsicQSa, kRfd0121IntrinsicQSa, kRfd0121ExtrinsicStateValue, kRfd0121IntrinsicStateValue},
+        .keys = {kRfd0121ExtrinsicQSa, kRfd0121IntrinsicQSa, kRfd0121ExtrinsicQStateValue, kRfd0121IntrinsicQStateValue},
         .actor = with_actor ? actor : nullptr});
     CHECK_FALSE(trace->Resume());
     for (anet::rl::step_t step = 0; step < 4; ++step) {
@@ -1766,7 +1876,7 @@ TEST_CASE("DQN decomposed values learn both heads through Actor and Replay", "[r
     CHECK(torch::allclose(values.At(kRfd0121Q), values.At(kRfd0121ExtrinsicQ) + 0.1f * values.At(kRfd0121IntrinsicQ)));
     auto trace = agent->CreateStepDiagnosticsProvider({.num_lanes = 2,
         .keys = {kRfd0121ApproxPriority, kRfd0121ExtrinsicQSa, kRfd0121IntrinsicQSa,
-            kRfd0121ExtrinsicStateValue, kRfd0121IntrinsicStateValue}, .actor = actor});
+            kRfd0121ExtrinsicQStateValue, kRfd0121IntrinsicQStateValue}, .actor = actor});
     auto experience = IntrinsicExperience(2.0f, false, false, true);
     experience.action = actor->MakeAction({}, experience.state);
     const auto row = trace->Observe(experience);
@@ -1785,11 +1895,11 @@ TEST_CASE("DQN decomposed values learn both heads through Actor and Replay", "[r
         const auto internal = aux.at(anet::rl::dqn::kIntrinsicQValues)[lane];
         const auto greedy = combined.argmax().item<int64_t>();
         check_column(anet::rl::dqn::DqnComponentAssembler::kStepQSaKey, lane, combined[index].item<float>());
-        check_column(anet::rl::dqn::DqnComponentAssembler::kStepStateValueKey, lane, combined[greedy].item<float>());
+        check_column(anet::rl::dqn::DqnComponentAssembler::kStepQStateValueKey, lane, combined[greedy].item<float>());
         check_column(kRfd0121ExtrinsicQSa, lane, external[index].item<float>());
         check_column(kRfd0121IntrinsicQSa, lane, internal[index].item<float>());
-        check_column(kRfd0121ExtrinsicStateValue, lane, external[greedy].item<float>());
-        check_column(kRfd0121IntrinsicStateValue, lane, internal[greedy].item<float>());
+        check_column(kRfd0121ExtrinsicQStateValue, lane, external[greedy].item<float>());
+        check_column(kRfd0121IntrinsicQStateValue, lane, internal[greedy].item<float>());
     }
     auto next = IntrinsicExperience(3.0f, false, false, false);
     next.action = actor->MakeAction({.exp_step = 2}, next.state);

@@ -159,8 +159,8 @@ TEST_CASE("Actor uses the latest raw frame and recomputes forced hints after Dro
         REQUIRE(forced->GetReplayInitialPriorityHint());
         const auto hint = dqn::DecodeActorQHint(forced->GetReplayInitialPriorityHint()->GetPayload());
         CHECK(hint.actor_q_sa[0].item<float>() == 2.f);
-        CHECK(hint.actor_state_value[0].item<float>() == (drop || step < 3 ? 9.f : 3.f));
-        CHECK(aux.at(kMaskedMaxQ)[0].item<float>() == hint.actor_state_value[0].item<float>());
+        CHECK(hint.actor_q_state_value[0].item<float>() == (drop || step < 3 ? 9.f : 3.f));
+        CHECK(aux.at(kMaskedMaxQ)[0].item<float>() == hint.actor_q_state_value[0].item<float>());
     }
 }
 
@@ -2307,6 +2307,486 @@ TEST_CASE("DefaultDQN checkpoint headers identify Agent serialization formats", 
         anet::ArchiveHeader header;
         input.Read(header);
         CHECK(header.info == (dynamic ? "DefaultDQNAgent-3" : enabled ? "DefaultDQNAgent-2" : "DefaultDQNAgent"));
+}
+
+constexpr char kStateValueFunction[] = "state-value-net.forward";
+constexpr char kStateValueOutput[] = "state_value";
+constexpr char kValuePolicyForward[] = "policy-net.forward";
+constexpr char kValueTargetForward[] = "target-net.forward";
+constexpr char kValueUnknown[] = "unknown_observation";
+constexpr char kNoisyValueBlock[] = "NoisyValue";
+constexpr char kDisabledMode[] = "none";
+constexpr char kValueLinear[] = "Linear";
+constexpr char kValueBind[] = "features";
+constexpr char kValueInput[] = "value_input";
+
+static anet::ConfigData MakeStateValueSettings(bool include_value = true)
+{
+    // CPU で同じ seed から小さな推論・学習の構成を作る。
+    anet::ConfigData data;
+    for (const auto* key : {kMaskedTrainActor, kMaskedEvalActor, "eval_target"})
+        data.Set(std::string("DefaultDQNAgent.actor.[") + key + "].network", "online");
+    if (include_value) {
+        data.Set("DefaultDQNAgent.state_value.enabled", "true");
+        data.Set("DefaultDQNAgent.state_value.net.branch.[value_input].bind", kValueBind);
+        data.Set("DefaultDQNAgent.state_value.net.body.output.[features]", kValueInput);
+    }
+    data.Set("DefaultDQNAgent.learner.use_amp", "false");
+    return WithDefaultForwardConfig(data);
+}
+
+static dqn::DefaultDQNAgentConfig MakeStateValueConfig(bool include_value = true)
+{
+    dqn::DefaultDQNAgentConfig config(MakeStateValueSettings(include_value));
+    config.quantile_mode = kDisabledMode;
+    config.head.use_dueling = false;
+    config.learner.replay_capacity = 32;
+    config.learner.replay_batch_size = 3;
+    config.learner.use_fused_optimizer = false;
+    return config;
+}
+
+static std::shared_ptr<dqn::DefaultDQNAgent> MakeStateValueAgent(const dqn::DefaultDQNAgentConfig& config, anet::seed_t seed = 235)
+{
+    torch::manual_seed(seed);
+    return std::make_shared<dqn::DefaultDQNAgent>(config, MakeAgentForwardNetworkConfig(),
+        rl::BatchEnvSpec{.num_envs = 1, .num_threads = 1}, MakeLearnerEnvSpec(), torch::kCPU, seed);
+}
+
+TEST_CASE("State value inference is optional, scalar and independent of the policy output", "[dqn][rfd0235]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    auto config = MakeStateValueConfig();
+    const auto agent = MakeStateValueAgent(config);
+    const auto predict = agent->GetTensorDictFunction(kStateValueFunction);
+    REQUIRE(predict);
+    const anet::TensorDict input{{kVectorKey, torch::ones({3, 2})}};
+    const auto output = (*predict)(input);
+    REQUIRE(output.size() == 1);
+    const auto v = output.At(kStateValueOutput);
+    CHECK(v.sizes() == torch::IntArrayRef({3, 1}));
+    CHECK(v.equal((*predict)(input).At(kStateValueOutput)));
+    const auto next = torch::rand({8});
+    config.state_value.enabled = false;
+    const auto control = MakeStateValueAgent(config);
+    CHECK(torch::rand({8}).equal(next));
+    CHECK_FALSE(control->GetTensorDictFunction(kStateValueFunction));
+    for (const auto* key : {kValuePolicyForward, kValueTargetForward}) {
+        const auto reference = control->GetTensorDictFunction(key).value()(input);
+        const auto current = agent->GetTensorDictFunction(key).value()(input);
+        REQUIRE(current.size() == reference.size());
+        for (const auto& [name, tensor] : reference) CHECK(current.At(name).equal(tensor));
+    }
+}
+
+TEST_CASE("State value prediction is independent of Q quantiles", "[dqn][rfd0235][value_heads]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const std::string mode = GENERATE(kDisabledMode, dqn::ActionPolicyConfig::kQuantileModeQr, dqn::ActionPolicyConfig::kQuantileModeIqn);
+    const bool dueling = GENERATE(false, true);
+    CAPTURE(mode, dueling);
+    auto data = mode == dqn::ActionPolicyConfig::kQuantileModeIqn ? WithDefaultForwardConfig(MakeIqnTracerConfigData()) : MakeStateValueSettings();
+    const std::string root = "DefaultDQNAgent.";
+    data.Set(root + "quantile_mode", mode);
+    data.Set(root + "head.use_dueling", dueling);
+    data.Set(root + "head.projection.noisy.enabled", true);
+    data.Set(root + "learner.replay_capacity", 16);
+    data.Set(root + "learner.replay_batch_size", 2);
+    data.Set(root + "learner.use_fused_optimizer", false);
+    data.Set(root + "learner.use_amp", true);
+    data.Set(root + "learner.use_amp_bf16", true);
+    data.Set(root + "state_value.enabled", true);
+    const auto bind = root + "state_value.net.branch.[value_input].bind";
+    data.Set(bind, "main_feature");
+    data.Set(root + "state_value.net.body.output.[features]", kValueInput);
+    data.Set("net.block.[Flatten].type", kFixtureFlatten);
+    data.Set(root + "net.branch.[main].bind", kVectorKey);
+    data.Set(root + "net.branch.[main].structure", kFixtureFlatten);
+    data.Set(root + "net.body.output.[main_feature]", kFixtureMainBranch);
+    if (mode != dqn::ActionPolicyConfig::kQuantileModeIqn) data.Set(root + "net.body.output.[features]", kFixtureMainBranch);
+    const auto build = [&] {
+        return dqn::DefaultDQNAgentFactory().CreateAgent(MakeIqnTracerEnvSpec(),
+            {.num_envs = 2, .num_threads = 1}, torch::kCPU, data, nullptr, 235);
+    };
+    const auto agent = build();
+    const auto predict = agent->GetTensorDictFunction(kStateValueFunction).value();
+    const anet::TensorDict input{{kVectorKey, torch::ones({2, 4})}};
+    const auto result = predict(input);
+    REQUIRE(result.size() == 1);
+    CHECK(result.At(kStateValueOutput).sizes() == torch::IntArrayRef({2, 1}));
+    CHECK(result.At(kStateValueOutput).equal(predict(input).At(kStateValueOutput)));
+    if (mode == dqn::ActionPolicyConfig::kQuantileModeIqn) {
+        data.Set(bind, kValueBind);
+        CHECK_THROWS_WITH(build(), Catch::Matchers::ContainsSubstring("fusion"));
+    }
+}
+
+TEST_CASE("State value validates inactive fields and active network constraints", "[dqn][rfd0235][value_config]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const std::string root = "DefaultDQNAgent.";
+    for (const auto& [field, value] : std::vector<std::pair<std::string, std::string>>{
+        {"state_value.enabled", "invalid"}, {"learner.state_value.learning_rate", "-1"},
+        {"learner.state_value.learning_rate", "nan"}, {"learner.state_value.loss_weight", "-1"},
+        {"learner.state_value.loss_weight", "inf"}, {"learner.state_value.reward_scale", "0"},
+        {"learner.state_value.reward_scale", "nan"}, {"learner.state_value.feature_gradient", "split"},
+        {"learner.state_value.truncation_mode", "invalid"}, {"state_value.net.branch.[value_input].auto_format", "bad"}}) {
+        for (const auto& invalid : {value, std::string(), std::string("wrong")}) {
+            auto data = MakeStateValueSettings();
+            data.Set(root + "state_value.enabled", false);
+            data.Set(root + field, invalid);
+            CAPTURE(field, invalid);
+            CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(root + field));
+        }
+    }
+    auto data = MakeStateValueSettings();
+    data.Set(root + "learner.state_value.learning_rate", 0.f);
+    data.Set(root + "learner.state_value.loss_weight", 0.f);
+    data.Set(root + "learner.use_amp", true);
+    data.Set(root + "learner.use_amp_bf16", true);
+    CHECK_NOTHROW(dqn::DefaultDQNAgentConfig(data));
+    data.Set(root + "learner.use_amp_bf16", false);
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring(root + "state_value.enabled")
+        && Catch::Matchers::ContainsSubstring(root + "learner.use_amp") && Catch::Matchers::ContainsSubstring(root + "learner.use_amp_bf16"));
+    data.Set(root + "learner.use_amp", false);
+    data.Set(root + "learner.gamma.type", "linear");
+    data.Set(root + "learner.gamma.start", 0.8f);
+    data.Set(root + "learner.gamma.end", 0.9f);
+    data.Set(root + "learner.gamma.steps", 32);
+    CHECK_THROWS_WITH(dqn::DefaultDQNAgentConfig(data), Catch::Matchers::ContainsSubstring("constant"));
+    auto config = MakeStateValueConfig();
+    const auto bind = root + "state_value.net.branch.[value_input].bind";
+    config.state_value.net.Set(bind, kValueUnknown);
+    CHECK_THROWS_WITH(MakeStateValueAgent(config), Catch::Matchers::ContainsSubstring(kValueUnknown)
+        && Catch::Matchers::ContainsSubstring(kValueBind));
+    config.state_value.net.Set(bind, kValueBind);
+    config.state_value.net.Set(root + "state_value.net.branch.[value_input].structure", kNoisyValueBlock);
+    config.state_value.net.Set("net.block.[NoisyValue].type", kValueLinear);
+    config.state_value.net.Set("net.block.[NoisyValue].linear.out_features", 2);
+    config.state_value.net.Set("net.block.[NoisyValue].noisy.enabled", true);
+    CHECK_THROWS_WITH(MakeStateValueAgent(config), Catch::Matchers::ContainsSubstring(kNoisyValueBlock));
+    anet::ConfigData missing;
+    missing.Set(bind, kValueBind);
+    missing.Set(root + "state_value.net.body.output.[other]", kValueInput);
+    config.state_value.net = missing;
+    CHECK_THROWS_WITH(MakeStateValueAgent(config), Catch::Matchers::ContainsSubstring("features=missing"));
+    // 形と Noisy の両方に問題があれば Noisy の層を先に指す。
+    config.state_value.net.Set(root + "state_value.net.branch.[value_input].structure", kNoisyValueBlock);
+    config.state_value.net.Set("net.block.[NoisyValue].type", kValueLinear);
+    config.state_value.net.Set("net.block.[NoisyValue].linear.out_features", 2);
+    config.state_value.net.Set("net.block.[NoisyValue].noisy.enabled", true);
+    CHECK_THROWS_WITH(MakeStateValueAgent(config), Catch::Matchers::ContainsSubstring(kNoisyValueBlock));
+}
+
+TEST_CASE("Stop keeps Q and PER unchanged over twenty updates", "[dqn][rfd0235][value_stop]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const auto mode = GENERATE(std::string(kDisabledMode), std::string("merge"), std::string("split"));
+    auto config = MakeStateValueConfig();
+    config.learner.update_warmup_steps = 8;
+    config.learner.update_interval = 1;
+    config.learner.replay_ratio = -1;
+    config.learner.use_n_step = false;
+    config.learner.per.enabled = true;
+    config.learner.replay_batch_size = 4;
+    if (mode != kDisabledMode) {
+        config.skip.enabled = true;
+        config.skip.max_length = 3;
+        config.skip_net.Set("DefaultDQNAgent.skip.net.branch.[skip_feature].bind", kValueBind);
+        config.skip_net.Set("DefaultDQNAgent.skip.net.body.output.[features]", "skip_feature");
+        config.learner.skip.feature_gradient = mode;
+    }
+    const auto enabled = MakeStateValueAgent(config);
+    config.state_value.enabled = false;
+    const auto control = MakeStateValueAgent(config);
+    const auto first = enabled->CreateLearner(), second = control->CreateLearner();
+    const auto input = MakeDeterminismExperience(0, 1).state.obs;
+    int count = 0;
+    for (rl::step_t t = 0; t < 60 && count < 20; ++t) {
+        const auto exp = MakeDeterminismExperience(t, 1);
+        const auto a = first->UpdateFromBatch({.exp_step = t}, exp);
+        const auto b = second->UpdateFromBatch({.exp_step = t}, exp);
+        REQUIRE(a.size() == b.size());
+        if (a.empty()) continue;
+        for (const auto* key : {kValuePolicyForward, kValueTargetForward}) {
+            const auto actual = enabled->GetTensorDictFunction(key).value()(input);
+            const auto expected = control->GetTensorDictFunction(key).value()(input);
+            for (const auto& [name, tensor] : expected) CHECK(tensor.equal(actual.At(name)));
+        }
+        const auto x = std::dynamic_pointer_cast<const dqn::BatchUpdateResult>(a.front());
+        const auto y = std::dynamic_pointer_cast<const dqn::BatchUpdateResult>(b.front());
+        REQUIRE(x);
+        REQUIRE(y);
+        REQUIRE(x->per_priorities.defined());
+        CHECK(x->per_priorities.equal(y->per_priorities));
+        CHECK(x->per_is_weights.equal(y->per_is_weights));
+        ++count;
+    }
+    CHECK(count == 20);
+}
+
+TEST_CASE("State value learns only raw completed returns and reports the teacher coverage", "[dqn][rfd0235][value_update]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    auto config = MakeStateValueConfig();
+    config.learner.update_warmup_steps = 0;
+    config.learner.update_interval = 1;
+    config.learner.use_n_step = false;
+    config.learner.per.enabled = false;
+    config.learner.gamma.value = 0.5f;
+    config.learner.learning_rate.value = 0.f;
+    config.learner.state_value.learning_rate.value = 1e-3f;
+    // 学習の受入では、推論だけの最小構成を出荷時の 2 層に置き換える。
+    auto& net = config.state_value.net;
+    net.Set("DefaultDQNAgent.state_value.net.branch.[value_input].structure",
+        "StateValueFC1 > StateValueReLU > StateValueFC2 > StateValueReLU");
+    for (const auto* block : {"StateValueFC1", "StateValueFC2"}) {
+        const auto prefix = std::string("net.block.[") + block + "].";
+        net.Set(prefix + "type", kValueLinear);
+        net.Set(prefix + "linear.out_features", 128);
+    }
+    net.Set("net.block.[StateValueReLU].type", "ReLU");
+    const auto agent = MakeStateValueAgent(config);
+    const auto learner = agent->CreateLearner();
+    const auto predict = agent->GetTensorDictFunction(kStateValueFunction).value();
+    const auto states = torch::tensor({{1.f, 0.f}, {0.f, 1.f}, {0.f, 0.f}});
+    const auto targets = torch::tensor({0.25f, 0.5f, 1.f});
+    const auto error = [&] {
+        return (predict({{kVectorKey, states}}).At(kStateValueOutput).flatten() - targets).square().mean().item<float>();
+    };
+    const auto initial = error();
+    int updates = 0;
+    for (rl::step_t step = 0; step < 1100 && updates < 1000; ++step) {
+        const auto index = step % 3;
+        auto exp = MakeDeterminismExperience(index, 1);
+        exp.state.obs.Set(kVectorKey, states.narrow(0, index, 1));
+        exp.next_state.obs.Set(kVectorKey, states.narrow(0, (index + 1) % 3, 1));
+        exp.next_state.done.fill_(index == 2);
+        exp.next_state.truncated.fill_(false);
+        exp.reward.fill_(index == 2 ? 1.f : 0.f);
+        for (const auto& result : learner->UpdateFromBatch({.exp_step = step + 1}, exp)) {
+            const auto known = result->GetScalar("state_value_return_known");
+            REQUIRE(known);
+            REQUIRE(*known >= 0.f);
+            REQUIRE(*known <= 1.f);
+            ++updates;
+        }
+    }
+    CHECK(updates == 1000);
+    const auto final_error = error();
+    CHECK(final_error <= initial * 0.1f);
+    CHECK(final_error <= 1e-2f);
+}
+
+TEST_CASE("State value checkpoint distinguishes absent and present networks", "[dqn][rfd0235][value_checkpoint]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    auto config = MakeStateValueConfig();
+    const anet::TensorDict input{{kVectorKey, torch::ones({2, 2})}};
+    const auto path = std::filesystem::temp_directory_path()
+        / ("anet_rfd0235_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".bin");
+    const auto save = [&](const auto& agent) {
+        std::ofstream stream(path, std::ios::binary);
+        anet::OutputArchive archive(stream);
+        agent->Save(archive);
+    };
+    const auto predict = [&](const auto& agent) {
+        return agent->GetTensorDictFunction(kStateValueFunction).value()(input).At(kStateValueOutput).clone();
+    };
+    const auto source = MakeStateValueAgent(config);
+    const auto format = [&] {
+        std::ifstream stream(path, std::ios::binary);
+        anet::InputArchive archive(stream);
+        anet::ArchiveHeader header;
+        archive.Read(header);
+        return header.info;
+    };
+    save(source);
+    CHECK(format() == "DefaultDQNAgent-4");
+    config.auto_load_file = path.string();
+    CHECK(predict(source).equal(predict(MakeStateValueAgent(config, 999))));
+    config.state_value.enabled = false;
+    CHECK_THROWS_WITH(MakeStateValueAgent(config), Catch::Matchers::ContainsSubstring("DefaultDQNAgent.state_value.enabled"));
+    config.auto_load_file.clear();
+    const auto legacy = MakeStateValueAgent(config, 999);
+    save(legacy);
+    const auto legacy_size = std::filesystem::file_size(path);
+    const auto legacy_format = format();
+    CHECK(legacy_format == (config.reward_scaler.use_dynamic_scaling ? "DefaultDQNAgent-3" : "DefaultDQNAgent"));
+    save(MakeStateValueAgent(MakeStateValueConfig(false), 999));
+    CHECK(format() == legacy_format);
+    CHECK(std::filesystem::file_size(path) == legacy_size);
+    config.auto_load_file = path.string();
+    CHECK_NOTHROW(MakeStateValueAgent(config));
+    config.state_value.enabled = true;
+    anet::test::LogCaptureGuard logs;
+    const auto restored = MakeStateValueAgent(config);
+    logs.Flush();
+    int warnings = 0;
+    for (const auto& record : logs.Records())
+        if (record.level == wxLOG_Warning && record.message.find("Checkpoint has no state value weights") != std::string::npos)
+            ++warnings;
+    CHECK(warnings == 1);
+    CHECK(predict(source).equal(predict(restored)));
+    for (const auto* key : {kValuePolicyForward, kValueTargetForward}) {
+        const auto expected = legacy->GetTensorDictFunction(key).value()(input);
+        const auto actual = restored->GetTensorDictFunction(key).value()(input);
+        for (const auto& [name, tensor] : expected) CHECK(tensor.equal(actual.At(name)));
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Inactive value trace distinguishes empty cells from unsupported keys", "[dqn][rfd0235][value_empty_trace]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    constexpr rl::BatchEnvSpec single{.num_envs = 1, .num_threads = 1};
+    const auto agent = MakeStateValueAgent(MakeStateValueConfig(false));
+    auto rainbow = std::make_shared<dqn::RainbowAgent>(MakeDeviceForwardRainbowConfig(), MakeAgentForwardNetworkConfig(),
+        single, MakeLearnerEnvSpec(), torch::kCPU, 123);
+    const auto actor = agent->CreateActor({.batch_env_spec = single,
+        .env_spec = MakeLearnerEnvSpec(), .device = torch::kCPU, .seed = 456, .actor_key = kMaskedEvalActor});
+    auto exp = MakeDeterminismExperience(0, 1);
+    exp.action = actor->MakeAction({}, exp.state);
+    const auto step = std::make_shared<rl::PlainBatchStepResult>(exp.reward, exp.next_state, exp.next_state, 1, 0, std::vector<rl::AuxData>(1));
+    anet::ConfigData columns;
+    columns.Set("app.eval_trace_panel.columns.[600]", "$agent_step state_value");
+    const auto read = [&](const std::shared_ptr<rl::Agent>& current) {
+        rl::StepTraceBuilder trace(columns, MakeLearnerEnvSpec(), current, 1, nullptr);
+        int count = 0;
+        trace.SetHandlers([&](const auto& row, const rl::TrainEvent&) {
+            CHECK(std::isnan(row->values.at(0)));
+            ++count;
+        }, [](const auto&, std::span<const size_t>) {});
+        trace.OnTrain({{exp, nullptr, {}, current, {}}, nullptr, step, exp.action});
+        CHECK(count == 1);
+    };
+    anet::test::LogCaptureGuard logs;
+    read(agent);
+    read(agent);
+    logs.Flush();
+    int messages = 0;
+    for (const auto& record : logs.Records())
+        if (record.message.find("Skipping state_value because") != std::string::npos) ++messages;
+    CHECK(messages == 1);
+    read(std::make_shared<DeviceOnlyAgent>(torch::kCPU));
+    CHECK_THROWS_WITH(read(rainbow), Catch::Matchers::ContainsSubstring("key='state_value'"));
+}
+
+TEST_CASE("Trace evaluates the exact history or action used at the second decision", "[dqn][rfd0235][value_history]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const auto previous = GENERATE(false, true);
+    auto data = MakeNativeStackConfigData();
+    if (previous) {
+        data.Set("DefaultDQNAgent.perception.structure", "prev");
+        data.Set("DefaultDQNAgent.perception.block.[prev].type", "PrevAction");
+        data.Set("net.branch.[main_feature].bind_concat_dim", -1);
+    }
+    data.Set("net.branch.[main_feature].bind", previous ? "vector, prev_action" : kVectorKey);
+    data.Set("net.branch.[main_feature].structure", previous ? kValueLinear : kFlattenLinear);
+    // 公開特徴の各要素は入力の和 + 1。V は 8 要素の和 + 1 になる。
+    constexpr char kConstantInit[] = "constant";
+    data.Set("net.block.[Linear].init.mode", kConstantInit);
+    data.Set("net.block.[Linear].init.constant_val", 1.f);
+    data.Set("DefaultDQNAgent.head.init.mode", kConstantInit);
+    data.Set("DefaultDQNAgent.head.init.constant_val", 1.f);
+    data.Set("DefaultDQNAgent.state_value.enabled", true);
+    data.Set("DefaultDQNAgent.state_value.net.branch.[value_input].bind", kValueBind);
+    data.Set("DefaultDQNAgent.state_value.net.body.output.[features]", kValueInput);
+    const auto env = MakeNativeStackEnvSpec({{kVectorKey, {.shape = {1}}}});
+    const rl::BatchEnvSpec batch{.num_envs = 1, .num_threads = 1};
+    if (!previous) {
+        auto invalid = data;
+        invalid.Set("DefaultDQNAgent.state_value.net.branch.[value_input].bind", kVectorKey);
+        CHECK_THROWS_WITH(std::make_shared<dqn::DefaultDQNAgent>(
+            dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(invalid)), anet::nn::NetworkConfig(invalid),
+            batch, env, torch::kCPU, 161), Catch::Matchers::ContainsSubstring("Invalid state value features"));
+    }
+    const auto agent = std::make_shared<dqn::DefaultDQNAgent>(
+        dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(data)), anet::nn::NetworkConfig(data),
+        batch, env, torch::kCPU, 161);
+    const auto actor = agent->CreateActor({.batch_env_spec = batch, .env_spec = env,
+        .device = torch::kCPU, .seed = 161, .actor_key = kMaskedTrainActor});
+    const auto provider = agent->CreateStepDiagnosticsProvider({.num_lanes = 1, .keys = {kStateValueOutput}, .actor = actor});
+    actor->Sync();
+    auto exp = MakeDeterminismExperience(0, 1);
+    const auto flags = torch::zeros({1}, torch::kBool);
+    for (int t = 0; t < 2; ++t) {
+        const anet::TensorDict obs{{kVectorKey, torch::full({1, 1}, float(t + 1))}};
+        exp.state = rl::BatchState(obs, flags, flags, torch::full({1}, t == 0, torch::kBool));
+        exp.action = actor->MakeAction({}, exp.state, {.nn_trace = true, .forced_actions = rl::ForcedActions::ByLane(0, 1)});
+        const auto* input = exp.action->GetDiagnosticInput();
+        REQUIRE(input);
+        auto actual = input->At(kVectorKey);
+        if (previous) {
+            // Actor は行動番号を渡し、Q の入力層が -1 を全ゼロ、それ以外を one-hot に変換する。
+            CHECK(input->At("prev_action").item<int64_t>() == (t == 0 ? -1 : 1));
+            actual = torch::cat({actual, torch::tensor({{0.f, float(t)}})}, -1);
+        }
+        CHECK(actual.equal(rl::ExtractNnTrace(exp.action->GetAuxData()).At(kMainFeatureInput)));
+        const auto value = provider->Observe(exp).current->GetScalar(kStateValueOutput, 0).value();
+        CHECK(value == (actual.sum().item<float>() + 1.f) * 8.f + 1.f);
+        const auto reset = agent->GetTensorDictFunction(kStateValueFunction).value()(obs).At(kStateValueOutput).item<float>();
+        CHECK((value == reset) == (t == 0));
+    }
+}
+
+TEST_CASE("Trace retains the action input only for the requested state value", "[dqn][rfd0235][value_trace]")
+{
+    ScopedNoopMetricsLogger metrics_logger;
+    PrepareNativeStackNetworkTest();
+    const bool clone = GENERATE(false, true);
+    auto config = MakeStateValueConfig();
+    config.actor[kMaskedEvalActor].clone_model = clone;
+    config.actor[kMaskedEvalActor].network = "target";
+    config.learner.update_warmup_steps = 0;
+    config.learner.update_interval = 1;
+    config.learner.use_n_step = false;
+    config.learner.per.enabled = false;
+    const auto agent = MakeStateValueAgent(config);
+    const auto actor = agent->CreateActor(rl::ActorRequest{.batch_env_spec = {.num_envs = 1, .num_threads = 1},
+        .env_spec = MakeLearnerEnvSpec(), .device = torch::kCPU, .seed = 235, .actor_key = kMaskedEvalActor});
+    auto exp = MakeDeterminismExperience(0, 1);
+    const auto before = actor->MakeAction({}, exp.state);
+    CHECK_FALSE(before->GetDiagnosticInput());
+    const auto provider = agent->CreateStepDiagnosticsProvider({.num_lanes = 1, .keys = {kStateValueOutput}, .actor = actor});
+    actor->Sync();
+    exp.action = actor->MakeAction({}, exp.state);
+    REQUIRE(exp.action->GetDiagnosticInput());
+    CHECK(exp.action->GetInfo().size() == before->GetInfo().size());
+    CHECK(exp.action->GetAuxData().size() == before->GetAuxData().size());
+    for (const auto& [name, tensor] : before->GetInfo()) CHECK(exp.action->GetInfo().Contains(name));
+    for (const auto& [name, tensor] : before->GetAuxData()) CHECK(exp.action->GetAuxData().contains(name));
+    const auto actual = provider->Observe(exp).current->GetScalar(kStateValueOutput, 0);
+    REQUIRE(actual);
+    const auto predict = agent->GetTensorDictFunction(kStateValueFunction).value();
+    CHECK(*actual == predict(exp.state.obs).At(kStateValueOutput).item<float>());
+    const auto learner = agent->CreateLearner();
+    for (rl::step_t t = 0; t < 20; ++t)
+        learner->UpdateFromBatch({.exp_step = t}, MakeDeterminismExperience(t, 1));
+    const auto changed = predict(exp.state.obs).At(kStateValueOutput).item<float>();
+    CHECK(changed != *actual);
+    const auto read = [&]() {
+        exp.action = actor->MakeAction({}, exp.state);
+        return provider->Observe(exp).current->GetScalar(kStateValueOutput, 0).value();
+    };
+    CHECK(read() == (clone ? *actual : changed));
+    actor->Sync();
+    CHECK(read() == changed);
+    provider->Suspend();
+    actor->Sync();
+    CHECK_FALSE(actor->MakeAction({}, exp.state)->GetDiagnosticInput());
+    CHECK(provider->Resume() == clone);
+    actor->Sync();
+    CHECK(read() == changed);
 }
 
 TEST_CASE("Skip checkpoint restores skip values across construction seeds", "[dqn][serialize][rfd0098]")
@@ -4806,7 +5286,7 @@ TEST_CASE("DQN step diagnostics rebuild forced action hints without PER and comp
     const auto first = diagnostics->Observe(make(true, 1.0f, torch::tensor({{4.0f, 5.0f}})));
     REQUIRE(first.current);
     CHECK(first.current->GetScalar("q_sa", 0) == 5.0f);
-    CHECK(first.current->GetScalar("state_value", 0) == 5.0f);
+    CHECK(first.current->GetScalar("q_state_value", 0) == 5.0f);
     CHECK(first.pending_keys == std::vector<std::vector<std::string>>{{"approx_priority"}});
     CHECK(std::isnan(*first.current->GetScalar("approx_priority", 0)));
     CHECK_FALSE(first.current->GetScalar("unknown", 0));

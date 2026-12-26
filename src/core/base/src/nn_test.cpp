@@ -5397,6 +5397,56 @@ TEST_CASE("NN prepared Head composes configured and ordinary children",
     CHECK(head.configured->interpretations == 1);
 }
 
+TEST_CASE("Requested outputs execute shared dependencies once without unrelated branches", "[nn][rfd0235][body_outputs]")
+{
+    class CountingBlock final : public anet::nn::NetworkModule {
+    public:
+        torch::Tensor Forward(torch::Tensor input, const anet::nn::NetworkForwardContext&) override
+        {
+            ++calls;
+            return input * 2;
+        }
+    public:
+        int calls = 0;
+    };
+    constexpr char kStem[] = "stem";
+    constexpr char kTail[] = "tail";
+    constexpr char kOther[] = "other";
+    auto stem = std::make_shared<CountingBlock>();
+    auto tail = std::make_shared<CountingBlock>();
+    auto other = std::make_shared<CountingBlock>();
+    const auto make = [](const char* name, const char* source, bool from_input, const auto& module) {
+        auto block = std::make_shared<anet::nn::NetworkBlock>(name, module);
+        auto structure = std::make_shared<anet::nn::NetworkStruct>(std::vector<std::shared_ptr<anet::nn::NetworkBlock>>{block});
+        return std::make_shared<anet::nn::NetworkBranch>(name,
+            anet::nn::NetworkBindTerms{{{.key = source, .from_input = from_input}}}, 1, structure);
+    };
+    const anet::TensorSpecMap specs{{kObservationKey, {.type = anet::SpaceType::Vector, .shape = {2}}}};
+    constexpr char kValid[] = "valid";
+    constexpr char kMask[] = "mask";
+    auto branch = make(kTail, kStem, false, tail);
+    branch->mask_source = anet::nn::TokenMaskSource{.key = kValid};
+    anet::nn::NetworkBody body({make(kStem, kObservationKey, true, stem), branch,
+        make(kOther, kObservationKey, true, other)}, specs, {}, {{kTail, kTail}, {kStem, kStem}, {kOther, kOther},
+            {kMask, std::string(kTail) + anet::nn::kTokenMaskSuffix}});
+    const auto valid = torch::ones({2, 2}, torch::kBool);
+    const anet::TensorDict obs{{kObservationKey, torch::ones({2, 2})}, {kValid, valid}};
+    const bool mask_only = GENERATE(false, true);
+    std::vector<std::string> keys{kMask};
+    if (!mask_only) keys.insert(keys.end(), {kTail, kStem});
+    const auto outputs = body.ForwardOutputs(obs, keys);
+    REQUIRE(outputs.size() == keys.size());
+    CHECK(outputs.At(kMask).equal(valid));
+    if (!mask_only) {
+        CHECK(outputs.At(kTail).equal(torch::full({2, 2}, 4.f)));
+        CHECK(outputs.At(kStem).equal(torch::full({2, 2}, 2.f)));
+    }
+    CHECK(stem->calls == 1);
+    CHECK(tail->calls == 1);
+    CHECK(other->calls == 0);
+    CHECK_THROWS_WITH(body.ForwardOutputs(obs, {kObservationKey}), Catch::Matchers::ContainsSubstring(kObservationKey));
+}
+
 TEST_CASE("Default execution bypasses concrete preparation", "[nn][noisynet][simplify_default]")
 {
     class CountingModule final : public anet::nn::NetworkModule {
@@ -5757,7 +5807,16 @@ TEST_CASE("Slice transforms branch masks and local replacements", "[nn][rfd0233]
     auto data = MakeSliceConfig(kCut, true);
     data.Set("net.body.output.[mask]", kRfd0227ItemsMask);
     auto net = BuildTokenNetwork(data,32,64);
-    CHECK(net->Forward({{kObservationKey,x},{kRfd0227Valid,mask}}).At(kRfd0227Mask).equal(mask.slice(1,4,12)));
+    const anet::TensorDict obs{{kObservationKey, x}, {kRfd0227Valid, mask}};
+    const auto reference = net->Forward(obs);
+    CHECK(reference.At(kRfd0227Mask).equal(mask.slice(1,4,12)));
+    const auto single = net->ForwardOutputs(obs, {kRfd0227Mask});
+    REQUIRE(single.size() == 1);
+    CHECK(single.At(kRfd0227Mask).equal(reference.At(kRfd0227Mask)));
+    const auto both = net->ForwardOutputs(obs, {kFeaturesOutput, kRfd0227Mask});
+    REQUIRE(both.size() == 2);
+    CHECK(both.At(kFeaturesOutput).equal(reference.At(kFeaturesOutput)));
+    CHECK(both.At(kRfd0227Mask).equal(reference.At(kRfd0227Mask)));
     auto local = MakeSliceConfig(kCutPool);
     local.Set("net.block.[GAP1D].token_mask_key", kRfd0227Valid);
     auto pool = BuildTokenNetwork(local,32,64);

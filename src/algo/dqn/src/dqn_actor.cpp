@@ -89,24 +89,24 @@ constexpr const char* kSkipSessionLengthRateIndexPrefix = "skip_session_length_r
 // ======================================================
 
 torch::Tensor anet::rl::dqn::PackActorQHint(
-    const torch::Tensor& actor_q_sa, const torch::Tensor& actor_state_value, const torch::Tensor& munchausen_term,
-    const torch::Tensor& intrinsic_q_sa, const torch::Tensor& intrinsic_state_value)
+    const torch::Tensor& actor_q_sa, const torch::Tensor& actor_q_state_value, const torch::Tensor& munchausen_term,
+    const torch::Tensor& intrinsic_q_sa, const torch::Tensor& intrinsic_q_state_value)
 {
     // Replay が各列を読み出せるよう、行動の Q 値、状態価値、Munchausen 項、内発報酬の Q 値と状態価値の順で格納する。
-    if (!actor_q_sa.defined() || !actor_state_value.defined() || !munchausen_term.defined()) {
+    if (!actor_q_sa.defined() || !actor_q_state_value.defined() || !munchausen_term.defined()) {
         ANET_SYSTEM_ERROR("PackActorQHint requires defined tensors.");
     }
-    if (actor_q_sa.dim() != 1 || actor_state_value.dim() != 1 || munchausen_term.dim() != 1
-        || actor_q_sa.sizes() != actor_state_value.sizes() || actor_q_sa.sizes() != munchausen_term.sizes()) {
+    if (actor_q_sa.dim() != 1 || actor_q_state_value.dim() != 1 || munchausen_term.dim() != 1
+        || actor_q_sa.sizes() != actor_q_state_value.sizes() || actor_q_sa.sizes() != munchausen_term.sizes()) {
         ANET_SYSTEM_ERROR("PackActorQHint expected matching rank-1 tensors. actor_q_sa="
-            << actor_q_sa.sizes() << " actor_state_value=" << actor_state_value.sizes() << " munchausen_term=" << munchausen_term.sizes());
+            << actor_q_sa.sizes() << " actor_q_state_value=" << actor_q_state_value.sizes() << " munchausen_term=" << munchausen_term.sizes());
     }
-    if (actor_q_sa.device() != actor_state_value.device() || actor_q_sa.device() != munchausen_term.device()) {
+    if (actor_q_sa.device() != actor_q_state_value.device() || actor_q_sa.device() != munchausen_term.device()) {
         ANET_SYSTEM_ERROR("PackActorQHint expected tensors on the same device. actor_q_sa="
-            << actor_q_sa.device() << " actor_state_value=" << actor_state_value.device() << " munchausen_term=" << munchausen_term.device());
+            << actor_q_sa.device() << " actor_q_state_value=" << actor_q_state_value.device() << " munchausen_term=" << munchausen_term.device());
     }
     for (const auto& [name, value] : {std::pair{kStepIntrinsicQSaKey, intrinsic_q_sa},
-        std::pair{kStepIntrinsicStateValueKey, intrinsic_state_value}}) {
+        std::pair{kStepIntrinsicQStateValueKey, intrinsic_q_state_value}}) {
         if (!value.defined() || value.sizes() != actor_q_sa.sizes() || value.device() != actor_q_sa.device()) {
             std::ostringstream actual;
             if (value.defined()) actual << "shape=" << value.sizes() << " device=" << value.device();
@@ -116,7 +116,7 @@ torch::Tensor anet::rl::dqn::PackActorQHint(
                 << " expected_device=" << actor_q_sa.device());
         }
     }
-    return torch::stack({ actor_q_sa, actor_state_value, munchausen_term, intrinsic_q_sa, intrinsic_state_value }, 1)
+    return torch::stack({ actor_q_sa, actor_q_state_value, munchausen_term, intrinsic_q_sa, intrinsic_q_state_value }, 1)
         .to(torch::kFloat32).contiguous();
 }
 
@@ -180,7 +180,7 @@ torch::Tensor anet::rl::dqn::MakeActorQHint(const torch::Tensor& q_values,
             gather(terms, action), gather(config.intrinsic_q, action), transformed(internal_value));
     }
     auto q_sa = GatherSelectedActionValues(q_values, action.to(torch::kInt64));
-    auto state_value = ComputeLegalMax(q_values, config.legal);
+    auto q_state_value = ComputeLegalMax(q_values, config.legal);
     auto terms = torch::zeros_like(q_values);
     if (config.munchausen.enabled) {
         // log_policy_modeはLearner専用。Actorは常に既存のaction scoreから近似する。
@@ -190,12 +190,12 @@ torch::Tensor anet::rl::dqn::MakeActorQHint(const torch::Tensor& q_values,
         const auto probability = ComputePolicyProbabilities(scaled_log, munchausen.entropy_tau, config.legal);
         const auto entropy_log = config.legal.defined() ? scaled_log.masked_fill(probability.eq(0), 0) : scaled_log;
         const auto soft_value = (probability * (real_score - entropy_log)).sum(1);
-        state_value = config.use_tbo ? TransformH(soft_value, config.tbo_epsilon) : soft_value;
+        q_state_value = config.use_tbo ? TransformH(soft_value, config.tbo_epsilon) : soft_value;
         terms = munchausen.alpha * scaled_log.clamp(munchausen.clip_value_min, 0.0f);
     }
     // Munchausen が無効のときも第 3 列を 0 として運ぶ。
     const auto bonus = GatherSelectedActionValues(terms, action.to(torch::kInt64));
-    return PackActorQHint(q_sa, state_value, bonus, torch::zeros_like(q_sa), torch::zeros_like(q_sa));
+    return PackActorQHint(q_sa, q_state_value, bonus, torch::zeros_like(q_sa), torch::zeros_like(q_sa));
 }
 
 ActorQHintBatch anet::rl::dqn::DecodeActorQHint(const torch::Tensor& payload)
@@ -210,10 +210,10 @@ ActorQHintBatch anet::rl::dqn::DecodeActorQHint(const torch::Tensor& payload)
     }
     return ActorQHintBatch{
         .actor_q_sa = payload.select(1, kActorQSaColumn),
-        .actor_state_value = payload.select(1, kActorStateValueColumn),
+        .actor_q_state_value = payload.select(1, kActorQStateValueColumn),
         .munchausen_term = payload.select(1, kActorMunchausenTermColumn),
         .intrinsic_q_sa = payload.select(1, kActorIntrinsicQSaColumn),
-        .intrinsic_state_value = payload.select(1, kActorIntrinsicStateValueColumn),
+        .intrinsic_q_state_value = payload.select(1, kActorIntrinsicQStateValueColumn),
     };
 }
 
@@ -222,6 +222,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> DQNActionInfo::To(torch::Device devic
     auto result = std::make_shared<DQNActionInfo>(
         GetAction(device), info_.To(device), aux_, replay_initial_priority_hint_);
     result->train_actor_snapshot_metrics_ = train_actor_snapshot_metrics_;
+    result->diagnostic_input_ = diagnostic_input_;
     result->effective_gamma = effective_gamma;
     result->effective_intrinsic_gamma = effective_intrinsic_gamma;
     result->risk_num_taus = risk_num_taus;
@@ -1668,6 +1669,12 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     }
 }
 
+std::optional<torch::Device> Actor::RequestDiagnosticInput(std::weak_ptr<const ActorInputRequest> request)
+{
+    diagnostic_request_ = std::move(request);
+    return device_;
+}
+
 bool Actor::AttachSyncFollower(std::weak_ptr<ActorSyncFollower> follower)
 {
     // source と共有するActorは同期せず、呼び出し側が直接読む契約を選ぶ。
@@ -1846,6 +1853,9 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
         if (skip_) act_info = ApplySkip(std::move(act_info), perception, state.episode_start, forward_info, dedicated_tau_count,
             options.forced_actions);
     }
+    // 履歴と直前の行動を反映した同じ入力を渡す。Tensor のデータは共有する。
+    if (const auto request = diagnostic_request_.lock(); request && request->active)
+        act_info->diagnostic_input_ = std::make_shared<const anet::TensorDict>(perception);
     if (!skip_ && options.forced_actions) act_info->ApplyForcedActions(*options.forced_actions);
     if (unwritten_actions_.defined()) {
         // 継続行動と強制行動を反映した、Env へ返す番号を保存する。

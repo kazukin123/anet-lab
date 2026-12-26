@@ -399,6 +399,35 @@ DQN 系の PER を設定するときは、Runner と設定ファイルを同じ�
 
 読まれない設定キーの一覧は、画像の登録と各パネルの初期化まで終え、最初のstepを進める前に1回だけWARNで出る。0件なら出ない。未使用の共有カタログや、選択元として宣言された通常prefixなどの在庫は一覧から除かれる。意図して止めた機能は、その設定prefixと休止の理由をINFOで知らせる。通常のRunではWARN 0件を確認し、設定変更のあとに一覧が出た場合は内容を見直す。
 
+### 状態価値を学習して表示する
+
+DefaultDQNAgent で環境の外的報酬から状態価値 V を学ぶには、定数の割引率と FP32 または BF16 を使い、次を指定する。既存の scalar の連鎖があれば末尾に `> metrics.scalar.@state_value` を加える。
+
+```ini
+DefaultDQNAgent.state_value.enabled = true
+metrics.scalar.$ = metrics.scalar.@baseline > M1 > metrics.scalar.@state_value
+app.eval_trace_panel.columns.[411] = $agent_step state_value label:V
+```
+
+学習済みの Q の重みを固定する場合は、通常の `DefaultDQNAgent.auto_load_file` に加えて `DefaultDQNAgent.learner.learning_rate = 0` を指定する。[教師の範囲と報酬倍率の選び方](200_dqn_agents.jp.md#外的報酬から学ぶ状態価値-v)も参照。
+
+> [!NOTE]
+> target の同期と観測統計の更新は続くため、Q の出力が変わることはある。
+
+例えば、作業ディレクトリに V を含まない既存の重みを `agent.bin` として用意した場合は、次のように指定する。
+
+```ini
+DefaultDQNAgent.auto_load_file = agent.bin
+DefaultDQNAgent.state_value.enabled = true
+DefaultDQNAgent.learner.learning_rate = 0
+DefaultDQNAgent.learner.state_value.learning_rate = 1e-4
+```
+
+古い実効設定を再実行するときは、Trace で Q から求めた価値を読む列を `q_state_value`、Head 別なら `extrinsic_q_state_value` と `intrinsic_q_state_value` に直す。
+
+> [!NOTE]
+> 古い単独の鍵は現在の V を表示し、V 無効では空欄になる。古い Head 別の鍵は Trace を開いて最初に読むとエラーになる。
+
 ## 4. Runを開始する
 
 ### 4.1 標準起動
@@ -573,7 +602,7 @@ Trace中は、表やEnvのView・EvalActionPanelなどで↑↓を押して表�
 | 200〜299 | 行動と結果 | 200 step、210 ep_step、220 action、230 reward、235 rnd_bonus（run.@rnd）、240 decision、250 skip、260 forced |
 | 300〜349 | Env固有の主な値 | Atariは300 `game_score`、310 `lives`。`life_loss_count` と `since_reward_steps` は必要に応じて `$env_step` で列を追加できる。`run.@montezuma_columns` を連鎖の末尾に足すと、330 `room` と340 `x` を表示できる |
 | 350〜399 | 終わり方 | 350 done、360 trunc |
-| 400〜499 | 価値 | 400 Q_sa、410 V_s、420〜429 スキップ価値q1〜q10 |
+| 400〜499 | 価値 | 400 Q_sa、410 V_q、420〜429 スキップ価値q1〜q10 |
 | 500〜599 | 優先度 | 500 prio、510 prio_pct |
 | 600〜699 | 内的報酬の誤差 | run.@rndで600 rnd_err、610 rnd_norm |
 | 700〜999 | 空き（実験で足す列は900番台） | — |
@@ -599,7 +628,7 @@ app.eval_trace_panel.columns.[310] = $env_step lives
 app.eval_trace_panel.columns.[900] = $agent_step approx_priority display:pct label:priority_pct
 ```
 
-既定列は`step → ep_step → action → reward → forced → done → trunc → Q_sa → V_s → prio → prio_pct`の順です。`forced`は人が指定した行動なら1、Actorが選んだ行動なら0です。終端の打切りフラグは、取得キー`truncated`のまま見出しを`trunc`にしています。既定のQ値と状態価値の見出しは`Q_sa`／`V_s`です。取得キーは`q_sa`／`state_value`のままです。`label:`は空白なしの見出しです。数値列は`value`か`pct`、離散行動の`action`列は`value`・`name`・`value_name`を選べます。既定は数値がvalue、行動がvalue_nameです。連続行動では`action.[0]`など次元別に列を上書きし、valueを使います。
+既定列は`step → ep_step → action → reward → forced → done → trunc → Q_sa → V_q → prio → prio_pct`の順です。`forced`は人が指定した行動なら1、Actorが選んだ行動なら0です。終端の打切りフラグは、取得キー`truncated`のまま見出しを`trunc`にしています。既定のQ値と状態価値の見出しは`Q_sa`／`V_q`です。取得キーは`q_sa`／`q_state_value`のままです。`label:`は空白なしの見出しです。数値列は`value`か`pct`、離散行動の`action`列は`value`・`name`・`value_name`を選べます。既定は数値がvalue、行動がvalue_nameです。連続行動では`action.[0]`など次元別に列を上書きし、valueを使います。
 
 学習側と同じonline networkのQで見たい場合は、次の指定を使います。
 
@@ -607,10 +636,10 @@ app.eval_trace_panel.columns.[900] = $agent_step approx_priority display:pct lab
 DefaultDQNAgent.@baseline : actor.[eval_panel].network = online
 ```
 
-Head別に見るには、`$agent_step`の`extrinsic_q_sa`・`intrinsic_q_sa`・`extrinsic_state_value`・`intrinsic_state_value`を列へ追加してください。たとえば価値の分類の440・450・460・470に置けます。
+Head別に見るには、`$agent_step`の`extrinsic_q_sa`・`intrinsic_q_sa`・`extrinsic_q_state_value`・`intrinsic_q_state_value`を列へ追加してください。たとえば価値の分類の440・450・460・470に置けます。
 
 > [!NOTE]
-> 分解時も既定の`Q_sa`・`V_s`は合わせた価値です。Head別の4鍵はcombinedでは空欄です。`rnd_bonus`はdoneの扱い、内的スケーラ、βを適用した値で、スケーラの統計を更新せずに計算します。
+> 分解時も既定の`Q_sa`・`V_q`は合わせた価値です。Head別の4鍵はcombinedでは空欄です。`rnd_bonus`はdoneの扱い、内的スケーラ、βを適用した値で、スケーラの統計を更新せずに計算します。
 
 FPSが0のときは再生を開始できません。再生中に0へ変更した場合も、先頭の一時停止ボタンは使えます。FPSを戻すと、再生中だった場合はその位置から続行します。パネルを閉じている間は記録を作りません。開き直すと空から始まります。他のpaneの最大化で隠れた間は記録を続けます。
 

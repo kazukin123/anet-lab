@@ -276,7 +276,7 @@ PERが有効で初期優先度の方式が`actor_approx`の場合、カタログ
 | 1 | OFFでは`max_a` action score、Munchausen ONではsoft state value（TBO時はh空間） |
 | 2 | Munchausen bonus（実空間）。OFFでは0 |
 | 3 | 内的HeadのQ_sa。combinedでは0 |
-| 4 | 内的HeadのV_s。combinedでは0 |
+| 4 | 内的HeadのV_q。combinedでは0 |
 
 共通ReplayBufferはpayloadをopaqueな行として運び、DQNの`InitialPriorityEstimator`だけが`K = 5`を検証・decodeする。N-step確定後、確定収益へ開始hintのbonusを1回加え、bootstrap hintのstate valueと割引からLearner更新前のraw priorityを推定する。true terminalでもbonusを残し、bootstrapだけを使わない。TBO有効時はstate valueを実空間へ戻して合成し、完成targetをh空間へ変換する。
 
@@ -703,6 +703,29 @@ DefaultDQNAgent.net.body : output.[features] = common
 
 直接合成では Head に重みがなく、Head の Noisy 射影を有効にできない。初期化と sigma0 は検証する。上例で head.use_dueling を false に変えると features だけを射影する。直接合成だけなら features は省ける。切替時も完成値の組と形状を検証し、value_feature・adv_feature との混在は拒否する。完成値の指定がなければ従来の特徴入力を使う。IQN は常に特徴入力を使う。
 
+### 外的報酬から学ぶ状態価値 V
+
+`DefaultDQNAgent.state_value.enabled = true` で、online の Q と並べて V を 1 つ作る。既定は無効。V の出力は行動の選択、TD 目標、優先度には使わない。V 専用の target は持たない。
+
+- Q が公開した `state_value_context`（既定は `main_feature`）を、幅 128 の全結合層と ReLU の組に 2 回通し、最後に 1 値へ射影する。`state_value.net` で観測だけを入力にすることもできる。分位点 τ に依存する特徴、V の Noisy 層、FP16 の AMP は使えない。BF16 は使える。
+- Replay の最後の報酬列に、環境が返した外的報酬を保存する。エピソード終了時に、その lane に残っている行へ定数の `learner.gamma` で割り引いた収益を書き込む。n-step、内的報酬、報酬スケーラ、SAIL 項はこの列に影響しない。古い行が上書きされる長いエピソードでは、序盤の教師は一度も得られず、V は学習範囲外の推定になる。
+- 学習中の Actor が作った履歴には、ε、NoisyNet、skip による探索や過去の方策が混ざる。Q を固定しても探索は残る。評価方策の価値に近づける場合は、学習の探索設定を評価に合わせる。
+- 本体の既知行だけで、予測と教師の差の 2 乗に標本の重みを掛け、合計を既知行数で割る。上位記憶の行は分母にも含めない。既知行がなければ勾配は 0 で、AdamW の過去の勾配と weight decay による更新は続く。
+
+以下のキーは `DefaultDQNAgent.learner.state_value` の下に置く。
+
+| キー | 既定 | 使い方 |
+|---|---|---|
+| `learning_rate` | 1e-4 | V 専用の AdamW の学習率。0 以上で予定を指定できる。eps と weight decay は Q と共通。勾配のクリップは別々に行う |
+| `feature_gradient` | stop | `stop` は特徴への勾配を切る。`merge` は Q 側（分離時は外的側）の損失へ加える。共有特徴には Q の学習率が効く |
+| `loss_weight` | 1 | 逆伝播の前に V の損失へ掛ける 0 以上の値。`stop` では Adam が勾配の大きさで割るため、主にクリップの効き方が変わる |
+| `reward_scale` | 1 | 割引収益に掛ける正の定数。V をこの値で割ると環境の報酬の単位に戻る |
+| `truncation_mode` | exclude | `exclude` は打ち切りを除き、`terminal` はその先の報酬を 0 とする。終端と重なればどちらも教師にする |
+
+教師の大きさが 1〜10 程度になるよう倍率を選ぶ。LunarLander は 1 局 200 点でも既定の倍率では教師が 100 の桁になり、学習に時間が掛かる可能性がある（未測定）。Q と単位をそろえるなら定数の `reward_scaler.constant_scale` と同じ値を指定する。両設定は独立している。Atari など環境で報酬を切る場合は、切ったあとの値を使う。Atari で Life を失うたびに環境が終端を返す設定では、V は Life 1 つ分の収益を学ぶ。
+
+`exclude` は好成績の局ほど上限に届く題材では低めに、早く終わるほど高得点なら高めに偏る。`terminal` は正の報酬が続くと打ち切り付近を過小評価する。先の報酬の重みが 1% を下回るのは γ が 0.997 なら約 1,533 step、0.99 なら約 458 step 後。GridMaze の γ 0.995 では 100 step 後にも約 0.61 残る。
+
 ## 8. lifetime・同期・保存読込
 
 ### 8.1 ResourceとState
@@ -716,7 +739,9 @@ DefaultDQNAgent.net.body : output.[features] = common
 
 ### 8.2 checkpoint
 
-分解、または動的な外的・内的報酬スケーラを使う構成は第3版（`DefaultDQNAgent-3`、内的報酬有効なら`;intrinsic`付き）を使う。分解の有無、`feature_gradient`、スケーラの種類を重みの読込み前に照合し、相違はERRORとする。動的スケーラの統計とreturn_stdのlane別割引和も保存する。lane数だけが違う場合は統計を引き継ぎ、割引和を0から始めて1回WARNする。combined・定数スケーラの構成は旧形式を維持する。
+V を使うと `DefaultDQNAgent-4`（内的報酬ありは末尾に `;intrinsic`）で V と専用 optimizer も保存する。V のある保存を V 無効で読むとエラーになる。V のない保存を有効で読むと 1 回警告し、V は初期値から始める。再開時の学習率、weight decay、eps は現在の設定を使う。倍率、割引率、打ち切りの扱いを変えても検出しないので、新しい教師に合わせて学び直す。
+
+V が有効なら分解やスケーラにかかわらず第4版が優先される。V が無効で、分解または動的な外的・内的報酬スケーラを使う構成は第3版（`DefaultDQNAgent-3`、内的報酬有効なら`;intrinsic`付き）を使う。分解の有無、`feature_gradient`、スケーラの種類を重みの読込み前に照合し、相違はERRORとする。動的スケーラの統計とreturn_stdのlane別割引和も保存する。lane数だけが違う場合は統計を引き継ぎ、割引和を0から始めて1回WARNする。V 無効で combined・定数スケーラの構成は旧形式を維持する。
 
 以下の第1版・第2版の説明は `intrinsic.enabled=false` を基準とする。有効時は次の追加節も保存・復元する。
 
@@ -724,9 +749,9 @@ DefaultDQNAgent.net.body : output.[features] = common
 
 `split`のoptimizerは通常の4役割に`primary_skip`を加え、追加optimizerのmoment・stepを保存する。4役割のcheckpointからsplitへは追加状態を初期化して一度WARNし、5役割からstop／mergeへの読込は拒否する。復元後は追加optimizerにも現在のlr・eps・betasを適用し、weight decayは0に保つ。stop／mergeの保存形式は変更しない。
 
-combined・定数スケーラの保存形式は、第1版の `DefaultDQNAgent` と第2版の `DefaultDQNAgent-2` で識別する。識別子はdefault_dqn_agent.cpp内の `kCheckpointFormatV1` / `kCheckpointFormatV2` に一元化し、書込・読込・診断で共有する。skip無効時は既存の第1版、skip有効時はprimaryとskipのonline／targetの4 Networkを持つ第2版を保存する。識別子以外のバイト配置は変更しない。optimizer は primary通常・primaryσ・skip通常・skipσの役割名と状態を保存する。読み込み時は保存された役割でgroupを対応付け、momentとstepを復元してから現在のoptionsを役割ごとに適用する。空のσ groupも役割を保持する。
+V 無効で combined・定数スケーラの保存形式は、第1版の `DefaultDQNAgent` と第2版の `DefaultDQNAgent-2` で識別する。識別子はdefault_dqn_agent.cpp内の `kCheckpointFormatV1` / `kCheckpointFormatV2` に一元化し、書込・読込・診断で共有する。skip無効時は既存の第1版、skip有効時はprimaryとskipのonline／targetの4 Networkを持つ第2版を保存する。識別子以外のバイト配置は変更しない。optimizer は primary通常・primaryσ・skip通常・skipσの役割名と状態を保存する。読み込み時は保存された役割でgroupを対応付け、momentとstepを復元してから現在のoptionsを役割ごとに適用する。空のσ groupも役割を保持する。
 
-skip 無効の checkpoint は従来の header と2 Network・optimizer の形式を保持する。これを skip 有効で読むと primary とその optimizer 状態を引き継ぎ、skip を新規初期化して一度 WARN する。この分岐は基準 Run から skip 学習へ移るための現行契約である。skip 有効の checkpoint を無効の構成で読む場合は fail-fast する。Actor の継続状態と replay は保存しない。
+このうち skip 無効の checkpoint は従来の header と2 Network・optimizer の形式を保持する。これを skip 有効で読むと primary とその optimizer 状態を引き継ぎ、skip を新規初期化して一度 WARN する。この分岐は基準 Run から skip 学習へ移るための現行契約である。skip 有効の checkpoint を無効の構成で読む場合は fail-fast する。Actor の継続状態と replay は保存しない。
 
 現行`DefaultDQNAgent::Save()`はarchive header、Config文字列、NetworkModel、inner Learnerを保存する。NetworkModelは上記の有効・無効の形式に従い、inner `dqn::Learner::Save()`はOptimizerの状態と、有効時のgroup役割を保存する。`auto_load_file`はAgent構築中にこのpayloadを読み、NetworkとOptimizerへ復元する。有効な内的報酬の保存・復元はCoordinatorの`Save`・`Load`へ委ねる。
 

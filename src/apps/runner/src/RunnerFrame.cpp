@@ -1591,7 +1591,8 @@ void RunnerFrame::OnHeatMap(wxCommandEvent& event)
     auto env_spec = train_runner->GetBatchEnv()->GetSpec();
 
     // ダイアログ生成
-    SweepHeatMapDialog dialog(this, env_spec);
+    const bool has_value = train_runner->GetAgent()->GetTensorDictFunction(SweepHeatMapSettings::kStateValueFunction).has_value();
+    SweepHeatMapDialog dialog(this, env_spec, has_value);
 
     if (dialog.ShowModal() == wxID_OK) {
         // 代案で指定されたHeatMap設定を取得

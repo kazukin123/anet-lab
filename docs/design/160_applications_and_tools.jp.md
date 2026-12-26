@@ -143,7 +143,7 @@ paneを閉じた間は`StepTraceBuilder::Suspend`でstep診断を休ませる。
 
 `manager.Update()`はTrace開始・Live復帰・追従paneの表示変更と、列幅または外観の変更で最小幅が変わり実際のpane幅が不足した場合に行う。最小幅が変わらない通常の行追加・行選択・tickでは、最小幅処理による再配置を行わない。行移動はcaptionを更新しframeへ再描画を要求する。浮動paneのframeタイトルも直接揃える。計測は`EvalTracePanel::ApplySelection.layout` / `ReturnToLive.layout`と`RefreshCaptions`、最小幅の変更は`UpdateMinimumSize`で分ける。
 
-数値は整数なら整数、それ以外は有効数字4桁、非有限値は空欄。`display:pct`は自身を含む有限値の直近窓で`100*(小さい件数+同値件数/2)/件数`を列の確定時に一度だけ算出して保持する。全件同値は50%である。即時列は行追加時、遅延列は`StepTrace.value_ready`がtrueになった時点で処理し、NaNでの確定でも待機を終える。表示上限を超えて消えた行は更新通知が指定する列だけを窓へ反映する。複数列の部分更新で以前に確定した値を二重投入しない。GUIはAgent固有のキーを判定しない。既定の`Q_sa`・`V_s`・`trunc`は設定の`label:`で指定し、取得キーと値は変えない。既定列はstep、ep_step、action、reward、forced、done、trunc、Q_sa、V_s、prio、prio_pctの順で、行動と報酬を隣接させる。
+数値は整数なら整数、それ以外は有効数字4桁、非有限値は空欄。`display:pct`は自身を含む有限値の直近窓で`100*(小さい件数+同値件数/2)/件数`を列の確定時に一度だけ算出して保持する。全件同値は50%である。即時列は行追加時、遅延列は`StepTrace.value_ready`がtrueになった時点で処理し、NaNでの確定でも待機を終える。表示上限を超えて消えた行は更新通知が指定する列だけを窓へ反映する。複数列の部分更新で以前に確定した値を二重投入しない。GUIはAgent固有のキーを判定しない。既定の`Q_sa`・`V_q`・`trunc`は設定の`label:`で指定し、取得キーと値は変えない。既定列はstep、ep_step、action、reward、forced、done、trunc、Q_sa、V_q、prio、prio_pctの順で、行動と報酬を隣接させる。
 
 並べ替えはgui.hpp/cppの`TraceRowSorter`が担当し、表示値の数値で比較する。百分位列は保持した百分位、行動列は行動番号を使い、pendingと非有限値は向きによらず下端、同値はstep降順とする。既定は実step降順。新規行と遅延値が確定した行を位置へ入れ直すが、保持対象は常にstepの新しい順にmax_rows件で、百分位窓は並べ替えで変えない。選択行IDと再生状態を維持し、選択行を可視範囲へ出す。Liveは上端を表示し続ける。並べ替えは見出しを動かさずに離したとき（`wxEVT_GRID_COL_SORT`）に行い、列幅と列の並びのドラッグでは並べ替えない。見出しのダブルクリックは離すたびの並べ替え2回として扱う。開き直しでは並べ替えも初期化する。
 
@@ -371,6 +371,18 @@ sequenceDiagram
 ```
 
 `run-study`は各trialで`run-trial`子processを起動せず、自身がrunner子processを管理する。multi-seedは1 trial内で逐次実行され、`--n-jobs > 1`では複数params候補が並列に進む。
+
+### 状態価値の表示
+
+HeatMap で V 有効のときだけ選べる `state-value-net` は、関数 `forward`、出力 `state_value` の組で使う。画像メトリクスでも次のように選べる。V 無効で指定すると起動時に関数が見つからず止まる。
+
+```ini
+image.shm.[state_value] : sweep_obs.network_key = state-value-net.forward
+image.shm.[state_value] : sweep_obs.output_key = state_value
+metrics.image.[57_agent_img/01_state_value].$ = image.shm.@qmax > image.shm.[state_value]
+```
+
+Trace の `$agent_step state_value` は行動時と同じ入力（履歴と直前の行動を含む）を使う。target で行動していても、最後の Actor 同期時点の online の Q と V の写しで計算する。写しを持たない Actor は毎 step 最新の重みを読む。列を使うと Q の必要な部分と V を各 1 回計算し、写す場合は 1 組分メモリが増える。画面を閉じている間は写しも計算もしない。DefaultDQNAgent で V 無効なら空欄になり、Run ごとに 1 回 INFO が出る。RainbowAgent は未知の鍵として止まり、ステップ診断のない Agent は空欄になる。
 
 ## 6. Entry pointと運用境界
 

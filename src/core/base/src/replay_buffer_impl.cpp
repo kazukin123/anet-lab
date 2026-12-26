@@ -485,14 +485,28 @@ ReplayExperienceStorage::ReplayExperienceStorage(int64_t num_envs, int64_t capac
     std::ranges::sort(frame_keys_);
     if (reward_component_count_ < 1)
         ANET_SYSTEM_ERROR("Invalid Replay reward_component_count=" << reward_component_count_ << "; expected >= 1.");
-    step_rewards_.assign(static_cast<size_t>(num_envs_ * capacity_per_env_ * reward_component_count_), 0.0f);
+    ANET_CHECK_MSG(config.episode_only_reward_count >= 0,
+        "Invalid episode_only_reward_count=" << config.episode_only_reward_count << "; expected >= 0.");
+    reward_column_count_ = int64_t{reward_component_count_} + config.episode_only_reward_count;
+    step_rewards_.assign(static_cast<size_t>(num_envs_ * capacity_per_env_ * reward_column_count_), 0.0f);
     step_flags_.assign(static_cast<size_t>(num_envs_ * capacity_per_env_), kDummy);
-    if (config.episode_discounted_return.enabled) {
-        const int component = config.episode_discounted_return.component;
-        ANET_CHECK_MSG(component >= 0 && component < reward_component_count_,
-            "Invalid episode_discounted_return.component=" << component << "; expected [0," << reward_component_count_ << ").");
-        episode_discounted_returns_ = torch::zeros({num_envs_ * capacity_per_env_}, torch::kFloat32);
-        episode_discounted_return_known_ = torch::zeros({num_envs_ * capacity_per_env_}, torch::kBool);
+    // 値と既知フラグは欄ごとに独立して書き戻す。
+    for (const auto& field : config.episode_discounted_returns) {
+        const auto known_key = field.key + "_known";
+        for (const auto& key : {field.key, known_key}) {
+            if (key.empty() || key == kActionSeriesKey || key == BatchActionInfo::kKeyDecision
+                || frame_specs_.contains(key) || std::ranges::any_of(return_fields_, [&](const auto& other) {
+                    return other.key == key || other.known_key == key;
+                }))
+                ANET_SYSTEM_ERROR("Invalid episode_discounted_returns.key='" << key << "'; expected nonempty unique sample keys.");
+        }
+        ANET_CHECK_MSG(field.reward_column >= 0 && field.reward_column < reward_column_count_,
+            "Invalid episode_discounted_returns.reward_column=" << field.reward_column << "; expected [0," << reward_column_count_ << ").");
+        ANET_CHECK_MSG(field.gamma_component >= 0 && field.gamma_component < reward_component_count_,
+            "Invalid episode_discounted_returns.gamma_component=" << field.gamma_component << "; expected [0," << reward_component_count_ << ").");
+        return_fields_.push_back({.key = field.key, .known_key = known_key,
+            .values = torch::zeros({num_envs_ * capacity_per_env_}, torch::kFloat32),
+            .known = torch::zeros({num_envs_ * capacity_per_env_}, torch::kBool)});
     }
 
     auto options = torch::TensorOptions().device(device_).pinned_memory(pin_memory && device_.is_cpu());
@@ -564,16 +578,18 @@ void ReplayExperienceStorage::RequireObservations(const TensorDict& obs, int64_t
 
 void ReplayExperienceStorage::ClearDiscountedReturn(int64_t lane, int64_t slot)
 {
-    if (!episode_discounted_returns_.defined()) return;
     const auto index = lane * capacity_per_env_ + slot;
-    episode_discounted_returns_.data_ptr<float>()[index] = 0;
-    episode_discounted_return_known_.data_ptr<bool>()[index] = false;
+    for (auto& field : return_fields_) {
+        field.values.data_ptr<float>()[index] = 0;
+        field.known.data_ptr<bool>()[index] = false;
+    }
 }
 
 void ReplayExperienceStorage::RequireInfoColumns(const TensorDict& info, bool batched) const
 {
     for (const auto& [key, value] : info) {
-        if (frame_specs_.contains(key) || key == kActionSeriesKey)
+        if (frame_specs_.contains(key) || key == kActionSeriesKey || std::ranges::any_of(return_fields_,
+            [&](const auto& field) { return field.key == key || field.known_key == key; }))
             ANET_SYSTEM_ERROR("Replay info key=" << key << " conflicts with a stored series column.");
         if (!value.defined() || value.layout() != torch::kStrided
             || (batched && (value.dim() == 0 || value.size(0) == 0)))
@@ -644,22 +660,22 @@ void ReplayExperienceStorage::RecordStep(int64_t env, int64_t time, float reward
 {
     // n-step 集約とは別に、窓の割引報酬と判断境界に必要な各 step の情報を残す。
     const auto index = static_cast<size_t>(env * capacity_per_env_ + time);
-    step_rewards_[index * reward_component_count_] = reward;
-    for (int component = 1; component < reward_component_count_; ++component)
-        step_rewards_[index * reward_component_count_ + component] = components[component - 1];
+    step_rewards_[index * reward_column_count_] = reward;
+    for (int64_t column = 1; column < reward_column_count_; ++column)
+        step_rewards_[index * reward_column_count_ + column] = components[column - 1];
     step_flags_[index] = (done ? kDone : 0) | (truncated ? kTruncated : 0) | (decision ? kDecision : 0);
 }
 
-void ReplayExperienceStorage::WriteEpisodeDiscountedReturns(int64_t lane, int64_t last, int component, float gamma)
+void ReplayExperienceStorage::WriteEpisodeDiscountedReturns(int64_t lane, int64_t last, size_t field, int column, float gamma)
 {
     ANET_PROFILE_SCOPE(episode_discounted_return_write);
-    auto* values = episode_discounted_returns_.data_ptr<float>() + lane * capacity_per_env_;
-    auto* known = episode_discounted_return_known_.data_ptr<bool>() + lane * capacity_per_env_;
+    auto* values = return_fields_[field].values.data_ptr<float>() + lane * capacity_per_env_;
+    auto* known = return_fields_[field].known.data_ptr<bool>() + lane * capacity_per_env_;
     double total = 0;
     int64_t slot = last;
     // エピソードの先頭が上書きされている場合は、lane を一周するまでが残っている範囲。
     for (int64_t n = 0; n < capacity_per_env_; ++n) {
-        total = GetStepReward(lane, slot, component) + gamma * total;
+        total = GetStepReward(lane, slot, column) + gamma * total;
         values[slot] = static_cast<float>(total);
         known[slot] = true;
         if (IsHistoryStart(lane, slot)) break;
@@ -669,7 +685,7 @@ void ReplayExperienceStorage::WriteEpisodeDiscountedReturns(int64_t lane, int64_
 
 void ReplayExperienceStorage::SampleEpisodeDiscountedReturns(TensorDict& info, const torch::Tensor& indices, int unroll_steps) const
 {
-    if (!episode_discounted_returns_.defined()) return;
+    if (return_fields_.empty()) return;
     ANET_PROFILE_FUNC();
     auto slots = indices;
     if (unroll_steps > 0) {
@@ -679,13 +695,15 @@ void ReplayExperienceStorage::SampleEpisodeDiscountedReturns(TensorDict& info, c
         slots = start - offset + (offset + torch::arange(unroll_steps, indices.options())).remainder(capacity_per_env_);
     }
     const auto flat = slots.flatten();
-    info.Set(kEpisodeDiscountedReturnKey, episode_discounted_returns_.index_select(0, flat).view(slots.sizes()).to(device_));
-    info.Set(kEpisodeDiscountedReturnKnownKey, episode_discounted_return_known_.index_select(0, flat).view(slots.sizes()).to(device_));
+    for (const auto& field : return_fields_) {
+        info.Set(field.key, field.values.index_select(0, flat).view(slots.sizes()).to(device_));
+        info.Set(field.known_key, field.known.index_select(0, flat).view(slots.sizes()).to(device_));
+    }
 }
 
 float ReplayExperienceStorage::GetStepReward(int64_t env, int64_t time, int component) const
 {
-    return step_rewards_[static_cast<size_t>((env * capacity_per_env_ + time) * reward_component_count_ + component)];
+    return step_rewards_[static_cast<size_t>((env * capacity_per_env_ + time) * reward_column_count_ + component)];
 }
 
 uint8_t ReplayExperienceStorage::GetStepFlags(int64_t env, int64_t time) const
@@ -1542,8 +1560,9 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
         ANET_CHECK_MSG(column.sizes() == shape,
             "Invalid Replay " << name << " shape=" << column.sizes() << "; expected " << shape);
     };
-    const std::array<int64_t, 2> shape{num_envs_, config_.reward_component_count};
-    require_shape("reward", batch.reward, torch::IntArrayRef(shape).slice(0, config_.reward_component_count == 1 ? 1 : 2));
+    const auto columns = int64_t{config_.reward_component_count} + config_.episode_only_reward_count;
+    const std::array<int64_t, 2> shape{num_envs_, columns};
+    require_shape("reward", batch.reward, torch::IntArrayRef(shape).slice(0, columns == 1 ? 1 : 2));
     require_shape("episode_start", batch.state.episode_start, {num_envs_});
     require_shape("done", batch.next_state.done, {num_envs_});
     require_shape("truncated", batch.next_state.truncated, {num_envs_});
@@ -1671,15 +1690,22 @@ void DefaultReplayBuffer::Push(const BatchExperience& batch, std::span<const flo
         QueueRecord rec;
         rec.time_idx = time_idx;
         rec.logical_time_idx = logical_time_idx;
-        rec.reward = component_reward_values[b * config_.reward_component_count];
+        const auto* row = component_reward_values + b * columns;
+        rec.reward = row[0];
         for (int component = 1; component < config_.reward_component_count; ++component)
-            rec.extra_component_rewards.push_back(component_reward_values[b * config_.reward_component_count + component]);
+            rec.extra_component_rewards.push_back(row[component]);
         rec.done = done_flags[b];
         rec.truncated = truncated_flags[b];
-        storage_->RecordStep(b, time_idx, rec.reward, rec.done, rec.truncated, !decision_flags || decision_flags[b], rec.extra_component_rewards);
-        const auto& returns = config_.episode_discounted_return;
-        if (returns.enabled && (rec.done || (returns.include_truncated && rec.truncated)))
-            storage_->WriteEpisodeDiscountedReturns(b, time_idx, returns.component, gammas[returns.component]);
+        // 追加列は保存だけに使い、n-step のキューへ入れない。
+        storage_->RecordStep(b, time_idx, rec.reward, rec.done, rec.truncated, !decision_flags || decision_flags[b],
+            std::span<const float>(row + 1, row + columns));
+        if (rec.done || rec.truncated) {
+            for (size_t i = 0; i < config_.episode_discounted_returns.size(); ++i) {
+                const auto& field = config_.episode_discounted_returns[i];
+                if (rec.done || field.include_truncated)
+                    storage_->WriteEpisodeDiscountedReturns(b, time_idx, i, field.reward_column, gammas[field.gamma_component]);
+            }
+        }
         if (replay_hint.has_value()) {
             // 共通層では列を解釈せず、CPU化済みの1行をinline保持できる小配列へコピーする。
             auto payload = replay_hint_payload.accessor<float, 2>();
@@ -1853,8 +1879,9 @@ void ReplayExperienceStorage::ReplaceEpisode(int64_t lane, const EpisodeExperien
     actual_n_steps_[lane].narrow(0, 0, count).copy_(episode.n_steps);
     const auto offset = lane * capacity_per_env_;
     std::copy_n(flags.const_data_ptr<uint8_t>(), count, step_flags_.begin() + offset);
-    std::copy_n(rewards.const_data_ptr<float>(), count * reward_component_count_,
-        step_rewards_.begin() + offset * reward_component_count_);
+    for (int64_t i = 0; i < count; ++i)
+        std::copy_n(rewards.const_data_ptr<float>() + i * reward_component_count_, reward_component_count_,
+            step_rewards_.begin() + (offset + i) * reward_column_count_);
     step_flags_[offset + count] = kDummy;
 }
 
@@ -1866,8 +1893,8 @@ EpisodeExperience DefaultReplayBuffer::ExportLastEpisode(int64_t lane, int64_t m
 
 void DefaultReplayBuffer::ReplaceLane(int64_t lane, const EpisodeExperience& episode, const TensorDict& extra_info)
 {
-    ANET_CHECK_MSG(!config_.episode_discounted_return.enabled,
-        "Cannot replace lane=" << lane << " when episode_discounted_return.enabled=true; replacement has no discount.");
+    ANET_CHECK_MSG(config_.episode_discounted_returns.empty(),
+        "Cannot replace lane=" << lane << " with episode_discounted_returns; replacement has no discount.");
     std::unique_lock storage_lock(storage_mutex_);
     const auto count = episode.actions.size(0);
     ANET_CHECK_MSG(!priority_store_ && lane >= 0 && lane < num_envs_ && count > 0 && count + sample_n_step_ <= capacity_per_env_,

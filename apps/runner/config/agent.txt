@@ -414,6 +414,18 @@ DefaultDQNAgent.@baseline : qr.num_quantiles ?= 51         # QR-DQNの分位数 
 # 　per.beta=0　→ 補正無し、 per.beta=1.0 →完全補正
 
 
+# 実際の外的報酬から状態価値を学ぶ。Q の特徴へは既定で勾配を返さない。
+DefaultDQNAgent.@baseline : state_value.enabled ?= false
+DefaultDQNAgent.@baseline : net.body.output.[state_value_context] ?= main_feature
+DefaultDQNAgent.@baseline : state_value.net.branch.[state_value_feature].bind ?= state_value_context
+DefaultDQNAgent.@baseline : state_value.net.branch.[state_value_feature].structure ?= StateValueFC1 > StateValueReLU > StateValueFC2 > StateValueReLU
+DefaultDQNAgent.@baseline : state_value.net.body.output.[features] ?= state_value_feature
+DefaultDQNAgent.@baseline : learner.state_value.learning_rate ?= 1e-4
+DefaultDQNAgent.@baseline : learner.state_value.feature_gradient ?= stop
+DefaultDQNAgent.@baseline : learner.state_value.loss_weight ?= 1.0
+DefaultDQNAgent.@baseline : learner.state_value.reward_scale ?= 1.0
+DefaultDQNAgent.@baseline : learner.state_value.truncation_mode ?= exclude
+
 # TempoRL: baselineの共通既定と小さなMLP配線。env/CLIの設定キーで上書きする。
 # TempoRLの共通既定。envがJと入力特徴を選び、Runで有効にする。
 DefaultDQNAgent.@baseline : skip.enabled ?= false

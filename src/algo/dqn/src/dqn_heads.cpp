@@ -496,6 +496,56 @@ std::shared_ptr<anet::nn::NetworkHead> SkipHeadFactory::CreateHead(const anet::T
 
 
 // ======================================================
+// 状態価値のスカラー射影
+// ======================================================
+
+namespace {
+    class StateValueHead final : public anet::nn::NetworkHead {
+    public:
+        StateValueHead(int64_t width, const anet::nn::WeightInitConfig& init)
+        {
+            linear_ = register_module("linear", torch::nn::Linear(width, 1));
+            anet::nn::WeightInitializer::Initialize(linear_, init);
+        }
+    public:
+        anet::TensorDict Forward(const anet::TensorDict& input, const anet::nn::NetworkForwardContext&) override
+        {
+            ANET_PROFILE_FUNC();
+            return {{StateValueHeadFactory::kOutputKey, linear_->forward(input.At(anet::nn::kKey_DefaultOutput))}};
+        }
+
+        std::optional<anet::TensorDictFunction> GetTensorDictFunction(const std::string& key) override
+        {
+            if (key != "forward") return std::nullopt;
+            return [this](const anet::TensorDict& input) {
+                torch::NoGradGuard no_grad;
+                return Forward(input, anet::nn::NetworkForwardContext::GetDefault());
+            };
+        }
+
+        anet::nn::HeadGraphVizInfo GetGraphVizInfo() const override
+        {
+            anet::nn::HeadGraphVizInfo info;
+            info.type = "StateValueHead";
+            info.outputs.push_back({StateValueHeadFactory::kOutputKey, {1}});
+            return info;
+        }
+    private:
+        torch::nn::Linear linear_{nullptr};
+    };
+}
+
+std::shared_ptr<anet::nn::NetworkHead> StateValueHeadFactory::CreateHead(const anet::TensorDict& dummy_features) const
+{
+    const auto value = dummy_features.Get(anet::nn::kKey_DefaultOutput);
+    if (!value || value->dim() != 2 || value->size(1) <= 0)
+        ANET_SYSTEM_ERROR("Invalid state value features=" << (value ? anet::ToDefString(*value) : "missing")
+            << "; expected [batch, features].");
+    return std::make_shared<StateValueHead>(value->size(1), init_);
+}
+
+
+// ======================================================
 // LinearHead (Standard Q-Network Head)
 // ======================================================
 

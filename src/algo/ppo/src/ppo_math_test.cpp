@@ -117,22 +117,6 @@ TEST_CASE("PPO advantage normalization yields zero mean and unit standard deviat
         Catch::Matchers::ContainsSubstring(kAdvantagesName));
 }
 
-TEST_CASE("PPO explained variance is 1 for exact values, 0 for a constant and NaN for constant targets",
-    "[ppo][ppo_math][rfd0209]")
-{
-    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
-    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
-
-    const auto targets = torch::tensor({ 1.0f, 2.0f, 3.0f, 4.0f }).to(device);
-    // 予測が目標と同じなら 1、定数（目標のばらつきを何も説明しない）なら 0。
-    CHECK(ComputeExplainedVariance(targets, targets).item<float>() == Catch::Approx(1.0f));
-    CHECK(ComputeExplainedVariance(torch::full({ 4 }, 2.5f).to(device), targets).item<float>()
-        == Catch::Approx(0.0f).margin(1e-6));
-    // 目標と逆向きの予測は、定数より悪いので負になる。
-    CHECK(ComputeExplainedVariance(-targets, targets).item<float>() < 0.0f);
-    // 目標が全部同じ値なら、割る分散が 0 で定義できない。
-    CHECK(std::isnan(ComputeExplainedVariance(targets, torch::ones({ 4 }).to(device)).item<float>()));
-}
 
 TEST_CASE("PPO loss functions reject inputs whose shapes would broadcast", "[ppo][ppo_math][rfd0209]")
 {
@@ -148,5 +132,4 @@ TEST_CASE("PPO loss functions reject inputs whose shapes would broadcast", "[ppo
     CHECK_THROWS_WITH(ComputeValueLoss(rows, rows, column, 0.2f),
         Catch::Matchers::ContainsSubstring(kValueTargetsName));
     CHECK_THROWS_WITH(ComputeApproxKl(rows, column), Catch::Matchers::ContainsSubstring("log_ratio"));
-    CHECK_THROWS_WITH(ComputeExplainedVariance(rows, column), Catch::Matchers::ContainsSubstring(kValueTargetsName));
 }

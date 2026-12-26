@@ -1,5 +1,6 @@
 #include "anet/advantage.hpp"
 #include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -8,6 +9,43 @@
 #include "anet/diag.hpp"
 
 using namespace anet::rl;
+
+torch::Tensor anet::rl::ComputeExplainedVariance(const torch::Tensor& values, const torch::Tensor& value_targets,
+    const torch::Tensor& selected)
+{
+    ANET_PROFILE_FUNC();
+    // 件数の軸以外を受けると broadcast で異なる行どうしの差が混ざる。
+    if (!values.defined() || values.dim() != 1 || !values.is_floating_point()
+        || !value_targets.defined() || value_targets.sizes() != values.sizes()
+        || value_targets.device() != values.device() || !value_targets.is_floating_point())
+        ANET_SYSTEM_ERROR("Invalid values=" << (values.defined() ? anet::ToDefString(values) : "undefined")
+            << " value_targets=" << (value_targets.defined() ? anet::ToDefString(value_targets) : "undefined")
+            << "; expected matching floating point vectors on the same device.");
+    if (selected.defined() && (selected.sizes() != values.sizes() || selected.scalar_type() != torch::kBool
+        || selected.device() != values.device()))
+        ANET_SYSTEM_ERROR("Invalid selected=" << anet::ToDefString(selected) << " values=" << anet::ToDefString(values)
+            << "; expected a bool vector matching values on the same device.");
+
+    // 1 は完全に説明、0 は平均と同じ、負は平均より悪い。行数や分散を CPU に戻さず device 上で選ぶ。
+    // FP32 の平均の丸めで一定の教師に分散が生じないよう、最小値との差を先に取る。
+    const auto missing = torch::full({}, std::numeric_limits<float>::quiet_NaN(), values.options());
+    if (selected.defined()) {
+        const auto count = selected.sum().clamp_min(1);
+        const auto squares = [&](const torch::Tensor& x) {
+            const auto mean = torch::where(selected, x, 0).sum() / count;
+            return torch::where(selected, x - mean, 0).square().sum();
+        };
+        if (values.numel() < 2) return missing;
+        const auto base = torch::where(selected, value_targets, std::numeric_limits<float>::infinity()).amin();
+        const auto variance = squares(value_targets - base);
+        return torch::where((count > 1) & (variance > 0), 1.f - squares(value_targets - values) / variance, missing);
+    }
+    // 全行を使うときは PPO の計算順を保つ。
+    if (values.numel() < 2) return missing;
+    const auto target_variance = value_targets.var();
+    return torch::where((target_variance > 0) & (value_targets.amax() != value_targets.amin()),
+        1.f - (value_targets - values).var() / target_variance, missing);
+}
 
 static void RequireGaeInput(const torch::Tensor& tensor, const char* name, const torch::Tensor& reference, bool is_flag)
 {

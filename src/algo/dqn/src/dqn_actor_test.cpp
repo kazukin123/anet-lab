@@ -1379,9 +1379,9 @@ TEST_CASE("DQN Actor emits a packed priority hint without another forward", "[dq
     const auto& q_values = hinted->GetAuxData().at("q_values");
     const auto expected_q_sa = q_values.gather(
         1, hinted->GetAction(q_values.device()).to(torch::kInt64).unsqueeze(1)).squeeze(1).to(torch::kFloat32);
-    const auto expected_state_value = std::get<0>(q_values.max(1)).to(torch::kFloat32);
+    const auto expected_q_state_value = std::get<0>(q_values.max(1)).to(torch::kFloat32);
     CHECK(torch::equal(decoded.actor_q_sa, expected_q_sa));
-    CHECK(torch::equal(decoded.actor_state_value, expected_state_value));
+    CHECK(torch::equal(decoded.actor_q_state_value, expected_q_state_value));
 }
 
 TEST_CASE("DQN Actor snapshot synchronization performs one forward per action", "[dqn][actor][snapshot]")
@@ -1638,7 +1638,7 @@ TEST_CASE("Decomposed Actor hints reuse policy selection and exclude full querie
     REQUIRE(info->GetReplayInitialPriorityHint());
     const auto values = dqn::DecodeActorQHint(info->GetReplayInitialPriorityHint()->GetPayload());
     CHECK(values.actor_q_sa.item<float>() == Catch::Approx(iqn ? 2 : 4));
-    CHECK(values.actor_state_value.item<float>() == Catch::Approx(iqn ? 2 : 4));
+    CHECK(values.actor_q_state_value.item<float>() == Catch::Approx(iqn ? 2 : 4));
     CHECK(values.intrinsic_q_sa.item<float>() == Catch::Approx(iqn ? 4 : 0));
     const auto replaced = actor.MakeAction({}, rl::BatchState(observations, flags, flags, ~flags),
         {.forced_actions = rl::ForcedActions::ByLane(0, 0)});
@@ -1767,20 +1767,20 @@ TEST_CASE("Decomposition validates all Actor and Head values before combinations
 TEST_CASE("DQN Actor Q hint schema packs and decodes five columns", "[dqn][per][actor_initial][hint]")
 {
     auto q_sa = torch::tensor({ 2.0f, 3.0f });
-    auto state_value = torch::tensor({ 5.0f, 7.0f });
+    auto q_state_value = torch::tensor({ 5.0f, 7.0f });
 
-    auto packed = dqn::PackActorQHint(q_sa, state_value, torch::zeros_like(q_sa), torch::zeros_like(q_sa), torch::zeros_like(q_sa));
+    auto packed = dqn::PackActorQHint(q_sa, q_state_value, torch::zeros_like(q_sa), torch::zeros_like(q_sa), torch::zeros_like(q_sa));
     CHECK(packed.scalar_type() == torch::kFloat32);
     CHECK(packed.sizes() == torch::IntArrayRef({ 2, dqn::kActorQHintColumnCount }));
 
     const auto batch = dqn::DecodeActorQHint(packed);
     CHECK(torch::equal(batch.actor_q_sa, q_sa));
-    CHECK(torch::equal(batch.actor_state_value, state_value));
+    CHECK(torch::equal(batch.actor_q_state_value, q_state_value));
 
     const std::array<float, dqn::kActorQHintColumnCount> row{ 11.0f, 13.0f, 0.0f };
     const auto decoded_row = dqn::DecodeActorQHint(std::span<const float>(row));
     CHECK(decoded_row.actor_q_sa == Catch::Approx(11.0f));
-    CHECK(decoded_row.actor_state_value == Catch::Approx(13.0f));
+    CHECK(decoded_row.actor_q_state_value == Catch::Approx(13.0f));
 
     CHECK_THROWS(dqn::DecodeActorQHint(torch::zeros({ 1, 2 }, torch::kFloat32)));
     CHECK_THROWS(dqn::DecodeActorQHint(std::span<const float>(row.data(), 1)));
@@ -1788,7 +1788,7 @@ TEST_CASE("DQN Actor Q hint schema packs and decodes five columns", "[dqn][per][
 
 TEST_CASE("Actor Q hint names invalid intrinsic tensors and their actual metadata", "[rfd0121][dqn][hint][rfd0121-review-pack]")
 {
-    const bool state_value = GENERATE(false, true);
+    const bool q_state_value = GENERATE(false, true);
     const int invalid = GENERATE(0, 1, 2);
     const auto primary = torch::zeros({2});
     auto intrinsic_q = torch::zeros_like(primary);
@@ -1796,11 +1796,11 @@ TEST_CASE("Actor Q hint names invalid intrinsic tensors and their actual metadat
     torch::Tensor bad;
     if (invalid == 1) bad = torch::zeros({3});
     if (invalid == 2) bad = torch::empty({2}, torch::TensorOptions().device(c10::DeviceType::Meta));
-    (state_value ? intrinsic_value : intrinsic_q) = bad;
-    const auto name = state_value ? "intrinsic_state_value" : "intrinsic_q_sa";
+    (q_state_value ? intrinsic_value : intrinsic_q) = bad;
+    const auto name = q_state_value ? "intrinsic_q_state_value" : "intrinsic_q_sa";
     const auto shape = invalid == 0 ? "shape=undefined" : invalid == 1 ? "shape=[3]" : "shape=[2]";
     const auto device = invalid == 0 ? "device=undefined" : invalid == 1 ? "device=cpu" : "device=meta";
-    CAPTURE(state_value, invalid);
+    CAPTURE(q_state_value, invalid);
     CHECK_THROWS_WITH(dqn::PackActorQHint(primary, primary, primary, intrinsic_q, intrinsic_value),
         Catch::Matchers::ContainsSubstring(name)
         && Catch::Matchers::ContainsSubstring(shape)
@@ -2958,8 +2958,8 @@ TEST_CASE("Decomposed Actor reports the intrinsic effect on action selection", "
         }
         const auto before = dqn::DecodeActorQHint(masked->GetReplayInitialPriorityHint()->GetPayload());
         const auto after = dqn::DecodeActorQHint(varied->GetReplayInitialPriorityHint()->GetPayload());
-        CHECK(torch::equal(before.actor_state_value, after.actor_state_value));
-        CHECK(torch::equal(before.intrinsic_state_value, after.intrinsic_state_value));
+        CHECK(torch::equal(before.actor_q_state_value, after.actor_q_state_value));
+        CHECK(torch::equal(before.intrinsic_q_state_value, after.intrinsic_q_state_value));
         CHECK(torch::allclose(after.actor_q_sa, observations.At(external_key).gather(1, varied->GetAction().unsqueeze(1)).squeeze(1), 1e-5, 1e-6));
         CHECK(varied->GetAction()[0].item<int>() == 0);
     }
@@ -2975,7 +2975,7 @@ TEST_CASE("Decomposed Actor reports the intrinsic effect on action selection", "
     const auto replaced_values = dqn::DecodeActorQHint(replaced->GetReplayInitialPriorityHint()->GetPayload());
     CHECK(torch::allclose(replaced_values.actor_q_sa, observations.At(external_key).select(1, 0), 1e-5, 1e-6));
     CHECK(torch::allclose(replaced_values.intrinsic_q_sa, observations.At(internal_key).select(1, 0), 1e-5, 1e-6));
-    CHECK(torch::equal(replaced_values.intrinsic_state_value, values.intrinsic_state_value));
+    CHECK(torch::equal(replaced_values.intrinsic_q_state_value, values.intrinsic_q_state_value));
     struct Expected {
         const char* lane_key;
         const char* mean_key;

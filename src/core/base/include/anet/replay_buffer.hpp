@@ -74,8 +74,9 @@ namespace anet::rl {
 
     /// 終端までの割引収益をサンプルの info に載せる指定。
     struct ReplayEpisodeDiscountedReturnConfig {
-        bool enabled = false;
-        int component = 0;              ///< Push の報酬と γ の成分番号。
+        std::string key = kEpisodeDiscountedReturnKey; ///< 値と key + "_known" を info に載せる。
+        int reward_column = 0;          ///< Push の報酬の列番号。
+        int gamma_component = 0;        ///< 割引率を読む成分番号。
         bool include_truncated = false; ///< 打ち切りも終端として書き戻す。
     };
 
@@ -102,7 +103,8 @@ namespace anet::rl {
         // N-step 用
         int n_step = 1;
         int reward_component_count = 1;
-        ReplayEpisodeDiscountedReturnConfig episode_discounted_return;
+        int episode_only_reward_count = 0; ///< 成分のあとに続く、割引収益専用の列数。
+        std::vector<ReplayEpisodeDiscountedReturnConfig> episode_discounted_returns;
         /// 成分数のstd::vector<bool>。真の成分はsampled_rewardsから収益を作り直す必要があり、FinalizeReturnsが消費時のγで計算する。
         std::vector<bool> needs_return_recompute{false};
 

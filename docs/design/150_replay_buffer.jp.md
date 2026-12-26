@@ -226,9 +226,11 @@ window指定時のsampleable範囲は未来側に`max(1, n_step, J)`の遅れを
 
 ### 6.1.2 エピソード終端までの割引収益
 
-`ReplayBufferConfig::episode_discounted_return.enabled` を有効にすると、各件に割引収益と既知フラグを持つ。既定は無効、報酬の `component = 0`、`include_truncated = false`。終端の Push が渡した成分の γ と各遷移の同じ成分の 1 step 報酬を使い、書き込みの排他内で、その lane に残る同じエピソードの末尾から G を計算する。終端と打ち切りが重なれば終端を優先する。打ち切りのみなら指定時だけ書く。上書きした件の値とフラグは 0 と偽に戻る。
+`ReplayBufferConfig::episode_discounted_returns` は割引収益の欄の一覧で、既定は空。Push の報酬は `reward_component_count` 個の成分に `episode_only_reward_count` 個の列を加えた形とする。合計が 1 なら [lane]、2 以上なら [lane, 合計]。追加列は n-step、窓、初期優先度や記憶の点数には使わない。
 
-サンプルの info には実数 `episode_discounted_return`（未知なら 0）と真偽 `episode_discounted_return_known` が載る。先読みした束は抽選時点の値を保つ。抽選の分布、キー、優先度の準備、番号順、排他の範囲は変わらない。無効なら両キーを省く。上位エピソード記憶は採用時に独自に計算し、全行のフラグが真になる。ReplaceLane は γ を受け取らないため、欄を持つ Replay では停止する。
+各欄は報酬の列 `reward_column` と割引率の成分 `gamma_component`（ともに既定は 0）を別々に指定する。終端の Push で渡された γ と各遷移の 1 step 報酬を使い、書き込みの排他内で、その lane に残る同じエピソードの末尾から G を計算する。終端と打ち切りが重なれば終端を優先する。打ち切りのみなら `include_truncated = true` の欄だけ書く。上書きした件の値とフラグは 0 と偽に戻る。
+
+サンプルの info には実数 `key`（既定名 `episode_discounted_return`）と真偽 `key + "_known"` が載る。空の鍵、他の欄や既存の鍵との重複、範囲外の列・成分は認めない。先読みした束は抽選時点の値を保つ。上位エピソード記憶は採用時に既定名の収益を独自に計算し、全行の既知フラグが真になる。本体にだけある欄は記憶の行で 0 と偽になる。ReplaceLane は γ を受け取らないため、欄を持つ Replay では停止する。
 
 ### 6.2 1-deep prefetchとCUDA転送
 

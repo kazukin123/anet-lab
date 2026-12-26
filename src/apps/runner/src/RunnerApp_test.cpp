@@ -937,6 +937,79 @@ TEST_CASE("Shipped DefaultDQN configurations handle the Perception stack axis", 
 #endif
 }
 
+TEST_CASE("Shipped DQN networks update and predict state values from environment observations", "[.][rfd0235_shipped][shipped_config]")
+{
+    namespace rl = anet::rl;
+    constexpr char kBtr[] = "Atari-btrnet";
+    constexpr char kLunar[] = "LunarLander";
+    constexpr char kTrain[] = "train";
+    const auto repo = std::filesystem::current_path();
+    const auto configs = repo / "apps/runner/config";
+    const auto output = repo / "out/test-tmp/rfd0235-shipped";
+    std::filesystem::create_directories(output);
+    rl::algo::InitDqn();
+    rl::env::InitCartPole();
+    rl::env::InitDropMerge();
+    rl::env::InitGridMaze();
+    rl::env::InitLunarLander();
+#ifdef ANET_HAS_ATARI
+    rl::env::InitAtari();
+#endif
+    for (const std::string id : {"CartPole", "GridMaze", kLunar, "DropMerge", "Atari", kBtr}) {
+        DYNAMIC_SECTION(id) {
+            const auto path = output / (id + ".txt");
+            std::ofstream file(path);
+            file << "$include <" << (configs / "_main.txt").generic_string() << ">\n"
+                << "$include <" << (configs / (id.substr(0, id.find('-')) + ".txt")).generic_string() << ">\n";
+            if (id == kBtr) file << "run.$ = run.@btrnet\n";
+            file << "DefaultDQNAgent.state_value.enabled = true\n";
+            file.close();
+            auto data = anet::ConfigManager(path).GetConfigData();
+            REQUIRE(data.Get<bool>("DefaultDQNAgent.state_value.enabled"));
+            // 実運用の Network・学習バッチと設定を保ち、確保する Replay と環境数だけを小さくする。
+            data.Set("DefaultDQNAgent.learner.replay_capacity", id == kLunar ? "65536" : "8192");
+            anet::MetricsLogger::Reset();
+            anet::MetricsLogger::Init(std::make_unique<anet::JsonlBackend>(),
+                anet::MetricsLoggerConfig{.runs_dir = output.string(), .run_name_tmpl = id}, output);
+            struct MetricsReset {
+                ~MetricsReset() { anet::MetricsLogger::Reset(); }
+            } reset;
+            rl::InitRL(rl::BackendConfig(data), data);
+            constexpr int lanes = 8;
+            rl::BatchEnvBuilder builder(rl::BatchEnvBuilderConfig(data), data, lanes);
+            const auto env = builder.CreateBatchEnv(kTrain, 235, lanes, rl::RunMode::Train);
+            REQUIRE(env);
+            rl::DefaultAgentFactory factory(rl::DefaultAgentFactoryConfig(data), env->GetSpec(), env->GetBatchSpec(), data, 235);
+            const auto agent = factory.CreateAgent(std::make_shared<rl::Notifier>());
+            const auto predict = agent->GetTensorDictFunction("state-value-net.forward");
+            REQUIRE(predict);
+            const auto actor = agent->CreateActor({.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+                .device = agent->GetDevice(), .seed = 235, .actor_key = kTrain});
+            const auto learner = agent->CreateLearner();
+            auto state = env->Reset()->state;
+            rl::StepCounts step{.exp_step = 1000000};
+            bool updated = false;
+            for (int tick = 0; tick < 160 && !updated; ++tick) {
+                const auto action = actor->MakeAction(step, state);
+                const auto result = env->Step(action);
+                step.exp_step += lanes;
+                const auto updates = learner->UpdateFromBatch(step, {state, action, result->reward, result->next_state});
+                state = result->continue_state;
+                if (updates.empty()) continue;
+                const auto known = updates.front()->GetScalar("state_value_return_known");
+                REQUIRE(known);
+                CHECK(std::isfinite(*known));
+                updated = true;
+            }
+            REQUIRE(updated);
+            const auto values = (*predict)(state.obs).At("state_value");
+            CHECK(values.sizes() == torch::IntArrayRef({lanes, 1}));
+            CHECK(torch::isfinite(values).all().item<bool>());
+            env->Shutdown();
+        }
+    }
+}
+
 TEST_CASE("GPU nn_trace allocation is recorded through the evaluation Runner", "[.][rfd0170_memory]")
 {
     constexpr const char* kConfigEnv = "ANET_RFD0170_MEMORY_CONFIG";

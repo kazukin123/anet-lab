@@ -273,6 +273,7 @@ namespace anet::nn {
             const NetworkForwardContext& context,
             const std::vector<std::vector<NetworkModuleExecutor*>>* calls = nullptr);
         anet::TensorDict ForwardUpTo(const anet::TensorDict& input, const NetworkForwardContext& context, const std::string& branch_key);
+        anet::TensorDict ForwardOutputs(const anet::TensorDict& input, const std::vector<std::string>& keys);
         std::set<std::string> ComputeDependencyClosure(const std::string& branch_key) const;
         std::vector<std::string> GetBranchNames() const;
         const std::vector<std::shared_ptr<NetworkBranch>>& GetBranches() const { return branches_; }
@@ -289,6 +290,9 @@ namespace anet::nn {
                 if (module) visit(block, module);
             }
         }
+    private:
+        anet::TensorDict ForwardBranches(const anet::TensorDict& input, const NetworkForwardContext& context,
+            const std::set<std::string>& required_branches);
     private:
         std::vector<std::shared_ptr<NetworkBranch>> branches_;
         NetworkBoundaryPreprocessor preprocessor_;

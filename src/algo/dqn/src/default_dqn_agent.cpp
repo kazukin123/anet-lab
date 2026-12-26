@@ -53,6 +53,8 @@ constexpr char kCheckpointIntrinsicV1[] = "DefaultDQNAgent;intrinsic";
 constexpr char kCheckpointIntrinsicV2[] = "DefaultDQNAgent-2;intrinsic";
 constexpr char kCheckpointFormatV3[] = "DefaultDQNAgent-3";
 constexpr char kCheckpointIntrinsicV3[] = "DefaultDQNAgent-3;intrinsic";
+constexpr char kCheckpointFormatV4[] = "DefaultDQNAgent-4";
+constexpr char kCheckpointIntrinsicV4[] = "DefaultDQNAgent-4;intrinsic";
 
 
 // ======================================================
@@ -75,6 +77,9 @@ constexpr char kNetworkStructureSuffix[] = ".net.structure";
 constexpr char kNetworkDetailSuffix[] = ".net.detail";
 constexpr const char* kSkipStructureTag = "skip.net.structure";
 constexpr const char* kSkipDetailTag = "skip.net.detail";
+constexpr char kStateValueStructureTag[] = "state_value.structure";
+constexpr char kStateValueDetailTag[] = "state_value.detail";
+constexpr char kStateValueSeedName[] = "state_value_network";
 constexpr const char* kSkipNetworkSeed = "skip_network";
 
 
@@ -679,10 +684,18 @@ DefaultDQNAgent::DefaultDQNAgent(
                 config_.skip.head.init, config_.skip.head.projection),
             .seed = seed_maker.MakeNamedSeed(kSkipNetworkSeed)});
     }
+    std::optional<StateValueNetworkDefinition> state_value;
+    if (config_.state_value.enabled) {
+        state_value.emplace(StateValueNetworkDefinition{
+            .network_config = anet::nn::NetworkConfig(config_.state_value.net, "DefaultDQNAgent.state_value.net"),
+            .head_factory = std::make_shared<StateValueHeadFactory>(config_.head.init),
+            .seed = seed_maker.MakeNamedSeed(kStateValueSeedName)});
+    }
     this->model_ = std::make_unique<NetworkModel>(
         config_.model, device_,
         net_config, network_obs_spec, n_actions_, head_factory,
-        is_distributional, network_seed, skip_definition ? &*skip_definition : nullptr
+        is_distributional, network_seed, skip_definition ? &*skip_definition : nullptr,
+        state_value ? &*state_value : nullptr
     );
 
     // target用のランダム探索は全有効端点で禁止する。
@@ -736,6 +749,10 @@ void DefaultDQNAgent::RecordNetworkStructure(const anet::SpecForwarder& visualiz
         if (const auto skip = model_->GetSkipOnlineNetwork()) {
             anet::MetricsLogger::Instance()->Log(kSkipStructureTag, *skip->MakeGraphViz(anet::nn::NetworkGraphVizConfig{}));
             anet::MetricsLogger::Instance()->Log(kSkipDetailTag, *skip->MakeGraphViz(config_.nn_viz));
+        }
+        if (const auto& value = model_->GetStateValueNetworks().value) {
+            anet::MetricsLogger::Instance()->Log(kStateValueStructureTag, *value->MakeGraphViz({}));
+            anet::MetricsLogger::Instance()->Log(kStateValueDetailTag, *value->MakeGraphViz(config_.nn_viz));
         }
         intrinsic_->RecordNetworkStructure(config_.nn_viz);
     }
@@ -791,13 +808,22 @@ int64_t DefaultDQNAgent::Save(anet::OutputArchive& archive) const
     if (intrinsic_->IsEnabled())
         header.info = config_.skip.enabled ? kCheckpointIntrinsicV2 : kCheckpointIntrinsicV1;
     const bool has_scaler_state = reward_scaler_->StateKind() != RewardScaler::kConstantState;
-    const bool extended = has_scaler_state || config_.learner.intrinsic.decomposed || intrinsic_->ScalerStateKind() != RewardScaler::kConstantState;
+    const bool extended = config_.state_value.enabled || has_scaler_state || config_.learner.intrinsic.decomposed || intrinsic_->ScalerStateKind() != RewardScaler::kConstantState;
     if (extended) header.info = intrinsic_->IsEnabled() ? kCheckpointIntrinsicV3 : kCheckpointFormatV3;
+    if (config_.state_value.enabled) header.info = intrinsic_->IsEnabled() ? kCheckpointIntrinsicV4 : kCheckpointFormatV4;
     auto header_size = archive.Write(header);
 	total_size += header_size;
 
-    // Config
-    auto config_size = archive.Write(this->config_.ToString());
+    // V 無効時の checkpoint は、使わない V の構成を含めず従来の大きさに保つ。
+    auto settings = config_.ToJson();
+    if (!config_.state_value.enabled) {
+        for (auto it = settings.begin(); it != settings.end();) {
+            if (it.key().starts_with("state_value.") || it.key().starts_with("learner.state_value."))
+                it = settings.erase(it);
+            else ++it;
+        }
+    }
+    auto config_size = archive.Write(settings.dump(2));
 	total_size += config_size;
     if (extended) {
         // Networkを読む前に検査できる構成の契約を、payloadから独立して保存する。
@@ -843,6 +869,9 @@ void DefaultDQNAgent::LoadNetwork(const std::string& filename)
     // Header
     anet::ArchiveHeader header;
 	in.Read(header);
+    const bool has_value = header.info == kCheckpointFormatV4 || header.info == kCheckpointIntrinsicV4;
+    if (has_value && !config_.state_value.enabled)
+        ANET_SYSTEM_ERROR("Checkpoint contains state value weights but " << config_.GetFullKey("state_value.enabled") << "=false. Expected true.");
 	LOG::verbose() << "LoadNetwork: Archive Header: " << header.kMagicWord << " " << header.kFormatVersion << " "  << header.info;
 
     // Config
@@ -851,14 +880,16 @@ void DefaultDQNAgent::LoadNetwork(const std::string& filename)
     LOG::info() << "LoadNetwork: config: len=" << config_len;
     LOG::verbose() << "LoadNetwork: config: config_str=\n" << config_str;
 
-    const bool extended = header.info == kCheckpointFormatV3 || header.info == kCheckpointIntrinsicV3;
-    const bool has_intrinsic = header.info == kCheckpointIntrinsicV1 || header.info == kCheckpointIntrinsicV2 || header.info == kCheckpointIntrinsicV3;
+    const bool extended = has_value || header.info == kCheckpointFormatV3 || header.info == kCheckpointIntrinsicV3;
+    const bool has_intrinsic = header.info == kCheckpointIntrinsicV1 || header.info == kCheckpointIntrinsicV2
+        || header.info == kCheckpointIntrinsicV3 || header.info == kCheckpointIntrinsicV4;
     bool has_skip = header.info == kCheckpointFormatV2 || header.info == kCheckpointIntrinsicV2;
     if (header.info != kCheckpointFormatV1 && header.info != kCheckpointFormatV2 && !has_intrinsic && !extended) {
         ANET_SYSTEM_ERROR("Invalid DefaultDQN checkpoint header='" << header.info
             << "'; expected " << kCheckpointFormatV1 << ", " << kCheckpointFormatV2
             << ", " << kCheckpointIntrinsicV1 << ", " << kCheckpointIntrinsicV2
-            << ", " << kCheckpointFormatV3 << " or " << kCheckpointIntrinsicV3 << ".");
+            << ", " << kCheckpointFormatV3 << ", " << kCheckpointIntrinsicV3
+            << ", " << kCheckpointFormatV4 << " or " << kCheckpointIntrinsicV4 << ".");
     }
     bool decomposed = false;
     std::string feature_gradient = LearnerConfig::kFeatureGradientMerge;
@@ -886,11 +917,14 @@ void DefaultDQNAgent::LoadNetwork(const std::string& filename)
     if (has_skip && !config_.skip.enabled) ANET_SYSTEM_ERROR("Checkpoint contains skip networks but " << config_.GetFullKey("skip.enabled") << "=false.");
 
 	// Network
-	auto model_size = model_->LoadCheckpoint(in, has_skip);
+    if (!has_value && config_.state_value.enabled)
+        LOG::warn_once() << "Checkpoint has no state value weights. Initialized network and optimizer for "
+            << config_.GetFullKey("state_value.enabled") << "=true.";
+    auto model_size = model_->LoadCheckpoint(in, has_skip, has_value);
     LOG::info() << "LoadNetwork: model_size=" << model_size;
 
 	// Learner
-	auto learner_size = learner_->LoadCheckpoint(in, has_skip);
+    auto learner_size = learner_->LoadCheckpoint(in, has_skip, has_value);
 
     intrinsic_->Load(in);
     if (extended) reward_scaler_->Load(in);
@@ -912,7 +946,8 @@ std::optional<anet::TensorDictFunction> DefaultDQNAgent::GetTensorDictFunction(c
     auto action_specs = MakeActionSeriesSpecs(env_spec_.action_spec);
     auto ranges = perception->GetRequiredSeries();
 
-    return [self, network_fn, perception, action_specs = std::move(action_specs), ranges = std::move(ranges)](const anet::TensorDict& obs) {
+    const bool combine = config_.learner.intrinsic.decomposed && key != NetworkModel::kStateValueFunction;
+    return [self, network_fn, perception, combine, action_specs = std::move(action_specs), ranges = std::move(ranges)](const anet::TensorDict& obs) {
         // 学習中の Network と統計の更新から読み出しを保護する。
         std::shared_lock<std::shared_mutex> lock(*self->mutex_);
         torch::NoGradGuard grad_guard;
@@ -922,7 +957,7 @@ std::optional<anet::TensorDictFunction> DefaultDQNAgent::GetTensorDictFunction(c
             : SelectFrameKeys(obs, self->frame_specs_).To(self->device_);
         const auto bundle = anet::MakeStartSeries(frame, action_specs, ranges);
         auto output = network_fn(perception->Forward(bundle));
-        if (self->config_.learner.intrinsic.decomposed)
+        if (combine)
             DecomposedValueCombiner::Combine(output, self->intrinsic_->Beta(), self->config_.learner.use_tbo, self->config_.learner.tbo_epsilon);
         return output;
     };
@@ -1043,12 +1078,12 @@ namespace {
 
 
     // ======================================================
-    // 内的報酬のステップ診断
+    // 内的報酬と状態価値のステップ診断
     // ======================================================
 
-    class IntrinsicStepDiagnosticsValues final : public anet::ModuleBase {
+    class StepDiagnosticsValues final : public anet::ModuleBase {
     public:
-        IntrinsicStepDiagnosticsValues(std::unique_ptr<const anet::Module> base,
+        StepDiagnosticsValues(std::unique_ptr<const anet::Module> base,
             std::map<std::string, torch::Tensor> values,
             std::shared_ptr<const std::vector<std::string>> keys, int64_t num_lanes)
             : base_(std::move(base)), values_(std::move(values)), keys_(std::move(keys)), num_lanes_(num_lanes) {}
@@ -1060,12 +1095,12 @@ namespace {
                 if (std::ranges::find(*keys_, key) == keys_->end())
                     return base_ ? base_->GetScalar(key, lane) : std::nullopt;
                 ANET_CHECK_MSG(lane >= 0 && lane < num_lanes_,
-                    "Invalid intrinsic diagnostic lane. key='" << key << "' lane=" << lane
+                    "Invalid diagnostic lane. key='" << key << "' lane=" << lane
                     << " expected=[0," << num_lanes_ << ").");
                 return std::numeric_limits<float>::quiet_NaN();
             }
             ANET_CHECK_MSG(lane >= 0 && lane < found->second.size(0),
-                "Invalid intrinsic diagnostic lane. key='" << key << "' lane=" << lane
+                "Invalid diagnostic lane. key='" << key << "' lane=" << lane
                 << " expected=[0," << found->second.size(0) << ").");
             return found->second[lane].item<float>();
         }
@@ -1100,7 +1135,7 @@ namespace {
                 trace_experience.reward = torch::stack({experience.reward, component.to(experience.reward.device())}, 1);
             }
             auto result = base_->Observe(trace_experience);
-            result.current = std::make_unique<IntrinsicStepDiagnosticsValues>(
+            result.current = std::make_unique<StepDiagnosticsValues>(
                 std::move(result.current), std::move(values), keys_, num_lanes_);
             return result;
         }
@@ -1114,6 +1149,98 @@ namespace {
         Score score_;
         std::shared_ptr<IntrinsicSnapshot> snapshot_;
         bool needs_component_rewards_;
+    };
+
+
+    // ======================================================
+    // 状態価値のステップ診断
+    // ======================================================
+
+    class StateValueSnapshot final : public anet::rl::ActorSyncFollower {
+    public:
+        StateValueSnapshot(const StateValueNetworks& source, anet::rl::Actor& actor)
+            : source_(source), request_(std::make_shared<anet::rl::ActorInputRequest>())
+        {
+            device_ = actor.RequestDiagnosticInput(request_);
+            if (!device_) ANET_SYSTEM_ERROR("Actor does not supply input for " << StateValueHeadFactory::kOutputKey);
+        }
+    public:
+        void OnActorSync() override
+        {
+            ANET_PROFILE_FUNC();
+            // 行動用の target と取り違えないよう、常に online から同じロック内で両方を写す。
+            if (!request_->active) {
+                snapshot_ = {};
+                return;
+            }
+            if (!snapshot_.value) {
+                snapshot_ = source_;
+                snapshot_.primary = source_.primary->Clone(*device_);
+                snapshot_.value = source_.value->Clone(*device_);
+                snapshot_.primary->eval();
+                snapshot_.value->eval();
+            } else {
+                source_.primary->CopyTo(*snapshot_.primary);
+                source_.value->CopyTo(*snapshot_.value);
+            }
+        }
+    public:
+        void Suspend() { request_->active = false; }
+        bool Resume() { request_->active = true; return !live_mutex_ && !snapshot_.value; }
+        void UseLive(std::shared_ptr<std::shared_mutex> mutex) { live_mutex_ = std::move(mutex); }
+
+        torch::Tensor Predict(const anet::rl::BatchExperience& exp) const
+        {
+            ANET_PROFILE_FUNC();
+            const auto* input = exp.action ? exp.action->GetDiagnosticInput() : nullptr;
+            if (!input) ANET_SYSTEM_ERROR("Missing action input for " << StateValueHeadFactory::kOutputKey);
+            if (live_mutex_) {
+                std::shared_lock lock(*live_mutex_);
+                return source_.Predict(*input).At(StateValueHeadFactory::kOutputKey).flatten();
+            }
+            if (!snapshot_.value) ANET_SYSTEM_ERROR("Actor sync required before " << StateValueHeadFactory::kOutputKey);
+            return snapshot_.Predict(*input).At(StateValueHeadFactory::kOutputKey).flatten();
+        }
+    private:
+        StateValueNetworks source_, snapshot_;
+        std::shared_ptr<anet::rl::ActorInputRequest> request_;
+        std::optional<torch::Device> device_;
+        std::shared_ptr<std::shared_mutex> live_mutex_;
+    };
+
+    class StateValueStepDiagnosticsProvider final : public anet::rl::AgentStepDiagnosticsProvider {
+    public:
+        StateValueStepDiagnosticsProvider(std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> base,
+            int64_t lanes, std::shared_ptr<StateValueSnapshot> snapshot)
+            : base_(std::move(base)), lanes_(lanes), snapshot_(std::move(snapshot)) {}
+    public:
+        anet::rl::AgentStepDiagnosticsResult Observe(const anet::rl::BatchExperience& exp) override
+        {
+            ANET_PROFILE_FUNC();
+            auto result = base_->Observe(exp);
+            std::map<std::string, torch::Tensor> values;
+            if (snapshot_) {
+                const auto prediction = snapshot_->Predict(exp);
+                // 読み取りロックを解放してから、全 lane の分を一括で転送する。
+                ANET_PROFILE_SCOPE(state_value_trace_readback);
+                values.emplace(StateValueHeadFactory::kOutputKey, prediction.cpu());
+            }
+            result.current = std::make_unique<StepDiagnosticsValues>(std::move(result.current), std::move(values), keys_, lanes_);
+            return result;
+        }
+        void Reset() override { base_->Reset(); }
+        void Suspend() override { base_->Suspend(); if (snapshot_) snapshot_->Suspend(); }
+        bool Resume() override
+        {
+            const bool sync = base_->Resume();
+            return (snapshot_ && snapshot_->Resume()) || sync;
+        }
+    private:
+        std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> base_;
+        int64_t lanes_;
+        std::shared_ptr<StateValueSnapshot> snapshot_;
+        std::shared_ptr<const std::vector<std::string>> keys_ =
+            std::make_shared<const std::vector<std::string>>(1, StateValueHeadFactory::kOutputKey);
     };
 } // namespace
 
@@ -1131,8 +1258,19 @@ std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> DefaultDQNAgent::CreateS
         }, needs_step_priority);
     // Agent の所有する Coordinator を Agent と同じ寿命で借り、採点は Coordinator に委ねる。
     auto intrinsic = std::shared_ptr<const IntrinsicRewardCoordinator>(self, intrinsic_.get());
-    return IntrinsicRewardCoordinator::CreateStepDiagnosticsProvider(
+    base = IntrinsicRewardCoordinator::CreateStepDiagnosticsProvider(
         request, std::move(base), mutex_, std::move(intrinsic));
+    const auto& key = StateValueHeadFactory::kOutputKey;
+    if (std::ranges::find(request.keys, key) == request.keys.end()) return base;
+    std::shared_ptr<StateValueSnapshot> snapshot;
+    if (config_.state_value.enabled) {
+        if (!request.actor) ANET_SYSTEM_ERROR("Step diagnostics key='" << key << "' requires an Actor.");
+        snapshot = std::make_shared<StateValueSnapshot>(model_->GetStateValueNetworks(), *request.actor);
+        if (!request.actor->AttachSyncFollower(snapshot)) snapshot->UseLive(mutex_);
+    } else {
+        LOG::info_once(key) << "Skipping " << key << " because " << config_.GetFullKey("state_value.enabled") << "=false.";
+    }
+    return std::make_unique<StateValueStepDiagnosticsProvider>(std::move(base), request.num_lanes, std::move(snapshot));
 }
 
 std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> DefaultDQNAgent::IntrinsicRewardCoordinator::CreateStepDiagnosticsProvider(
@@ -1226,6 +1364,13 @@ DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::Batch
             // 学習報酬へボーナスを加算する。
             scaled_rewards = config_.learner.intrinsic.decomposed ? torch::stack({scaled_rewards, intrinsic_rewards}, 1) : scaled_rewards + bonus;
             intrinsic_->Learn(input);
+        }
+
+        // V は方策が実際に得た外的報酬を使う。成分の後ろに専用の列を足す。
+        if (config_.state_value.enabled) {
+            const auto raw = batch_exp.reward.to(scaled_rewards.device());
+            scaled_rewards = scaled_rewards.dim() == 1 ? torch::stack({scaled_rewards, raw}, 1)
+                : torch::cat({scaled_rewards, raw.unsqueeze(1)}, 1);
         }
 
         // 現在と次の観測を順に通し、統計に終端の観測も反映する。

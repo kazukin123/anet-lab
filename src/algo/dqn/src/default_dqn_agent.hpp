@@ -81,6 +81,7 @@ namespace anet::rl::dqn {
             anet::ConfigData projection; ///< 構築設定の解釈は選択された Head の具象クラスが所有する。
         } head;
         SkipConfig skip;
+        StateValueConfig state_value;
         anet::ConfigData skip_net;
         anet::nn::NetworkGraphVizConfig nn_viz;
         std::string auto_load_file;
@@ -108,6 +109,7 @@ namespace anet::rl::dqn {
             ReadRewardScaler(config_data);
             perception_config = MakeReadScope(config_data, "perception");
             ReadHeadSelection(config_data);
+            ReadStateValue(config_data);
             ReadSkip(config_data);
             ReadValueDecomposition(config_data, actor_read_scopes);
             ReportFreshEvaluation();
@@ -596,6 +598,55 @@ namespace anet::rl::dqn {
             ANET_READ_CONFIG(config_data, quantile_mode);
             ANET_READ_CONFIG(config_data, qr.num_quantiles);
             ANET_READ_CONFIG(config_data, head.use_dueling);
+        }
+
+        void ReadStateValue(const ConfigData& config_data)
+        {
+            ANET_READ_CONFIG(config_data, state_value.enabled);
+            ANET_READ_CONFIG(config_data, learner.state_value.learning_rate);
+            ANET_READ_CONFIG(config_data, learner.state_value.feature_gradient);
+            ANET_READ_CONFIG(config_data, learner.state_value.loss_weight);
+            ANET_READ_CONFIG(config_data, learner.state_value.reward_scale);
+            ANET_READ_CONFIG(config_data, learner.state_value.truncation_mode);
+
+            // 無効でも各キーの値域を検査し、組み合わせの制約だけを有効時に限る。
+            const auto& value = learner.state_value;
+            ValidateChoice(GetFullKey("learner.state_value.feature_gradient"), value.feature_gradient,
+                {LearnerConfig::kFeatureGradientStop, LearnerConfig::kFeatureGradientMerge});
+            ValidateChoice(GetFullKey("learner.state_value.truncation_mode"), value.truncation_mode,
+                {LearnerConfig::kTopEpisodeExclude, LearnerConfig::kTopEpisodeTerminal});
+            ValidateRange(std::isfinite(value.loss_weight) && value.loss_weight >= 0,
+                GetFullKey("learner.state_value.loss_weight"), value.loss_weight, "finite value >= 0");
+            ValidateRange(std::isfinite(value.reward_scale) && value.reward_scale > 0,
+                GetFullKey("learner.state_value.reward_scale"), value.reward_scale, "finite value > 0");
+            anet::detail::ValidateProfiledValueConfig(value.learning_rate);
+            if (state_value.enabled && learner.use_amp && !learner.use_amp_bf16)
+                ANET_SYSTEM_ERROR(GetFullKey("state_value.enabled") << "=true requires " << GetFullKey("learner.use_amp")
+                    << "=false or " << GetFullKey("learner.use_amp_bf16") << "=true.");
+            if (state_value.enabled && learner.gamma.type != "constant")
+                ANET_SYSTEM_ERROR("Invalid " << GetFullKey("learner.gamma") << ".type=" << learner.gamma.type
+                    << "; expected constant because state value returns are written at episode end.");
+
+            // 共有ブロックの定義は構築する Network にだけ渡す。
+            const auto prefix = MakeDefaultConfigKey("state_value.net");
+            CopyAndRecordPrefix(config_data, prefix + ".", "state_value.net.", &state_value.net, true);
+            for (const auto& [key, field] : state_value.net.Map()) {
+                if (field.empty())
+                    ANET_SYSTEM_ERROR("Invalid " << config_data.GetFullKey(key) << "=''; expected a nonempty network setting.");
+            }
+            if (!state_value.enabled) {
+                // 明示された構造は Network を生成せずに型を検査する。
+                if (state_value.net.Map().begin() != state_value.net.Map().end())
+                    (void)anet::nn::NetworkConfig(state_value.net, prefix);
+                config_data.MarkInventory(prefix);
+                return;
+            }
+            if (state_value.net.Map().begin() == state_value.net.Map().end())
+                ANET_SYSTEM_ERROR("Missing " << config_data.GetFullKey(prefix) << "; expected a state value network definition.");
+            for (const auto& [key, source] : config_data.Map()) {
+                if (key.starts_with("net.block.") || key.starts_with("net.config_profile."))
+                    state_value.net.CopyValueFrom(key, config_data, key);
+            }
         }
 
         void ReadSkip(const ConfigData& config_data)

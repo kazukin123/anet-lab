@@ -41,8 +41,4 @@ namespace anet::rl::ppo {
     ValueLoss ComputeValueLoss(const torch::Tensor& new_values, const torch::Tensor& old_values,
         const torch::Tensor& value_targets, std::optional<float> clip_range);
 
-    /// value が目標のばらつきをどれだけ説明するか 1 − Var(target − value) / Var(target) を返す。
-    /// 目標の分散が 0 のときは NaN を返す。入力はどちらも [件数]。
-    torch::Tensor ComputeExplainedVariance(const torch::Tensor& values, const torch::Tensor& value_targets);
-
 } // namespace anet::rl::ppo

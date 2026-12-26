@@ -11,6 +11,7 @@
 #include <set>
 #include <utility>
 #include <unordered_set>
+#include <ATen/CPUGeneratorImpl.h>
 #include "anet/log.hpp"
 #include "anet/profile.hpp"
 #include "anet/tensor_check.hpp"
@@ -35,7 +36,8 @@ namespace LOG = anet::log;
 NetworkModel::NetworkModel(
     const NetworkModelConfig& config, const torch::Device device,
     const anet::nn::NetworkConfig& network_config, const anet::TensorSpecMap& obs_spec, int64_t n_actions, std::shared_ptr<anet::nn::NetworkHeadFactory> head_factory,
-    bool distributional, anet::seed_t network_seed, const SkipNetworkDefinition* skip_definition)
+    bool distributional, anet::seed_t network_seed, const SkipNetworkDefinition* skip_definition,
+    const StateValueNetworkDefinition* state_value_definition)
     : config_(config)
     , n_actions_(n_actions)
     , distributional_(distributional)
@@ -142,6 +144,7 @@ NetworkModel::NetworkModel(
 
     }
 
+    if (state_value_definition) BuildStateValue(*state_value_definition, network_config, obs_spec, device);
     ValidateSpectralNormSoftUpdateConfig();
 
     LOG::info() << "========== MODEL SHAPE DUMP ==========";
@@ -153,6 +156,11 @@ NetworkModel::NetworkModel(
         for (const auto& pair : skip_online_net_->named_parameters()) {
             LOG::info() << "skip." << pair.key() << " : " << pair.value().sizes();
         }
+    }
+    if (state_value_.value) {
+        for (const auto& pair : state_value_.value->named_parameters())
+            LOG::info() << "state_value." << pair.key() << " : " << pair.value().sizes();
+        LOG::info() << "Number of state value parameter tensors: " << state_value_.value->parameters().size();
     }
     LOG::info() << "======================================";
 
@@ -183,6 +191,113 @@ NetworkModel::NetworkModel(
     online_net_->eval();
     target_net_->eval();
     ValidateSpectralNormSoftUpdateConfig();
+}
+
+void NetworkModel::BuildStateValue(const StateValueNetworkDefinition& definition,
+    const anet::nn::NetworkConfig& primary, const anet::TensorSpecMap& obs_spec, torch::Device device)
+{
+    torch::NoGradGuard no_grad;
+    // 通常の重み初期化が使う CPU generator を V の構築中だけ切り替える。
+    struct InitializerState {
+        at::Generator generator = at::detail::getDefaultCPUGenerator();
+        torch::Tensor previous = generator.get_state();
+        ~InitializerState() { generator.set_state(previous); }
+    } state;
+    state.generator.set_current_seed(definition.seed);
+    state_value_.primary = online_net_;
+    const auto& net = definition.network_config;
+    // 内部の Branch を除いた入力だけを解決する。観測だけを参照する構成にも対応する。
+    std::set<std::string> keys;
+    for (const auto& [name, branch] : net.branches)
+        for (const auto& term : branch.bind_terms)
+            for (const auto& key : term)
+                if (obs_spec.contains(key) || primary.output_keys.contains(key) || !net.branches.contains(key))
+                    keys.insert(key);
+    for (const auto& key : anet::nn::detail::GetTokenMaskKeys(net))
+        if (!net.branches.contains(key)) keys.insert(key);
+    for (const auto& [name, source] : net.output_keys)
+        if (!net.branches.contains(source)) keys.insert(source);
+    for (const auto& key : keys) {
+        if (key == kKey_Taus)
+            ANET_SYSTEM_ERROR("Invalid state value input " << key << "; expected a state feature.");
+        if (primary.output_keys.contains(key)) {
+            state_value_.output_keys.push_back(key);
+        } else if (obs_spec.contains(key)) state_value_.observations.push_back(key);
+        else {
+            std::ostringstream available;
+            for (const auto& item : primary.output_keys) available << " " << item.first;
+            for (const auto& item : obs_spec) available << " " << item.first;
+            ANET_SYSTEM_ERROR("Unknown state value input '" << key << "'; expected one of:" << available.str());
+        }
+    }
+    // Q の出力元をさかのぼり、分位点ごとに値が変わる入力を除外する。
+    const auto uses_taus = [&](auto&& self, const std::string& source) -> bool {
+        if (source == kKey_Taus) return true;
+        if (!primary.branches.contains(source)) return false;
+        const auto& branch = primary.branches.at(source);
+        // bind 先は入力を優先する。同名 Branch に再び入らない。
+        const auto depends = [&](const std::string& key) {
+            return key == kKey_Taus || (!obs_spec.contains(key) && self(self, key));
+        };
+        for (const auto& term : branch.bind_terms)
+            for (const auto& key : term) if (depends(key)) return true;
+        return branch.token_mask_key && depends(*branch.token_mask_key);
+    };
+    for (const auto& key : state_value_.output_keys) {
+        const auto& source = primary.output_keys.at(key);
+        if (uses_taus(uses_taus, source))
+            ANET_SYSTEM_ERROR("Invalid state value input " << key << " from branch " << source << "; expected independence from " << kKey_Taus << ".");
+    }
+
+    // dummy による実際の形を使うため、題材ごとの幅は固定しない。
+    anet::TensorDict dummy;
+    for (const auto& [key, spec] : obs_spec) {
+        auto shape = spec.shape;
+        shape.insert(shape.begin(), 1);
+        dummy.Set(key, torch::zeros(shape, torch::TensorOptions().device(device)
+            .dtype(spec.IsDiscrete() || spec.dtype == torch::kUInt8 ? torch::kInt64 : spec.dtype)));
+    }
+    const auto output = online_net_->Forward(dummy);
+    anet::TensorSpecMap inputs;
+    for (const auto& key : state_value_.observations) inputs[key] = obs_spec.at(key);
+    for (const auto& key : state_value_.output_keys) {
+        const auto tensor = output.At(key);
+        inputs[key] = anet::TensorSpec{.type = anet::SpaceType::Vector,
+            .shape = std::vector<int64_t>(tensor.sizes().begin() + 1, tensor.sizes().end()), .dtype = tensor.scalar_type()};
+    }
+    auto& value = state_value_.value;
+    value = anet::nn::NetworkBuilder::BuildNetwork(net, inputs, definition.head_factory, definition.seed, device);
+    value->to(device);
+    value->eval();
+    value->Forward(state_value_.MakeInput(dummy, output, 1, true));
+}
+
+anet::TensorDict StateValueNetworks::MakeInput(const anet::TensorDict& obs, const anet::TensorDict& output,
+    int64_t count, bool stop) const
+{
+    ANET_PROFILE_FUNC();
+    // 記憶の行を除いてから V に渡す。stop のときだけ共有特徴への勾配を切る。
+    anet::TensorDict input;
+    for (const auto& key : observations) input.Set(key, obs.At(key).narrow(0, 0, count));
+    for (const auto& key : output_keys) {
+        const auto feature = output.At(key).narrow(0, 0, count);
+        input.Set(key, stop ? feature.detach() : feature);
+    }
+    return input;
+}
+
+anet::TensorDict StateValueNetworks::Predict(const anet::TensorDict& obs) const
+{
+    ANET_PROFILE_FUNC();
+    torch::NoGradGuard no_grad;
+    // 推論では Q の Head を通さず、必要な特徴の依存先までを実行する。
+    anet::TensorDict input;
+    for (const auto& key : observations) input.Set(key, obs.At(key));
+    if (!output_keys.empty()) {
+        const auto features = primary->ForwardOutputs(obs, output_keys);
+        for (const auto& key : output_keys) input.Set(key, features.At(key));
+    }
+    return {{StateValueHeadFactory::kOutputKey, value->Forward(input).At(StateValueHeadFactory::kOutputKey)}};
 }
 
 void NetworkModel::ValidateSpectralNormSoftUpdateConfig() const
@@ -263,6 +378,8 @@ std::optional<anet::TensorDictFunction> NetworkModel::GetTensorDictFunction(cons
     // 入力 TensorDict の device 正規化は Agent wrapper の責務。
     // ここでは key routing だけを行い、network 本体の関数を返す。
     (void)device;
+    if (key == kStateValueFunction && state_value_.value)
+        return [networks = state_value_](const anet::TensorDict& obs) { return networks.Predict(obs); };
     static constexpr const char* POLICY_PREFIX = "policy-net.";
     static constexpr const char* TARGET_PREFIX = "target-net.";
 
@@ -296,15 +413,16 @@ int64_t NetworkModel::Save(OutputArchive& archive) const
         size += archive.WriteTorchObject(skip_online_net_);
         size += archive.WriteTorchObject(skip_target_net_);
     }
+    if (state_value_.value) size += archive.WriteTorchObject(state_value_.value);
     return size;
 }
 
 int64_t NetworkModel::Load(InputArchive& archive)
 {
-    return LoadCheckpoint(archive, skip_online_net_ != nullptr);
+    return LoadCheckpoint(archive, skip_online_net_ != nullptr, state_value_.value != nullptr);
 }
 
-int64_t NetworkModel::LoadCheckpoint(InputArchive& archive, bool has_skip)
+int64_t NetworkModel::LoadCheckpoint(InputArchive& archive, bool has_skip, bool has_value)
 {
     if (has_skip && !skip_online_net_) ANET_SYSTEM_ERROR("Checkpoint contains skip networks but "
         << skip_config_.full_keys.GetFullKey("enabled") << "=false.");
@@ -318,6 +436,10 @@ int64_t NetworkModel::LoadCheckpoint(InputArchive& archive, bool has_skip)
         size += archive.ReadTorchObject(skip_target_net_);
         skip_online_net_->eval();
         skip_target_net_->eval();
+    }
+    if (has_value) {
+        size += archive.ReadTorchObject(state_value_.value);
+        state_value_.value->eval();
     }
     return size;
 }

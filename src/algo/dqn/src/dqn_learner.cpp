@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <ATen/record_function.h>
 #include "anet/log.hpp"
+#include "anet/advantage.hpp"
 #include "anet/profile.hpp"
 #include "anet/tensor_check.hpp"
 #include "anet/tensor_util.hpp"
@@ -923,6 +924,14 @@ std::vector<torch::optim::AdamWOptions> Learner::BuildOptimizerOptions() const
 
 void Learner::SetupOptimizer()
 {
+    // Q 側は Head 構成ごとに早期 return するため、どの構成にも共通の V を先に初期化する。
+    if (const auto& value = model_.GetStateValueNetworks().value) {
+        state_value_learning_rate_.emplace(config_.state_value.learning_rate);
+        auto options = BuildOptimizerOptions().front();
+        options.lr(state_value_learning_rate_->Evaluate(0));
+        if (config_.use_fused_optimizer) state_value_optimizer_ = std::make_unique<anet::FusedAdamW>(value->parameters(), options);
+        else state_value_optimizer_ = std::make_unique<torch::optim::AdamW>(value->parameters(), options);
+    }
     if (config_.intrinsic.decomposed) {
         std::unordered_set<const c10::TensorImpl*> sigma_ids;
         for (const auto& entry : model_.GetOnlineNetwork()->GetNoisyParameterEntries()) sigma_ids.insert(entry.sigma.unsafeGetTensorImpl());
@@ -1037,12 +1046,9 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
     rep_config.full_keys.CopyFieldFrom("capacity", config_.full_keys, "replay_capacity");
     rep_config.full_keys.CopyFieldFrom("n_step", config_.full_keys, "n_step");
     rep_config.capacity = config_.replay_capacity;
-    rep_config.episode_discounted_return = {
-        .enabled = config_.sail.enabled,
-        .component = 0,
-        .include_truncated = config_.sail.truncation_mode == LearnerConfig::kTopEpisodeTerminal,
-    };
     if (config_.sail.enabled) {
+        rep_config.episode_discounted_returns.push_back({
+            .include_truncated = config_.sail.truncation_mode == LearnerConfig::kTopEpisodeTerminal});
         sail_alpha_.emplace(config_.sail.alpha);
         if (UsesIqnTaus()) sail_random_.emplace(anet::SeedMaker(seed).MakeNamedSeed("replay_sail"));
         if (config_.munchausen.enabled && config_.sail.clip_min < 0)
@@ -1054,6 +1060,12 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         rep_config.reward_component_count = 2;
         rep_config.needs_return_recompute = {config_.gamma.type != kConstantScheduleType,
             config_.GetIntrinsicGammaConfig().type != kConstantScheduleType};
+    }
+    if (model_.GetStateValueNetworks().value) {
+        rep_config.episode_only_reward_count = 1;
+        rep_config.episode_discounted_returns.push_back({
+            .key = kStateValueReturn, .reward_column = rep_config.reward_component_count,
+            .include_truncated = config_.state_value.truncation_mode == LearnerConfig::kTopEpisodeTerminal});
     }
     rep_config.n_step = config_.use_n_step ? config_.n_step : 1;
     if (model_.GetSkipOnlineNetwork()) {
@@ -1096,7 +1108,8 @@ void Learner::SetupReplayBuffer(const BatchEnvSpec batch_env_spec, const EnvSpec
         const int horizon = std::max(rep_config.n_step, rep_config.window_rule ? model_.GetSkipConfig().max_length : 1);
 
         auto memory_config = rep_config;
-        memory_config.episode_discounted_return.enabled = false;
+        memory_config.episode_discounted_returns.clear();
+        memory_config.episode_only_reward_count = 0;
         memory_config.sampler_type = ReplaySamplerType::UNIFORM;
         memory_config.per.initial_priority.mode = ReplayInitialPriorityMode::FIXED;
         memory_config.capacity = (static_cast<int64_t>(top.max_episode_length) + horizon) * top.episodes;
@@ -1214,6 +1227,34 @@ std::optional<GradientNoiseMetrics> Learner::CaptureGradientNoise(const torch::T
 
 
 // ======================================================
+// 状態価値の損失
+// ======================================================
+
+StateValueLoss anet::rl::dqn::ComputeStateValueLoss(const torch::Tensor& prediction, const torch::Tensor& returns,
+    const torch::Tensor& known, const torch::Tensor& weights, float reward_scale)
+{
+    ANET_PROFILE_FUNC();
+    // 1 行に 1 つの予測・教師・印が対応する。列ベクトルとの broadcast は許さない。
+    if (prediction.dim() != 1 || prediction.sizes() != returns.sizes() || known.sizes() != prediction.sizes()
+        || known.scalar_type() != torch::kBool || (weights.defined() && weights.sizes() != prediction.sizes()))
+        ANET_SYSTEM_ERROR("Invalid state value batch: prediction=" << prediction.sizes()
+            << " returns=" << returns.sizes() << " known=" << anet::ToDefString(known)
+            << " weights=" << (weights.defined() ? anet::ToDefString(weights) : "undefined")
+            << "; expected matching vectors with a bool known mask.");
+    const auto targets = returns * reward_scale;
+    const auto count = known.sum().to(torch::kFloat32);
+    const auto squared = torch::where(known, prediction - targets, 0).square();
+    const auto weighted = (weights.defined() ? squared * weights : squared).sum() / count.clamp_min(1);
+    // 既知行が無いとき、診断の平均だけは 0/0 で NaN にする。
+    torch::NoGradGuard guard;
+    return {.weighted = weighted, .loss = squared.sum() / count, .known = count / prediction.size(0),
+        .mean = torch::where(known, prediction, 0).sum() / count,
+        .target_mean = torch::where(known, targets, 0).sum() / count,
+        .explained_variance = anet::rl::ComputeExplainedVariance(prediction, targets, known)};
+}
+
+
+// ======================================================
 // 勾配更新
 // ======================================================
 
@@ -1227,6 +1268,24 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
     OptimizerStepResult result;
     result.grad_noise = CaptureGradientNoise(weighted_element_loss);
     result.grad_clip_tau = config_.use_grad_clip ? config_.grad_clip_tau : std::numeric_limits<float>::infinity();
+
+    // 全経路で最後の backward のあとに呼ぶ。検査の同期は他の Network とまとめる。
+    const auto prepare_value_gradients = [&] {
+        if (!state_value_optimizer_) return;
+        ANET_PROFILE_SCOPE(state_value_gradients);
+        const auto grads = anet::CollectDefinedGrads(model_.GetStateValueNetworks().value->parameters());
+        result.state_value_grad_norm = anet::ForeachGradNorm(grads);
+#if ANET_ENABLE_TENSOR_NAN_CHECK
+        std::vector<torch::Tensor> norms{result.grad_norm_tensor, result.state_value_grad_norm};
+        for (const auto& norm : {result.skip_grad_norm, result.skip_primary_grad_norm, result.intrinsic_grad_norm})
+            if (norm.defined()) norms.push_back(norm);
+        const auto all = torch::stack(norms);
+        if (!torch::isfinite(all).all().item<bool>())
+            ANET_SYSTEM_ERROR("Nonfinite gradient norms before optimizer step (Q, state value, auxiliary): "
+                << all << "; expected all finite.");
+#endif
+        if (config_.use_grad_clip) anet::ForeachClipGradNorm_(grads, result.state_value_grad_norm, config_.grad_clip_tau);
+    };
 
     ANET_PROFILE_SCOPE(zero_grad);
     optimizer_->zero_grad();
@@ -1264,10 +1323,11 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
         std::vector<torch::Tensor> internal_gradients;
         if (intrinsic_optimizer_) for (const auto& parameter : parameters) internal_gradients.push_back(parameter.grad());
         ANET_PROFILE_SCOPE_NEXT(grad_check);
+        prepare_value_gradients();
 #if ANET_ENABLE_TENSOR_NAN_CHECK
         // 両方の勾配を一度に検査し、片方のoptimizerさえ適用する前に止める。
         // FP16のoverflowは従来どおりGradScalerによる両更新のskipで扱う。
-        if (!scaled) {
+        if (!scaled && !state_value_optimizer_) {
             const auto norms = intrinsic_optimizer_ ? torch::stack({result.grad_norm_tensor, result.intrinsic_grad_norm})
                 : result.grad_norm_tensor;
             if (!torch::isfinite(norms).all().item<bool>())
@@ -1321,10 +1381,11 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
         result.skip_grad_norm = anet::ForeachGradNorm(skip_grads);
         result.skip_primary_grad_norm = skip_primary_grads.empty()
             ? torch::zeros_like(result.grad_norm_tensor) : anet::ForeachGradNorm(skip_primary_grads);
+        prepare_value_gradients();
 #if ANET_ENABLE_TENSOR_NAN_CHECK
         // 診断用の同期を既存経路と同じ一回にまとめ、どちらの更新よりも前に失敗させる。
         const auto norms = torch::stack({result.grad_norm_tensor, result.skip_primary_grad_norm, result.skip_grad_norm});
-        if (!torch::isfinite(norms).all().item<bool>()) {
+        if (!state_value_optimizer_ && !torch::isfinite(norms).all().item<bool>()) {
             ANET_SYSTEM_ERROR("Nonfinite gradient norms before optimizer step: [primary, skip_primary, skip]=" << norms);
         }
 #endif
@@ -1356,11 +1417,12 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
         const auto skip_grads = anet::CollectDefinedGrads(model_.GetSkipOnlineNetwork()->parameters());
         result.grad_norm_tensor = anet::ForeachGradNorm(primary_grads);
         result.skip_grad_norm = anet::ForeachGradNorm(skip_grads);
+        prepare_value_gradients();
 #if ANET_ENABLE_TENSOR_NAN_CHECK
         // 両Networkの勾配の非有限値はnormへ伝播する。まとめて1回だけ同期し、適用前に止める。
         ANET_PROFILE_SCOPE_NEXT(nan_check);
         const auto gradient_norms = torch::stack({result.grad_norm_tensor, result.skip_grad_norm});
-        if (!torch::isfinite(gradient_norms).all().item<bool>()) {
+        if (!state_value_optimizer_ && !torch::isfinite(gradient_norms).all().item<bool>()) {
             ANET_SYSTEM_ERROR("Nonfinite gradient norms before optimizer step: [primary, skip]=" << gradient_norms);
         }
         ANET_PROFILE_SCOPE_NEXT(grad_clip);
@@ -1383,11 +1445,12 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
         ANET_PROFILE_SCOPE_NEXT(backward);
         loss.backward();
 
-        // 勾配ノルムとclipをforeach化し、CPU同期をoptimizer step後まで遅延する
+        // V があるときは更新前の検査を Q とまとめる。無効なら同期は従来どおり更新後。
         ANET_PROFILE_SCOPE_NEXT(grad_norm);
         auto grads = anet::CollectDefinedGrads(parameters);
         result.grad_norm = std::nullopt;
         result.grad_norm_tensor = anet::ForeachGradNorm(grads);
+        prepare_value_gradients();
 
         if (config_.use_grad_clip) {
             ANET_PROFILE_SCOPE_NEXT(grad_clip);
@@ -1455,7 +1518,7 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
 
 #if ANET_ENABLE_TENSOR_NAN_CHECK
     ANET_PROFILE_SCOPE_NEXT(nan_check);
-    for (auto& param : parameters) {
+    if (!state_value_optimizer_) for (auto& param : parameters) {
         if (param.grad().defined()) {
             ANET_ASSERT_NAN(param.grad());
         }
@@ -1470,6 +1533,7 @@ OptimizerStepResult Learner::Optimize(const torch::Tensor& primary_loss, const t
     // BatchUpdateResult側でgrad_norm_tensorへフォールバックさせるため、FP32ではgrad_normを値化しない
     result.grad_norm = std::nullopt;
     result.grad_norm_tensor = anet::ForeachGradNorm(grads);
+    prepare_value_gradients();
 
     if (config_.use_grad_clip) {
         ANET_PROFILE_SCOPE_NEXT(grad_clip);
@@ -1874,6 +1938,11 @@ Learner::UpdateFromBatch(const anet::rl::StepCounts& counts, const anet::rl::Bat
     if (sail_alpha_) sail_alpha_->Update(counts.exp_step);
     learning_rate_.Update(counts.exp_step);
     weight_decay_.Update(counts.exp_step);
+    if (state_value_optimizer_) {
+        state_value_learning_rate_->Update(counts.exp_step);
+        auto& options = static_cast<torch::optim::AdamWOptions&>(state_value_optimizer_->param_groups().front().options());
+        options.lr(state_value_learning_rate_->Value()).weight_decay(weight_decay_.Value());
+    }
     soft_update_tau_.Update(counts.exp_step);
     gamma_.Update(counts.exp_step);
     intrinsic_gamma_.Update(counts.exp_step);
@@ -2035,12 +2104,13 @@ int64_t Learner::Save(OutputArchive& archive) const
     size += archive.WriteTorchObject(*optimizer_);
     if (skip_primary_optimizer_) size += archive.WriteTorchObject(*skip_primary_optimizer_);
     if (intrinsic_optimizer_) size += archive.WriteTorchObject(*intrinsic_optimizer_);
+    if (state_value_optimizer_) size += archive.WriteTorchObject(*state_value_optimizer_);
     return size;
 }
 
 int64_t Learner::Load(InputArchive& archive)
 {
-    return LoadCheckpoint(archive, model_.GetSkipOnlineNetwork() != nullptr);
+    return LoadCheckpoint(archive, model_.GetSkipOnlineNetwork() != nullptr, state_value_optimizer_ != nullptr);
 }
 
 namespace {
@@ -2075,7 +2145,7 @@ namespace {
 // チェックポイントの読み込み
 // ======================================================
 
-int64_t Learner::LoadCheckpoint(InputArchive& archive, bool has_skip)
+int64_t Learner::LoadCheckpoint(InputArchive& archive, bool has_skip, bool has_value)
 {
     ANET_PROFILE_FUNC();
     int64_t size = 0;
@@ -2157,6 +2227,19 @@ int64_t Learner::LoadCheckpoint(InputArchive& archive, bool has_skip)
             }
             loaded = current[i];
         }
+    }
+    if (has_value) {
+        // V のモーメントと step は保存から、予定の初期値と eps は現在の設定から復元する。
+        const auto current = static_cast<const torch::optim::AdamWOptions&>(state_value_optimizer_->param_groups().front().options());
+        size += archive.ReadTorchObject(*state_value_optimizer_);
+        auto& loaded = static_cast<torch::optim::AdamWOptions&>(state_value_optimizer_->param_groups().front().options());
+        if (loaded.lr() != current.lr() || loaded.weight_decay() != current.weight_decay() || loaded.eps() != current.eps()) {
+            LOG::info_once() << "Learner::Load: applied state value optimizer config: "
+                << GetInitialProfiledValueKey(config_.state_value.learning_rate) << " " << loaded.lr() << " -> " << current.lr()
+                << ", " << GetInitialProfiledValueKey(config_.weight_decay) << " " << loaded.weight_decay() << " -> " << current.weight_decay()
+                << ", " << config_.full_keys.GetFullKey("adam_eps") << " " << loaded.eps() << " -> " << current.eps();
+        }
+        loaded = current;
     }
     if (skip_primary_optimizer_ && !has_primary_skip) {
         skip_primary_optimizer_->state().clear();
@@ -3070,6 +3153,7 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
     torch::Tensor lower_bound_loss, lower_bound_active, diagnostic_external, diagnostic_internal;
     torch::Tensor top_metrics;
     torch::Tensor replay_sail_metrics;
+    StateValueLoss value_loss;
     const int64_t primary_count = GetPrimaryRowCount(samples);
     {
         // current の forward から PER の重み付けと平均までを同じ AMP 範囲に置く。
@@ -3077,6 +3161,19 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
         ANET_PROFILE_SCOPE(forward_current);
         const auto forward_info = MakeCurrentForwardInfo();
         auto current = ForwardCurrent(samples, obs, forward_info);
+        if (const auto& networks = model_.GetStateValueNetworks(); networks.value) {
+            ANET_PROFILE_SCOPE(state_value_forward);
+            const auto& settings = config_.state_value;
+            const auto input = networks.MakeInput(current.input, current.output, primary_count,
+                settings.feature_gradient == LearnerConfig::kFeatureGradientStop);
+            anet::TrainingModeGuard train(*networks.value, true);
+            const auto prediction = networks.value->Forward(input).At(StateValueHeadFactory::kOutputKey);
+            value_loss = ComputeStateValueLoss(prediction.squeeze(1).to(torch::kFloat32),
+                SelectPrimaryRows(samples.info.At(kStateValueReturn), primary_count),
+                SelectPrimaryRows(samples.info.At(kStateValueKnown), primary_count),
+                config_.per.enabled ? SelectPrimaryRows(samples.is_weights, primary_count) : torch::Tensor(),
+                settings.reward_scale);
+        }
         metrics = current.metrics;
         upper_tail_std = SelectPrimaryRows(current.upper_tail_std, primary_count);
         if (config_.intrinsic.decomposed) {
@@ -3191,7 +3288,16 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
         }
         loss = weighted_element_loss.mean();
         ANET_ASSERT_SHAPE(loss, {});
-        ANET_ASSERT_NAN(loss);
+#if ANET_ENABLE_TENSOR_NAN_CHECK
+        // 通常の NaN と Inf の検査は同期 2 回。V 有効時は有限性を 1 回で判定し、
+        // BF16 でも残りの 1 回を更新前の全勾配の検査に使う。
+        if (state_value_optimizer_) {
+            if (!torch::isfinite(loss).item<bool>())
+                ANET_SYSTEM_ERROR("Invalid DQN loss=" << loss << "; expected a finite scalar before backward.");
+        } else {
+            ANET_ASSERT_NAN(loss);
+        }
+#endif
     }
 
     // backward 前の誤差で優先度を準備し、optimizer の完了後に反映する。
@@ -3208,7 +3314,20 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
         RECORD_FUNCTION("Learner::UpdateFromSamples.q_snapshot", std::vector<c10::IValue>());
         for (const auto& p : model_.GetOnlineParameters()) before.push_back(p.detach().clone());
     }
-    auto opt_result = Optimize(intrinsic_optimizer_ ? extrinsic_loss : loss, weighted_element_loss, skip_result.loss, intrinsic_loss);
+    auto primary_loss = intrinsic_optimizer_ ? extrinsic_loss : loss;
+    if (state_value_optimizer_) {
+        ANET_PROFILE_SCOPE(state_value_backward);
+        state_value_optimizer_->zero_grad();
+        const auto weighted = config_.state_value.loss_weight * value_loss.weighted;
+        // split でも外的側だけに足す。PER と勾配の雑音には従来の誤差を渡す。
+        if (config_.state_value.feature_gradient == LearnerConfig::kFeatureGradientStop) weighted.backward();
+        else primary_loss = primary_loss + weighted;
+    }
+    auto opt_result = Optimize(primary_loss, weighted_element_loss, skip_result.loss, intrinsic_loss);
+    if (state_value_optimizer_) {
+        ANET_PROFILE_SCOPE(state_value_step);
+        state_value_optimizer_->step();
+    }
     torch::Tensor q_update;
     if (measure) {
         ANET_PROFILE_SCOPE(q_delta);
@@ -3258,6 +3377,12 @@ Learner::UpdateFromSamples(const anet::rl::ExperienceSamples& samples)
     result->top_episode_metrics = top_metrics;
     result->q_update_metrics = std::move(q_update);
     result->replay_sail_metrics = replay_sail_metrics;
+    if (state_value_optimizer_) {
+        using M = StateValueMetric;
+        result->state_value_metrics = StackDiagnosticValues<M::Count, M::Loss, M::Known, M::Mean,
+            M::TargetMean, M::ExplainedVariance, M::GradNorm>(value_loss.loss, value_loss.known,
+            value_loss.mean, value_loss.target_mean, value_loss.explained_variance, opt_result.state_value_grad_norm);
+    }
     return result;
 }
 
@@ -3437,6 +3562,15 @@ std::optional<float> BatchUpdateResult::GetScalar(const std::string& key, int64_
             return replay_sail_metrics_cpu[static_cast<int64_t>(metric)].item<float>();
         })) return value;
     if (const auto value = GetSkipScalar(key)) return value;
+    if (const auto value = ReadDiagnosticScalar(ParseDiagnosticMetric(key, kStateValueMetricKeys),
+        [&](size_t metric) -> std::optional<float> {
+            if (!state_value_metrics.defined()) return std::nullopt;
+            if (!state_value_metrics_cpu.defined()) {
+                ANET_PROFILE_SCOPE_FULL(readback, "BatchUpdateResult::GetScalar.state_value_readback");
+                state_value_metrics_cpu = state_value_metrics.cpu();
+            }
+            return state_value_metrics_cpu[static_cast<int64_t>(metric)].item<float>();
+        })) return value;
     if (const auto value = ReadDiagnosticScalar(ParseDiagnosticMetric(key, kQUpdateMetricKeys),
         [&](size_t metric) -> std::optional<float> {
             if (!q_update_metrics.defined()) return std::nullopt;

@@ -1,5 +1,7 @@
 #include "anet/test/catch.hpp"
 #include "anet/test/nn.hpp"
+#include "anet/nn_util.hpp"
+#include "anet/tensor_check.hpp"
 #include "dqn_fixture_test.hpp"
 constexpr char kTopLossKey[] = "top_episode_lb_loss";
 constexpr char kTopActiveKey[] = "top_episode_lb_active";
@@ -8,9 +10,522 @@ constexpr char kTdMeanKey[] = "td_mean";
 constexpr char kLossKey[] = "loss";
 constexpr char kTrueValue[] = "true";
 constexpr char kNoneMode[] = "none";
+constexpr char kValueNorm[] = "state_value_grad_norm";
+constexpr char kValueLinearBlock[] = "Linear";
 constexpr char kTopEpisodeQrBias[] = "head.linear.bias";
 constexpr rl::BatchEnvSpec kTopEpisodeSingleLane{.num_envs = 1, .num_threads = 1};
 
+namespace {
+    enum class ValueCase { Q, Skip, SkipSplit, Combined, Heads, HeadsSplit };
+
+    class ValueLearnerProbe final : public dqn::Learner {
+    public:
+        using dqn::Learner::Learner;
+    public:
+        void Prepare(const rl::EnvSpec& env)
+        {
+            SetupReplayBuffer(kTopEpisodeSingleLane, env, 235);
+            SetupOptimizer();
+        }
+    public:
+        std::shared_ptr<dqn::BatchUpdateResult> UpdateFromSamples(const rl::ExperienceSamples& samples) override
+        {
+            rows = samples.replay_item_keys.clone();
+            returns = samples.target_returns;
+            info = samples.info;
+            return dqn::Learner::UpdateFromSamples(samples);
+        }
+    public:
+        auto& GetPrimary() { return *optimizer_; }
+        auto& GetValue() { return *state_value_optimizer_; }
+        bool HasValueOptimizer() const { return state_value_optimizer_ != nullptr; }
+    public:
+        torch::Tensor rows;
+        torch::Tensor returns;
+        anet::TensorDict info;
+    };
+
+    struct ValueTraining {
+        explicit ValueTraining(ValueCase mode, bool enabled, dqn::LearnerConfig config, torch::Device device = torch::kCPU)
+        {
+            torch::manual_seed(235);
+            const auto env = MakeLearnerEnvSpec();
+            const anet::nn::WeightInitConfig init;
+            config.intrinsic.decomposed = mode == ValueCase::Heads || mode == ValueCase::HeadsSplit;
+            config.intrinsic.feature_gradient = mode == ValueCase::HeadsSplit
+                ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
+            config.skip.feature_gradient = mode == ValueCase::SkipSplit
+                ? dqn::LearnerConfig::kFeatureGradientSplit : dqn::LearnerConfig::kFeatureGradientMerge;
+            config.current = {};
+            config.target = {};
+            config.use_amp = device.is_cuda() && config.use_amp;
+            config.use_fused_optimizer = config.use_n_step = config.use_rb_prefetch = false;
+            config.replay_capacity = 64;
+            config.update_warmup_steps = 4;
+            config.update_interval = 1;
+            config.replay_ratio = -1;
+            config.final_feature_branch_key = kFixtureMainBranch;
+            anet::ConfigData data;
+            data.Set("net.block.[Shared].type", kValueLinearBlock);
+            data.Set("net.block.[Shared].linear.out_features", 2);
+            if (mode == ValueCase::Combined) data.Set("net.block.[Shared].weight_norm.mode", "spectral");
+            data.Set("net.block.[Flatten].type", kFixtureFlatten);
+            data.Set("net.branch.[main].bind", kVectorKey);
+            data.Set("net.branch.[main].structure", "Flatten > Shared");
+            data.Set("net.body.output.[features]", kFixtureMainBranch);
+            std::shared_ptr<anet::nn::NetworkHeadFactory> head = std::make_shared<dqn::LinearHeadFactory>(1, init);
+            if (config.intrinsic.decomposed)
+                head = std::make_shared<dqn::DecomposedHeadFactory>(std::make_shared<dqn::LinearHeadFactory>(1, init),
+                    std::make_shared<dqn::LinearHeadFactory>(1, init), false, false,
+                    anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("input_mode"));
+            anet::nn::NetworkConfig features;
+            features.output_keys[anet::nn::kKey_DefaultOutput] = anet::nn::kKey_DefaultOutput;
+            dqn::StateValueNetworkDefinition value{.network_config = features,
+                .head_factory = std::make_shared<dqn::StateValueHeadFactory>(init), .seed = 20235};
+            dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 1}, .network_config = features,
+                .head_factory = std::make_shared<dqn::SkipHeadFactory>(1, 1, dqn::SkipNetworkMode::ActionOut, kNoneMode, 1, init), .seed = 99};
+            model = std::make_unique<dqn::NetworkModel>(dqn::NetworkModelConfig{}, device, anet::nn::NetworkConfig(data),
+                env.state_spec.obs_spec, 1, head, false, 235, mode == ValueCase::Skip || mode == ValueCase::SkipSplit ? &skip : nullptr,
+                enabled ? &value : nullptr);
+            learner = std::make_unique<ValueLearnerProbe>(config, *model, kTopEpisodeSingleLane, env, device, 235,
+                kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), dqn::LearnerForwardResources{});
+            learner->Prepare(env);
+        }
+        std::unique_ptr<dqn::NetworkModel> model;
+        std::unique_ptr<ValueLearnerProbe> learner;
+    };
+} // namespace
+
+static void CheckStateValueControl(const std::vector<torch::Tensor>& left, const std::vector<torch::Tensor>& right)
+{
+    REQUIRE(left.size() == right.size());
+    for (size_t i = 0; i < left.size(); ++i) CHECK(left[i].equal(right[i]));
+}
+
+
+
+TEST_CASE("Stop preserves replay draws, Q optimizer moments and both sets of Q weights", "[dqn][rfd0235][value_control]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto mode = GENERATE(ValueCase::Q, ValueCase::Skip, ValueCase::SkipSplit, ValueCase::Combined, ValueCase::Heads, ValueCase::HeadsSplit);
+    CAPTURE(static_cast<int>(mode));
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 4;
+    config.per.enabled = true;
+    ValueTraining active(mode, true, config), control(mode, false, config);
+    REQUIRE(active.learner->HasValueOptimizer());
+    REQUIRE_FALSE(control.learner->HasValueOptimizer());
+    REQUIRE_FALSE(control.model->GetStateValueNetworks().value);
+    int count = 0;
+    for (rl::step_t t = 0; t < 48 && count < 20; ++t) {
+        auto exp = MakeDeterminismExperience(t, 1);
+        const auto raw = exp.reward;
+        const auto bonus = torch::full_like(raw, 0.25f);
+        if (mode == ValueCase::Combined) exp.reward = raw + bonus;
+        if (mode == ValueCase::Heads || mode == ValueCase::HeadsSplit) exp.reward = torch::stack({raw, bonus}, 1);
+        const auto b = control.learner->UpdateFromBatch({.exp_step = t}, exp, 0.5f);
+        exp.reward = torch::cat({exp.reward.reshape({1, -1}), raw.unsqueeze(1)}, 1);
+        const auto a = active.learner->UpdateFromBatch({.exp_step = t}, exp, 0.5f);
+        REQUIRE(a.size() == b.size());
+        if (a.empty()) continue;
+        CHECK(active.learner->rows.equal(control.learner->rows));
+        CHECK_FALSE(control.learner->info.Contains(dqn::kStateValueReturn));
+        CHECK_FALSE(control.learner->info.Contains(dqn::kStateValueKnown));
+        CHECK(active.learner->info.Contains(dqn::kStateValueReturn));
+        CHECK(active.learner->info.Contains(dqn::kStateValueKnown));
+        const auto components = mode == ValueCase::Heads || mode == ValueCase::HeadsSplit ? 2 : 1;
+        CHECK(control.learner->returns.numel() == config.replay_batch_size * components);
+        CHECK(active.learner->returns.reshape({config.replay_batch_size, -1}).narrow(1, 0, components)
+            .equal(control.learner->returns.reshape({config.replay_batch_size, components})));
+        const auto x = std::dynamic_pointer_cast<const dqn::BatchUpdateResult>(a.front());
+        const auto y = std::dynamic_pointer_cast<const dqn::BatchUpdateResult>(b.front());
+        REQUIRE(x);
+        REQUIRE(y);
+        CHECK(x->per_priorities.equal(y->per_priorities));
+        CheckStateValueControl(active.model->GetOnlineParameters(), control.model->GetOnlineParameters());
+        CheckStateValueControl(active.model->GetTargetNetwork()->parameters(), control.model->GetTargetNetwork()->parameters());
+        auto& left = active.learner->GetPrimary();
+        auto& right = control.learner->GetPrimary();
+        REQUIRE(left.state().size() == right.state().size());
+        for (size_t g = 0; g < left.param_groups().size(); ++g) {
+            const auto& pa = left.param_groups()[g].params();
+            const auto& pb = right.param_groups()[g].params();
+            REQUIRE(pa.size() == pb.size());
+            for (size_t i = 0; i < pa.size(); ++i) {
+                const auto u = left.state().find(pa[i].unsafeGetTensorImpl());
+                const auto v = right.state().find(pb[i].unsafeGetTensorImpl());
+                REQUIRE((u == left.state().end()) == (v == right.state().end()));
+                if (u == left.state().end()) continue;
+                const auto& first = static_cast<const torch::optim::AdamWParamState&>(*u->second);
+                const auto& second = static_cast<const torch::optim::AdamWParamState&>(*v->second);
+                CHECK(first.step() == second.step());
+                CHECK(first.exp_avg().equal(second.exp_avg()));
+                CHECK(first.exp_avg_sq().equal(second.exp_avg_sq()));
+            }
+        }
+        ++count;
+    }
+    CHECK(count == 20);
+}
+
+TEST_CASE("Merged state value gradients reach only the primary backward", "[dqn][rfd0235][value_merge]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto mode = GENERATE(ValueCase::Q, ValueCase::SkipSplit, ValueCase::HeadsSplit);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = config.use_grad_clip = false;
+    config.state_value.feature_gradient = dqn::LearnerConfig::kFeatureGradientMerge;
+    config.state_value.loss_weight = 2.f;
+    ValueTraining active(mode, true, config), control(mode, false, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.next_state.terminals.fill_(true);
+    batch.info.Set(dqn::kStateValueReturn, torch::tensor({2.f, 3.f}));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    if (mode == ValueCase::HeadsSplit)
+        batch.target_returns = torch::stack({batch.target_returns, batch.target_returns * 2.f}, 1);
+    if (mode == ValueCase::SkipSplit) {
+        batch.window.lengths = batch.window.max_lengths = batch.n_steps;
+        batch.window.returns = batch.target_returns;
+        batch.window.next_obs = batch.next_state.next_obs;
+        batch.window.terminals = batch.next_state.terminals;
+        batch.window.truncated = torch::zeros_like(batch.window.terminals);
+    }
+    const auto shared = [](ValueTraining& training) -> torch::Tensor {
+        for (const auto& entry : training.model->GetOnlineNetwork()->named_parameters())
+            if (!entry.key().starts_with("head.") && entry.value().dim() == 2) return entry.value();
+        return {};
+    };
+    // V だけで計算した共有部の勾配を基準にする。実更新の backward ごとの値はフックで読む。
+    const auto& nets = active.model->GetStateValueNetworks();
+    const auto primary = nets.primary->Forward(batch.obs);
+    const auto v = nets.value->Forward(nets.MakeInput(batch.obs, primary, 2, false)).At(dqn::StateValueHeadFactory::kOutputKey);
+    const auto loss = (v.flatten() - batch.info.At(dqn::kStateValueReturn)).square().mean();
+    const auto weight = shared(active);
+    REQUIRE(weight.defined());
+    const auto extra = torch::autograd::grad({loss}, {weight}).front();
+    REQUIRE(extra.abs().sum().item<float>() > 0);
+    const auto gradients = [&](ValueTraining& training) {
+        std::vector<torch::Tensor> result;
+        auto param = shared(training);
+        const auto handle = param.register_hook([&](torch::Tensor g) { result.push_back(g.detach().clone()); });
+        training.learner->UpdateFromSamples(batch);
+        param.remove_hook(handle);
+        return result;
+    };
+    const auto reference = gradients(control), actual = gradients(active);
+    REQUIRE(actual.size() == (mode == ValueCase::Q ? 1 : 2));
+    REQUIRE(actual.size() == reference.size());
+    CHECK(torch::allclose(actual[0], reference[0] + config.state_value.loss_weight * extra, 1e-5, 1e-6));
+    if (actual.size() == 2) CHECK(actual[1].equal(reference[1]));
+}
+
+TEST_CASE("Only primary rows change state value weights and coverage", "[dqn][rfd0235][value_memory]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 6;
+    config.per.enabled = false;
+    config.top_episode.enabled = true;
+    config.top_episode.max_episode_length = 8;
+    config.top_episode.batch_size.value = 2;
+    config.top_episode.lower_bound.enabled = false;
+    ValueTraining first(ValueCase::Q, true, config), second(ValueCase::Q, true, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.obs.Set(kVectorKey, torch::ones({6, 2}));
+    batch.next_state.next_obs.Set(kVectorKey, torch::ones({6, 2}));
+    batch.next_state.terminals = torch::ones({6}, torch::kBool);
+    batch.actions = torch::zeros({6}, torch::kInt64);
+    batch.n_steps = torch::ones_like(batch.actions);
+    batch.replay_item_keys = torch::arange(6, torch::kInt64);
+    batch.replay_index = torch::tensor({0, 0, 0, 0, 1, 1}, torch::kInt64);
+    batch.target_returns = torch::ones({6});
+    batch.info.Set(dqn::kStateValueKnown, torch::tensor({true, true, false, true, false, false}));
+    batch.info.Set(dqn::kStateValueReturn, torch::tensor({3.f, 4.f, 0.f, 4.f, 0.f, 0.f}));
+    const auto a = first.learner->UpdateFromSamples(batch);
+    batch.obs.At(kVectorKey).narrow(0, 4, 2).fill_(20);
+    batch.target_returns.narrow(0, 4, 2).fill_(-30);
+    const auto b = second.learner->UpdateFromSamples(batch);
+    CHECK(a->GetScalar(dqn::kStateValueKnown).value() == 0.75f);
+    CHECK(b->GetScalar(dqn::kStateValueKnown).value() == 0.75f);
+    CHECK(a->state_value_metrics.equal(b->state_value_metrics));
+    CheckStateValueControl(first.model->GetStateValueNetworks().value->parameters(), second.model->GetStateValueNetworks().value->parameters());
+}
+
+TEST_CASE("Independent learning rates freeze only the selected network", "[dqn][rfd0235][value_rates]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const bool freeze_q = GENERATE(false, true);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    config.learning_rate.value = freeze_q ? 0.f : 0.001f;
+    config.state_value.learning_rate.value = freeze_q ? 0.001f : 0.f;
+    ValueTraining active(ValueCase::Q, true, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.info.Set(dqn::kStateValueReturn, torch::full({2}, 10.f));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    const auto q = active.model->GetOnlineParameters();
+    const auto v = active.model->GetStateValueNetworks().value->parameters();
+    const auto copy = [](const auto& params) {
+        std::vector<torch::Tensor> result;
+        for (const auto& p : params) result.push_back(p.detach().clone());
+        return result;
+    };
+    const auto original_q = copy(q), original_v = copy(v);
+    active.learner->UpdateFromSamples(batch);
+    const auto same = [](const auto& x, const auto& y) { return x.equal(y); };
+    CHECK(std::equal(q.begin(), q.end(), original_q.begin(), same) == freeze_q);
+    CHECK(std::equal(v.begin(), v.end(), original_v.begin(), same) != freeze_q);
+}
+
+TEST_CASE("State value inference uses the features published by online Q", "[dqn][rfd0235][value_online]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    ValueTraining active(ValueCase::Q, true, config);
+    torch::NoGradGuard guard;
+    for (auto& p : active.model->GetTargetNetwork()->parameters()) p.zero_();
+    const auto obs = MakeAutocastProbeSamples(torch::kCPU).obs;
+    const auto& networks = active.model->GetStateValueNetworks();
+    const auto direct = [&](const auto& net) {
+        const auto input = networks.MakeInput(obs, net->Forward(obs), 2, true);
+        return networks.value->Forward(input).At(dqn::StateValueHeadFactory::kOutputKey);
+    };
+    const auto expected = direct(active.model->GetOnlineNetwork());
+    CHECK_FALSE(expected.equal(direct(active.model->GetTargetNetwork())));
+    const auto predict = active.model->GetTensorDictFunction("state-value-net.forward", torch::kCPU).value();
+    CHECK(expected.equal(predict(obs).At(dqn::StateValueHeadFactory::kOutputKey)));
+}
+
+TEST_CASE("Value inference resolves a same-name branch and a discrete input published directly", "[dqn][rfd0235][value_inputs]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    torch::NoGradGuard guard;
+    constexpr char kChoice[] = "choice";
+    constexpr char kDirect[] = "direct";
+    anet::TensorSpecMap specs;
+    specs[kVectorKey] = {.shape = {2}};
+    specs[kChoice] = {.shape = {1}, .dtype = torch::kInt64, .num_classes = 3};
+    anet::ConfigData data;
+    data.Set("net.block.[Shared].type", kValueLinearBlock);
+    data.Set("net.block.[Shared].linear.out_features", 4);
+    data.Set("net.branch.[vector].bind", kVectorKey);
+    data.Set("net.branch.[vector].structure", "Shared");
+    data.Set("net.body.output.[features]", kVectorKey);
+    data.Set("net.body.output.[direct]", kChoice);
+    anet::ConfigData combined;
+    combined.Set("net.branch.[both].bind", "features, direct");
+    combined.Set("net.branch.[both].bind_concat_dim", -1);
+    combined.Set("net.body.output.[features]", "both");
+    const anet::nn::WeightInitConfig init;
+    const dqn::StateValueNetworkDefinition value{.network_config = anet::nn::NetworkConfig(combined),
+        .head_factory = std::make_shared<dqn::StateValueHeadFactory>(init), .seed = 20235};
+    dqn::NetworkModel model(dqn::NetworkModelConfig{}, torch::kCPU, anet::nn::NetworkConfig(data),
+        specs, 1, std::make_shared<dqn::LinearHeadFactory>(1, init), false, 235, nullptr, &value);
+    const anet::TensorDict obs{{kVectorKey, torch::ones({2, 2})}, {kChoice, torch::tensor({{1}, {2}}, torch::kInt64)}};
+    const auto output = model.GetOnlineNetwork()->Forward(obs);
+    CHECK_THROWS_WITH(model.GetOnlineNetwork()->ForwardUpTo(obs, kChoice), Catch::Matchers::ContainsSubstring(kChoice));
+    CHECK(output.At(anet::nn::kKey_DefaultOutput).sizes() == torch::IntArrayRef({2, 4}));
+    CHECK(output.At(kDirect).equal(torch::tensor({{0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}})));
+    const auto& nets = model.GetStateValueNetworks();
+    const auto expected = nets.value->Forward(nets.MakeInput(obs, output, 2, true));
+    const auto key = dqn::StateValueHeadFactory::kOutputKey;
+    CHECK(nets.Predict(obs).At(key).equal(expected.At(key)));
+}
+
+TEST_CASE("State value uses its own scheduled AdamW and separate clipping", "[dqn][rfd0235][value_optimizer]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    config.state_value.learning_rate.type = "linear";
+    config.state_value.learning_rate.start = 0.f;
+    config.state_value.learning_rate.end = 0.01f;
+    config.state_value.learning_rate.steps = 10;
+    config.use_grad_clip = true;
+    config.grad_clip_tau = 10.f;
+    config.adam_eps = 0.01f;
+    ValueTraining training(ValueCase::Q, true, config);
+    ValueTraining control(ValueCase::Q, false, config);
+    config.use_grad_clip = false;
+    ValueTraining unlimited(ValueCase::Q, true, config);
+    const auto params = training.model->GetStateValueNetworks().value->parameters();
+    const auto initial = params.front().detach().clone();
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.info.Set(dqn::kStateValueReturn, torch::full({2}, 10000.f));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    for (rl::step_t t = 0; t < 3; ++t) {
+        auto exp = MakeDeterminismExperience(t, 1);
+        exp.reward = torch::stack({exp.reward, exp.reward}, 1);
+        training.learner->UpdateFromBatch({.exp_step = t}, exp);
+        unlimited.learner->UpdateFromBatch({.exp_step = t}, exp);
+        exp.reward = exp.reward.select(1, 0);
+        control.learner->UpdateFromBatch({.exp_step = t}, exp);
+        const auto& options = static_cast<const torch::optim::AdamWOptions&>(training.learner->GetValue().param_groups().front().options());
+        CHECK(options.lr() == Catch::Approx(0.001 * t));
+        CHECK(options.eps() == config.adam_eps);
+        CHECK(options.weight_decay() == config.weight_decay.value);
+        const auto result = training.learner->UpdateFromSamples(batch);
+        control.learner->UpdateFromSamples(batch);
+        unlimited.learner->UpdateFromSamples(batch);
+        CheckStateValueControl(training.model->GetOnlineParameters(), control.model->GetOnlineParameters());
+        CHECK(anet::ForeachGradNorm(anet::CollectDefinedGrads(training.model->GetOnlineParameters())).item<float>() < config.grad_clip_tau);
+        if (t == 1) {
+            const auto other = unlimited.model->GetStateValueNetworks().value->parameters().front();
+            CHECK((params.front() - initial).norm().item<float>() < (other - initial).norm().item<float>());
+        }
+        CHECK(result->GetScalar(kValueNorm).value() > config.grad_clip_tau);
+        CHECK(anet::ForeachGradNorm(anet::CollectDefinedGrads(params)).item<float>() == Catch::Approx(config.grad_clip_tau));
+        CHECK(initial.equal(params.front()) == (t == 0));
+    }
+}
+
+TEST_CASE("State value restores the next AdamW step using the configured rate", "[dqn][rfd0235][value_resume]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    const auto mode = GENERATE(ValueCase::Q, ValueCase::HeadsSplit, ValueCase::SkipSplit);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    config.state_value.learning_rate.value = 0.001f;
+    ValueTraining source(mode, true, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.next_state.terminals.fill_(true);
+    batch.info.Set(dqn::kStateValueReturn, torch::tensor({2.f, 3.f}));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::kBool));
+    if (mode == ValueCase::HeadsSplit)
+        batch.target_returns = torch::stack({batch.target_returns, batch.target_returns * 2.f}, 1);
+    if (mode == ValueCase::SkipSplit) {
+        batch.window.lengths = batch.window.max_lengths = batch.n_steps;
+        batch.window.returns = batch.target_returns;
+        batch.window.next_obs = batch.next_state.next_obs;
+        batch.window.terminals = batch.next_state.terminals;
+        batch.window.truncated = torch::zeros_like(batch.window.terminals);
+    }
+    source.learner->UpdateFromSamples(batch);
+    std::stringstream bytes(std::ios::in | std::ios::out | std::ios::binary);
+    anet::OutputArchive output(bytes);
+    REQUIRE(source.model->Save(output) > 0);
+    REQUIRE(source.learner->Save(output) > 0);
+    const auto restore = [&](ValueTraining& training) {
+        bytes.seekg(0);
+        anet::InputArchive input(bytes);
+        REQUIRE(training.model->Load(input) > 0);
+        REQUIRE(training.learner->Load(input) > 0);
+    };
+    ValueTraining resumed(mode, true, config);
+    restore(resumed);
+    const auto a = source.learner->UpdateFromSamples(batch);
+    const auto b = resumed.learner->UpdateFromSamples(batch);
+    CHECK(torch::allclose(a->state_value_metrics, b->state_value_metrics, 0, 0, true));
+    CheckStateValueControl(source.model->GetOnlineParameters(), resumed.model->GetOnlineParameters());
+    CheckStateValueControl(source.model->GetStateValueNetworks().value->parameters(),
+        resumed.model->GetStateValueNetworks().value->parameters());
+    config.state_value.learning_rate.value = 0.f;
+    ValueTraining frozen(mode, true, config);
+    restore(frozen);
+    const auto param = frozen.model->GetStateValueNetworks().value->parameters().front();
+    const auto original = param.detach().clone();
+    frozen.learner->UpdateFromSamples(batch);
+    CHECK(original.equal(param));
+}
+
+#if ANET_ENABLE_TENSOR_NAN_CHECK
+TEST_CASE("Nonfinite value gradient stops both optimizers before the first step", "[dqn][rfd0235][value_nonfinite]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+    config.use_amp = device.is_cuda() && GENERATE(false, true);
+    config.use_amp_bf16 = config.use_amp;
+    CAPTURE(device, config.use_amp);
+    ValueTraining training(ValueCase::Q, true, config, device);
+    auto batch = MakeAutocastProbeSamples(device);
+    batch.info.Set(dqn::kStateValueReturn, torch::ones({2}, device));
+    batch.info.Set(dqn::kStateValueKnown, torch::ones({2}, torch::TensorOptions().device(device).dtype(torch::kBool)));
+    auto params = training.model->GetOnlineParameters();
+    for (auto& p : training.model->GetStateValueNetworks().value->parameters()) params.push_back(p);
+    params.back().detach().fill_(std::numeric_limits<float>::infinity());
+    std::vector<torch::Tensor> initial;
+    for (const auto& p : params) initial.push_back(p.detach().clone());
+    CHECK_THROWS_WITH(training.learner->UpdateFromSamples(batch),
+        Catch::Matchers::ContainsSubstring("Nonfinite gradient norms before optimizer step"));
+    CheckStateValueControl(initial, params);
+    CHECK(training.learner->GetPrimary().state().empty());
+    CHECK(training.learner->GetValue().state().empty());
+}
+#endif
+
+TEST_CASE("State value loss uses importance weights only for the gradient", "[dqn][rfd0235][state_value_loss]")
+{
+    const auto v = torch::tensor({1.f, 2.f, 3.f, 4.f}).requires_grad_(true);
+    const auto returns = torch::tensor({3.f, 4.f, 9.f, 4.f});
+    const auto mask = torch::tensor({true, true, false, true});
+    const auto weights = torch::tensor({1.f, 0.5f, 1.f, 2.f});
+    const auto result = dqn::ComputeStateValueLoss(v, returns, mask, weights, 0.5f);
+    CHECK(result.weighted.item<float>() == 2.75f);
+    CHECK(std::abs(result.loss.item<float>() - 1.4166667f) < 1e-6f);
+    CHECK(result.known.item<float>() == 0.75f);
+    CHECK(std::abs(result.mean.item<float>() - 2.3333333f) < 1e-6f);
+    CHECK(std::abs(result.target_mean.item<float>() - 1.8333333f) < 1e-6f);
+    CHECK(std::abs(result.explained_variance.item<float>() + 20.f) < 2e-4f);
+    (2.f * result.weighted).backward();
+    CHECK(torch::allclose(v.grad(), torch::tensor({-2.f, 0.f, 0.f, 16.f}) / 3));
+    CHECK_THROWS(dqn::ComputeStateValueLoss(v, returns.unsqueeze(1), mask, weights, 1.f));
+
+    const auto empty = dqn::ComputeStateValueLoss(v, returns, torch::zeros_like(mask), {}, 1.f);
+    CHECK(empty.weighted.item<float>() == 0.f);
+    CHECK(empty.known.item<float>() == 0.f);
+    for (const auto& metric : {empty.loss, empty.mean, empty.target_mean, empty.explained_variance})
+        CHECK(std::isnan(metric.item<float>()));
+    for (const auto& selected : {torch::tensor({false, true, false, false}), torch::tensor({false, true, false, true})}) {
+        const auto sparse = dqn::ComputeStateValueLoss(v, returns, selected, {}, 1.f);
+        CHECK(std::isnan(sparse.explained_variance.item<float>()));
+        CHECK(std::isfinite(sparse.loss.item<float>()));
+    }
+    dqn::BatchUpdateResult disabled;
+    for (const auto* key : {"state_value_loss", "state_value_return_known", "state_value_mean",
+        "state_value_target_mean", "state_value_explained_variance", kValueNorm})
+        CHECK(std::isnan(disabled.GetScalar(key).value()));
+}
+
+
+TEST_CASE("Rows without value targets still advance AdamW and keep the primary update", "[dqn][rfd0235][value_empty]")
+{
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.per.enabled = false;
+    ValueTraining active(ValueCase::Q, true, config), control(ValueCase::Q, false, config);
+    auto batch = MakeAutocastProbeSamples(torch::kCPU);
+    batch.info.Set(dqn::kStateValueReturn, torch::zeros({2}));
+    batch.info.Set(dqn::kStateValueKnown, torch::zeros({2}, torch::kBool));
+    control.learner->UpdateFromSamples(batch);
+    const auto result = active.learner->UpdateFromSamples(batch);
+    CHECK(result->GetScalar(dqn::kStateValueKnown).value() == 0.f);
+    CHECK(result->GetScalar(kValueNorm).value() == 0.f);
+    CheckStateValueControl(active.model->GetOnlineParameters(), control.model->GetOnlineParameters());
+    const auto& optimizer = active.learner->GetValue();
+    REQUIRE_FALSE(optimizer.state().empty());
+    for (const auto& [key, entry] : optimizer.state())
+        CHECK(static_cast<const torch::optim::AdamWParamState&>(*entry).step() == 1);
+}
 
 // ======================================================
 // TopEpisodeMemory
@@ -1018,14 +1533,14 @@ TEST_CASE("Masked action reductions exclude illegal values and retain legal comp
     dqn::ActorQHintValues hint;
     hint.legal = legal;
     const auto decode = [&] { return dqn::DecodeActorQHint(dqn::MakeActorQHint(q, choices, hint)); };
-    CHECK(torch::equal(decode().actor_state_value, torch::tensor({10.f, 3.f})));
+    CHECK(torch::equal(decode().actor_q_state_value, torch::tensor({10.f, 3.f})));
     hint.extrinsic_q = q;
     hint.intrinsic_q = torch::tensor({{0.f, 10.f, 50.f}, {20.f, 4.f, 9.f}});
     hint.combined_scores = q + hint.intrinsic_q;
-    CHECK(torch::equal(decode().actor_state_value, torch::tensor({5.f, 3.f})));
-    CHECK(torch::equal(decode().intrinsic_state_value, torch::tensor({10.f, 4.f})));
+    CHECK(torch::equal(decode().actor_q_state_value, torch::tensor({5.f, 3.f})));
+    CHECK(torch::equal(decode().intrinsic_q_state_value, torch::tensor({10.f, 4.f})));
     hint.extrinsic_bootstrap = true;
-    CHECK(torch::equal(decode().actor_state_value, torch::tensor({10.f, 3.f})));
+    CHECK(torch::equal(decode().actor_q_state_value, torch::tensor({10.f, 3.f})));
 
     const auto probe = torch::tensor({{true, false, false}, {true, true, true}});
     const auto delta = torch::tensor({{2.f, 500.f, -500.f}, {4.f, 6.f, 8.f}});
@@ -1110,7 +1625,7 @@ TEST_CASE("Munchausen normalizes each state over its own legal choices", "[dqn][
         dqn::ActorQHintValues hint{.munchausen = config, .legal = next};
         hint.munchausen.enabled = true;
         auto decoded = dqn::DecodeActorQHint(dqn::MakeActorQHint(next_q, actions, hint));
-        CHECK(decoded.actor_state_value.item<float>() == Catch::Approx(value.item<float>()));
+        CHECK(decoded.actor_q_state_value.item<float>() == Catch::Approx(value.item<float>()));
     }
 }
 

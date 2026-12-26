@@ -105,15 +105,3 @@ ValueLoss anet::rl::ppo::ComputeValueLoss(const torch::Tensor& new_values, const
     auto clip_fraction = (delta.abs() > *clip_range).to(torch::kFloat32).mean();
     return ValueLoss{ .loss = std::move(loss), .clip_fraction = std::move(clip_fraction) };
 }
-
-torch::Tensor anet::rl::ppo::ComputeExplainedVariance(const torch::Tensor& values, const torch::Tensor& value_targets)
-{
-    RequireRows(values, "values", 2);
-    RequireSameRows(value_targets, values, "value_targets");
-    // 1 なら value が目標を完全に説明し、0 なら平均を出すのと同じ、負なら平均より悪い。
-    const auto target_variance = value_targets.var();
-    const auto explained = 1.0f - (value_targets - values).var() / target_variance;
-    // 目標が全部同じ値のときは定義できないので、NaN にする。device の上で選び、CPU へ読み戻さない。
-    return torch::where(target_variance > 0, explained,
-        torch::full_like(explained, std::numeric_limits<float>::quiet_NaN()));
-}

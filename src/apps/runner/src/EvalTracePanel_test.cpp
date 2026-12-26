@@ -1836,6 +1836,7 @@ int main(int argc, char** argv)
             || argument.find("rfd0105_ui_keys") != std::string_view::npos
             || argument.find("[rfd0109_") != std::string_view::npos
             || argument.find("[rfd0222_ui]") != std::string_view::npos
+            || argument.find("[rfd0235_dialog]") != std::string_view::npos
             || argument.find("[rfd0110_") != std::string_view::npos
             || argument.find("[rfd0117_startup]") != std::string_view::npos
             || argument.find("[rfd0117_mode_") != std::string_view::npos

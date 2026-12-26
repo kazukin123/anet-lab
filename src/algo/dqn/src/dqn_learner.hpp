@@ -90,6 +90,21 @@ namespace anet::rl::dqn {
         {.index = SailUpdateMetric::Imitation, .key = "sail_imitation"},
     }});
 
+    inline constexpr char kStateValueReturn[] = "state_value_return";
+    inline constexpr char kStateValueKnown[] = "state_value_return_known";
+
+    struct StateValueMetric {
+        enum : size_t { Loss, Known, Mean, TargetMean, ExplainedVariance, GradNorm, Count };
+    };
+    inline constexpr auto kStateValueMetricKeys = MakeDiagnosticMetricKeys<StateValueMetric::Count>({{
+        {.index = StateValueMetric::Loss, .key = "state_value_loss"},
+        {.index = StateValueMetric::Known, .key = kStateValueKnown},
+        {.index = StateValueMetric::Mean, .key = "state_value_mean"},
+        {.index = StateValueMetric::TargetMean, .key = "state_value_target_mean"},
+        {.index = StateValueMetric::ExplainedVariance, .key = "state_value_explained_variance"},
+        {.index = StateValueMetric::GradNorm, .key = "state_value_grad_norm"},
+    }});
+
     struct SkipUpdateMetric {
         enum : size_t { Loss, TdAbsMean, SampleKMean, KmaxMean, GradNorm, PrimaryGradNorm, PrimaryClipRatio, Count };
     };
@@ -221,6 +236,20 @@ namespace anet::rl::dqn {
 
 
     // ======================================================
+    // 状態価値の損失
+    // ======================================================
+
+    struct StateValueLoss {
+        torch::Tensor weighted;
+        torch::Tensor loss, known, mean, target_mean, explained_variance;
+    };
+
+    /// 本体の行だけを受け取り、標本の重みを掛ける学習用の損失と、重みを掛けない診断値を返す。
+    StateValueLoss ComputeStateValueLoss(const torch::Tensor& prediction, const torch::Tensor& returns,
+        const torch::Tensor& known, const torch::Tensor& weights, float reward_scale);
+
+
+    // ======================================================
     // 更新結果
     // ======================================================
 
@@ -237,6 +266,8 @@ namespace anet::rl::dqn {
         mutable torch::Tensor top_episode_metrics_cpu;
         torch::Tensor skip_metrics;
         mutable torch::Tensor skip_metrics_cpu;
+        torch::Tensor state_value_metrics;
+        mutable torch::Tensor state_value_metrics_cpu;
         std::optional<float> grad_norm;
         float grad_clip_ratio = 0.0f;
         torch::Tensor loss;
@@ -341,6 +372,7 @@ namespace anet::rl::dqn {
         torch::Tensor grad_norm_tensor;
         torch::Tensor skip_grad_norm;
         torch::Tensor skip_primary_grad_norm;
+        torch::Tensor state_value_grad_norm;
         torch::Tensor extrinsic_head_grad_norm;
         torch::Tensor intrinsic_head_grad_norm;
         torch::Tensor intrinsic_grad_norm;
@@ -505,7 +537,7 @@ namespace anet::rl::dqn {
     public:
         int64_t Save(OutputArchive& archive) const override;
         int64_t Load(InputArchive& archive) override;
-        int64_t LoadCheckpoint(InputArchive& archive, bool has_skip);
+        int64_t LoadCheckpoint(InputArchive& archive, bool has_skip, bool has_value = false);
     public:
         // 1 batch の進行を共有し、既存のテスト用派生は全体を差し替えられる。
         virtual std::shared_ptr<anet::rl::dqn::BatchUpdateResult> UpdateFromSamples(
@@ -655,6 +687,8 @@ namespace anet::rl::dqn {
     protected:
         std::unique_ptr<torch::optim::Optimizer> optimizer_;
         std::unique_ptr<torch::optim::Optimizer> intrinsic_optimizer_;
+        std::unique_ptr<torch::optim::Optimizer> state_value_optimizer_;
+        std::optional<anet::ProfiledValue<float>> state_value_learning_rate_;
         std::array<std::vector<torch::Tensor>, 2> value_head_parameters_;
         std::unique_ptr<torch::optim::Optimizer> skip_primary_optimizer_; ///< primaryへ流れるskip勾配だけの独立したモーメント。
         anet::GradScaler grad_scaler_;

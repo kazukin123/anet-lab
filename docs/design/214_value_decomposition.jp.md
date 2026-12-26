@@ -122,7 +122,7 @@ return_stdと`use_auto_post_scale=true`の同時指定は拒否する。Traceは
 | 読み取り元 | 鍵 | 内容 |
 |---|---|---|
 | `$agent_step` | `extrinsic_q_sa`、`intrinsic_q_sa` | 選んだ行動のHead別Q |
-| `$agent_step` | `extrinsic_state_value`、`intrinsic_state_value` | Head別の状態価値 |
+| `$agent_step` | `extrinsic_q_state_value`、`intrinsic_q_state_value` | Head別の状態価値 |
 | `$agent` | `extrinsic_loss`、`intrinsic_loss` | [通常の行だけの平均](../../src/algo/dqn/src/dqn_learner.cpp)。PER 有効時は重要度の重みを掛ける。内的損失の `loss_weight` は掛けない |
 | `$agent` | `extrinsic_q_sa_mean`、`intrinsic_q_sa_mean` | 選んだ行動の各Qの平均 |
 | `$agent` | `extrinsic_head_grad_norm`、`intrinsic_head_grad_norm` | clip前の各Headの最終射影の勾配norm |
@@ -130,9 +130,9 @@ return_stdと`use_auto_post_scale=true`の同時指定は拒否する。Traceは
 | `$agent` | `intrinsic_q_share` | 選んだ行動の絶対値で見た内的の割合 |
 | `$agent` | `intrinsic.reward_scaler.scale` | 内的報酬スケーラの倍率 |
 
-[両 Head の `q_sa_mean`](../../src/algo/dqn/src/dqn_learner.cpp) は出力の空間で平均し、`intrinsic_q_share` は実空間で求める。TBO を使う分位点の場合、割合の計算では分位点ごとに逆変換してから平均する。[`extrinsic_state_value`](../../src/algo/dqn/src/dqn_assembler.cpp) は [Actor Qヒントの第 2 列](../../src/algo/dqn/src/dqn_actor.cpp)である。`extrinsic_bootstrap_mode` に従い、結合スコアか外的スコアで合法手から選んだ行動の外的 Q を使う。Munchausen が有効なら合法手の方策による soft な状態価値を使う。いずれも TBO が有効なら変換後の値を格納する。
+[両 Head の `q_sa_mean`](../../src/algo/dqn/src/dqn_learner.cpp) は出力の空間で平均し、`intrinsic_q_share` は実空間で求める。TBO を使う分位点の場合、割合の計算では分位点ごとに逆変換してから平均する。[`extrinsic_q_state_value`](../../src/algo/dqn/src/dqn_assembler.cpp) は [Actor Qヒントの第 2 列](../../src/algo/dqn/src/dqn_actor.cpp)である。`extrinsic_bootstrap_mode` に従い、結合スコアか外的スコアで合法手から選んだ行動の外的 Q を使う。Munchausen が有効なら合法手の方策による soft な状態価値を使う。いずれも TBO が有効なら変換後の値を格納する。
 
-`intrinsic_q_share`は`abs(β Q_int) / (abs(Q_ext) + abs(β Q_int))`の標本平均で、両方0の標本は0とする。split専用のnormはmergeでNaN、それ以外のHead別メトリクスとTraceの4鍵はcombinedでNaNとする。内的スケーラの倍率はintrinsic無効時にNaNとする。値がまだ成立していないときもNaNを返す。既存のq_sa、state_value、Qの学習メトリクスは結合した値である。
+`intrinsic_q_share`は`abs(β Q_int) / (abs(Q_ext) + abs(β Q_int))`の標本平均で、両方0の標本は0とする。split専用のnormはmergeでNaN、それ以外のHead別メトリクスとTraceの4鍵はcombinedでNaNとする。内的スケーラの倍率はintrinsic無効時にNaNとする。値がまだ成立していないときもNaNを返す。既存のq_sa、q_state_value、Qの学習メトリクスは結合した値である。
 
 ### 5.2 行動選択への影響
 
@@ -151,7 +151,7 @@ lane平均は`@train $action_info`、評価の累積は`$eval.[eval] $actor @ses
 
 ### 5.3 Actor Qヒント
 
-hintは常時float32の5列で、順序は外的Q_sa、外的V_s、Munchausen項、内的Q_sa、内的V_sである。combinedでは先頭2列が従来のQ_sa・V_s、末尾2列は0となる。5列以外は拒否する。[Actor](../../src/algo/dqn/src/dqn_actor.cpp) は強制行動を反映した最終の行動からヒントを 1 回だけ作る（[ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)）。追加の forward は行わない。
+hintは常時float32の5列で、順序は外的Q_sa、外的V_q、Munchausen項、内的Q_sa、内的V_qである。combinedでは先頭2列が従来のQ_sa・V_q、末尾2列は0となる。5列以外は拒否する。[Actor](../../src/algo/dqn/src/dqn_actor.cpp) は強制行動を反映した最終の行動からヒントを 1 回だけ作る（[ADR 0083](../adr/0083-forced-actions-are-make-action-input-and-actor-output-is-executed-action.md)）。追加の forward は行わない。
 
 初期優先度は各成分の収益と割引、hintから各Headの誤差を見積もり、学習後のPERと同じ重み付き絶対値の和へ下限と上限を1回適用する。
 

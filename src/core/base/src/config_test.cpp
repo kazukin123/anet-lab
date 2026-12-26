@@ -1161,7 +1161,7 @@ TEST_CASE("ConfigManager applies a CLI source-prefix leaf before selection", "[c
     std::filesystem::remove_all(root);
 }
 
-TEST_CASE("Default Evaluation Trace columns add forced without changing existing declarations", "[config][rfd0105][forced_columns][shipped_config]")
+TEST_CASE("Default Evaluation Trace identifies the Q-derived value and forced actions", "[config][rfd0105][rfd0235][forced_columns][shipped_config]")
 {
     // 共通設定の公開読込経路で、既定列の差分を一つに限定する。
     const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
@@ -1171,7 +1171,7 @@ TEST_CASE("Default Evaluation Trace columns add forced without changing existing
         {200, "$runner exp_step label:step"}, {210, "$runner step_in_episode label:ep_step"},
         {220, "$action_info action"}, {230, "$env_step reward"}, {260, "$runner forced label:forced"},
         {350, "$env_step done"}, {360, "$env_step truncated label:trunc"},
-        {400, "$agent_step q_sa label:Q_sa"}, {410, "$agent_step state_value label:V_s"},
+        {400, "$agent_step q_sa label:Q_sa"}, {410, "$agent_step q_state_value label:V_q"},
         {500, "$agent_step approx_priority label:prio"}, {510, "$agent_step approx_priority display:pct label:prio_pct"}};
     for (const auto& [number, declaration] : expected) {
         CHECK(config.Get("app.eval_trace_panel.columns.[" + std::to_string(number) + "]") == declaration);

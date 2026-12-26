@@ -30,15 +30,15 @@ namespace anet::rl::dqn {
 
     struct ActorQHintBatch {
         torch::Tensor actor_q_sa;
-        torch::Tensor actor_state_value;
+        torch::Tensor actor_q_state_value;
         torch::Tensor munchausen_term;
         torch::Tensor intrinsic_q_sa;
-        torch::Tensor intrinsic_state_value;
+        torch::Tensor intrinsic_q_state_value;
     };
 
     torch::Tensor PackActorQHint(
-        const torch::Tensor& actor_q_sa, const torch::Tensor& actor_state_value, const torch::Tensor& munchausen_term,
-        const torch::Tensor& intrinsic_q_sa, const torch::Tensor& intrinsic_state_value);
+        const torch::Tensor& actor_q_sa, const torch::Tensor& actor_q_state_value, const torch::Tensor& munchausen_term,
+        const torch::Tensor& intrinsic_q_sa, const torch::Tensor& intrinsic_q_state_value);
 
     ActorQHintBatch DecodeActorQHint(const torch::Tensor& payload);
 
@@ -68,6 +68,7 @@ namespace anet::rl::dqn {
         static constexpr const char* kActionQValuesAuxKey = "q_values";
 
         using anet::rl::BatchActionInfo::BatchActionInfo;
+        const anet::TensorDict* GetDiagnosticInput() const override { return diagnostic_input_.get(); }
         std::shared_ptr<anet::rl::BatchActionInfo> To(torch::Device device) const override;
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
@@ -98,6 +99,7 @@ namespace anet::rl::dqn {
         std::optional<float> ReadEpisodeStartMargin(const std::string& key) const;
         std::optional<float> ReadUqeActionScalar(const std::string& key) const;
     private:
+        std::shared_ptr<const anet::TensorDict> diagnostic_input_;
         std::optional<TrainActorSnapshotMetrics> train_actor_snapshot_metrics_;
         mutable torch::Tensor iqn_policy_diagnostics_cpu_;
         mutable torch::Tensor quantile_tail_diagnostics_cpu_;
@@ -346,6 +348,7 @@ namespace anet::rl::dqn {
         std::shared_ptr<BatchActionInfo> MakeAction(const StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override;
         void Sync() override;
         bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower> follower) override;
+        std::optional<torch::Device> RequestDiagnosticInput(std::weak_ptr<const ActorInputRequest> request) override;
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
     private:
@@ -359,6 +362,7 @@ namespace anet::rl::dqn {
             const anet::nn::NetworkForwardCallInfo& info, int64_t dedicated_tau_count,
             const std::optional<anet::rl::ForcedActions>& forced_actions) const;
     private:
+        std::weak_ptr<const ActorInputRequest> diagnostic_request_;
         std::shared_ptr<ActionPolicy> policy_;
         std::shared_ptr<anet::SpecForwarder> perception_;
         anet::TensorSpecMap frame_specs_;

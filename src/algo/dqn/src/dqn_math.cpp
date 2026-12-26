@@ -594,10 +594,10 @@ ActorQHintRow anet::rl::dqn::DecodeActorQHint(std::span<const float> payload)
     }
     return ActorQHintRow{
         .actor_q_sa = payload[kActorQSaColumn],
-        .actor_state_value = payload[kActorStateValueColumn],
+        .actor_q_state_value = payload[kActorQStateValueColumn],
         .munchausen_term = payload[kActorMunchausenTermColumn],
         .intrinsic_q_sa = payload[kActorIntrinsicQSaColumn],
-        .intrinsic_state_value = payload[kActorIntrinsicStateValueColumn],
+        .intrinsic_q_state_value = payload[kActorIntrinsicQStateValueColumn],
     };
 }
 
@@ -618,9 +618,9 @@ public:
     bool ValidateHint(std::span<const float> hint) const override
     {
         const auto decoded = DecodeActorQHint(hint);
-        return std::isfinite(decoded.actor_q_sa) && std::isfinite(decoded.actor_state_value)
+        return std::isfinite(decoded.actor_q_sa) && std::isfinite(decoded.actor_q_state_value)
             && std::isfinite(decoded.munchausen_term) && std::isfinite(decoded.intrinsic_q_sa)
-            && std::isfinite(decoded.intrinsic_state_value);
+            && std::isfinite(decoded.intrinsic_q_state_value);
     }
     std::optional<float> Estimate(const anet::rl::InitialPriorityEstimateInput& input) const override
     {
@@ -632,10 +632,10 @@ public:
         // TBOではbootstrap値を実空間へ戻してn-step収益と加算し、Learnerと同じh空間へ再変換する。
         float target = input.target_return + start_hint.munchausen_term;
         if (!input.terminal) {
-            const float bootstrap_state_value = DecodeActorQHint(input.bootstrap_hint).actor_state_value;
+            const float bootstrap_q_state_value = DecodeActorQHint(input.bootstrap_hint).actor_q_state_value;
             const float bootstrap = use_tbo_
-                ? (decomposed_ ? InverseDecomposedValue(bootstrap_state_value, tbo_epsilon_) : TransformHInv(bootstrap_state_value, tbo_epsilon_))
-                : bootstrap_state_value;
+                ? (decomposed_ ? InverseDecomposedValue(bootstrap_q_state_value, tbo_epsilon_) : TransformHInv(bootstrap_q_state_value, tbo_epsilon_))
+                : bootstrap_q_state_value;
             target += input.discount * bootstrap;
         }
         if (use_tbo_) target = TransformH(target, tbo_epsilon_);
@@ -648,7 +648,7 @@ public:
             }
             float intrinsic_target = input.extra_component_returns.front();
             if (!input.terminal) {
-                const float value = DecodeActorQHint(input.bootstrap_hint).intrinsic_state_value;
+                const float value = DecodeActorQHint(input.bootstrap_hint).intrinsic_q_state_value;
                 intrinsic_target += input.extra_component_discounts.front() * (use_tbo_ ? InverseDecomposedValue(value, tbo_epsilon_) : value);
             }
             if (use_tbo_) intrinsic_target = TransformH(intrinsic_target, tbo_epsilon_);

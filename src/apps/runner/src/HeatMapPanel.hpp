@@ -19,6 +19,8 @@
 // ======================================================
 
 struct SweepHeatMapSettings {
+    static constexpr const char* kStateValueFunction = "state-value-net.forward";
+    bool IsOutputCompatible() const;
     int x = 0;
     int y = 0;
     wxString obs_key;
@@ -33,7 +35,7 @@ struct SweepHeatMapSettings {
 
 class SweepHeatMapDialog final : public wxDialog {
 public:
-    SweepHeatMapDialog(wxWindow* parent, const anet::rl::EnvSpec& env_spec, int default_x = 0, int default_y = 1);
+    SweepHeatMapDialog(wxWindow* parent, const anet::rl::EnvSpec& env_spec, bool has_state_value, int default_x = 0, int default_y = 1);
     // 入力値を構造体として取得
     SweepHeatMapSettings GetSettings() const;
 private:

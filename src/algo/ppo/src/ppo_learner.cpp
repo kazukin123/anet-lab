@@ -515,7 +515,7 @@ anet::rl::BatchUpdateResultList Learner::UpdateFromRollout(const StepCounts& ste
         rollout_values[UpdateResult::kKlLastEpoch] = kl.narrow(0, step_count - first_epoch_count, first_epoch_count).mean();
         rollout_values[UpdateResult::kFirstRatioDeviation] = first_ratio_deviation;
         rollout_values[UpdateResult::kExplainedVariance] =
-            has_pair ? ComputeExplainedVariance(flat_values, flat_value_targets) : nan;
+            has_pair ? anet::rl::ComputeExplainedVariance(flat_values, flat_value_targets) : nan;
         rollout_values[UpdateResult::kValueMean] = flat_values.mean();
         rollout_values[UpdateResult::kValueStd] = has_pair ? flat_values.std() : nan;
         rollout_values[UpdateResult::kValueTargetMean] = flat_value_targets.mean();

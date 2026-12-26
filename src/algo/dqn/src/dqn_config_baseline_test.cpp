@@ -142,6 +142,35 @@ TEST_CASE("RFD0103 skip profiles expose greedy session and padded metric tags", 
 }
 
 
+TEST_CASE("State value metrics require a separate profile", "[rfd0235][shipped_config]")
+{
+    const auto repo = std::filesystem::current_path();
+    const auto directory = repo / "out/test-tmp/rfd0235-config";
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "input.txt";
+    const auto resolve = [&](bool enabled) {
+        std::ofstream file(path);
+        file << "$include <" << (repo / "apps/runner/config/_main.txt").generic_string() << ">\n"
+            << "$include <" << (repo / "apps/runner/config/GridMaze.txt").generic_string() << ">\n";
+        if (enabled) file << "metrics.scalar.$ = metrics.scalar.@baseline > M1 > metrics.scalar.@state_value\n";
+        file.close();
+        return anet::ConfigManager(path).GetConfigData();
+    };
+    const auto defaults = resolve(false);
+    const auto selected = resolve(true);
+    CHECK_FALSE(anet::rl::dqn::DefaultDQNAgentConfig(defaults).state_value.enabled);
+    const std::map<std::string, std::string> tags{
+        {"01_loss", "loss"}, {"02_return_known", "return_known"}, {"03_mean", "mean"},
+        {"04_target_mean", "target_mean"}, {"05_explained_var", "explained_variance"}, {"06_grad_norm", "grad_norm"}};
+    for (const auto& [index, name] : tags) {
+        const auto tag = "57_agent_state_value/" + index;
+        const auto key = "metrics.scalar.[" + tag + "]";
+        CHECK(tag.size() <= 40);
+        CHECK_FALSE(defaults.Has(key));
+        CHECK(selected.Get(key) == "state_value_" + name + " @learn $learn_step $update_result");
+    }
+}
+
 TEST_CASE("Value decomposition ships inactive defaults and optional metrics", "[rfd0121][shipped_config]")
 {
     const auto repo = std::filesystem::current_path();

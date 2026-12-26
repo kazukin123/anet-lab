@@ -324,20 +324,20 @@ namespace anet::rl::dqn {
 
     inline constexpr int64_t kActorQSaColumn = 0;
 
-    inline constexpr int64_t kActorStateValueColumn = 1;
+    inline constexpr int64_t kActorQStateValueColumn = 1;
 
     inline constexpr int64_t kActorMunchausenTermColumn = 2;
 
     inline constexpr int64_t kActorIntrinsicQSaColumn = 3;
 
-    inline constexpr int64_t kActorIntrinsicStateValueColumn = 4;
+    inline constexpr int64_t kActorIntrinsicQStateValueColumn = 4;
 
     struct ActorQHintRow {
         float actor_q_sa = 0.0f;
-        float actor_state_value = 0.0f;
+        float actor_q_state_value = 0.0f;
         float munchausen_term = 0.0f;
         float intrinsic_q_sa = 0.0f;
-        float intrinsic_state_value = 0.0f;
+        float intrinsic_q_state_value = 0.0f;
     };
 
     ActorQHintRow DecodeActorQHint(std::span<const float> payload);
@@ -395,7 +395,7 @@ namespace anet::rl::dqn {
 
     inline constexpr char kStepIntrinsicQSaKey[] = "intrinsic_q_sa";
 
-    inline constexpr char kStepIntrinsicStateValueKey[] = "intrinsic_state_value";
+    inline constexpr char kStepIntrinsicQStateValueKey[] = "intrinsic_q_state_value";
 
 
     // ======================================================

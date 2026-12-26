@@ -66,6 +66,17 @@ namespace anet::rl::dqn {
         std::string input_mode_key_;
     };
 
+    class StateValueHeadFactory final : public anet::nn::NetworkHeadFactory {
+    public:
+        static constexpr char kOutputKey[] = "state_value";
+    public:
+        explicit StateValueHeadFactory(const anet::nn::WeightInitConfig& init) : init_(init) {}
+        bool CanUseNoisyBody() const override { return false; }
+        std::shared_ptr<anet::nn::NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const override;
+    private:
+        anet::nn::WeightInitConfig init_;
+    };
+
     class LinearHeadFactory final : public HeadFactoryBase {
     public:
         LinearHeadFactory(int64_t action_dim, const anet::nn::WeightInitConfig& init_config,

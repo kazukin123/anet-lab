@@ -33,18 +33,18 @@ namespace LOG = anet::log;
 
 constexpr char kStepExtrinsicQSaKey[] = "extrinsic_q_sa";
 
-constexpr char kStepExtrinsicStateValueKey[] = "extrinsic_state_value";
+constexpr char kStepExtrinsicQStateValueKey[] = "extrinsic_q_state_value";
 
 namespace {
 
 struct DqnDiagnosticRow {
     float q_sa = std::numeric_limits<float>::quiet_NaN();
-    float state_value = std::numeric_limits<float>::quiet_NaN();
+    float q_state_value = std::numeric_limits<float>::quiet_NaN();
     float approx_priority = std::numeric_limits<float>::quiet_NaN();
     float extrinsic_q_sa = std::numeric_limits<float>::quiet_NaN();
     float intrinsic_q_sa = std::numeric_limits<float>::quiet_NaN();
-    float extrinsic_state_value = std::numeric_limits<float>::quiet_NaN();
-    float intrinsic_state_value = std::numeric_limits<float>::quiet_NaN();
+    float extrinsic_q_state_value = std::numeric_limits<float>::quiet_NaN();
+    float intrinsic_q_state_value = std::numeric_limits<float>::quiet_NaN();
 };
 
 // DQN固有のキーと値を所有し、共通の診断契約へはModuleだけを公開する。
@@ -56,12 +56,12 @@ public:
     {
         float DqnDiagnosticRow::* member = nullptr;
         if (key == DqnComponentAssembler::kStepQSaKey) member = &DqnDiagnosticRow::q_sa;
-        else if (key == DqnComponentAssembler::kStepStateValueKey) member = &DqnDiagnosticRow::state_value;
+        else if (key == DqnComponentAssembler::kStepQStateValueKey) member = &DqnDiagnosticRow::q_state_value;
         else if (key == DqnComponentAssembler::kStepApproxPriorityKey) member = &DqnDiagnosticRow::approx_priority;
         else if (key == kStepExtrinsicQSaKey) member = &DqnDiagnosticRow::extrinsic_q_sa;
         else if (key == kStepIntrinsicQSaKey) member = &DqnDiagnosticRow::intrinsic_q_sa;
-        else if (key == kStepExtrinsicStateValueKey) member = &DqnDiagnosticRow::extrinsic_state_value;
-        else if (key == kStepIntrinsicStateValueKey) member = &DqnDiagnosticRow::intrinsic_state_value;
+        else if (key == kStepExtrinsicQStateValueKey) member = &DqnDiagnosticRow::extrinsic_q_state_value;
+        else if (key == kStepIntrinsicQStateValueKey) member = &DqnDiagnosticRow::intrinsic_q_state_value;
         else return std::nullopt;
         ANET_CHECK_MSG(lane >= 0 && lane < static_cast<int64_t>(rows_.size()),
             "Invalid DQN diagnostic lane. key='" << key << "' lane=" << lane << " expected=[0," << rows_.size() << ").");
@@ -162,13 +162,13 @@ public:
             anet::rl::ReplayInitialPriorityHintRow current;
             for (int col = 0; col < kActorQHintColumnCount; ++col) current.push_back(hint[i][col].item<float>());
             rows[i].q_sa = current[kActorQSaColumn];
-            rows[i].state_value = current[kActorStateValueColumn];
+            rows[i].q_state_value = current[kActorQStateValueColumn];
             if (component_hint.defined()) {
                 const auto values = component_hint.accessor<float, 2>();
                 rows[i].extrinsic_q_sa = values[i][kActorQSaColumn];
                 rows[i].intrinsic_q_sa = values[i][kActorIntrinsicQSaColumn];
-                rows[i].extrinsic_state_value = values[i][kActorStateValueColumn];
-                rows[i].intrinsic_state_value = values[i][kActorIntrinsicStateValueColumn];
+                rows[i].extrinsic_q_state_value = values[i][kActorQStateValueColumn];
+                rows[i].intrinsic_q_state_value = values[i][kActorIntrinsicQStateValueColumn];
                 for (int col = 0; col < kActorQHintColumnCount; ++col) current[col] = values[i][col];
             }
             if (!needs_step_priority_) continue;

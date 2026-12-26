@@ -474,8 +474,7 @@ TEST_CASE("Replay preserves all written rows across inactive lanes and wrapping 
     auto config = MakeConfig(32, 3, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
     config.reward_component_count = components;
     config.needs_return_recompute.assign(components, false);
-    config.episode_discounted_return.enabled = true;
-    config.episode_discounted_return.include_truncated = true;
+    config.episode_discounted_returns = {{.include_truncated = true}};
     const std::vector<float> gammas(components, 0.5f);
     ReplaySnapshotFixture all(4, config);
     auto single_config = config;
@@ -562,7 +561,7 @@ TEST_CASE("Replay validates active rows before extending any column", "[rfd0228]
 {
     const int scenario = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8);
     auto config = MakeConfig(32, 3, 0.5f, 1, rl::ReplaySamplerType::UNIFORM);
-    config.episode_discounted_return.enabled = true;
+    config.episode_discounted_returns.emplace_back();
     ReplaySnapshotFixture fixture(4, config);
     const std::array gammas{0.5f};
     auto make = [](bool first) {
@@ -1253,11 +1252,151 @@ TEST_CASE("Replay connects successive active rows within each lane", "[rfd0225][
 }
 
 
+constexpr char kRawReturn[] = "raw_return";
+constexpr char kRawKnown[] = "raw_return_known";
+
+TEST_CASE("Extra reward columns train independent episode returns without changing n-step targets", "[replay_buffer][rfd0235]")
+{
+    constexpr auto key = kRawReturn;
+    const int horizon = GENERATE(1, 3);
+    const bool negative = GENERATE(false, true);
+    const std::array input = negative ? std::array{0.f, 0.f, -1.f} : std::array{1.f, 2.f, 4.f};
+    const std::array expected = negative ? std::array{-1.f, -1.f, -1.f} : std::array{3.f, 4.f, 4.f};
+    auto config = MakeConfig(16, horizon, negative ? 1.f : 0.5f);
+    const bool sail = GENERATE(false, true);
+    if (sail) config.episode_discounted_returns.emplace_back();
+    const auto control = MakeEpisodeReplay(config, 1);
+    config.episode_only_reward_count = 1;
+    config.episode_discounted_returns.push_back({.key = key, .reward_column = 1});
+    const auto replay = MakeEpisodeReplay(config, 1);
+    const std::array gammas{config.gamma};
+    // 成分だけの対照と同じ遷移を、末尾に環境の報酬を加えて渡す。
+    for (int t = 0; t < 6; ++t) {
+        const auto reward = input[t % 3];
+        auto batch = MakeBatch({float(t)}, {float(t + 1)}, {reward * 0.1f}, {t % 3 == 2}, {false}, {t % 3 == 0});
+        control->Push(batch, gammas);
+        batch.reward = torch::stack({batch.reward, torch::tensor({reward})}, 1);
+        replay->Push(batch, gammas);
+    }
+    anet::RandomGenerator a(235), b(235);
+    rl::ExperienceSamples actual, reference;
+    REQUIRE(replay->SampleUniqueUniform(actual, replay->Size(), a, gammas));
+    REQUIRE(control->SampleUniqueUniform(reference, control->Size(), b, gammas));
+    CHECK(actual.target_returns.equal(reference.target_returns));
+    if (sail) {
+        CHECK(actual.info.At(rl::kEpisodeDiscountedReturnKnownKey).equal(reference.info.At(rl::kEpisodeDiscountedReturnKnownKey)));
+        CHECK(actual.info.At(rl::kEpisodeDiscountedReturnKey).equal(reference.info.At(rl::kEpisodeDiscountedReturnKey)));
+        CHECK(torch::allclose(actual.info.At(rl::kEpisodeDiscountedReturnKey), actual.info.At(key) * 0.1f));
+    }
+    REQUIRE(actual.info.At(kRawKnown).all().item<bool>());
+    REQUIRE(actual.actions.size(0) >= 3);
+    for (int64_t row = 0; row < actual.actions.size(0); ++row) {
+        const int step = actual.obs.At(kVectorKey)[row].item<int>();
+        CHECK(actual.info.At(key)[row].item<float>() == expected[step % 3]);
+    }
+}
+
+TEST_CASE("Episode-only columns stay in their own lane across overwrites", "[replay_buffer][rfd0235]")
+{
+    auto config = MakeConfig(12, 1, 1.f);
+    config.episode_only_reward_count = 1;
+    config.episode_discounted_returns = {{.key = kRawReturn, .reward_column = 1}};
+    const auto replay = MakeEpisodeReplay(config, 2);
+    const std::array rates{1.f};
+    anet::RandomGenerator random(235);
+    // 先に終わる lane 0 の収益は lane 1 の終端で変わらない。両方とも一周以上書く。
+    for (int t = 0; t <= 13; ++t) {
+        auto batch = MakeBatch({float(t), float(100 + t)}, {float(t + 1), float(101 + t)}, {0.f, 0.f},
+            {t == 8, t == 10}, {false, false}, {t == 0 || t == 9, t == 0 || t == 11});
+        batch.reward = torch::tensor({{0.f, 1.f}, {0.f, 10.f}});
+        replay->Push(batch, rates);
+        if (t != 9 && t != 11 && t != 13) continue;
+        rl::ExperienceSamples samples;
+        REQUIRE(replay->SampleUniqueUniform(samples, replay->Size(), random, rates));
+        std::array<int, 2> seen{};
+        for (int64_t i = 0; i < samples.actions.size(0); ++i) {
+            const int obs = samples.obs.At(kVectorKey)[i].item<int>();
+            const int lane = obs / 100;
+            ++seen.at(lane);
+            const int step = obs % 100;
+            const int end = lane ? 10 : 8;
+            const bool known = t >= end && step <= end;
+            CHECK(samples.info.At(kRawKnown)[i].item<bool>() == known);
+            CHECK(samples.info.At(kRawReturn)[i].item<float>() == (known ? (end - step + 1) * (lane ? 10.f : 1.f) : 0.f));
+        }
+        CHECK(seen[0] > 0);
+        CHECK(seen[1] > 0);
+    }
+}
+
+TEST_CASE("Replay checks named return columns before storing rewards", "[replay_buffer][rfd0235]")
+{
+    constexpr auto key = "episode_score";
+    auto config = MakeConfig(16, 1);
+    config.episode_only_reward_count = 1;
+    config.episode_discounted_returns = {{.key = key, .reward_column = 1}};
+    // 値だけでなく自動で付く既知フラグとの衝突も拒否する。
+    for (const auto* duplicate : {"", key, "episode_score_known", rl::BatchActionInfo::kKeyDecision, kVectorKey}) {
+        config.episode_discounted_returns.push_back({.key = duplicate});
+        CHECK_THROWS(MakeEpisodeReplay(config, 1));
+        config.episode_discounted_returns.pop_back();
+    }
+    for (int column : {-1, 2}) {
+        config.episode_discounted_returns.front().reward_column = column;
+        CHECK_THROWS(MakeEpisodeReplay(config, 1));
+    }
+    config.episode_discounted_returns.clear();
+    const auto replay = MakeEpisodeReplay(config, 1);
+    auto batch = MakeBatch({0.f}, {1.f}, {1.f}, {false}, {false}, {true});
+    const std::array gammas{config.gamma};
+    CHECK_THROWS(replay->Push(batch, gammas));
+    for (int width : {1, 3}) {
+        batch.reward = torch::ones({1, width});
+        CHECK_THROWS(replay->Push(batch, gammas));
+    }
+    batch.reward = torch::ones({1, 2});
+    CHECK_NOTHROW(replay->Push(batch, gammas));
+    config.episode_only_reward_count = 0;
+    batch.reward = torch::ones({1, 1});
+    CHECK_THROWS(MakeEpisodeReplay(config, 1)->Push(batch, gammas));
+    config.episode_only_reward_count = -1;
+    CHECK_THROWS(MakeEpisodeReplay(config, 1));
+}
+
+TEST_CASE("Return fields distinguish timeouts while sharing a sampling window", "[replay_buffer][rfd0235]")
+{
+    constexpr auto key = "raw_score";
+    const bool terminal = GENERATE(false, true);
+    auto config = MakeConfig(32, 1, 0.5f);
+    config.window_rule = rl::CreateSampleWindowRule(rl::SampleWindowRuleKind::EPISODE_END, 3);
+    config.episode_only_reward_count = 1;
+    config.episode_discounted_returns = {{}, {.key = key, .reward_column = 1, .include_truncated = true}};
+    const auto replay = MakeEpisodeReplay(config, 1);
+    const std::array gammas{config.gamma};
+    const std::array expected{3.f, 4.f, 4.f};
+    for (int t = 0; t < 9; ++t) {
+        auto batch = MakeBatch({float(t)}, {float(t + 1)}, {0.1f}, {terminal && t == 2}, {t == 2}, {t == 0 || t == 3});
+        batch.reward = torch::stack({batch.reward, torch::tensor({float(1 << t)})}, 1);
+        replay->Push(batch, gammas);
+    }
+    anet::RandomGenerator random(235);
+    rl::ExperienceSamples samples;
+    REQUIRE(replay->SampleUniqueUniform(samples, replay->Size(), random, gammas));
+    REQUIRE(samples.window.returns.defined());
+    REQUIRE(samples.actions.size(0) > 3);
+    for (int64_t row = 0; row < samples.actions.size(0); ++row) {
+        const auto t = samples.obs.At(kVectorKey)[row].item<int>();
+        CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKnownKey)[row].item<bool>() == (terminal && t < 3));
+        CHECK(samples.info.At("raw_score_known")[row].item<bool>() == (t < 3));
+        CHECK(samples.info.At(key)[row].item<float>() == (t < 3 ? expected[t] : 0.f));
+    }
+}
+
 TEST_CASE("Replay samples the discounted return through the end of its episode", "[replay_buffer][episode_discounted_return]")
 {
     // 終端の前後の遷移を同じ束に引き、未終了行の 0 と既知の収益を区別する。
     auto config = MakeConfig(16, 1, 0.9f);
-    config.episode_discounted_return.enabled = true;
+    config.episode_discounted_returns.emplace_back();
     const auto replay = MakeEpisodeReplay(config, 1);
     const std::array gammas{config.gamma};
     for (int step = 0; step < 6; ++step) {
@@ -1285,7 +1424,7 @@ TEST_CASE("Episode returns follow lane boundaries, components and surviving ring
     auto config = MakeConfig(12, n_step);
     config.reward_component_count = components;
     config.needs_return_recompute.assign(components, false);
-    config.episode_discounted_return = {.enabled = true, .component = component, .include_truncated = include_cut};
+    config.episode_discounted_returns = {{.reward_column = component, .gamma_component = component, .include_truncated = include_cut}};
     const auto replay = MakeEpisodeReplay(config, 1);
     const std::array rates{0.9f, 0.5f};
     const auto gammas = std::span<const float>(rates).first(components);
@@ -1322,7 +1461,7 @@ TEST_CASE("Episode return storage preserves sampled rows and priorities", "[repl
     const auto sampler = GENERATE(rl::ReplaySamplerType::UNIFORM, rl::ReplaySamplerType::PRIORITIZED);
     auto config = MakeConfig(24, 3, 0.9f, 1, sampler);
     const auto control = MakeEpisodeReplay(config, 1);
-    config.episode_discounted_return.enabled = true;
+    config.episode_discounted_returns.emplace_back();
     const auto replay = MakeEpisodeReplay(config, 1);
     const std::array gammas{config.gamma};
     for (int t = 0; t < 18; ++t) {
@@ -1343,18 +1482,23 @@ TEST_CASE("Episode return storage preserves sampled rows and priorities", "[repl
         REQUIRE(left.size() == right.size());
         for (size_t field = 0; field < left.size(); ++field) CHECK(left[field].equal(right[field]));
     }
-    config.episode_discounted_return.component = GENERATE(-1, 1);
+    config.episode_discounted_returns.front().gamma_component = GENERATE(-1, 1);
     CHECK_THROWS_WITH(MakeEpisodeReplay(config, 1), Catch::Matchers::ContainsSubstring("component"));
-    config.episode_discounted_return.enabled = false;
+    config.episode_discounted_returns.clear();
     CHECK_NOTHROW(MakeEpisodeReplay(config, 1));
 }
 
 TEST_CASE("Mixed replay keeps independent episode returns on both sources", "[replay_buffer][episode_discounted_return]")
 {
     const bool cut = GENERATE(false, true);
+    const bool with_value = GENERATE(false, true);
     auto config = MakeConfig(32, 1, 0.9f, 1, rl::ReplaySamplerType::UNIFORM);
     const auto stored = MakeEpisodeReplay(config, 1);
-    config.episode_discounted_return = {.enabled = true, .component = 0, .include_truncated = true};
+    config.episode_discounted_returns = {{.include_truncated = true}};
+    if (with_value) {
+        config.episode_only_reward_count = 1;
+        config.episode_discounted_returns.push_back({.key = kRawReturn, .reward_column = 1});
+    }
     const auto primary = MakeEpisodeReplay(config, 1);
     const auto control = MakeEpisodeReplay(config, 1);
     auto memory = std::make_shared<rl::TopEpisodeMemory>(stored, 1, 0,
@@ -1364,8 +1508,9 @@ TEST_CASE("Mixed replay keeps independent episode returns on both sources", "[re
         {.replay = stored, .count = 4, .receives_push = false}});
     const std::array gammas{config.gamma};
     for (int t = 0; t < 12; ++t) {
-        const auto batch = MakeBatch({float(t)}, {float(t + 1)}, {float(t + 1)},
+        auto batch = MakeBatch({float(t)}, {float(t + 1)}, {float(t + 1)},
             {t == 5 && !cut}, {t == 5 && cut}, {t == 0 || t == 6});
+        if (with_value) batch.reward = torch::stack({batch.reward, 10.f * batch.reward}, 1);
         mixed->Push(batch, gammas);
         control->Push(batch, gammas);
     }
@@ -1373,7 +1518,7 @@ TEST_CASE("Mixed replay keeps independent episode returns on both sources", "[re
     mixed->Sample(samples, 8, 0.4f, gammas);
     anet::RandomGenerator random(217);
     REQUIRE(control->SampleUniqueUniform(reference, control->Size(), random, gammas));
-    REQUIRE(samples.info.size() == 2);
+    REQUIRE(samples.info.size() == (with_value ? 4 : 2));
     for (int64_t row = 0; row < 8; ++row) {
         CHECK(samples.replay_index[row].item<int>() == (row < 4 ? 0 : 1));
         const int t = samples.obs.At(kVectorKey)[row].item<int>();
@@ -1381,6 +1526,12 @@ TEST_CASE("Mixed replay keeps independent episode returns on both sources", "[re
         CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKnownKey)[row].item<bool>() == (t <= 5));
         if (row >= 4) REQUIRE(t <= 5);
         CHECK(samples.info.At(rl::kEpisodeDiscountedReturnKey)[row].equal(reference.info.At(rl::kEpisodeDiscountedReturnKey)[index]));
+        if (with_value) {
+            const bool known = row < 4 && !cut && t <= 5;
+            CHECK(samples.info.At(kRawKnown)[row].item<bool>() == known);
+            const float expected = known ? reference.info.At(kRawReturn)[index].item<float>() : 0.f;
+            CHECK(samples.info.At(kRawReturn)[row].item<float>() == expected);
+        }
     }
     CHECK_THROWS_WITH(primary->ReplaceLane(0, {}, {}), Catch::Matchers::ContainsSubstring("episode_discounted_return"));
 }

@@ -194,6 +194,16 @@ namespace anet::rl::dqn {
 
 
         // ======================================================
+        // 状態価値
+        // ======================================================
+
+        struct StateValueConfig {
+            bool enabled = false;
+            anet::ConfigData net;
+        };
+
+
+        // ======================================================
         // Skip Network
         // ======================================================
 
@@ -314,6 +324,13 @@ namespace anet::rl::dqn {
 
             ForwardSelection current;
             ForwardSelection target;
+            struct {
+                anet::ProfiledValueConfig<float> learning_rate{.value = 1e-4f, .min_value = 0.f};
+                std::string feature_gradient = kFeatureGradientStop;
+                float loss_weight = 1.f;
+                float reward_scale = 1.f;
+                std::string truncation_mode = kTopEpisodeExclude;
+            } state_value;
             bool enabled = true;         ///< falseで学習を完全停止する(評価専用Run)。ReplayBuffer構築も勾配更新も行わない
             std::string quantile_mode = ActionPolicyConfig::kQuantileModeNone; ///< Agent config から解決して渡す内部mode
             anet::ProfiledValueConfig<float> learning_rate{ .value = 1e-3f, .min_value = 0.0f };

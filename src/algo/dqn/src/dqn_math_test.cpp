@@ -127,9 +127,9 @@ TEST_CASE("DQN initial priority estimator applies TBO to QR mean Q hints", "[dqn
     auto estimator = dqn::CreateInitialPriorityEstimator(config);
 
     const float actor_q_sa = torch::tensor({ 2.0f, 4.0f }).mean().item<float>();
-    const float bootstrap_state_value = torch::tensor({ 1.0f, 5.0f }).mean().item<float>();
+    const float bootstrap_q_state_value = torch::tensor({ 1.0f, 5.0f }).mean().item<float>();
     const std::array<float, dqn::kActorQHintColumnCount> start_hint{ actor_q_sa, 0.0f, 0.0f };
-    const std::array<float, dqn::kActorQHintColumnCount> bootstrap_hint{ 0.0f, bootstrap_state_value, 0.0f };
+    const std::array<float, dqn::kActorQHintColumnCount> bootstrap_hint{ 0.0f, bootstrap_q_state_value, 0.0f };
     const auto priority = estimator->Estimate(rl::InitialPriorityEstimateInput{
         .start_hint = start_hint,
         .bootstrap_hint = bootstrap_hint,
@@ -140,7 +140,7 @@ TEST_CASE("DQN initial priority estimator applies TBO to QR mean Q hints", "[dqn
     });
 
     const float target = dqn::TransformH(
-        2.0f + 0.81f * dqn::TransformHInv(bootstrap_state_value, config.tbo_epsilon),
+        2.0f + 0.81f * dqn::TransformHInv(bootstrap_q_state_value, config.tbo_epsilon),
         config.tbo_epsilon);
     const float expected = dqn::MakePerRawPriority(
         target - actor_q_sa,
@@ -273,10 +273,10 @@ TEST_CASE("DQN initial priority estimator matches scalar learner TD priority", "
         samples.next_state.terminals = torch::zeros({ 1 }, torch::TensorOptions().dtype(torch::kBool));
         samples.n_steps = torch::tensor({ 3 }, torch::TensorOptions().dtype(torch::kInt64));
 
-        float bootstrap_state_value = 0.0f;
+        float bootstrap_q_state_value = 0.0f;
         {
             torch::NoGradGuard no_grad;
-            bootstrap_state_value = model.GetTargetNetwork()->Forward(samples.next_state.next_obs).At("q").item<float>();
+            bootstrap_q_state_value = model.GetTargetNetwork()->Forward(samples.next_state.next_obs).At("q").item<float>();
         }
         const auto base_result = learner.UpdateFromSamples(samples);
         const auto result = std::dynamic_pointer_cast<const dqn::BatchUpdateResult>(base_result);
@@ -285,9 +285,9 @@ TEST_CASE("DQN initial priority estimator matches scalar learner TD priority", "
         REQUIRE(result->q_sa.numel() == 1);
 
         CHECK(result->q_sa.item<float>() == 0.375f);
-        CHECK(bootstrap_state_value == 0.875f);
+        CHECK(bootstrap_q_state_value == 0.875f);
         const std::array<float, dqn::kActorQHintColumnCount> start_hint{ result->q_sa.item<float>(), 0.0f, 0.0f };
-        const std::array<float, dqn::kActorQHintColumnCount> bootstrap_hint{ 0.0f, bootstrap_state_value, 0.0f };
+        const std::array<float, dqn::kActorQHintColumnCount> bootstrap_hint{ 0.0f, bootstrap_q_state_value, 0.0f };
         auto estimator = dqn::CreateInitialPriorityEstimator(config);
         const auto actor_priority = estimator->Estimate(rl::InitialPriorityEstimateInput{
             .start_hint = start_hint,

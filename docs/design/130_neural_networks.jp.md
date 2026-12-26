@@ -127,7 +127,7 @@ net.branch.[merged].bind_concat_dim = -1
 | `NetworkBlock` | 名前と1つのNetworkModuleを束ねる |
 | `NetworkModule` | Tensorを受け取りTensorを返す多態的なNN module |
 | `NetworkModuleRepository` | type名からNetworkModuleFactoryを解決するprocess registry |
-| `NetworkHeadFactory` | dummy featureからAgent固有Headを構築する |
+| `NetworkHeadFactory` | dummy feature から Agent 固有の Head を構築する。`CanUseNoisyBody()` の既定は true。状態価値のように false を返す場合、NetworkBuilder は Head を作る前に Body の Noisy 層を検出して構築を止める |
 | `NetworkHead` | Body featureをAgent固有出力へ変換する |
 | `CompositeHeadFactory` | 名前・受け取るキー・factoryの組から、複数のHeadを1つのHeadにまとめる |
 | `Network` | BodyとHeadを所有し、forward、clone、hard/soft copy、GraphVizを公開する |
@@ -398,6 +398,8 @@ u/vはnamed bufferで、専用RNGによる初期化後に15回power iterationす
 capture は公開の forward の入口で Context に入り、Body の入口で結果だけを Reset し、要求を保持する。出口では完全一致要求が書かれていない場合、または接頭辞要求に1件も一致しない場合に、要求・到達branch・記入済み鍵・利用可能branch一覧を添えてfail-fastする。Head へ渡す Context には capture を入れない。capture を渡さない forward は位置文字列を生成せず、Actor の数値経路も維持する。
 
 `Network::ForwardUpTo(input, branch_key, capture)`は既定ContextでFormat済み入力と対象branchのancestor closureだけを既存のトポロジカル順で実行し、そのstateを返す。閉包は`ComputeDependencyClosure`で一元化する。bind factorがinput specにも同名branchにも存在する場合は、構築時に入力を参照元として記録する。通常のForward、部分Forwardの依存探索と実行、構造図はこの参照元を使う。未知branchは指定名と`GetBranchNames()`の一覧を含めてfail-fastする。
+
+`Network::ForwardOutputs(input, keys)` は、状態価値の推論などで Body の公開出力だけが要るときに使う。`keys` に `body.output.[名前]` の名前を並べる。入力を一度整形し、指定した各出力の依存先をまとめ、必要な branch を順に 1 回ずつ実行する。Head は通さず、指定した公開名の値だけを返す。入力を直接公開した場合は one-hot 変換などを施した値を返し、同名の branch があれば通常の Forward と同じく branch の出力を優先する。公開していない名前は拒否する。入力だけの名前は、公開していても `ForwardUpTo` の branch 名には指定できない。
 
 部分 forward はマスクを作る branch もたどる。TransformerEncoder は公開定数 `kTransformerEncoderAttentionEntropyCaptureKey`（`TransformerEncoder/attention_entropy`）を使い、要求時だけ各層の入力と実効 Q/K 重みとマスクを `ComputeAttentionEntropy` に渡す。autocast 無効・NoGrad・FP32 で計算する。各 sample の有効な token の数を n とし、空きの key を除いた分布のエントロピーを ln n で割る。n が 2 未満の sample と空き位置の query を除き、残った query を head・sample をまたいで等しい重みで平均する。残らなければ NaN になる。マスクが無ければ n は系列長になる。 Encoder は層数長の FP32 Tensor を 1 回書き、確率行列は搬送しない。
 

@@ -224,6 +224,8 @@ namespace anet::nn {
         /// branch_keyまでを既定動作で計算し、Headを実行しない。
         anet::TensorDict ForwardUpTo(const anet::TensorDict& input, const std::string& branch_key,
             ForwardCapture* capture = nullptr);
+        /// 指定した Body の公開出力を、共有する branch を一度だけ通して取得する。Head は実行しない。
+        anet::TensorDict ForwardOutputs(const anet::TensorDict& input, const std::vector<std::string>& keys);
         /// sourceとrequestedの再利用条件を、それらを使う具象部品に検証させる。
         void ValidateForwardReuse(const NetworkForwardConfig& source, const NetworkForwardConfig& requested) const;
     public:

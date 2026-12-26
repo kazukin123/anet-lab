@@ -331,7 +331,7 @@ TEST_CASE("DQN Actor calculates the forced lane hint after choosing the action",
     CHECK(result->GetAction().device() == q.device());
     CHECK(actual.actor_q_sa.device() == q.device());
     CHECK(torch::equal(actual.actor_q_sa, q.gather(1, expected_actions.unsqueeze(1)).squeeze(1)));
-    CHECK(torch::equal(actual.actor_state_value, expected.actor_state_value));
+    CHECK(torch::equal(actual.actor_q_state_value, expected.actor_q_state_value));
     CHECK(actual.actor_q_sa[1].item<float>() == expected.actor_q_sa[1].item<float>());
     CHECK(actual.munchausen_term[1].item<float>() == expected.munchausen_term[1].item<float>());
     const auto log_policy = OracleLogPolicy({q[0][0].item<float>(), q[0][1].item<float>()}, 0.7);

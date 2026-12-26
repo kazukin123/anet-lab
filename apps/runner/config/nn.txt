@@ -397,3 +397,10 @@ net.block.[SkipFC1].linear.out_features ?= 128
 net.block.[SkipFC2].type ?= Linear
 net.block.[SkipFC2].linear.out_features ?= 128
 net.block.[SkipReLU].type ?= ReLU
+
+# 状態価値の Network
+net.block.[StateValueFC1].type ?= Linear
+net.block.[StateValueFC1].linear.out_features ?= 128
+net.block.[StateValueFC2].type ?= Linear
+net.block.[StateValueFC2].linear.out_features ?= 128
+net.block.[StateValueReLU].type ?= ReLU

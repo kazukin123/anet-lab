@@ -4,6 +4,10 @@
 
 namespace anet::rl {
 
+    /// 1 − Var(target − value) / Var(target)。入力は [件数]。選んだ行が 2 件未満か目標の分散が 0 なら NaN。
+    torch::Tensor ComputeExplainedVariance(const torch::Tensor& values, const torch::Tensor& value_targets,
+        const torch::Tensor& selected = {});
+
     /// advantage と、value の学習の目標の組。どちらも [時刻, lane] で、入力と同じ device にある。
     struct GaeResult {
         torch::Tensor advantages;

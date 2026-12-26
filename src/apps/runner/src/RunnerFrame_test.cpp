@@ -18,9 +18,34 @@
 #include <wx/sizer.h>
 #include <wx/weakref.h>
 #include "EvalTracePanel.hpp"
+#include "HeatMapPanel.hpp"
 #include "Conv2dPanel.hpp"
 #include "RunnerApp.hpp"
 #include "anet/test/util.hpp"
+
+constexpr char kValueSide[] = "state-value-net";
+constexpr char kValueOutput[] = "state_value";
+constexpr char kForwardFunction[] = "forward";
+constexpr char kPolicySide[] = "policy-net";
+constexpr char kQOutput[] = "q";
+
+TEST_CASE("Sweep heat map restricts independent state values to the scalar output", "[rfd0235][heat_map]")
+{
+    SweepHeatMapSettings settings;
+    settings.network_side = kValueSide;
+    settings.function_key = kForwardFunction;
+    settings.output_key = kValueOutput;
+    CHECK(settings.IsOutputCompatible());
+    settings.function_key = "forward.q";
+    CHECK_FALSE(settings.IsOutputCompatible());
+    settings.function_key = kForwardFunction;
+    settings.output_key = kQOutput;
+    CHECK_FALSE(settings.IsOutputCompatible());
+    settings.network_side = kPolicySide;
+    CHECK(settings.IsOutputCompatible());
+    settings.output_key = kValueOutput;
+    CHECK_FALSE(settings.IsOutputCompatible());
+}
 
 TEST_CASE("Conv2d panel configuration is validated without opening the panel", "[rfd0117][conv2d_config]")
 {
@@ -333,6 +358,48 @@ struct MainPaneFixture {
 };
 
 } // namespace
+
+TEST_CASE("State value heat map dialog changes the output choices with the network", "[.][rfd0235_dialog]")
+{
+    MainPaneFixture ui;
+    ui.Start();
+    const auto spec = wxGetApp().GetRunManager().GetTrainRunner()->GetBatchEnv()->GetSpec();
+    for (const bool enabled : {false, true}) {
+        SweepHeatMapDialog dialog(ui.frame, spec, enabled);
+        dialog.Show();
+        ui.Settle();
+        wxComboBox* network = nullptr;
+        for (auto* child : dialog.GetChildren()) {
+            auto* box = dynamic_cast<wxComboBox*>(child);
+            if (box && box->FindString(kPolicySide) != wxNOT_FOUND) network = box;
+        }
+        REQUIRE(network);
+        CHECK((network->FindString(kValueSide) != wxNOT_FOUND) == enabled);
+        if (!enabled) continue;
+
+        // 利用者が選択したときと同じイベントで、関数と出力の候補を切り替える。
+        const auto select = [&](const wxString& side) {
+            REQUIRE(network->SetStringSelection(side));
+            wxCommandEvent event(wxEVT_COMBOBOX, network->GetId());
+            event.SetEventObject(network);
+            network->ProcessWindowEvent(event);
+            ui.Settle();
+        };
+        select(kValueSide);
+        CHECK(dialog.GetSettings().network_key == SweepHeatMapSettings::kStateValueFunction);
+        CHECK(dialog.GetSettings().output_key == kValueOutput);
+        CHECK(dialog.GetSettings().IsOutputCompatible());
+        const auto size = dialog.GetSize();
+        wxBitmap bitmap(size.x, size.y, 24);
+        wxMemoryDC output(bitmap);
+        wxWindowDC source(&dialog);
+        REQUIRE(output.Blit(0, 0, size.x, size.y, &source, 0, 0));
+        output.SelectObject(wxNullBitmap);
+        REQUIRE(bitmap.ConvertToImage().SaveFile((ui.output / "state_value.png").wstring(), wxBITMAP_TYPE_PNG));
+        select("target-net");
+        CHECK(dialog.GetSettings().output_key == kQOutput);
+    }
+}
 
 TEST_CASE("Main panes start with only Eval occupying the centre", "[.][rfd0110_main_pane][rfd0110_default]")
 {

@@ -1594,7 +1594,40 @@ anet::TensorDict NetworkBody::ForwardUpTo(const anet::TensorDict& input, const N
     // 依存閉包だけを計算し、要求の充足はこの部分forwardの出口で検証する。
     auto* capture = context.GetCapture();
     if (capture) capture->Reset();
-    const auto required_branches = ComputeDependencyClosure(branch_key);
+    auto state = ForwardBranches(input, context, ComputeDependencyClosure(branch_key));
+    if (capture) ValidateForwardCapture(*capture, GetBranchNames(), branch_key);
+    return state;
+}
+
+anet::TensorDict NetworkBody::ForwardOutputs(const anet::TensorDict& input, const std::vector<std::string>& keys)
+{
+    ANET_PROFILE_FUNC();
+    // 公開名をまとめて解決する。入力と同名の branch があれば通常の Forward と同じく branch を優先する。
+    std::set<std::string> required;
+    for (const auto& key : keys) {
+        const auto it = output_keys_.find(key);
+        if (it == output_keys_.end())
+            ANET_SYSTEM_ERROR("Unknown network output '" << key << "'; expected a configured body output.");
+        const auto& source = it->second;
+        // branch が公開するマスクにも生成元が要る。入力を直接公開しただけなら分岐は増やさない。
+        const bool mask = source.ends_with(kTokenMaskSuffix);
+        for (const auto& branch : branches_) {
+            const auto& name = branch->GetName();
+            if (required.contains(name)) continue;
+            if (name == source || (mask && name + kTokenMaskSuffix == source && branch->CanExportTokenMask()))
+                required.merge(ComputeDependencyClosure(name));
+        }
+    }
+    const auto state = ForwardBranches(input, NetworkForwardContext::GetDefault(), required);
+    anet::TensorDict outputs;
+    for (const auto& key : keys) outputs.Set(key, state.At(output_keys_.at(key)));
+    return outputs;
+}
+
+anet::TensorDict NetworkBody::ForwardBranches(const anet::TensorDict& input, const NetworkForwardContext& context,
+    const std::set<std::string>& required_branches)
+{
+    auto* capture = context.GetCapture();
     auto inputs = preprocessor_.Format(input);
     anet::TensorDict outputs;
     for (const auto& branch : branches_) {
@@ -1604,7 +1637,6 @@ anet::TensorDict NetworkBody::ForwardUpTo(const anet::TensorDict& input, const N
             capture->Add(branch->GetName(), outputs.At(branch->GetName()).detach());
         }
     }
-    if (capture) ValidateForwardCapture(*capture, GetBranchNames(), branch_key);
     for (const auto& [key, value] : outputs) inputs.Set(key, value);
     return inputs;
 }
@@ -2121,6 +2153,11 @@ anet::TensorDict Network::Forward(
 anet::TensorDict Network::ForwardUpTo(const anet::TensorDict& input, const std::string& branch_key, ForwardCapture* capture)
 {
     return body_->ForwardUpTo(input, NetworkForwardContext::GetDefault().WithCapture(capture), branch_key);
+}
+
+anet::TensorDict Network::ForwardOutputs(const anet::TensorDict& input, const std::vector<std::string>& keys)
+{
+    return body_->ForwardOutputs(input, keys);
 }
 
 NetworkForwardCallInfo NetworkForwardCallInfo::WithRowMapping(
@@ -2788,6 +2825,16 @@ std::shared_ptr<Network> NetworkBuilder::BuildNetwork(
         dummy_feature = body->Forward(dummy_input, anet::nn::NetworkForwardContext::GetDefault());
     }   // あえて例外キャッチしない
 
+    // 遅延初期化された層も含め、Head が受け取る特徴の形を検査する前に判定する。
+    if (head_factory && !head_factory->CanUseNoisyBody()) {
+        for (const auto& branch : body->GetBranches()) {
+            body->VisitBranchModules(branch, [&](const auto&, const auto& module) {
+                if (!module->GetNoisyParameterEntries().empty())
+                    ANET_SYSTEM_ERROR("Invalid Noisy layer in branch " << branch->GetName() << " ("
+                        << network_config.branches.at(branch->GetName()).structure_str << "); expected a deterministic layer.");
+            });
+        }
+    }
     // Headを構築 (Bodyの出力TensorDictをそのまま渡す)
     std::shared_ptr<anet::nn::NetworkHead> head = head_factory ? head_factory->CreateHead(dummy_feature) : nullptr;
 

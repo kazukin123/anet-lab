@@ -292,6 +292,8 @@ namespace anet::nn {
 
     class NetworkHeadFactory {
     public:
+        /// 読み出しが決定論的な特徴を必要とするときは、Head を作る前に Body の雑音を検査する。
+        virtual bool CanUseNoisyBody() const { return true; }
         virtual std::shared_ptr<NetworkHead> CreateHead(const anet::TensorDict& dummy_features) const = 0;
         virtual ~NetworkHeadFactory() = default;
     };

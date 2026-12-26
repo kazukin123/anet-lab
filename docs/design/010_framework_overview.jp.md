@@ -165,7 +165,7 @@ flowchart TB
 | NN module | `NetworkModule` | `anet/nn_head.hpp` の基底型。引数なしの `GetTokenMaskHandling() const` は `TokenMaskRule`（従来の扱いか `TokenMaskSlice`）を返す | 内部の module 登録口 | 登録口が非公開のため書けない | Linear、[Slice](130_neural_networks.jp.md#slice) |
 | Forwarder の部品 | `ForwarderModule`、`ForwarderModuleFactory` | `anet/forwarder.hpp` の `SpecForwarder`、`ForwarderModule::GetRequiredSeries`、`MakePassThroughForwarder` と `anet/tensor_store.hpp` の `SeriesRange` | `RegisterForwarderModuleFactory` | 書ける | FrameStack、PrevAction、Series、SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`、`anet/observers.hpp` | `Notifier::Attach` | コードで付けるなら書ける | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController`、`ReplayBufferConfig::episode_discounted_return`、`ReplayPerConfig` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
+| ReplayBuffer | `ReplayBuffer`、`EpisodeLaneController`、`ReplayBufferConfig::episode_discounted_returns`、`ReplayPerConfig` | `anet/replay_buffer.hpp`、`anet/replay_experience.hpp` | `CreateMixedReplayBuffer` で抽選件数と Push の受け先を指定する | Learner が各 Replay を構築する | DQN の上位エピソード記憶 |
 
 各 lane の Reset・Step が返す観測のキー・形・型を [BatchEnv の宣言](120_environments.jp.md#71-共通設定)に合わせる。
 

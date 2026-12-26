@@ -4,6 +4,43 @@
 #include <vector>
 #include "anet/advantage.hpp"
 
+TEST_CASE("Explained variance selects matching observations without changing the reference", "[advantage][rfd0235]")
+{
+    using anet::rl::ComputeExplainedVariance;
+    const auto values = torch::tensor({1.f, 2.f, 3.f, 4.f});
+    const auto targets = torch::tensor({1.5f, 2.f, 4.5f, 2.f});
+    const auto known = torch::tensor({true, true, false, true});
+    const auto result = ComputeExplainedVariance(values, targets, known);
+    CHECK(result.item<float>() == Catch::Approx(-20.f));
+    CHECK(torch::allclose(result, ComputeExplainedVariance(values.masked_select(known), targets.masked_select(known))));
+    CHECK(std::isnan(ComputeExplainedVariance(values, targets, torch::zeros_like(known)).item<float>()));
+    CHECK(std::isnan(ComputeExplainedVariance(values, targets, values.eq(1)).item<float>()));
+    CHECK_THROWS(ComputeExplainedVariance(values, targets, known.view({4, 1})));
+    const auto constant = torch::full_like(values, 0.9f);
+    CHECK(std::isnan(ComputeExplainedVariance(values, constant, known).item<float>()));
+    CHECK(std::isnan(ComputeExplainedVariance(values.masked_select(known), constant.masked_select(known)).item<float>()));
+}
+
+TEST_CASE("Explained variance is 1 for exact values, 0 for a constant and NaN for constant targets",
+    "[advantage][rfd0209]")
+{
+    using anet::rl::ComputeExplainedVariance;
+    CHECK_THROWS_WITH(ComputeExplainedVariance(torch::zeros({3}), torch::zeros({3, 1})),
+        Catch::Matchers::ContainsSubstring("value_targets"));
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA is unavailable");
+
+    const auto targets = torch::tensor({ 1.0f, 2.0f, 3.0f, 4.0f }).to(device);
+    // 予測が目標と同じなら 1、定数（目標のばらつきを何も説明しない）なら 0。
+    CHECK(ComputeExplainedVariance(targets, targets).item<float>() == Catch::Approx(1.0f));
+    CHECK(ComputeExplainedVariance(torch::full({ 4 }, 2.5f).to(device), targets).item<float>()
+        == Catch::Approx(0.0f).margin(1e-6));
+    // 目標と逆向きの予測は、定数より悪いので負になる。
+    CHECK(ComputeExplainedVariance(-targets, targets).item<float>() < 0.0f);
+    // 目標が全部同じ値なら、割る分散が 0 で定義できない。
+    CHECK(std::isnan(ComputeExplainedVariance(targets, torch::ones({ 4 }).to(device)).item<float>()));
+}
+
 // 1 lane の値を [時刻, 1] の形にする。
 static torch::Tensor MakeColumn(std::initializer_list<float> values)
 {

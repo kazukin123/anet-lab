@@ -179,7 +179,7 @@ namespace anet::rl {
         const torch::Tensor& GetActualNSteps() const { return actual_n_steps_; }
         /// extractorへring layoutを露出せず、実slotの履歴開始だけを返す。
         bool IsHistoryStart(int64_t env_idx, int64_t physical_idx) const;
-        void WriteEpisodeDiscountedReturns(int64_t lane, int64_t last, int component, float gamma);
+        void WriteEpisodeDiscountedReturns(int64_t lane, int64_t last, size_t field, int column, float gamma);
         void SampleEpisodeDiscountedReturns(TensorDict& info, const torch::Tensor& indices, int unroll_steps) const;
     public:
         // ステップ記録
@@ -198,6 +198,13 @@ namespace anet::rl {
         std::optional<float> GetScalar(const std::string& key, int64_t index) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override;
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override;
+    private:
+        struct ReturnField {
+            std::string key;
+            std::string known_key;
+            torch::Tensor values;
+            torch::Tensor known;
+        };
     private:
         void RequireObservations(const TensorDict& obs, int64_t count) const;
         void ClearDiscountedReturn(int64_t lane, int64_t slot);
@@ -222,8 +229,8 @@ namespace anet::rl {
         std::vector<float> step_rewards_;
         std::vector<uint8_t> step_flags_;
         // 書き戻しは lane 内を CPU で連続してたどり、抽選した値だけをサンプルの device へ送る。
-        torch::Tensor episode_discounted_returns_;
-        torch::Tensor episode_discounted_return_known_;
+        std::vector<ReturnField> return_fields_;
+        int64_t reward_column_count_;
     };
 
     /// slot の記録から、利用側が要求する窓の上限を求める規則。

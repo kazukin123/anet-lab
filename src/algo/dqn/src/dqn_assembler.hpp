@@ -44,7 +44,7 @@ namespace anet::rl::dqn {
         /// Agentのstep診断で要求・完了を対応付ける鍵。
         static constexpr char kStepApproxPriorityKey[] = "approx_priority";
         static constexpr char kStepQSaKey[] = "q_sa";
-        static constexpr char kStepStateValueKey[] = "state_value";
+        static constexpr char kStepQStateValueKey[] = "q_state_value";
     public:
         static std::shared_ptr<HeadFactoryBase> CreateHeadFactory(
             const std::string& quantile_mode, bool dueling, int64_t num_actions, int num_quantiles,

@@ -385,9 +385,11 @@ Metrics Viewer は trace を既存の `json_lines` に保持し、scalar と混�
 | `$actor` | その判断時点のActorのscalar |
 | `$env_step` | 遷移の結果。`reward`・`done`・`truncated`と結果型のscalar。終端でもリセット前 |
 | `$runner` | 今回を数えたcounts・報酬・完了集計。`step_in_episode`は1始まりで終端行は完了長。EvalRunnerだけはlane指定の`forced`も持ち、強制行動のstepは1、通常stepと初期値は0。lane省略は値なし、範囲外はfail-fast |
-| `$agent_step` | Agentの診断が所有するModuleのscalar。DQNでは`q_sa`・`state_value`・`approx_priority`。DefaultDQNはさらに`intrinsic.error`・`intrinsic.normalized_error`・`intrinsic.bonus`。診断非対応Agentではtarget全体をNaNにする |
+| `$agent_step` | Agentの診断が所有するModuleのscalar。DQNでは`q_sa`・`q_state_value`・`approx_priority`。DefaultDQNはさらに`intrinsic.error`・`intrinsic.normalized_error`・`intrinsic.bonus`。診断非対応Agentではtarget全体をNaNにする |
 
-DefaultDQNはHead別の`extrinsic_q_sa`・`intrinsic_q_sa`・`extrinsic_state_value`・`intrinsic_state_value`も返す。combinedでは4鍵ともNaNで、分解時の既存q_sa・state_valueはそのActorのβで結合した値である。
+DefaultDQNはHead別の`extrinsic_q_sa`・`intrinsic_q_sa`・`extrinsic_q_state_value`・`intrinsic_q_state_value`も返す。combinedでは4鍵ともNaNで、分解時の既存q_sa・q_state_valueはそのActorのβで結合した値である。
+
+既定列 410 の `V_q` は合法な行動の最大 Q を表す。Munchausen を使う場合は、温度を反映した soft な価値になる。DefaultDQN では `app.eval_trace_panel.columns.[411] = $agent_step state_value label:V` を追加すると、環境の外的報酬から学んだ V を横に表示できる。行動時の履歴と直前の行動をそのまま使う。target で行動しても V は online から計算し、Actor が重みを写す構成では最後の同期時、共有する構成では各 step の値になる。V 無効なら空欄になる。
 
 `$agent`・`$env`・`$exp`・`$update_result`は列で使えない。集約prefixを使えるのは`$runner`のepisode_return/episode_stepsだけで、完了しない行ではNaNになる。未知キーは最初の読出しでfail-fast、既知未成立と非有限値は空欄にする。metrics DSLへ`$agent_step`を足すものではない。
 
@@ -422,6 +424,21 @@ Actor 指標の `skip_length_mean`・`skip_length_rate.[j]`・`skip_q_gap` は�
 評価は`skip_session_decision_rate`・`skip_session_length_mean`・`skip_session_length_rate.[j]`を`$eval.[greedy] $actor @session_end`で読む。ActorがSync間の判断回数・選択長・lane step数を保持し、判断率・平均・長さ別割合を返す。tagは`21_greedy_decision_rate`、`22_greedy_length_mean`、`23_greedy_length_rate.[01]`～で、`runner=train`の学習側座標に並ぶ。複数lane・途中終了のあるsessionでは判断回数の近似指標である。GridMaze/LunarLander/DropMergeのgreedy報酬は`21_eval/09_greedy_reward`、EMA・episode steps・最大stepsは`10`～`12`。Atariのsession名も`greedy`で、既存の`53_evalg`群・評価条件は維持する。数値例・短縮Run・metrics定義の確認は[RFD0103検証資材](../../src/core/base/testdata/rfd0103/README.md)を参照する。
 
 Evaluation Trace は `$action_info skip_decision` と `$action_info skip_length` で指定laneを読む。長さは継続中も最初に選んだjを示す。各envの `run.@skip` がこの2列を宣言する。追加の `skip_q.[j]` は指定laneの長さjのQ値を読み、jは1..J、範囲外はエラー、skip無効はNaNである。Q列は既定には足さず、envかCLIで `app.eval_trace_panel.columns.[420] = $action_info skip_q.[1] label:q1` のように指定する。初回のskip診断読取りでQ値も同じcacheへ転送するため、列ごとの同期は増えない。性能と4環境の等価性、学習確認の手順は [RFD0098検証資材](../../src/core/base/testdata/rfd0098/README.md) を参照する。
+
+### 状態価値の指標
+
+`metrics.scalar.@state_value` は任意の設定で、更新ごとに `57_agent_state_value/` の下へ次の 6 本を出す。
+
+| tag の末尾 | 更新結果の鍵 | 値 |
+|---|---|---|
+| 01_loss | state_value_loss | 重み付け前の平均二乗誤差 |
+| 02_return_known | state_value_return_known | Replay 本体の行のうち教師がある割合 |
+| 03_mean | state_value_mean | 予測の平均 |
+| 04_target_mean | state_value_target_mean | 倍率を掛けた教師の平均 |
+| 05_explained_var | state_value_explained_variance | 1 から誤差の分散を教師の分散で割った値を引く |
+| 06_grad_norm | state_value_grad_norm | クリップ前の V の勾配ノルム |
+
+平均と分散には教師のある本体の行だけを使う。無効ならすべて NaN、教師が 0 行なら割合と勾配ノルムが 0 で残りは NaN。1 行または教師の分散が 0 なら説明分散だけが NaN になる。`merge` の Q の勾配と更新量には V からの寄与を含める。勾配の雑音は Q の損失だけで測る。
 
 ## 7. 出力とlifetime
 

@@ -10,6 +10,10 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
+constexpr char kStateValueSide[] = "state-value-net";
+constexpr char kStateValueOutput[] = "state_value";
+constexpr char kForward[] = "forward";
+
 namespace {
 
 // ======================================================
@@ -46,11 +50,6 @@ bool ContainsChoice(const wxArrayString& choices, const wxString& value)
     return choices.Index(value) != wxNOT_FOUND;
 }
 
-bool IsOutputKeyCompatibleWithFunction(const wxString& function_key, const wxString& output_key)
-{
-    return ContainsChoice(OutputKeyChoicesForFunction(function_key), output_key);
-}
-
 int ClampInt(int value, int min_value, int max_value)
 {
     return std::max(min_value, std::min(value, max_value));
@@ -58,8 +57,14 @@ int ClampInt(int value, int min_value, int max_value)
 
 } // namespace
 
+bool SweepHeatMapSettings::IsOutputCompatible() const
+{
+    if (network_side == kStateValueSide) return function_key == kForward && output_key == kStateValueOutput;
+    return ContainsChoice(OutputKeyChoicesForFunction(function_key), output_key);
+}
+
 SweepHeatMapDialog::SweepHeatMapDialog(
-    wxWindow* parent, const anet::rl::EnvSpec& env_spec,int default_x, int default_y)
+    wxWindow* parent, const anet::rl::EnvSpec& env_spec, bool has_state_value, int default_x, int default_y)
     : wxDialog(parent, wxID_ANY, "Sweep HeatMap Settings"
         , wxDefaultPosition, wxSize(620, 430)
         , wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) // リサイズ可
@@ -93,8 +98,9 @@ SweepHeatMapDialog::SweepHeatMapDialog(
         "policy-net",
         "target-net",
     };
+    if (has_state_value) network_side_choices.Add(kStateValueSide);
     wxArrayString function_choices {
-        "forward",
+        kForward,
         "forward.q",
         "forward.dist",
         "forward.v",
@@ -222,7 +228,17 @@ SweepHeatMapDialog::SweepHeatMapDialog(
     spin_x_->Bind(wxEVT_TEXT, update_tag_func);
     spin_y_->Bind(wxEVT_SPINCTRL, update_tag_func);
     spin_y_->Bind(wxEVT_TEXT, update_tag_func);
-    network_side_combo_->Bind(wxEVT_COMBOBOX, update_tag_func);
+    network_side_combo_->Bind(wxEVT_COMBOBOX, [this, function_choices](wxCommandEvent& event) {
+        const bool value = network_side_combo_->GetValue() == kStateValueSide;
+        const auto previous = function_combo_->GetValue();
+        function_combo_->Clear();
+        if (value) function_combo_->Append(kForward);
+        else function_combo_->Append(function_choices);
+        if (!function_combo_->SetStringSelection(previous)) function_combo_->SetSelection(0);
+        UpdateOutputKeyFromFunction();
+        UpdateTag();
+        event.Skip();
+    });
     function_combo_->Bind(wxEVT_COMBOBOX, update_function_func);
     output_key_combo_->Bind(wxEVT_COMBOBOX, update_tag_func);
     output_key_combo_->Bind(wxEVT_TEXT, update_tag_func);
@@ -261,6 +277,12 @@ void SweepHeatMapDialog::UpdateAxisRange()
 
 void SweepHeatMapDialog::UpdateOutputKeyFromFunction()
 {
+    if (network_side_combo_->GetValue() == kStateValueSide) {
+        output_key_combo_->Clear();
+        output_key_combo_->Append(kStateValueOutput);
+        output_key_combo_->SetSelection(0);
+        return;
+    }
     const wxString current_output_key = output_key_combo_->GetValue();
     const wxArrayString choices = OutputKeyChoicesForFunction(function_combo_->GetValue());
 
@@ -451,8 +473,9 @@ void SweepHeatMapPanel::CreateObserver(const SweepHeatMapSettings& settings,
         agent->GetDevice()
     );
 
-    ANET_CHECK_MSG(IsOutputKeyCompatibleWithFunction(settings.function_key, settings.output_key),
-        "SweepHeatMapPanel incompatible function/output_key. function_key=" << settings.function_key.ToStdString()
+    ANET_CHECK_MSG(settings.IsOutputCompatible(),
+        "SweepHeatMapPanel incompatible function/output_key. network=" << settings.network_side.ToStdString()
+        << " function_key=" << settings.function_key.ToStdString()
         << " output_key=" << settings.output_key.ToStdString());
 
     std::optional<anet::TensorDictFunction> policy_forward = agent->GetTensorDictFunction(settings.network_key.ToStdString());

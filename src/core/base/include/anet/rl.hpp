@@ -626,6 +626,8 @@ namespace anet::rl {
         const AuxData& GetAuxData() const { return aux_; }
         AuxData& GetAuxData() { return aux_; }
         const anet::TensorDict& GetInfo() const { return info_; }
+        /// 行動時の入力。診断を要求したときだけ保持し、Replay や Trace の列には展開しない。
+        virtual const anet::TensorDict* GetDiagnosticInput() const { return nullptr; }
         anet::TensorDict& GetInfo() { return info_; }
     public:
         const std::optional<ReplayInitialPriorityHint>& GetReplayInitialPriorityHint() const
@@ -818,6 +820,10 @@ namespace anet::rl {
         virtual ~ActorSyncFollower() = default;
     };
 
+    struct ActorInputRequest {
+        bool active = true;
+    };
+
     class Actor : public ModuleBase {
     public:
         /// @brief BatchStateから行動を生成する。
@@ -830,6 +836,8 @@ namespace anet::rl {
         virtual void Sync() = 0;
         /// 同期の相手を所有せずにつなぐ。MakeAction / Sync と並行に呼ばない。
         virtual bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower>) { return false; }
+        /// 行動入力の保持を依頼し、対応する Actor から入力の device を受け取る。
+        virtual std::optional<torch::Device> RequestDiagnosticInput(std::weak_ptr<const ActorInputRequest>) { return std::nullopt; }
         /// 仮想デストラクタ
         virtual ~Actor() = default;
     };
