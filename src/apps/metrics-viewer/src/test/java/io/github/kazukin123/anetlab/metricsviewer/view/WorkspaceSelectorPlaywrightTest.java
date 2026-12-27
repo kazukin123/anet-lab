@@ -294,9 +294,72 @@ class WorkspaceSelectorPlaywrightTest extends MetricsViewerPlaywrightTestSupport
 		page.waitForFunction("document.querySelector('#workspace-selector')?.value === 'ws-a'");
 		workspaces.set(List.of("ws-a", "ws-b", "ws-c"));
 
+		current.set("ws-b");
 		page.focus("#workspace-selector");
 		page.waitForFunction("Array.from(document.querySelectorAll('#workspace-selector option'))"
 				+ ".some(option => option.value === 'ws-c')");
+		assertEquals("ws-a", current.get());
+		assertEquals("ws-a", page.inputValue("#workspace-selector"));
+	}
+
+	@Test
+	void reloadRestoresSavedWorkspaceBeforeFetchingRuns() {
+		final AtomicReference<String> current = new AtomicReference<>("ws-a");
+		final AtomicInteger switches = new AtomicInteger();
+		routeWorkspaceApi(current, new AtomicReference<>(List.of("ws-a", "ws-b")), switches);
+		page.navigate(baseUrl + "/?workspaceDrift=" + System.nanoTime());
+		page.waitForFunction("document.querySelector('#run-list .run-row.active')?.dataset.runId === 'run-a'");
+
+		// 別の端末がサーバーだけを切り替えた状態で、Run取得時点の選択を記録する。
+		current.set("ws-b");
+		final AtomicReference<String> runsWorkspace = new AtomicReference<>();
+		page.route("**/api/runs.json", route -> {
+			runsWorkspace.set(current.get());
+			fulfillJson(route, runPayload(runsWorkspace.get()));
+		});
+		page.waitForResponse(response -> response.url().endsWith("/api/runs.json"),
+				() -> page.click("#btn-reload"));
+		assertEquals("ws-a", runsWorkspace.get());
+		assertEquals(1, switches.get());
+		assertEquals("ws-a", page.inputValue("#workspace-selector"));
+		assertEquals("ws-a", page.evaluate("localStorage.getItem('anet.metricsviewer.workspace')"));
+	}
+
+	@Test
+	void focusLoadsNewRunsWhenSavedWorkspaceDisappears() {
+		final AtomicReference<String> current = new AtomicReference<>("ws-a");
+		final AtomicReference<List<String>> workspaces = new AtomicReference<>(List.of("ws-a", "ws-b"));
+		routeWorkspaceApi(current, workspaces, new AtomicInteger());
+		page.navigate(baseUrl + "/?workspaceRemoved=" + System.nanoTime());
+		page.waitForFunction("document.querySelector('#run-list .run-row.active')?.dataset.runId === 'run-a'");
+
+		// 保存先が消えた場合は、新しい既定先のRunに選択も移す。
+		workspaces.set(List.of("ws-b"));
+		current.set("ws-b");
+		page.focus("#workspace-selector");
+		page.waitForFunction("document.querySelector('#run-list .run-row.active')?.dataset.runId === 'run-b'");
+		assertEquals("ws-b", page.evaluate("localStorage.getItem('anet.metricsviewer.workspace')"));
+	}
+
+	@Test
+	void failedRestoreKeepsLocalSelectionAndSkipsRuns() {
+		final AtomicReference<String> current = new AtomicReference<>("ws-a");
+		routeWorkspaceApi(current, new AtomicReference<>(List.of("ws-a", "ws-b")),
+				new AtomicInteger(), new AtomicReference<>(500));
+		page.navigate(baseUrl + "/?workspaceRestoreFailure=" + System.nanoTime());
+		page.waitForFunction("document.querySelector('#run-list .run-row.active')?.dataset.runId === 'run-a'");
+
+		// 保存先への復元が失敗したら、別のworkspaceのRunを読み込まない。
+		current.set("ws-b");
+		final AtomicBoolean requested = new AtomicBoolean();
+		page.onRequest(request -> {
+			if (request.url().endsWith("/api/runs.json")) requested.set(true);
+		});
+		page.click("#btn-reload");
+		page.waitForFunction("document.body.textContent.includes('Reload failed.')");
+		assertFalse(requested.get());
+		assertTrue(page.isEnabled("#workspace-selector"));
+		assertEquals("ws-a", page.evaluate("localStorage.getItem('anet.metricsviewer.workspace')"));
 	}
 
 	@Test
@@ -335,9 +398,12 @@ class WorkspaceSelectorPlaywrightTest extends MetricsViewerPlaywrightTestSupport
 		page.waitForFunction("document.querySelector('#workspace-selector')?.value === 'ws-a'");
 		workspaces.set(List.of("ws-a", "ws-b", "ws-c"));
 
+		current.set("ws-b");
 		page.click("#btn-auto-reload");
 		page.waitForFunction("Array.from(document.querySelectorAll('#workspace-selector option'))"
 				+ ".some(option => option.value === 'ws-c')");
+		assertEquals("ws-a", current.get());
+		assertEquals("ws-a", page.inputValue("#workspace-selector"));
 	}
 
 	private void routeWorkspaceApi(

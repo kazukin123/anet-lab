@@ -2393,6 +2393,7 @@
 2026-12-25 ingest docs/design/010_framework_overview.jp.md blob:9e6c8450b4246fbf04f833dd05db6a70f31b83d8 → docs/wiki/summary/design/010_framework_overview.jp_summary.md, docs/wiki/concepts/framework/315_nn.md
 2026-12-25 ingest docs/design/130_neural_networks.jp.md blob:6b28f692d61c3ea388519f2f82093416caa29674 → docs/wiki/summary/design/130_neural_networks.jp_summary.md, docs/wiki/concepts/framework/315_nn.md
 2026-12-25 ingest docs/design/200_dqn_agents.jp.md blob:04a3043ea3075e0d8d69a544caf6a94ab40bcdb1 → docs/wiki/summary/design/200_dqn_agents.jp_summary.md, docs/wiki/concepts/framework/324_dqn.md
+2026-12-25 ingest docs/design/210_metrics_viewer.jp.md blob:2d891e0a6096675a9ec038728ebc4e2bd0fa2422 → docs/wiki/summary/design/210_metrics_viewer.jp_summary.md, docs/wiki/concepts/apps/120_metrics_viewer.md
 2026-12-25 ingest docs/design/214_value_decomposition.jp.md blob:745435f1d6a60c0c5ca2e9170aa6f45f2ee2761b → docs/wiki/summary/design/214_value_decomposition.jp_summary.md, docs/wiki/concepts/framework/324_dqn.md
 2026-12-25 ingest docs/memo/0233_nn_slice_block_10rfd.md blob:7ea7110d2f65d0f33112a9ae236e0a51473c1d53 implemented:2026-12-20 → docs/wiki/summary/rfd/0233_nn_slice_block_10rfd_summary.md, docs/wiki/concepts/framework/315_nn.md, docs/wiki/index.md
 2026-12-25 ingest docs/memo/0234_dueling_body_outputs_10rfd.md blob:aa79fe379c8caa9ff86aa77d1652d5acd390629f implemented:2026-12-20 → docs/wiki/summary/rfd/0234_dueling_body_outputs_10rfd_summary.md, docs/wiki/concepts/framework/324_dqn.md, docs/wiki/concepts/framework/321_agent_core.md

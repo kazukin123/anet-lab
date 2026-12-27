@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-16
+updated: 2026-12-25
 ---
 # Metrics Viewer
 
@@ -16,7 +16,7 @@ updated: 2026-12-16
 
 ## 元の材料
 
-[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:8d254c8ac265ee6ce82529223396858d9338113e
+[Metrics Viewer](../../../design/210_metrics_viewer.jp.md) blob:2d891e0a6096675a9ec038728ebc4e2bd0fa2422
 
 ## 要点
 
@@ -118,6 +118,9 @@ updated: 2026-12-16
 
 - Spring の設定（圧縮、型の緩い入力の扱い）の説明を、値ごとに何が起きるかの書き方へ改めた。
 - 手動の Reload は、`Reload` と graph の double click のほか、side panel の余白か見出しを 350 ms 以内に続けて 2 回押す操作でも実行する。button・入力欄・`Workspace`・Run 行・tag 行は対象外である。
+- 初期表示、手動と自動の Reload、`Workspace` 欄へのフォーカスでは、一覧にある `localStorage` の保存名を優先し、サーバーの current が違えば保存名へ戻す（§9.1）。保存名が無いか一覧に無ければ current を初期値として保存する。
+- 初期表示と Reload は復元を終えてから Run を取得し、フォーカスでは表示先が変わったときだけ取り直す。手動の切り替えの要求中に重なった Reload は見送る。
+- 保存名は同じオリジンのタブで、サーバーの current は接続している端末の間で共有する。`(missing) <name>` を出すのは、有効な保存名が無く current も一覧に無いときだけである。
 
 ## 主要な概念
 

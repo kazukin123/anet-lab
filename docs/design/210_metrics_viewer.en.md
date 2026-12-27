@@ -1,4 +1,4 @@
-<!-- translated-from: 210_metrics_viewer.jp.md blob:8d254c8ac265ee6ce82529223396858d9338113e date:2026-12-16 progress:done -->
+<!-- translated-from: 210_metrics_viewer.jp.md blob:2d891e0a6096675a9ec038728ebc4e2bd0fa2422 date:2026-12-25 progress:done -->
 # Metrics Viewer
 
 > Primary perspective: concrete application (ingestion, cache DB, range queries, and browser rendering in processing order)
@@ -834,6 +834,12 @@ All APIs are under `/api`; `static/index.html` is served at the root.
 directly under `metricsviewer.workspaces-dir` containing `runs/` or `config/`, sorted by name.
 If current is missing, its name is still returned but is not included in the choices.
 
+On initial display, manual or Auto Reload, and focus on the Workspace field, the name saved in localStorage takes precedence if it is in the list.
+If no name is saved or the saved name is not in the list, current is saved as the initial value. If the saved workspace differs from current, the server is switched back to the saved one.
+Initial display and Reload fetch Runs only after this restoration finishes. On focus, Runs are refetched only if the displayed workspace changed.
+While the POST of a manual switch is in progress, an overlapping Reload is skipped because the switch itself refetches Runs.
+Tabs of the same origin share the saved name, while the server's current is shared among connected devices.
+
 ```json
 {"current":"dm_long","workspaces":["_default","dm_long","dm_opt"]}
 ```
@@ -849,7 +855,7 @@ the client removes that choice, returns to the previous workspace, refreshes the
 For switch failures other than 404, it retains the choice and returns to the previous workspace.
 If the POST succeeds but refreshing the workspace list, metadata, or data fails, it keeps the switched workspace
 and displays `Workspace switched, but data refresh failed.` in a Toast.
-If server current itself has disappeared from the list, it does not automatically switch elsewhere;
+If there is no valid saved name and server current itself has also disappeared from the list, it does not automatically switch elsewhere;
 it displays the current value as a disabled `(missing) <name>` option and shows a Toast once per unchanged missing state.
 
 The client disables the workspace selector only while waiting for `POST /api/workspace`. After the response,

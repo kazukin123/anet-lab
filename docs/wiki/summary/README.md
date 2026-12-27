@@ -416,9 +416,9 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [可観測性](design/140_observability.jp_summary.md) | [140_observability.jp](../../design/140_observability.jp.md) | 2026-12-27 |
 | [ReplayBuffer](design/150_replay_buffer.jp_summary.md) | [150_replay_buffer.jp](../../design/150_replay_buffer.jp.md) | 2026-12-27 |
 | [LaneTimeTensorStore](design/155_lane_time_tensor_store.jp_summary.md) | [155_lane_time_tensor_store.jp](../../design/155_lane_time_tensor_store.jp.md) | 2026-12-20 |
-| [Metrics Viewer](design/210_metrics_viewer.jp_summary.md) | [210_metrics_viewer.jp](../../design/210_metrics_viewer.jp.md) | 2026-12-16 |
 | [アプリケーションとツール](design/160_applications_and_tools.jp_summary.md) | [160_applications_and_tools.jp](../../design/160_applications_and_tools.jp.md) | 2026-12-27 |
 | [DQN系Agent](design/200_dqn_agents.jp_summary.md) | [200_dqn_agents.jp](../../design/200_dqn_agents.jp.md) | 2026-12-27 |
+| [Metrics Viewer](design/210_metrics_viewer.jp_summary.md) | [210_metrics_viewer.jp](../../design/210_metrics_viewer.jp.md) | 2026-12-25 |
 | [RND による新しさの評価と内的報酬](design/212_rnd_lifelong_novelty.jp_summary.md) | [212_rnd_lifelong_novelty.jp](../../design/212_rnd_lifelong_novelty.jp.md) | 2026-12-16 |
 | [外的と内的の価値の分解](design/214_value_decomposition.jp_summary.md) | [214_value_decomposition.jp](../../design/214_value_decomposition.jp.md) | 2026-12-27 |
 | [上位エピソード記憶の TD・下限・margin 損失](design/216_top_episode_memory.jp_summary.md) | [216_top_episode_memory.jp](../../design/216_top_episode_memory.jp.md) | 2026-12-16 |

@@ -832,6 +832,12 @@ fingerprint計算のI/O失敗はcache不一致へ丸めず、`IOException`とし
 `metricsviewer.workspaces-dir`直下で`runs/`または`config/`を持つdirectoryの名前昇順である。
 currentが不在でもcurrent名は返し、選択肢には含めない。
 
+初期表示、手動・自動Reload、Workspace欄へのフォーカス時は、一覧にあるlocalStorageの保存名を優先する。
+保存名がないか一覧にない場合はcurrentを初期値として保存する。保存先とcurrentが異なる場合はサーバーを保存先へ戻す。
+初期表示とReloadでは復元を終えてからRunを取得する。フォーカス時は表示先が変わった場合だけRunを取り直す。
+手動切替のPOST中は切替処理がRunを取り直すため、重なったReloadは見送る。
+同じオリジンのタブは保存名を共有し、サーバーのcurrentは接続端末間で共有する。
+
 ```json
 {"current":"dm_long","workspaces":["_default","dm_long","dm_opt"]}
 ```
@@ -847,7 +853,7 @@ clientがselector表示後に外部でrename・削除されたworkspaceへ切り
 404以外の切替失敗では選択肢を除去せず、切替前のworkspaceへ戻す。
 POST成功後のworkspace一覧・metadata・data再取得に失敗した場合は切替済みworkspaceを維持し、
 `Workspace switched, but data refresh failed.`をToastで通知する。
-一方、server current自体が一覧から消えている場合は自動的に別workspaceへ切り替えず、
+有効な保存名がなく、server current自体も一覧から消えている場合は自動的に別workspaceへ切り替えず、
 `(missing) <name>`のdisabled optionとして現在値を表示し、同じmissing状態につき1回だけToastで通知する。
 
 clientは`POST /api/workspace`の応答を待つ間だけworkspace selectorをdisabledにする。応答後に

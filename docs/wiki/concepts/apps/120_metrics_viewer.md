@@ -7,7 +7,7 @@ aliases:
   - 範囲統計
   - Run比較
 description: MetricsマスタをRunごとのSQLiteキャッシュへ取り込み、range queryとブラウザ描画を通して長いRunを比較する。
-updated: 2026-12-16
+updated: 2026-12-25
 ---
 # Metrics Viewer
 
@@ -23,6 +23,7 @@ updated: 2026-12-16
 - PlotlyはjarのWebJarから配信し、ブラウザが外部へ接続できない環境でもグラフを描ける（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§11.5；[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md)、§6）。
 - ソースとMavenのビルド入力は`src/apps/metrics-viewer/`に置き、jarは`apps/metrics-viewer/bin/`に出る（出典: [ソース配置とライブラリの境界](../../../design/011_source_layout.jp.md)、「ライブラリとアプリ」「出力の置き場」）。
 - 手動の Reload は、`Reload` と graph の double click のほか、side panel の余白か見出しを続けて 2 回押す操作でも実行する。button・入力欄・`Workspace`・Run 行・tag 行は対象外である（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§3.3）。
+- 表示する workspace は、一覧にあるかぎり、ブラウザの `localStorage` に保存した名前を優先する。初期表示、手動と自動の Reload、`Workspace` 欄へのフォーカスのたびに確かめ、サーバーの current が違えば保存名へ戻す。保存名は同じオリジンのタブで、サーバーの current は接続している端末の間で共有する（出典: [Metrics Viewer](../../../design/210_metrics_viewer.jp.md)、§9.1）。
 
 ## 成立の経緯
 
