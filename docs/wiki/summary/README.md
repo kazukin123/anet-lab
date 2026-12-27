@@ -68,7 +68,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## サーベイ
 
-46 本。
+50 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -77,6 +77,10 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [Survey: モンテカルロ積分の分散低減サンプリング理論と quantile/τ サンプリングへの適用](reports/survey/_survey_tau_mc_theory_summary.md) | [_survey_tau_mc_theory](../../../reports/survey/_survey_tau_mc_theory.md) | 2026-11-28 |
 | [分布強化学習における τ(quantile fraction)の非一様分布・distortion・適応的選択 — 学術サーベイ](reports/survey/_survey_tau_risk_adaptive_summary.md) | [_survey_tau_risk_adaptive](../../../reports/survey/_survey_tau_risk_adaptive.md) | 2026-11-28 |
 | [Action Query 関連論文サーベイ](reports/survey/action_query_papers_2026-08-13_summary.md) | [action_query_papers_2026-08-13](../../../reports/survey/action_query_papers_2026-08-13.md) | 2026-11-28 |
+| [AlphaZero 型 Agent のサーベイ 2　見えない情報](reports/survey/alphazero_hidden_information_survey_2026-12-16_summary.md) | [alphazero_hidden_information_survey_2026-12-16](../../../reports/survey/alphazero_hidden_information_survey_2026-12-16.md) | 2026-12-17 |
+| [AlphaZero 型 Agent のサーベイ 4　実装と検証](reports/survey/alphazero_implementation_survey_2026-12-16_summary.md) | [alphazero_implementation_survey_2026-12-16](../../../reports/survey/alphazero_implementation_survey_2026-12-16.md) | 2026-12-17 |
+| [AlphaZero 型 Agent のサーベイ 3　学習と自己対戦](reports/survey/alphazero_learning_survey_2026-12-16_summary.md) | [alphazero_learning_survey_2026-12-16](../../../reports/survey/alphazero_learning_survey_2026-12-16.md) | 2026-12-17 |
+| [AlphaZero 型 Agent のサーベイ 1　探索の芯と乱数](reports/survey/alphazero_search_chance_survey_2026-12-16_summary.md) | [alphazero_search_chance_survey_2026-12-16](../../../reports/survey/alphazero_search_chance_survey_2026-12-16.md) | 2026-12-17 |
 | [Survey: Atari RL 環境 — ALE を中心としたゲームバリエーション・ライブラリ・ベンチマーク動向](reports/survey/atari_env_survey_2026-08-13_summary.md) | [atari_env_survey_2026-08-13](../../../reports/survey/atari_env_survey_2026-08-13.md) | 2026-11-28 |
 | [Survey: Atari の実時間効率フロンティア — 単一 GPU / デスクトップ 1 台という制約下で](reports/survey/atari_walltime_frontier_survey_2026-09-09_summary.md) | [atari_walltime_frontier_survey_2026-09-09](../../../reports/survey/atari_walltime_frontier_survey_2026-09-09.md) | 2026-11-28 |
 | [Code Reading: BTR 公開実装 — PER・ネットワーク結線・評価系と anet-lab 現行差分](reports/survey/btr_code_reading_2026-08-31_summary.md) | [btr_code_reading_2026-08-31](../../../reports/survey/btr_code_reading_2026-08-31.md) | 2026-11-28 |

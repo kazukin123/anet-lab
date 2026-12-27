@@ -2324,6 +2324,7 @@
 2026-12-15 writeback docs/memo/0227_embedding_lookup_and_token_mask_10rfd.md blob:950c375695abb68bcc6c7f914e160e5556f199bb → docs/wiki/summary/rfd/0227_embedding_lookup_and_token_mask_10rfd_summary.md, docs/wiki/concepts/framework/315_nn.md（グリルとレビューを終えた。未実装）
 2026-12-15 ingest docs/adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling.md blob:20fc91a7bed54a8229c8fb6aa3574dd3e66fa869 → docs/wiki/summary/adr/0111-token-mask-is-named-by-branch-key-carried-in-forward-context-and-blocks-declare-handling_summary.md, docs/wiki/concepts/framework/315_nn.md
 2026-12-15 ingest reports/notes/token_mask_and_pooling.md blob:cb88c491bd8f91c52e8be9a5e032d75f75cba92f → docs/wiki/summary/reports/notes/token_mask_and_pooling_summary.md, docs/wiki/concepts/framework/315_nn.md
+2026-12-15 query RFD0227（番号で表の行を引く埋め込みと token のマスク）は DropMerge で何に使えるか → なし（判定: 答えの種がある。根拠: なし）
 2026-12-16 query wiki を別リポジトリ（サブモジュール）にして、コミットの時機と管理の水準を分けるのはどうか → docs/management/issues/issue-20261216-3e29b1.md（判定: 無い。根拠: なし）
 2026-12-16 query 会話だけでも wiki が更新されるので、コミット漏れと、どのセッションの変更か分からなくなることが起きやすい。wiki だけ定期のコミットや自動コミットを許したい → docs/management/issues/issue-20261216-3e29b1.md（判定: 発言。根拠: なし）
 2026-12-16 query 人がステージを管理したまま、リポジトリを分けずに wiki だけを自動コミットできるか → docs/management/issues/issue-20261216-3e29b1.md（判定: 無い。根拠: なし）
@@ -2406,6 +2407,7 @@
 2026-12-26 ingest docs/adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md blob:125ab83ec03279d5b9578bffcd561e5a2f934475 → docs/wiki/summary/adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards_summary.md, docs/wiki/concepts/framework/318_rl_core.md
 2026-12-26 ingest reports/notes/value_network_placement.md blob:7409d620eb1f509410706e8f682e876f7d569bd4 → docs/wiki/summary/reports/notes/value_network_placement_summary.md, docs/wiki/concepts/framework/324_dqn.md
 2026-12-26 writeback docs/memo/0235_state_value_network_10rfd.md blob:2ff06e11d4a246e8085fa8fb35c0621670533a4f → docs/wiki/summary/rfd/0235_state_value_network_10rfd_summary.md, docs/wiki/concepts/framework/324_dqn.md, docs/wiki/concepts/framework/318_rl_core.md
+2026-12-26 query 状態価値 V の教師（エピソードの終わりまでの割引収益）は、どこでどう計算するか。Replay に貯めてから後ろ向きに足すのか → なし（判定: 答えの種がある。根拠: なし）
 2026-12-27 ingest docs/design/010_framework_overview.jp.md blob:6d2792bd513895ab5d48360a5b8ae8b3557eff5c → docs/wiki/summary/design/010_framework_overview.jp_summary.md, docs/wiki/concepts/framework/318_rl_core.md
 2026-12-27 ingest docs/design/020_user_guide_run.jp.md blob:6bd13ff01a06fe5100bf510407da129c232177fa → docs/wiki/summary/design/020_user_guide_run.jp_summary.md, docs/wiki/concepts/apps/110_runner_app.md
 2026-12-27 ingest docs/design/130_neural_networks.jp.md blob:a54b60a6a42506fb7f2d86601679e515a294b2d7 → docs/wiki/summary/design/130_neural_networks.jp_summary.md, docs/wiki/concepts/framework/315_nn.md
