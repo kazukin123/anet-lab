@@ -11,8 +11,8 @@ area:
   - 315_nn
 type: 不具合
 domain: アルゴリズム
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件有り
+ai_judged: 2026-12-27
 docs:
   - docs/memo/0234_dueling_body_outputs_10rfd.md
   - docs/memo/done/0084_noisynet_10rfd.md

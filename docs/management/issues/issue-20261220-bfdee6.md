@@ -11,7 +11,7 @@ area:
 type: 不具合
 domain: UI
 ai_judge: 残件有り
-ai_judged: 2026-12-25
+ai_judged: 2026-12-27
 docs:
   - docs/design/210_metrics_viewer.jp.md
 rfd:
@@ -38,6 +38,8 @@ tags: []
 - 通常表示で Auto Reload はオフとする。手動 Reload で [refreshMetadata](../../../src/apps/metrics-viewer/src/main/resources/static/metrics-viewer.js#L3251) が読み込み表示を出し、`runs.json` が返る前に別の Workspace を選ぶ。
 - [onWorkspaceChanged](../../../src/apps/metrics-viewer/src/main/resources/static/metrics-viewer.js#L3153) は取得を中止し `metadataRevision` を増やす。元の取得は [finally](../../../src/apps/metrics-viewer/src/main/resources/static/metrics-viewer.js#L3297) で世代が一致しないので表示を消さない。
 - 切り替えの POST が通信エラーになると [失敗の分岐](../../../src/apps/metrics-viewer/src/main/resources/static/metrics-viewer.js#L3195) は通知して戻る。選択欄は操作可能に戻るが、次のメタデータ取得が始まらず、ほかに取得が無ければ表示を消す処理が無い。
+
+- 2026-12-27 監査: 切り替え先が消えて POST が 404 `unknown_workspace` を返し、切り替え前の workspace が引き続き一覧にある場合も、[onWorkspaceChanged](../../../src/apps/metrics-viewer/src/main/resources/static/metrics-viewer.js#L3211) は [一覧の再取得](../../../src/apps/metrics-viewer/src/main/resources/static/metrics-viewer.js#L3143) と通知だけで戻る。中止した [refreshMetadata の終了時](../../../src/apps/metrics-viewer/src/main/resources/static/metrics-viewer.js#L3328) は世代が違い、この分岐でも読み込み表示を消す処理が無い。
 
 ## 影響
 

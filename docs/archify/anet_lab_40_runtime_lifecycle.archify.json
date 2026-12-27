@@ -2,42 +2,61 @@
   "schema_version": 1,
   "diagram_type": "lifecycle",
   "meta": {
-    "title": "anet-lab runtime の状態遷移",
+    "title": "Runner の起動・休止・終了",
     "quality_profile": "showcase",
     "viewBox": [
-      1000,
-      640
-    ]
+      1020,
+      655
+    ],
+    "legend": {
+      "entries": {
+        "start": {
+          "label": "起動"
+        },
+        "active": {
+          "label": "処理中"
+        },
+        "success": {
+          "label": "通常終了"
+        },
+        "waiting": {
+          "label": "待機"
+        },
+        "failure": {
+          "label": "異常終了"
+        }
+      }
+    }
   },
   "lanes": [
     {
       "id": "main",
-      "label": "Runner の段階"
+      "label": "通常の流れ"
     },
     {
-      "id": "waiting",
-      "label": "一時停止"
+      "id": "controls",
+      "label": "休止と再開"
     },
     {
       "id": "terminal",
-      "label": "失敗による終了"
+      "label": "致命的な例外"
     }
   ],
   "states": [
     {
-      "id": "resolve",
+      "id": "settings",
       "type": "start",
-      "label": "設定の解決",
-      "sublabel": "OnInit・workspace",
+      "label": "設定解決",
+      "sublabel": "Workspace と CLI",
       "lane": "main",
       "col": 0,
       "step": "01"
     },
     {
-      "id": "constructing",
+      "id": "build",
       "type": "active",
-      "label": "構築中",
-      "sublabel": "RunManager",
+      "label": "Run 構築",
+      "sublabel": "別スレッドで初期化",
       "lane": "main",
       "col": 1,
       "step": "02"
@@ -45,26 +64,26 @@
     {
       "id": "running",
       "type": "active",
-      "label": "実行中",
-      "sublabel": "RunnerThread",
+      "label": "学習実行",
+      "sublabel": "TrainRunner",
       "lane": "main",
       "col": 2,
       "step": "03"
     },
     {
-      "id": "closing",
-      "type": "decision",
+      "id": "close",
+      "type": "active",
       "label": "終了処理",
-      "sublabel": "停止・完了待ち",
+      "sublabel": "停止・保存・回収",
       "lane": "main",
       "col": 3,
       "step": "04"
     },
     {
-      "id": "exited",
+      "id": "exit",
       "type": "success",
-      "label": "終了",
-      "sublabel": "exit code 0",
+      "label": "通常終了",
+      "sublabel": "OnExit",
       "lane": "main",
       "col": 4,
       "step": "05"
@@ -73,121 +92,82 @@
       "id": "paused",
       "type": "waiting",
       "label": "一時停止",
-      "sublabel": "paused_ フラグ",
-      "lane": "waiting",
+      "sublabel": "次の処理を保留",
+      "lane": "controls",
       "col": 0
     },
     {
-      "id": "failed",
+      "id": "fatal",
       "type": "failure",
-      "label": "例外で終了",
-      "sublabel": "exit code 1",
+      "label": "異常終了",
+      "sublabel": "メインで再送出",
       "lane": "terminal",
       "col": 1
     }
   ],
   "transitions": [
     {
-      "id": "start-construct",
-      "from": "resolve",
-      "to": "constructing",
-      "label": "構築 thread",
-      "variant": "emphasis",
-      "labelDy": -25
-    },
-    {
-      "id": "construct-run",
-      "from": "constructing",
-      "to": "running",
-      "label": "Start()",
-      "variant": "emphasis",
-      "labelDy": -25
-    },
-    {
-      "id": "run-close",
-      "from": "running",
-      "to": "closing",
-      "label": "Close",
-      "variant": "emphasis",
-      "route": "top-channel",
-      "fromSide": "top",
-      "toSide": "top"
-    },
-    {
-      "id": "close-exit",
-      "from": "closing",
-      "to": "exited",
-      "label": "OnExit",
-      "variant": "emphasis",
-      "labelDy": -25
-    },
-    {
-      "id": "run-pause",
       "from": "running",
       "to": "paused",
-      "label": "Pause",
-      "fromSide": "bottom",
-      "toSide": "top",
+      "variant": "dashed",
+      "label": "休止",
       "labelAt": [
-        437,
-        233
+        430,
+        218
       ]
     },
     {
-      "id": "pause-run",
       "from": "paused",
       "to": "running",
-      "label": "Resume",
-      "fromSide": "top",
-      "toSide": "bottom",
+      "variant": "emphasis",
+      "label": "再開",
       "labelAt": [
-        367,
-        233
+        374,
+        239
       ]
     },
     {
-      "id": "run-fail",
-      "from": "running",
-      "to": "failed",
-      "label": "worker 例外",
-      "variant": "security",
-      "fromSide": "right",
-      "toSide": "left",
-      "labelAt": [
-        479,
-        350
-      ]
-    },
-    {
-      "id": "construct-fail",
-      "from": "constructing",
-      "to": "failed",
-      "label": "構築の例外",
+      "from": "build",
+      "to": "fatal",
+      "label": "構築例外",
       "variant": "security",
       "fromSide": "bottom",
       "toSide": "left"
+    },
+    {
+      "from": "running",
+      "to": "fatal",
+      "variant": "security",
+      "label": "学習例外",
+      "labelAt": [
+        480,
+        367
+      ]
     }
   ],
   "cards": [
     {
-      "dot": "emerald",
-      "title": "状態の実体",
+      "dot": "cyan",
+      "title": "開始時の分岐",
       "items": [
-        "評価は実行中の LearnEvent で始まる。"
+        "自動開始が無効なら最初から休止する。",
+        "例外も終了要求もない構築失敗では画面にエラーが残る。"
       ]
     },
     {
       "dot": "amber",
-      "title": "一時停止と終了処理",
+      "title": "実行中の評価",
       "items": [
-        "Pause はステップの境目で効き、止めた時点の速度を残す。終了時は保存後に通知の完了を待つ。"
+        "学習通知から同期または非同期で定期評価を開始。",
+        "休止の操作は実行中の処理の完了を待たない。"
       ]
     },
     {
       "dot": "rose",
-      "title": "失敗の扱い",
+      "title": "終了の順序",
       "items": [
-        "行動選択や学習の例外には Runner・Env・actor_key が付く。RunnerApp は背景スレッドの例外をメインスレッドで投げ直す。"
+        "学習停止後、設定に従って保存し、非同期の評価を回収。",
+        "学習スレッドの例外はメインスレッドに渡す。"
       ]
     }
   ]

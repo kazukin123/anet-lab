@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:9e6c8450b4246fbf04f833dd05db6a70f31b83d8 date:2026-12-25 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:6d2792bd513895ab5d48360a5b8ae8b3557eff5c date:2026-12-27 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -144,9 +144,9 @@ flowchart TB
 
 | Path | Main contents |
 |---|---|
-| `src/core/base/include/anet/` | Public framework headers |
+| `src/core/base/include/anet/` | Public headers for the framework |
 | `src/core/base/src/` | Shared infrastructure, Agents, NN, ReplayBuffer, Observers, tests |
-| `src/algo/` | Agent implementations and per-family tests for DQN, MuZero, and ImageCls |
+| `src/algo/` | Agent implementations and per-family tests for DQN, PPO, MuZero, and ImageCls |
 | `src/env/` | Env implementations for CartPole, LunarLander, DropMerge, GridMaze, and ImageCls |
 | `apps/runner/` | `AnetRLRunner`, UI panels, configuration, startup and analysis scripts |
 | `apps/metrics-viewer/` | Java/Spring-based Metrics Viewer |
@@ -166,7 +166,7 @@ flowchart TB
 | NN module | `NetworkModule` | Base type in `anet/nn_head.hpp`. The no-argument `GetTokenMaskHandling() const` returns a `TokenMaskRule` (either the existing handling or a `TokenMaskSlice`) | Internal module registration point | No, because the registration point is not public | Linear, [Slice](130_neural_networks.en.md#slice) |
 | Forwarder modules | `ForwarderModule`, `ForwarderModuleFactory` | `SpecForwarder`, `ForwarderModule::GetRequiredSeries` and `MakePassThroughForwarder` in `anet/forwarder.hpp` and `SeriesRange` in `anet/tensor_store.hpp` | `RegisterForwarderModuleFactory` | Yes | FrameStack, PrevAction, Series, SetSpec |
 | Observer | `Observer` | `anet/rl.hpp`, `anet/observers.hpp` | `Notifier::Attach` | Yes, when attached in code | ScalarObserver |
-| ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_return`, `ReplayPerConfig` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
+| ReplayBuffer | `ReplayBuffer`, `EpisodeLaneController`, `ReplayBufferConfig::episode_discounted_returns`, `ReplayPerConfig` | `anet/replay_buffer.hpp`, `anet/replay_experience.hpp` | `CreateMixedReplayBuffer` sets sample counts and the Push destination | Learner constructs the participating Replay instances | DQN top episode memory |
 
 Observation keys, shapes and dtypes returned by Reset and Step in every lane must match the [BatchEnv spec](120_environments.en.md#71-shared-settings).
 

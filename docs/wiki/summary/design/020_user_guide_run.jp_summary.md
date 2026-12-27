@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/316_config.md|316 設定管理]]"
   - "[[docs/wiki/concepts/measurement/evaluation.md|評価と比較の条件]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
-updated: 2026-12-20
+updated: 2026-12-27
 ---
 # Run実行ユーザーガイド
 
@@ -16,7 +16,7 @@ updated: 2026-12-20
 
 ## 元の材料
 
-[Run実行ユーザーガイド](../../../design/020_user_guide_run.jp.md) blob:8eb85dd5e7555381307a2d2bbf457533ad874fa3
+[Run実行ユーザーガイド](../../../design/020_user_guide_run.jp.md) blob:6bd13ff01a06fe5100bf510407da129c232177fa
 
 ## 要点
 
@@ -25,6 +25,7 @@ updated: 2026-12-20
 - 設定は既定キー、プリセットの合成、個別指定で決まる。解決後の値を Run の設定記録で確認できる。
 - 評価スロットごとに Actor と方策を選べる。同じ重みでも選択方策が異なれば別の評価になる。
 - Runner の画面では学習を一時停止・再開し、評価を進めたり Evaluation Trace から遷移と行動の経緯を調べたりできる。
+- Evaluation Trace の既定列 `V_q` は Q から求めた価値を示す。DefaultDQNAgent が外的報酬から学ぶ状態価値 V は別の列で確認する。
 - 停止条件、checkpoint の保存・読込、メトリクスの出力先を確認すると、実行後に同じ Run の結果をたどれる。
 
 ## 内容
@@ -43,6 +44,8 @@ updated: 2026-12-20
 - 各項は自分の最終値を持ち込み、左から右へ重ねる。右の項にあるキーは右が勝ち、右に無いキーは左から残る(差分合成)。
 - `run.$`は通常の選択より先に展開される。項は左から右へ後勝ちで、同じキーを複数の項が書けば右の項の値になる。
 - `config/config_data.txt`は解決後の実効設定である。上書き層(`A1`〜`A3`、`E1`、`M1`/`M2`、`P1`)や選択元の通常prefix(`app.online`等)の定義も同居するが、`@`プロファイルと`.$`は含まれない。どのプロファイルが選ばれたかはこのfileからは分からない。
+- 状態価値 V を学ぶには、定数の割引率と FP32 または BF16 で `DefaultDQNAgent.state_value.enabled = true` を指定する。記録には scalar の連鎖の末尾に `metrics.scalar.@state_value` を加え、Trace の 411 列に `$agent_step state_value label:V` を指定する。
+- 学習済みの Q を `DefaultDQNAgent.auto_load_file` で読み、`DefaultDQNAgent.learner.learning_rate = 0` で重みを固定できる。V の学習率は `DefaultDQNAgent.learner.state_value.learning_rate` で指定する。target の同期と観測統計の更新が続くため、Q の出力は変わり得る。
 
 ### 4. Runを開始する
 
@@ -53,7 +56,7 @@ updated: 2026-12-20
 ### 5. AP画面
 
 - 画面上端には対象別の4本のツールバーがあり、右の列の上まで窓の全幅に並ぶ。各バーはgripperをドラッグしてdock、float、再dockでき、`View > Reset Layout`で上端1行の既定位置へ戻る。floatさせたバーのwindow titleにはバー名(`Run Control`、`Steps`、`Run Operations`、`Panels`)が出る。
-- `Panel表示`: `Logs`、`Train View`、`Eval View`、`Q-Values`、`Trace`の表示を切り替える。対応する`View` menuとpaneの状態に同期する。
+- `Panel表示` で `Logs`、`Train View`、`Eval View`、`Actions`、`Trace` の表示を切り替える。対応する `View` メニューと各パネルの状態に同期する。
 - `Train View`: Train RunnerのEnv固有Viewを見るときは、Panelsの`Train View`または`View > Train View`で表示する。隠すときも同じ項目かpaneの✕を使う。隠している間も学習は続く。
 
 ### 6. 操作方法
@@ -61,6 +64,7 @@ updated: 2026-12-20
 - Run制御ツールバーの`Train`を選ぶとTrainをpause/resumeする。Train/Eval View上の左クリックと`Shift`も同じ操作として併存する。`app.train_auto_start=false`で起動した場合も同じ操作で開始できる。pause時はmetrics、stdout/stderr、text logを明示的にflushする。Trainが停止して再開不能になった後はツールが無効になる。
 - Action数はEnvごとに異なる。Evaluation Actions paneまたはEnvのActionSpecで有効範囲を確認する。離散Actionの範囲外の番号を指定すると、ステータス欄に指定値と有効範囲が表示され、Evalは進まない。選択中のTrace履歴もそのまま維持される。
 - 初期化中に閉じたいときもCloseを1回選び、ログの終了要求を確認してウィンドウが閉じるまで待つ。押し直す必要はない。初期化中にログオフ・シャットダウンを要求した場合も、終了するまで待つ。Windowsに終了を妨げているアプリとして表示された場合、強制終了を選ぶとRunログの末尾が欠ける場合がある。
+- 旧設定の Trace で Q から求めた価値を読む列は `q_state_value`（410 列の `V_q`）、Head 別なら `extrinsic_q_state_value` と `intrinsic_q_state_value` に変更する。`state_value` は現在の V を表示し、V が無効なら空欄になる。旧 Head 別キーは最初の読み取りでエラーになる。
 
 ### 7. 成果物
 

@@ -1,4 +1,4 @@
-<!-- translated-from: 020_user_guide_run.jp.md blob:8eb85dd5e7555381307a2d2bbf457533ad874fa3 date:2026-12-19 progress:done -->
+<!-- translated-from: 020_user_guide_run.jp.md blob:6bd13ff01a06fe5100bf510407da129c232177fa date:2026-12-27 progress:done -->
 # Run Execution User Guide
 
 > Primary perspective: workflow (configuration, startup, operation, shutdown, and artifact inspection)
@@ -102,7 +102,7 @@ Configure the RND target/predictor, select `run.@rnd` in a DefaultDQN configurat
 
 To change intrinsic gamma, specify both `learner.intrinsic.discount_mode = separate` and `learner.intrinsic.gamma`. To use only extrinsic value in an evaluation Actor, specify `actor.[eval].intrinsic.action_beta_mode = fixed` and `actor.[eval].intrinsic.action_beta = 0` for that Actor. Prefix all these keys with `DefaultDQNAgent.`.
 
-To divide intrinsic reward by the standard deviation of per-lane discounted sums, set `use_dynamic_scaling = true`, `dynamic_mode = return_std`, and `use_auto_post_scale = false` under `intrinsic.reward_scaler`. Check Logs for inactive learning and unused nondefault settings. See [Value Decomposition](214_value_decomposition.en.md) for details.
+To divide intrinsic reward by the standard deviation of per-lane discounted sums, set `use_dynamic_scaling = true`, `dynamic_mode = return_std`, and `use_auto_post_scale = false` under `intrinsic.reward_scaler`. Check Logs for the values reported while learning is disabled and for notices about unused nondefault settings. See [Value Decomposition](214_value_decomposition.en.md) for details.
 
 > [!NOTE]
 > The default `combined` mode uses one Q, while `decomposed` separates extrinsic and intrinsic Heads. Decomposed mode shares Body features and gamma by default. Dedicated gamma has no default. The intrinsic reward scaler defaults to an identity transform.
@@ -125,7 +125,7 @@ This chapter explains only the syntax and precedence needed to read and write fi
 |---|---|---|
 | Profile | A named configuration component containing a segment beginning with `@`. It does not contribute values until selected | `backend.@deterministic`, `DefaultDQNAgent.@baseline` |
 | Selection chain | A declaration such as `X.$ = A > B` that merges each term's final values from left to right as differences to build X's base | `DefaultDQNAgent.$ = @baseline > @iqn > @heavy > A1 > @bf16 > A2` |
-| Final selection values | The set of values and keys after applying the selection source's own base, partial selections, explicit assignments, Run, and CLI settings. Each chain term contributes this set | The final values of `@iqn` include its configuration keys and the result of its own `.$` |
+| Final selection values | The set of values and keys after applying the selection source's own base, partial selections, explicit assignments, Run, and CLI settings. Each chain term contributes this set | The final values of `@iqn` include the configuration keys in `@iqn` and the result of the `.$` selection for `@iqn` |
 | Catalog | A set of component definitions identified by `[key]` and referenced by name | `net.block.[Linear_120]`, `run.eval.[test1]`, `metrics.scalar.@baseline.[21_eval/01_target_reward]` |
 | Override layer | An ordinary prefix for differences placed at the end of a chain in an Env-specific file. A1/A2/A3 target Agent, E1 targets Env, M1/M2 target Metrics, and P1 targets app; larger numbers indicate more temporary settings | `A2.learner.per.alpha = 0.2` |
 | Run profile | A named set of selections and values characterizing a Run, declared as `run.@<name>` and selected with `run.$` | `run.@repro` |
@@ -262,7 +262,7 @@ The syntax matches files. Write assignments without spaces, as in `E1.game=break
 |---|---|
 | `AtariEnv.game=breakout` | The effective configuration key itself. Always overrides file, inherited, and Run profile values |
 | `E1.game=breakout` | A configuration key in override layer E1. The value breakout reaches the destination through `AtariEnv.$ = … > E1`, but an explicit root assignment `AtariEnv.game = pong` still wins |
-| `AtariEnv.$=AtariEnv.@classic>E1` | Only the selection key. Replaces the entire chain; explicit and default keys remain |
+| `AtariEnv.$=AtariEnv.@classic>E1` | Changes only the selection key and replaces the entire chain. Replacing the chain does not remove explicit assignments or default keys |
 | `run.$=run.@a>run.@b` | Replaces the Run selection itself |
 
 `?=` is prohibited on the CLI.
@@ -395,10 +395,39 @@ For PER in DQN agents, use matching versions of Runner and its configuration fil
 | `ConfigResolver: named trunk must not select another trunk` | `run.$` was written inside a Run profile | Write `run.$` only once at the startup side |
 | `Workspace config changed app.runs_dir` | Workspace configuration or CLI changed `app.runs_dir` | Do not change it in workspace mode |
 | ERROR `Properties: Failed to open include file` | An `$include` target is missing or cannot be opened | Check the path and config search dirs |
-| `Unread config keys in` | A catalog item being constructed contains a key its reader does not accept | Correct the item name, key/value, and accepted keys shown in the error. Startup stops |
+| `Unread config keys in` | A catalog item being constructed contains a key its reader does not accept | Check the item name, key, value, and list of accepted keys in the error, then correct the configuration. Startup stops |
 | `Unread config keys: N. These keys were not read by any component.` | The effective configuration contains keys read by no component | Check the following `key = value` lines and correct the spelling or destination. Startup continues |
 
-The unread-key list appears once at WARN after image registration and panel initialization, before the first step. No list appears when the count is zero. Inventory, such as unused shared catalogs and ordinary prefixes declared as selection sources, is excluded. An intentionally suspended feature reports its configuration prefix and reason at INFO. Check that normal Runs have zero WARNs; if the list appears after configuration changes, review its contents.
+The list of unread config keys appears once at WARN after image registration and panel initialization, before the first step. If there are no such keys, no list appears. The list excludes inventory such as unused shared catalogs and ordinary prefixes declared as selection sources. An intentionally suspended feature reports its configuration prefix and reason at INFO. Check that normal Runs produce no WARN messages. Review any keys listed after you change the configuration.
+
+### Training and displaying the state value
+
+To train DefaultDQNAgent to estimate the state value V from the environment's extrinsic rewards, use a constant discount factor and either FP32 or BF16. Apply the settings below. If you already have a scalar selection chain, append `> metrics.scalar.@state_value` to it.
+
+```ini
+DefaultDQNAgent.state_value.enabled = true
+metrics.scalar.$ = metrics.scalar.@baseline > M1 > metrics.scalar.@state_value
+app.eval_trace_panel.columns.[411] = $agent_step state_value label:V
+```
+
+To freeze the trained Q weights, set `DefaultDQNAgent.learner.learning_rate = 0` in addition to the usual `DefaultDQNAgent.auto_load_file` setting. See [Choosing the target range and reward scale](200_dqn_agents.en.md#state-value-v-from-extrinsic-rewards).
+
+> [!NOTE]
+> The target network continues to synchronize and observation statistics continue to update, so Q outputs can still change.
+
+For example, if you have an older set of weights without V saved as `agent.bin` in your working directory, use the following settings.
+
+```ini
+DefaultDQNAgent.auto_load_file = agent.bin
+DefaultDQNAgent.state_value.enabled = true
+DefaultDQNAgent.learner.learning_rate = 0
+DefaultDQNAgent.learner.state_value.learning_rate = 1e-4
+```
+
+When rerunning an older effective configuration, change the Trace column for the state value derived from Q to `q_state_value`. For individual Heads, use `extrinsic_q_state_value` and `intrinsic_q_state_value`.
+
+> [!NOTE]
+> The old single key now displays V and is blank when V is disabled. The old Head-specific keys cause an error the first time Trace reads them after opening.
 
 ## 4. Starting a Run
 
@@ -433,7 +462,7 @@ When the window appears, check the startup logs in Logs. You can move and resize
 > 3. Initialize the libtorch backend and registered Envs.
 > 4. Show the window and Logs, then construct Env, Agent, Train Runner, and configured Evals through `RunManager` in the background.
 > 5. If construction succeeds and no shutdown has been requested, register images and connect the Train, Eval, and Evaluation Actions panels on the main thread.
-> 6. Report unread configuration keys once if any remain, then start `RunnerThread`. With `app.train_auto_start=false`, it waits paused.
+> 6. Report unread config keys once if any remain, then start `RunnerThread`. With `app.train_auto_start=false`, it waits paused.
 >
 > See “Runner Startup” in [Applications and Tools](160_applications_and_tools.en.md#51-runner-startup) for details.
 
@@ -463,10 +492,10 @@ Each pane caption has a pin button; press it to open the pane as a floating wind
 The central View's caption includes `[Centre]`.
 
 - `Train View`: use Panels > `Train View` or `View > Train View` to display Train Runner's Env-specific View. Use the same control or the pane's close button to hide it. Training continues while hidden.
-- `Evaluation View`: the only main View displayed by default. Advances an Eval Env separate from Train, manually or by timer. When both main Views are shown, one central and the other alone in a left or right column, they equally divide the width remaining after other vertical columns are excluded. When stacked vertically with the partner alone in a band as wide as the central View, their heights are divided equally. A band shared with Logs or auxiliary panes is not split. A band dropped at the window edge and extending beneath side columns is not split. Equal splitting also applies just after docking. The central View stays in place when its caption is dragged; press its caption's pin button to float it. A side View can be floated by dragging or by pressing its pin button. Floating Train expands Eval into the centre. Drop the floating Train at the left edge to keep it in that side column while Eval remains central. The last main View has neither a pin nor a close button, cannot be moved, and keeps its visibility toggle checked and disabled.
+- `Evaluation View`: by default, only this View appears in the center. Advances an Eval Env separate from Train, manually or by timer. When both main Views are shown, one central and the other alone in a left or right column, they equally divide the width remaining after other vertical columns are excluded. When stacked vertically with the partner alone in a band as wide as the central View, their heights are divided equally. A band shared with Logs or auxiliary panes is not split. A band dropped at the window edge and extending beneath side columns is not split. Equal splitting also applies just after docking. The central View stays in place when its caption is dragged. Press its caption's pin button to float it. A side View can be floated by dragging or by pressing its pin button. Floating Train expands Eval into the center. Drop the floating Train at the left edge to keep it in that side column while Eval remains central. The last main View has neither a pin nor a close button, cannot be moved, and keeps its visibility toggle checked and disabled.
 - `Evaluation Actions`: displays Eval Actor output and allows manual Action selection. The table columns are Action, Mean, Max, Min, and Std. The pane cannot be narrower than its default width, which fits the table and heatmap. A floating window can shrink to the width needed to show the table and the height of one row. Reset the heatmap range with `Reset Range` at the left of the control row. When sharing a column with Trace or another pane, or occupying a top or bottom band alone, it opens at the header plus up to ten rows. Drag the divider to shrink it to the header plus four rows, or fewer if there are fewer actions. Scroll vertically to see additional rows. The adjusted height survives changes in legal actions and closing and reopening the pane. Use `Reset Layout` to restore the default. The pane fills a column when alone. `Legal Only` is on by default. When the observation contains `action_mask`, the table and heatmap show legal actions plus the highlighted action (the action chosen by the Agent in Live or the executed action in Trace). Turn it off to see all actions. Illegal rows in the table are shaded gray unless highlighted. Without a mask, the checkbox is disabled and all actions appear.
-- `Logs`: displays runtime logs with Error, Warn, Info, and Verbose levels. Set the startup level with `app.log_panel.level` and the control bar's Auto-scroll, Wrap, and Indent defaults with `app.log_panel.auto_scroll`, `app.log_panel.wrap`, and `app.log_panel.indent` (all default to `true`).
-- `HeatMap` / `Conv2d`: additional panes opened from the `View` menu.
+- `Logs`: displays runtime logs. Switch between Error, Warn, Info, and Verbose. Set the startup level with `app.log_panel.level` and the control bar's Auto-scroll, Wrap, and Indent defaults with `app.log_panel.auto_scroll`, `app.log_panel.wrap`, and `app.log_panel.indent` (all default to `true`).
+- `HeatMap` / `Conv2d`: auxiliary panes opened from the `View` menu.
 
 ![DropMerge Train View and Evaluation View](assets/020_runner_dropmerge_train_eval.png)
 
@@ -509,11 +538,11 @@ If you see a message such as `Action 2 is not legal now.`, choose another action
 
 EvalPanel's shared default is `app.eval_panel.eval_config_tag = eval_panel`, referencing a dedicated Actor through `run.eval.[eval_panel].actor = eval_panel`. DQN Agents use Greedy on the target net (Rainbow uses ε=0); MuZero uses temperature 0 without search noise; ImageCls selects the highest-scoring Action. Periodic evaluation's ε and UQE settings remain available. Override `<Agent>.actor.[eval_panel].*` to change the display policy, or set `app.eval_panel.eval_config_tag` to display a different evaluation configuration.
 
-`app.eval_panel.model_sync.mode` synchronizes periodically by `frame`, `time`, or `episode`. The referenced `<Agent>.actor.[key].clone_model` determines whether to clone the model. Even shared models update the training-side counts at synchronization, and synchronization also occurs on resume. The displayed Eval may not always match Train's latest parameters; record the Actor name, clone setting, mode, and interval when comparing.
+`app.eval_panel.model_sync.mode` synchronizes periodically by `frame`, `time`, or `episode`. The referenced `<Agent>.actor.[key].clone_model` determines whether to clone the model. Even shared models update the source counts at synchronization, and synchronization also occurs on resume. The displayed Eval may not always match Train's latest parameters. Record the Actor name, clone setting, mode, and interval when comparing.
 
 ### 6.3 Display FPS and Progress
 
-Select the startup main Views with `app.main_view`: `train` (Train only, default), `eval` (Eval only), or `both`. For example, a Run profile can use `run.@evalview : app.main_view = eval`. Reset Layout returns to this selection. Use `app.eval_panel.auto_start` to choose whether Eval advances automatically.
+Select the startup main Views with `app.main_view`: `train` (Train only, default), `eval` (Eval only), or `both`. For example, a Run profile can use `run.@evalview : app.main_view = eval`. `View > Reset Layout` returns to this selection. Use `app.eval_panel.auto_start` to choose whether Eval advances automatically.
 
 `View > Train View FPS` changes only Train View's rendering frequency. `0 (Off)` or hiding Train View stops its rendering timer while training continues. FPS changes made while hidden apply when the View is shown again. `View > Eval View FPS` changes EvalPanel's timer period, affecting Eval progress speed as well as rendering. Both menus offer sub-1 FPS values: `0.1` (once every 10 seconds) and `0.5` (once every 2 seconds). Both `Config (N)` entries restore their startup config values. These are runtime UI operations; selections are not written back to the Run's config dump.
 
@@ -523,7 +552,7 @@ Changing `View > Eval View FPS` or `View > Eval Steps per Frame` writes the new 
 
 The Steps toolbar displays `exp` and `train` counts in separate read-only text fields. Values can be selected and copied, and a standard separator divides the fields. The right side of the status bar shows `eval <N> steps/s    exp <N> steps/s    train <N> steps/s` and elapsed time. The `eval` rate counts the combined `exp_step` transitions from all scheduled evaluations and live or manual EvalPanel steps. The `exp` rate includes all training and evaluation environment transitions. The `train` rate counts training steps. Trace history playback adds no transitions. Each rate averages the last three seconds. The display uses integers for `eval` and `exp` and two decimal places for `train`. A field shows `-` until its first step. When you pause training, `eval` and `exp` show the current rate followed by the rate at pause in parentheses. The `train` field shows the rate at pause in parentheses. For example, if only background evaluation continues at 3,200 transitions per second, once the training transitions leave the three-second window the bar can read `eval 3,200 (3,200) steps/s    exp 3,200 (16,000) steps/s    train (100.00) steps/s`. A measured current rate falls to zero after three seconds without progress. A field that was unmeasured at pause omits its parentheses. Resuming clears all parentheses. Before the first Train snapshot, both step fields show `-` and elapsed time shows `--:--:--`. Elapsed time continues as wall-clock time during pauses.
 
-### 6.4 Stopping, Saving, and Loading a Checkpoint into a New Run
+### 6.4 Stopping, Saving, and Checkpoint Restoration
 
 Close the window or select `File > Exit` to stop the Run. Shutdown stops and joins Train, saves `agent_close.anet`, drains background Observers, flushes Run output, and destroys the GUI in that order. With `app.save_agent_on_close=false`, only the save is skipped; the rest of the sequence remains unchanged. Forcing the process to terminate during saving or draining may leave the checkpoint, metrics, or video tails incomplete, so wait for the window to close.
 
@@ -534,7 +563,7 @@ To close during initialization, select Close once, confirm the shutdown request 
 
 `run.eval_schedule.[tag].wait_on_exit` specifies whether to wait at shutdown for in-progress background evaluation to run to completion. The default is `true`, and all slots share a single deadline of `app.drain_timeout_sec`. With `false`, when Cancel is chosen at a manual shutdown, or when the deadline is exceeded, the session is cooperatively cancelled at the next Env Step boundary. A cancelled session emits no session scalars; it retains the traces of completed episodes and the `eval.[<tag>].session_cancelled` JSON.
 
-On a manual Close or `File > Exit`, if background evaluation that must be waited for remains after Train is stopped and joined, a three-way choice appears: `Wait and close`, `Cancel and close`, and `Keep running`. `Keep running` resumes in the paused state from before the same Train thread is closed. When the budget is reached through `app.train_exit_step` or `app.exp_exit_step`, no question is asked; the configuration and deadline apply.
+If a background evaluation still requires a wait after Train stops and joins, a manual Close or `File > Exit` offers three choices. Select `Wait and close`, `Cancel and close`, or `Keep running`. `Keep running` restarts the same Train thread and restores its previous state (running or paused). When `app.train_exit_step` or `app.exp_exit_step` ends the Run, the configuration and deadline apply without a prompt.
 
 `Save Checkpoint` first pauses Train if it is running. This prevents steps from advancing during the dialog and causing the default filename to diverge from the saved contents. Train does not resume automatically after either saving or canceling; use `Train` on the Run Control toolbar or `Shift`. Saving itself is safe even while Train runs. `DefaultDQNAgent` protects the entire serialization with the Agent's shared lock, excluding Learner updates. Failures caused by permissions, disk space, file locks, or similar issues log the target path and reason and display a dialog in online configurations. This is non-fatal and does not affect the Run or process exit status. The failed file may be incomplete and is not deleted automatically; inspect its contents before handling it. Saving can be retried with a valid path.
 
@@ -542,19 +571,19 @@ If saving `agent_close.anet` on close fails, the same notification policy applie
 
 To load a checkpoint into a new Run, specify the Agent-specific `auto_load_file` in a compatible configuration for a new Run. Current examples are `A3.auto_load_file`, an override for `DefaultDQNAgent.auto_load_file`, and `ImageClsAgent.auto_load_file`. Checkpoints with different Network structures or archive contracts cannot be loaded. Saved contents vary by Agent; current DQN Agents do not restore ReplayBuffer contents or sampling state. Loading creates a new Run directory and step series; it does not append to the old Run's `metrics.jsonl`. For DefaultDQN, optimizer settings such as the learning rate come from the new Run configuration, and values that differ from the checkpoint produce INFO logs. See [DQN Agents](200_dqn_agents.en.md) for what DQN saves.
 
-Use `run.eval_schedule.[tag].offset` (default 0) to shift evaluation firings in learn steps. Set `warmup_count` (default 1) to the number of initial firings that should not run evaluations. Both must be non-negative integers. For evaluation-only Runs that need an immediate evaluation, set `warmup_count = 0` for each scheduled tag. Also set `offset = 0` when an inherited offset is unwanted.
+Use `run.eval_schedule.[tag].offset` (default 0) to shift evaluation firings in learn steps. Set `warmup_count` (default 1) to the number of initial firings that should not run evaluations. Both must be non-negative integers. For evaluation-only Runs that require evaluation immediately after learning, set `warmup_count = 0` for each scheduled tag. Also set `offset = 0` when an inherited offset is unwanted.
 
 > [!NOTE]
 > `warmup_count` is separate from Learner `update_warmup_steps` (the period for collecting experience before learning starts); it counts firings from the beginning of the evaluation sequence. With offset 500, interval 1000, warmup_count 1, and increments of 1, the first evaluation is at learn step 1500. Both values are validated even for dormant schedules with `interval = 0`.
 
 > [!NOTE]
-> DefaultDQN also restores dynamic extrinsic/intrinsic reward-scaler statistics. Changing only the lane count with return_std retains statistics, resets per-lane discounted sums to zero, and warns once. Checkpoints with different decomposition modes, `learner.intrinsic.feature_gradient`, or scaler kinds cannot be loaded. Dynamic-scaler checkpoints made by the previous executable lack statistics and produce a loading error. Old combined-mode checkpoints with constant scalers remain usable.
+> DefaultDQN also restores the statistics of its dynamic extrinsic and intrinsic reward scalers. Changing only the lane count with return_std retains statistics, resets per-lane discounted sums to zero, and logs one WARN message. Checkpoints with different decomposition modes, `learner.intrinsic.feature_gradient`, or scaler kinds cannot be loaded. Dynamic-scaler checkpoints made by the previous executable lack statistics and produce an ERROR on load. Old combined-mode checkpoints with constant scalers remain usable.
 
 ### 6.5 Inspecting Transitions with Evaluation Trace
 
 Show Evaluation Trace from the View menu to stream Eval actions and results into a table, newest first. Selecting a row pauses Eval and displays that row's screen, Q values, and activations for Conv2d panes that were open at the time. Steps recorded before a pane was opened show `no data for this step`.
 
-The top icons, from left to right, are play/pause (right triangle or two bars), stop (square), step back (left triangle with a bar on its right), step forward (bar followed by a right triangle), slow down (double left triangle) and speed up (double right triangle). The first button pauses during playback and plays otherwise. English tooltips identify each control. The speed indicator shows `x0.125`, `x0.25`, `x0.5`, `x1`, `x2`, `x4` or `x8`. Playback from Live moves up from the bottom row and stops at the top. In Trace it continues from the selected row. Playing while stopped at the top restarts at the bottom. Stop or Esc in the table returns to Live. Eval Resume, Step (including Ctrl variants) and accepted forced actions also return to Live. Returning to Live alone does not resume Eval. Stepping through Trace selects a record. Eval Step advances the actual game.
+The top icons, from left to right, are play/pause (right triangle or two bars), stop (square), step back (left triangle with a bar on its right), step forward (bar followed by a right triangle), slow down (double left triangle) and speed up (double right triangle). The first button pauses during playback and plays otherwise. English tooltips identify each control. The speed indicator shows `x0.125`, `x0.25`, `x0.5`, `x1`, `x2`, `x4` or `x8`. Playback from Live moves up from the bottom row and stops at the top. In Trace it continues from the selected row. Playing while stopped at the top restarts at the bottom. Stop or Esc in the table returns to Live. Eval Resume, Step (including Step via Ctrl) and accepted forced actions also return to Live. Returning to Live alone does not resume Eval. Stepping through Trace selects a record. Eval Step advances the actual game.
 
 Stepping backward from Live selects the second row from the top; with only one row, it stays on that row. Stepping forward from Live selects the top row. In Trace, step forward moves one row up and step backward moves one row down; the slider also moves from the bottom of the table to the top. A red border around the entire control bar indicates Trace mode. It remains while paused and disappears on returning to Live.
 
@@ -574,7 +603,7 @@ Specify columns as follows. Numbers must be at least 1, gaps are allowed, and co
 | 200–299 | Action and outcome | 200 step, 210 ep_step, 220 action, 230 reward, 235 rnd_bonus (run.@rnd), 240 decision, 250 skip, 260 forced |
 | 300–349 | Main Env-specific values | Atari has 300 `game_score` and 310 `lives`. Add `life_loss_count` and `since_reward_steps` as needed through `$env_step`. Append `run.@montezuma_columns` to the chain to display 330 `room` and 340 `x` |
 | 350–399 | Episode end | 350 done, 360 trunc |
-| 400–499 | Values | 400 Q_sa, 410 V_s, 420–429 skip values q1–q10 |
+| 400–499 | Values | 400 Q_sa, 410 V_q, 420–429 skip Q values q1–q10 |
 | 500–599 | Priority | 500 prio, 510 prio_pct |
 | 600–699 | Intrinsic reward error | run.@rnd: 600 rnd_err, 610 rnd_norm |
 | 700–999 | Free (use the 900s for experimental columns) | — |
@@ -588,9 +617,9 @@ app.eval_trace_panel.columns.[605] = $agent_step intrinsic.error display:pct lab
 > [!NOTE]
 > Evaluation-only Runs can show the bonus without starting learning. The bonus is 0 immediately after a new Run starts and during warm-up.
 >
-> The default next_state scores the resulting screen displayed in the row; state (Taiga style) scores the preceding decision screen. A cloned Actor uses predictor, statistics, and beta from its last synchronization. Opening Trace also synchronizes immediately if a snapshot is missing. variance_feedback divides rnd_norm by variance, unlike whiten; do not compare it between different statistics modes.
+> The default next_state setting scores the resulting screen shown in the row. The state setting (Taiga style) scores the previous screen, where the action was chosen. An Actor with a copy uses the predictor, statistics, and β from its last synchronization. If no copy exists when you open Trace, the Actor synchronizes immediately. In variance_feedback mode, the calculation of rnd_norm uses variance as the divisor, so the units differ from those in whiten mode. Do not compare rnd_norm across these modes.
 
-The tens digit orders columns within a category, and the ones digit stays 0 to leave room for later insertions. Only columns ordered by an index (skip values q1–qJ, with j−1 in the ones digit) use the ones digit. decision, skip, and q1–qJ appear only in Runs with skip enabled.
+The tens digit orders columns within a category, and the ones digit stays 0 to leave room for later insertions. Only columns ordered by an index (skip Q values q1–qJ, with j−1 in the ones digit) use the ones digit. decision, skip, and q1–qJ appear only in Runs with skip enabled.
 
 ```text
 app.eval_trace_panel.max_rows = 1000
@@ -600,7 +629,7 @@ app.eval_trace_panel.columns.[310] = $env_step lives
 app.eval_trace_panel.columns.[900] = $agent_step approx_priority display:pct label:priority_pct
 ```
 
-The default column order is `step → ep_step → action → reward → forced → done → trunc → Q_sa → V_s → prio → prio_pct`. `forced` is 1 for a human-specified action and 0 for an action chosen by the Actor. The truncation flag is headed `trunc` while its source key remains `truncated`. Default Q-value and state-value headers are `Q_sa` and `V_s`; their source keys remain `q_sa` and `state_value`. `label:` specifies a header without spaces. Numeric columns support `value` or `pct`, and the discrete-action `action` column supports `value`, `name`, or `value_name`. Defaults are value for numbers and value_name for actions. For continuous actions, override columns by dimension, such as `action.[0]`, and use value.
+The default column order is `step → ep_step → action → reward → forced → done → trunc → Q_sa → V_q → prio → prio_pct`. `forced` is 1 for a human-specified action and 0 for an action chosen by the Actor. The truncation flag is headed `trunc` while its source key remains `truncated`. The default headers are `Q_sa` for the action value and `V_q` for the state value derived from Q. Their source keys are `q_sa` and `q_state_value`. `label:` specifies a header without spaces. Numeric columns support `value` or `pct`, and the discrete-action `action` column supports `value`, `name`, or `value_name`. Defaults are value for numbers and value_name for actions. For continuous actions, override columns by dimension, such as `action.[0]`, and use value.
 
 To inspect Q values from the same online network used for training, use:
 
@@ -608,10 +637,10 @@ To inspect Q values from the same online network used for training, use:
 DefaultDQNAgent.@baseline : actor.[eval_panel].network = online
 ```
 
-To inspect each Head, add `$agent_step` keys `extrinsic_q_sa`, `intrinsic_q_sa`, `extrinsic_state_value`, and `intrinsic_state_value` as columns. For example, place them at 440, 450, 460, and 470 in the value category.
+To inspect each Head, add `$agent_step` keys `extrinsic_q_sa`, `intrinsic_q_sa`, `extrinsic_q_state_value`, and `intrinsic_q_state_value` as columns. For example, place them at 440, 450, 460, and 470 in the value category.
 
 > [!NOTE]
-> In decomposed mode, default `Q_sa` and `V_s` still show combined values. The four Head-specific keys are blank in combined mode. `rnd_bonus` includes done handling, intrinsic scaling, and beta weighting, computed without updating scaler statistics.
+> In decomposed mode, default `Q_sa` and `V_q` still show combined values. The four Head-specific keys are blank in combined mode. `rnd_bonus` includes done handling, intrinsic scaling, and beta weighting, computed without updating scaler statistics.
 
 Playback cannot start when FPS is 0. If FPS is changed to 0 during playback, the first pause button still works. Restoring FPS continues from the same position if playback was active. No records are created while the panel is closed; reopening starts empty. Recording continues while another pane is maximized and hides this panel.
 

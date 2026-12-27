@@ -13,8 +13,8 @@ area:
   - 326_ppo
 type: 不整合
 domain: 学習基盤
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件有り
+ai_judged: 2026-12-27
 docs:
   - CONTEXT.md
   - docs/design/220_atari_env.jp.md

@@ -5,7 +5,7 @@ aliases:
   - Breakout
   - breakout
 description: LN512はRR4の天井を押し上げた一方、RR1では対照のブレ幅内だった。BTR型NNとSNの効果はreplay ratioと学習予算に依存し、SN無しの早期優位が後期に反転した。
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 # Breakout
 
@@ -98,4 +98,4 @@ LN512はRR4の天井を押し上げた一方、RR1では対照のブレ幅内だ
 - [Munchausen RL](../methods/munchausen.md#横断的知見)（Munchausen の効き方の RND の有無による対立点）。
 - [重みの初期値](../methods/weight_init.md#横断的知見)（初期値を torch の既定に戻した効きの構成ごとの違い）。
 - [重みの初期値](../methods/weight_init.md#見立て)（初期値の効き方（SN と Adam の更新幅）の見立て）。
-- [優先度付き経験再生（PER）](../methods/prioritized_replay.md#見立て)（`per_alpha` を上げた Run の損失の低さの見立て）。
+- [優先度付き経験再生（PER）](../methods/prioritized_replay.md#見立て)（`per_alpha` を上げた Run の損失と、初期優先度を替えたときの未抽選群の TD 誤差についての見立て）。

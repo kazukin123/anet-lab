@@ -10,7 +10,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/prioritized_replay.md|優先度付き経験再生（PER）]]"
   - "[[docs/wiki/concepts/methods/replay_ratio_lane_window.md|Replay ratioとlane窓]]"
-updated: 2026-12-20
+updated: 2026-12-27
 ---
 # ReplayBuffer
 
@@ -18,13 +18,14 @@ updated: 2026-12-20
 
 ## 元の材料
 
-[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:201aae087b25e324232e2c4068d9a138de7f1b01
+[ReplayBuffer](../../../design/150_replay_buffer.jp.md) blob:867cd8839ad9576c47542895c979f89c0a7c71fb
 
 ## 要点
 
 - Actor と ReplayBuffer は別々の LaneTimeTensorStore を持つ。Sample で要求した系列には長さ 1 でも stack 軸が付き、開始の印をまたぐ履歴は埋める。
 - ReplayBuffer は Experience を蓄え、Learner に観測、行動、N-step 収益や終端情報を含む Sample を返す。
 - フレームの束と N-step の窓は、lane とエピソード境界を考慮して作る。
+- エピソード終端までの割引収益は、報酬列と割引率を欄ごとに選び、名前を付けて複数保存できる。
 - 優先度付き抽選ではサンプルに重みと更新用の識別子を添え、学習後の優先度を元の項目に反映する。
 - 事前取得と CUDA 転送を使う場合も、Sample のテンソルと CPU に残す識別用の情報を区別する。
 - 診断用の抽選は一様・非復元や抽選履歴別の条件に対応する。通常の学習 sample と目的を区別して読む。
@@ -35,7 +36,7 @@ updated: 2026-12-20
 
 ### 2. 基本概念と外部contract
 
-- RunnerからのRewardは`[N]`である。Agentが複数の報酬成分を使う場合だけ、取り込みからReplayへ渡す報酬を`[N,C]`にする。成分の数Cは構築時の`ReplayBufferConfig.reward_component_count`（既定1）で固定する。1成分のshapeと計算順は変えない。成分の意味は利用側Agentが所有する。
+- Runner からの報酬は `[N]`。Replay に渡す報酬には、Agent が使う `reward_component_count` 個の成分（既定 1）の後ろに、終端までの割引収益専用の列を `episode_only_reward_count` 個追加できる（§6.1.2）。合計が 1 列なら `[N]`、複数なら `[N, 合計列数]`。追加列は n-step、窓、初期優先度、上位エピソード記憶の点数に使わない。
 - Push・Sample・一様probe・履歴probeはcallerから成分ごとの現在のγの列を受け取り、builderとextractorはγを永続保持しない。Push時にはそのγで成分ごとのn-step収益を保存する。初期priorityの完成待ちentryには、同じPushで評価した成分ごとの収益とbootstrap割引率を保持する。
 
 - Agentごとの適用範囲: DefaultDQNとRainbowは内側の`dqn::Learner`が使う。MuZeroは試作固有の`MuZeroReplayBuffer`を持ち、ImageClsはEnv/datasetからbatchを直接学び、PPOAgentは経験を`LaneTimeTensorStore`にためて1回の更新で使い切る。ReplayBufferを全Learnerの必須componentとして扱わない。
@@ -52,6 +53,9 @@ updated: 2026-12-20
 
 - 成分数が2以上で窓規則が指定された場合は、構築時に成分数と窓規則の指定を示して拒否する。窓の収益を成分へ展開しない。
 - Pushはn-stepの確定とは別に、各遷移の1-step reward、done／truncated、`BatchActionInfo.info["decision"]`を保持する。decisionはboolのlane列で、省略時は全laneを判断とみなす。打ち切り後のdummy slotは終端観測の保存専用であり、windowの途中には入れない。
+- `ReplayBufferConfig::episode_discounted_returns` は既定で空。各欄で報酬列 `reward_column` と割引率の成分 `gamma_component` を独立に選ぶ。終端の Push が渡した γ を使い、同じ lane に残るエピソードの末尾から収益を計算する。打ち切りだけなら `include_truncated = true` の欄に限る。終端も成立した場合は終端を優先する。
+- Sample の info に収益のキー（既定名 `episode_discounted_return`）と末尾に `_known` を付けた既知フラグが載る。上書きで 0 と偽に戻り、先読みした束は抽選時点の値を保つ。収益欄のある Replay では γ を受け取らない `ReplaceLane` を使えない。
+- 上位エピソード記憶は採用時に既定名の収益を計算するため、記憶の全行でこの欄の既知フラグが真になる。本体にしかない欄は記憶の行で 0 と偽になる。
 - `UpdatePriorities`はin-flight fetchとqueued Pushの完了を待ってからinnerへ委譲し、sampleとmutationの順序を固定する。futureは同時に最大1件であり、worker例外はfutureの`get()`または次の同期境界でcallerへ再送出する。
 
 ### 7. 設定・lifetime・エラー・性能特性
@@ -71,7 +75,6 @@ updated: 2026-12-20
 ### その後の変更
 
 `n_step` は 1 以上で、0 以下を指定すると ReplayBuffer の構築時に拒否される。
-- §6.1.2 エピソード終端までの割引収益を新設した。`ReplayBufferConfig::episode_discounted_return.enabled` で各件に割引収益と既知フラグを持ち、終端の Push で同じエピソードの末尾から計算する。サンプルの info に `episode_discounted_return` と `episode_discounted_return_known` が載る。抽選の分布・キー・優先度の準備は変えない（ADR 0103）。
 - sampler と `per.initial_priority.mode` の説明を、値ごとに何が起きるかの書き方へ改めた。
 - 無効な行（`BatchState::active` が偽）は、その lane の遷移に数えない。打ち切りの次の観測も書かず、n-step の割引も進めない。`Push` は有効な行の `episode_start` だけを検査し、有効な行を全部検査してから書き込む。フラグが未定義なら全行が対象である（§2.1・§2.2・§7.3）。
 

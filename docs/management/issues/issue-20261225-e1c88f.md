@@ -11,8 +11,8 @@ area:
   - 322_env_individual
 type: リファクタリング
 domain: UI
-ai_judge: 未確認
-ai_judged:
+ai_judge: 残件有り
+ai_judged: 2026-12-27
 docs:
   - docs/design/160_applications_and_tools.jp.md
 rfd:

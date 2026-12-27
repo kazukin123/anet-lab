@@ -9,7 +9,7 @@ aliases:
   - SweepedHeatMap
   - wxImage
 description: eventからscalar、trace、画像、動画、GraphVizとartifactへ変換し、値の取得と保存の境界をまとめる。
-updated: 2026-12-02
+updated: 2026-12-27
 ---
 # 317 可視化・メトリクス
 
@@ -21,6 +21,7 @@ updated: 2026-12-02
 - TimeHeatMapのScale描画・Histgram・SweepedHeatMapは画像自身が画素領域を所有し、生成元を破棄した後も残る画像のコピーが画素を保持する。確保失敗は描画対象と要求寸法を示して停止する（出典: [可観測性](../../../design/140_observability.jp.md)、§7.3）。
 - VideoLoggerは最初のframeの幅と高さで作ってRun終了時に閉じ、以降の幅か高さが違う画像と無効な画像は動画から除いて、tagごとにRunで1回WARNする（出典: [可観測性](../../../design/140_observability.jp.md)、§7）。
 - 既知のkeyで現在値が成立しない疎なscalarと、休止中や設定で無効にした機能の既知のkeyは`NaN`を、未知のkeyは`nullopt`を返す。Observerは非有限値をEMAと平均へ加えない（出典: [可観測性](../../../design/140_observability.jp.md)、§7.1）。
+- `57_agent_state_value/` の 6 指標は任意で記録する。教師のある割合は Replay 本体の行を分母に取り、予測と教師の平均はそのうち収益が分かる行だけを使う（出典: [計測](../../../design/140_observability.jp.md)、状態価値の指標）。
 
 ## 成立の経緯
 
@@ -86,7 +87,7 @@ updated: 2026-12-02
 - 読み口と配線の整理でmetrics出力・定義レコード・WARN・fail-fastの文言と時機を変えない。同seed・決定的モードの短Runでchecksum・defs・WARNを比較する（出典: [RFD0094](../../../memo/done/0094_evalpanel_step_history_10rfd.md)、§4.1 D3・§8 1）。
 - step traceの宣言が無い設定では、observerもstep部品も作らず、RFD0103の検証資材の6構成のmetrics checksumを実装の前後で一致させる。既存の1行DSLのtraceの定義の記録（`json/metrics.trace.defs.json`）も前後で同一に保つ（出典: [0184_eval_session_step_trace](../../../memo/0184_eval_session_step_trace_10rfd.md)、§4 D2・D4・§7の受入1）。
 - 画像の所有権を直すときは寸法・全画素・画像種別を固定入力で比較し、生成・破棄の不一致を修正前に検出するメモリ検査を修正後にも通す。通常Debugの完走だけで代替せず、環境不足の項目は未達として記録する（出典: [RFD0115](../../../memo/0115_heatmap_image_ownership_and_dropmerge_noop_penalty_10rfd.md)、§5 A1〜A3・A7）。
-- step診断へ列の鍵の一覧を渡しても、既存の3つの値（`q_sa`・`state_value`・`approx_priority`）の計算と、知らない鍵が最初の読み出しで止まる時機を変えない（出典: [RFD0127](../../../memo/0127_eval_trace_intrinsic_reward_columns_10rfd.md)、§4 D10・§5.3）。
+- step診断へ列の鍵の一覧を渡しても、既存の3つの値（`q_sa`・`q_state_value`・`approx_priority`。Q 由来の `q_state_value` は当時の `state_value`）の計算と、知らない鍵が最初の読み出しで止まる時機を変えない（出典: [RFD0127](../../../memo/0127_eval_trace_intrinsic_reward_columns_10rfd.md)、§4 D10・§5.3、[診断の改名](../../../memo/0235_state_value_network_10rfd.md)、§4.5）。
 - 動画の大きさの確かめを足しても、PNGの個別保存、最初の画像が無効なときの挙動、ffmpegの異常でRunを止める扱いを変えない（出典: [RFD0192](../../../memo/0192_concurrency_and_boundary_defect_fixes_10rfd.md)、§5 D8・§6.3）。
 - ファイルの置き場やライブラリを移すときは、着手前に保存した実行体と、RFD0128 §6.4の前後比較の組（seed 1本、決定的なbackend）で、全scalarの点、設定の記録、ログのWARNとERRORの行の一致を確かめ、テストのケースの数を前後でそろえる（出典: [RFD0182](../../../memo/0182_source_layout_10rfd.md)、§4.1 D24・§6 C3・S3-6）。
 - scalar の出力行は step 軸の名前を持たない。同じタグに記録する軸を変更すると既存系列と区別できなくなるため、軸の意味を保つ（出典: [可観測性](../../../design/140_observability.jp.md)、§6）。
@@ -151,23 +152,47 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
-| [issue-20261225-361932](../../../management/issues/issue-20261225-361932.md) | 未着手 | 6.0 | — | 文書 | 監査 | 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計 140 と分析ガイド 030 の例が、2026-09 に eval_target へ改名した評価 tag の eval1 を使い、写した宣言は起動時に止まる |
-| [issue-20261225-ab2a5e](../../../management/issues/issue-20261225-ab2a5e.md) | 未着手 | 5.0 | — | コード | 監査 | 317_metrics | 学習基盤 | 不具合 | — | 未確認 | 日本語など ASCII 以外の文字を含むパスの workspace で画像メトリクスを有効にすると、動画の出力先が空になり、最初の画像で Run が止まる |
-| [issue-20261225-336ad1](../../../management/issues/issue-20261225-336ad1.md) | 未着手 | 4.0 | — | コード | 監査 | 316_config, 317_metrics | 基盤 | 不具合 | — | 未確認 | 部品ごとの設定の記録が小数第 6 位で丸められ、1e-8 の設定が 0.0、6.25e-5 の学習率が 6.3e-05 と残る |
-| [issue-20261225-6c3a59](../../../management/issues/issue-20261225-6c3a59.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor, 317_metrics | 学習基盤 | 不具合 | — | 未確認 | HeatMap 型の画像メトリクスが flags・image_width・image_height を捨て、MeanMode と書いた PER の優先度の図を合計で描く |
+| [issue-20261227-00cedc](../../../management/issues/issue-20261227-00cedc.md) | 未着手 | 9.0 | — | 文書 | 監査 | 318_rl_core, 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 用語集の learn step が、DQN の学習を止めても評価のために進む回数を含んでいない |
+| [issue-20261227-9872e7](../../../management/issues/issue-20261227-9872e7.md) | 未着手 | 8.0 | — | 文書 | 監査 | 317_metrics | UI | 不整合 | — | 未確認 | 用語集が画像用の probe の source に指定できない network を挙げている |
+| [issue-20261227-be7b5c](../../../management/issues/issue-20261227-be7b5c.md) | 未着手 | 8.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core, 311_dev_tools | 学習基盤 | 不整合 | — | 未確認 | 用語集の metrics 定義レコードで trace の項目と設定から定義を復元する条件が分からない |
+| [issue-20261227-37268d](../../../management/issues/issue-20261227-37268d.md) | 未着手 | 7.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 設計 140 の exp_step と learn_step の刻みが、端数のバッチや更新結果をまとめた通知に合わない |
+| [issue-20261227-55596f](../../../management/issues/issue-20261227-55596f.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計200の勾配ノイズの確認手順が、価値を分解した場合と状態価値の損失を加えた場合の Optimize の入力に合わない |
+| [issue-20261227-7e345e](../../../management/issues/issue-20261227-7e345e.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計200の IQN の診断値が、上位エピソードを混ぜたときもバッチ全行の平均と読める |
+| [issue-20261227-8d122a](../../../management/issues/issue-20261227-8d122a.md) | 未着手 | 7.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 設計 140 に、lane ごとに終わる環境で scalar の $env_step に必須の集約指定がない |
+| [issue-20261227-afa73b](../../../management/issues/issue-20261227-afa73b.md) | 未着手 | 7.0 | — | 文書 | 監査 | 326_ppo, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計 230 では PPO の学習グラフに train step とエピソード数を横軸にする行があると分からない |
+| [issue-20261227-b224b7](../../../management/issues/issue-20261227-b224b7.md) | 未着手 | 7.0 | — | 文書 | 監査 | 318_rl_core, 317_metrics, 316_config | 学習基盤 | 不整合 | — | 未確認 | 設計100の定期評価の説明で use_background=false の同期実行と専用スレッドを作る条件が分からない |
+| [issue-20261227-4f3aac](../../../management/issues/issue-20261227-4f3aac.md) | 未着手 | 6.5 | — | コード | 監査 | 317_metrics, 318_rl_core, 314_tensor | 学習基盤 | 不具合 | — | 未確認 | 時系列ヒストグラムの出力を止めても学習のたびに全件を採取し続け、保持するメモリが増え続ける |
+| [issue-20261225-361932](../../../management/issues/issue-20261225-361932.md) | 未着手 | 6.0 | — | 文書 | 監査 | 317_metrics | 学習基盤 | 不整合 | — | 残件有り | 設計 140 と分析ガイド 030 の例が、2026-09 に eval_target へ改名した評価 tag の eval1 を使い、写した宣言は起動時に止まる |
+| [issue-20261227-29a084](../../../management/issues/issue-20261227-29a084.md) | 未着手 | 6.0 | — | コード | 監査 | 317_metrics, 318_rl_core | 学習基盤 | 不具合 | — | 未確認 | scalar 宣言で @ や $ の語を打ち間違えても後ろに正しいキーがあると通り、別のイベントや横軸で記録される |
+| [issue-20261227-607194](../../../management/issues/issue-20261227-607194.md) | 未着手 | 6.0 | — | 文書 | 監査 | 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計200の方策変化の指標で、行動によって合法だった観測数が違うときの平均が分からない |
+| [issue-20261227-afa7f1](../../../management/issues/issue-20261227-afa7f1.md) | 未着手 | 6.0 | — | 文書 | 監査 | 317_metrics, 110_runner_app | UI | 不整合 | — | 未確認 | 設計 140 が動画の既定を 30 fps とだけ説明し、標準起動で使う 15 fps が分からない |
+| [issue-20261227-f11e87](../../../management/issues/issue-20261227-f11e87.md) | 未着手 | 6.0 | — | 文書 | 監査 | 324_dqn, 318_rl_core, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計216の rank_lost の説明が、末尾の和で同点になり長さで落ちた候補も数えるように読める |
+| [issue-20261227-fda544](../../../management/issues/issue-20261227-fda544.md) | 未着手 | 6.0 | — | 文書 | 監査 | 324_dqn, 321_agent_core, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計212の error_step が、行を選んで RND を採点したときも全 lane の平均と書かれている |
+| [issue-20261225-ab2a5e](../../../management/issues/issue-20261225-ab2a5e.md) | 未着手 | 5.0 | — | コード | 監査 | 317_metrics | 学習基盤 | 不具合 | — | 残件有り | 日本語など ASCII 以外の文字を含むパスの workspace で画像メトリクスを有効にすると、動画の出力先が空になり、最初の画像で Run が止まる |
+| [issue-20261227-22f8af](../../../management/issues/issue-20261227-22f8af.md) | 未着手 | 5.0 | — | 文書 | 監査 | 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計200が方策の変化を測る7指標と、配布設定にある13行の購読を区別していない |
+| [issue-20261227-7be819](../../../management/issues/issue-20261227-7be819.md) | 未着手 | 5.0 | — | 文書 | 監査 | 322_env_individual, 317_metrics | Env | 不整合 | — | 未確認 | 設計 220 は Atari の閾値を達成した割合を、完了数の違う Step でも窓平均だけでゲーム単位に戻せると説明している |
+| [issue-20261225-336ad1](../../../management/issues/issue-20261225-336ad1.md) | 未着手 | 4.0 | — | コード | 監査 | 316_config, 317_metrics | 基盤 | 不具合 | — | 残件有り | 部品ごとの設定の記録が小数第 6 位で丸められ、1e-8 の設定が 0.0、6.25e-5 の学習率が 6.3e-05 と残る |
+| [issue-20261225-6c3a59](../../../management/issues/issue-20261225-6c3a59.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor, 317_metrics | 学習基盤 | 不具合 | — | 残件有り | HeatMap 型の画像メトリクスが flags・image_width・image_height を捨て、MeanMode と書いた PER の優先度の図を合計で描く |
+| [issue-20261227-e5f4a5](../../../management/issues/issue-20261227-e5f4a5.md) | 未着手 | 4.0 | — | コード | 監査 | 317_metrics, 318_rl_core, 314_tensor | 学習基盤 | 不具合 | — | 未確認 | CPU で行動別の Q 値を選んだヒートマップに別の行動の値が混ざる |
+| [issue-20261227-f0fa2e](../../../management/issues/issue-20261227-f0fa2e.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor, 317_metrics | 基盤 | 不具合 | — | 未確認 | 動的な報酬スケーラが 2 件集めるまで、実際の倍率が違っても reward_scaler.scale に 1 を返す |
 | [issue-20261123-ad7829](../../../management/issues/issue-20261123-ad7829.md) | 未着手 | 3.5 | — | コード | 監査 | 318_rl_core, 317_metrics | 学習基盤 | リファクタリング | — | 残件有り | Runner の counts と scalar の鍵に、一度も進まない sim_step と、reward・reward_ema と同じ値を返す別名 train_reward・train_reward_ema が残る |
 | [issue-20261125-29c3b2](../../../management/issues/issue-20261125-29c3b2.md) | 未着手 | 3.5 | — | コード | 監査 | 317_metrics, 318_rl_core | 学習基盤 | 不整合 | — | 残件有り | metrics.graph の宣言の文法が設計140 に無く、実装は未知の @ や $ の語を黙って捨て、interval を両方 0 以下にすると黙って 1000 step ごとになる |
+| [issue-20261227-8f31f0](../../../management/issues/issue-20261227-8f31f0.md) | 未着手 | 3.5 | — | コード | 監査 | 317_metrics | 学習基盤 | 不具合 | — | 未確認 | 時系列ヒストグラムの Scale 表示で最小の区間に入った値が画像に出ない |
+| [issue-20261227-a2d617](../../../management/issues/issue-20261227-a2d617.md) | 未着手 | 3.5 | — | コード | 監査 | 314_tensor, 317_metrics, 318_rl_core | UI | 不具合 | — | 未確認 | Conv2d の画像倍率を 0 にすると録画対象でも画像が 1 枚も出ず、配置の JSON だけが残る |
 | [issue-20261115-e5a0eb](../../../management/issues/issue-20261115-e5a0eb.md) | 未着手 | 3.4 | — | コード | RFD | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 性能改善 | — | 残件有り | 可塑性メトリクスの計算が、500 learn step ごとにメインスレッドで約 2 秒走り、その間は学習が止まる |
 | [issue-20261201-b5b576](../../../management/issues/issue-20261201-b5b576.md) | 未着手 | 3.3 | — | コード | 監査 | 317_metrics | 学習基盤 | 不具合 | — | 残件有り | 異なる画像タグが同じファイル名に変換され、PNG・動画・設定が衝突する |
 | [issue-20261225-45410a](../../../management/issues/issue-20261225-45410a.md) | 未着手 | 3.3 | — | コード | 監査 | 317_metrics, 110_runner_app | 学習基盤 | 不具合 | — | 残件有り | 動画の ffmpeg を起動している間に Runner を閉じると、学習スレッドとメインスレッドが互いを待ち、応答なしのまま終わらない |
+| [issue-20261227-6eae5d](../../../management/issues/issue-20261227-6eae5d.md) | 未着手 | 3.3 | — | コード | 監査 | 317_metrics | 学習基盤 | 不具合 | — | 未確認 | ffmpeg の異常終了時にメインスレッドと学習スレッドが同じ標準エラー出力を並行して読む |
 | [issue-20261123-6ffe02](../../../management/issues/issue-20261123-6ffe02.md) | 未着手 | 3.0 | — | 文書 | 監査 | 318_rl_core, 317_metrics | 学習基盤 | 調査 | — | 残件有り | scalar メトリクスの Observer の 8 引数のコンストラクタと Parsed の struct を、cfe994 と ea3483 の 2 件が別々の直し方で扱っている |
 | [issue-20261202-bc977d](../../../management/issues/issue-20261202-bc977d.md) | 未着手 | 3.0 | — | コード | RFD | 317_metrics, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | メトリクスの設定の @full の Q の最大の tag が 11_qmax_mean で、@baseline の 11_q_max_mean と表記が食い違う |
-| [issue-20261225-49cbd1](../../../management/issues/issue-20261225-49cbd1.md) | 未着手 | 3.0 | — | 文書 | 監査 | 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 設計 140 に画像メトリクス（metrics.image）の設定の説明が無く、interval の数え方が型ごとに train_step・learn_step・エピソードと違うことをコードからしか知れない |
+| [issue-20261225-49cbd1](../../../management/issues/issue-20261225-49cbd1.md) | 未着手 | 3.0 | — | 文書 | 監査 | 317_metrics | 学習基盤 | 不整合 | — | 残件有り | 設計 140 に画像メトリクス（metrics.image）の設定の説明が無く、interval の数え方が型ごとに train_step・learn_step・エピソードと違うことをコードからしか知れない |
 | [issue-20261123-6bb71d](../../../management/issues/issue-20261123-6bb71d.md) | 未着手 | 2.5 | — | コード | 監査 | 315_nn, 321_agent_core, 317_metrics | 学習基盤 | 不整合 | — | 残件有り | コードの名前・エラー文・メトリクスの tag に CONTEXT.md の避ける語（feature key・mean Q・action churn）が残り、エラー文は実在しない設定キー名 feature_key を示す |
 | [issue-20261118-dc5de3](../../../management/issues/issue-20261118-dc5de3.md) | 未着手 | 2.4 | — | コード | その他 | 317_metrics, 110_runner_app | 基盤 | 機能改善 | — | 残件有り | Atari の Run の列ごとにメトリクスの組と tag がずれ、本線・Taiga 寄せ・易しいゲームの Run どうしを Viewer で重ねて比べられない |
 | [issue-20261103-e6dbb4](../../../management/issues/issue-20261103-e6dbb4.md) | 未着手 | 2.3 | — | コード | 監査 | 317_metrics | UI | リファクタリング | — | 残件有り | HeatMapとTimeHeatMapのRenderRawが値レンジ・サンプル配置・画像生成を重複して持ち、既に食い違っている |
+| [issue-20261227-3c8084](../../../management/issues/issue-20261227-3c8084.md) | 未着手 | 2.3 | — | コード | 監査 | 317_metrics, 314_tensor, 318_rl_core | 学習基盤 | 不具合 | — | 未確認 | Atari の uint8 観測を画像メトリクスで全要素取得すると Release では全要素を 0 として扱う |
 | [issue-20261103-5addea](../../../management/issues/issue-20261103-5addea.md) | 未着手 | 2.2 | — | コード | RFD | 311_dev_tools, 318_rl_core, 315_nn, 312_util, 317_metrics, 321_agent_core, 319_gui, 316_config, 322_env_individual, 324_dqn, 110_runner_app, 325_muzero, 313_profiling | 開発 | リファクタリング | [RFD0079](../../../memo/0079_cpp_internal_linkage_convention_10rfd.md) | 残件有り | RFD0079: .cpp の内部リンケージと namespace インデント規約 |
 | [issue-20261123-cbe34a](../../../management/issues/issue-20261123-cbe34a.md) | 未着手 | 2.0 | — | コード | 監査 | 318_rl_core, 317_metrics, 110_runner_app | 学習基盤 | 不整合 | — | 残件有り | 共通の Runner が 1 フレームごとに MetricsLogger を flush し（学習スレッドでは毎 step）、設計 140 とアプリが書く「境界でだけ flush」と食い違う |
+| [issue-20261227-2514dd](../../../management/issues/issue-20261227-2514dd.md) | 未着手 | 2.0 | — | コード | 監査 | 326_ppo, 317_metrics, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | PPO の episode_end_count は全 lane で 1 エピソードを共有していても lane 数ぶん増える |
 | [issue-20261103-0ef7b8](../../../management/issues/issue-20261103-0ef7b8.md) | 未着手 | 1.6 | — | コード | RFD | 317_metrics, 311_dev_tools, 316_config, 318_rl_core, 321_agent_core, 120_metrics_viewer, 110_runner_app | UI | 機能改善 | [RFD0108](../../../memo/0108_metrics_tag_numbering_10rfd.md) | 残件有り | メトリクスの tag の番号を全体で振り直す（群の番号と群の中の番号） |
 | [issue-20261103-50644a](../../../management/issues/issue-20261103-50644a.md) | 未着手 | 1.4 | — | コード | RFD | 317_metrics, 320_env_core, 321_agent_core, 318_rl_core, 110_runner_app | UI | 機能追加 | [RFD0184](../../../memo/0184_eval_session_step_trace_10rfd.md) | 残件有り | 評価 session の step trace を Run の記録に残す |
 | [issue-20261123-eac719](../../../management/issues/issue-20261123-eac719.md) | 未着手 | 1.4 | — | コード | 監査 | 318_rl_core, 317_metrics | 学習基盤 | リファクタリング | — | 残件有り | 画像の Observer 4 種は observers（318）にあり、それを作って Notifier へ付けるのは image（317）の ImageProviderFactory で、observers と image が互いを読んでいる |
@@ -177,5 +202,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
 | [issue-20261103-f40ae8](../../../management/issues/issue-20261103-f40ae8.md) | 未着手 | 0.9 | — | コード | RFD | 317_metrics, 314_tensor, 318_rl_core | UI | 性能改善 | [RFD0056](../../../memo/0056_timehistogram_fine_grid_10rfd.md) | 残件有り | TimeHistogram fine-bin保持・描画時集約 |
 
-着手できる 26 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
+着手できる 50 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

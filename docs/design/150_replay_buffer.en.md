@@ -1,4 +1,4 @@
-<!-- translated-from: 150_replay_buffer.jp.md blob:201aae087b25e324232e2c4068d9a138de7f1b01 date:2026-12-19 progress:done -->
+<!-- translated-from: 150_replay_buffer.jp.md blob:867cd8839ad9576c47542895c979f89c0a7c71fb date:2026-12-27 progress:done -->
 # ReplayBuffer
 
 > Primary perspective: function (ReplayBuffer, with stages from Experience storage to sampling and transfer in chronological order)
@@ -45,12 +45,12 @@ Rows whose `BatchState::active` is false in an Experience's state do not count a
 |---|---|
 | `Push(batch_exp, gammas)` | Accepts one step of Experience with the construction-time `num_envs` lane count and one discount per component. `BatchState::episode_start == true` must hold only for each lane's first active row and the active row after a preceding active row with `done || truncated`; all active rows are preflighted before any write. `DefaultReplayBuffer` immediately copies Observation, Action, info, and the history-start flag of active rows only into preallocated storage and queues lightweight per-lane records for N-step finalization |
 | `Sample(out_samples, minibatch_size, beta, gammas)` | Accepts one discount per component. Requires `Size() >= minibatch_size` and constructs a minibatch from sampleable transitions. Insufficient data stops with an assertion rather than silently reducing batch size |
-| `Size()` | Returns sampleable transitions after applying stack history margins and additional future margins for windows to ready ranges and excluding dummy slots, rather than the raw stored-slot count |
+| `Size()` | Returns the number of sampleable transitions. From the raw slots, it counts only those in the ready range after applying the stack history margin and the extra lookahead margin for windows and excluding dummy slots. |
 | `UpdatePriorities(item_keys, priorities)` | With PER, applies raw priorities to generation-aware keys and returns applied/stale counts. Uniform sampling performs no updates |
 
 ReplayBuffer capacity is specified across all lanes. The current implementation uses `capacity_per_env = capacity / num_envs`, rounding down to `actual_capacity = capacity_per_env * num_envs`, with equal-length ring time series per lane. Generation-key radix and SumTree capacity use this `actual_capacity`.
 
-`ExperienceSamples` contains Observations, Actions, target returns, N-step next states, terminals, N-step lengths, IS weights, and Agent-specific info. The metadata fields `replay_item_keys` and `replay_index` use CPU `int64`, and `per_priority_sources` uses CPU `int8`. All three remain on CPU after device transfer. Other Tensors are returned on the storage device by `DefaultReplayBuffer`, or the specified target device by `PrefetchingReplayBuffer`.
+`ExperienceSamples` contains Observations, Actions, target returns, N-step next states, terminals, N-step lengths, IS weights, and Agent-specific info. The metadata fields `replay_item_keys` and, for mixed batches, `replay_index` use CPU `int64`, and `per_priority_sources` uses CPU `int8`. All three remain on CPU after device transfer. Other Tensors are returned on the storage device by `DefaultReplayBuffer`, or the specified target device by `PrefetchingReplayBuffer`.
 
 `To`, `ForEachTensor`, and `ToString` use the same field list. Whether transferring to CPU or CUDA, `To` preserves undefined Tensors and leaves validation of required fields to the caller. `ForEachTensor` visits only defined Tensors. `ToString` also includes every window field and `sampled_rewards` / `sampled_window_rewards`, which are used to recompute returns with γ.
 
@@ -79,7 +79,7 @@ The previous action sequence in a Sample ends one row before the reference point
 ### 2.4 PER
 
 Prioritized Experience Replay samples indices according to priorities and computes Importance Sampling weights from their probabilities.
-For N eligible items and row probability P, use β from the sampling request to compute `w = (N P)^(-β)`. Assign w = 1 to rows filled uniformly after the retry limit. Divide each w by the maximum (`max`, default) or arithmetic mean (`mean`) over all rows, including each duplicate and fallback row. `none` returns w unchanged. Mean normalization permits weights above one. All modes return ones when β = 0 or every row falls back. Each draw is independent, including during prefetch. Merging rows from top episode memory (weight one) does not renormalize the weights.
+For N eligible items and row probability P, use β from the sampling request to compute `w = (N P)^(-β)`. Assign w = 1 to rows filled uniformly after the retry limit. Divide each w by the maximum (`max`, default) or arithmetic mean (`mean`) over all rows, including each duplicate and fallback row. `none` returns w unchanged. Mean normalization permits weights above one. All modes return ones when β = 0 or every row falls back. Normalization is performed separately for each sampled batch, including prefetched batches. Merging rows from top episode memory (weight one) does not renormalize the weights.
 
 Initial sources are `fixed_initial`, `max_initial`, or `actor_initial`; after learning, `learner_updated`; invalid slots use `none`. Sources distinguish zero priority from invalidation. Actor approximation mode carries the starting step's initial-priority hint as an opaque row until N-step finalization, then combines it with a bootstrap hint at the ready boundary. The shared layer does not interpret columns; an injected `InitialPriorityEstimator` validates the schema and estimates priority. True terminals use an empty bootstrap span. Truncation validates the starting hint before falling back to max initialization. Nonfinite hints or estimates fail fast in Debug builds and fall back to max initialization in `NDEBUG` builds. Component returns and discounts are also passed to the estimator. See [DQN Agents](200_dqn_agents.en.md) for DQN's schema and formula.
 
@@ -94,9 +94,9 @@ Uniform samplers also expose known PER scalar keys, returning NaN when PER is di
 | `RainbowAgent` | Used by inner `dqn::Learner` |
 | `MuZeroAgent` | Not used; the prototype has its own `MuZeroReplayBuffer` |
 | `ImageClsAgent` | Not used; learns batches directly from Env/dataset |
-| `PPOAgent` | Stores on-policy experience in `LaneTimeTensorStore` and consumes it in a single update |
+| `PPOAgent` | Does not use the shared ReplayBuffer. It stores on-policy experience in `LaneTimeTensorStore` and consumes it all in a single update. |
 
-Concrete Agents decide whether to use the shared interface. ReplayBuffer is not mandatory for all Learners.
+Each concrete Agent decides whether to use the shared interface. Some Learners do not require a `ReplayBuffer`.
 
 ## 3. Component Definitions
 
@@ -227,9 +227,11 @@ Additional variable-window rules are constructed with `CreateSampleWindowRule(Sa
 
 ### 6.1.2 Discounted return to the episode end
 
-Set `ReplayBufferConfig::episode_discounted_return.enabled` to allocate the optional per-slot return and known flag. The defaults are disabled, reward `component = 0`, and `include_truncated = false`. Push uses the selected component's one-step rewards and discount from the terminating Push. Within the write lock it computes G backwards over surviving transitions in the same episode and lane. A true terminal takes precedence over truncation. A truncation alone writes returns only when requested. Overwriting a slot clears its return and flag.
+`ReplayBufferConfig::episode_discounted_returns` lists the fields for discounted returns. The list is empty by default. The reward passed to Push contains `reward_component_count` components plus `episode_only_reward_count` extra columns. Its shape is [lane] if the total is 1 and [lane, total] if the total is 2 or more. The extra columns do not affect n-step returns, windows, initial priorities, or memory scores.
 
-Sample info contains `episode_discounted_return` (float, zero while unknown) and `episode_discounted_return_known` (bool). Prefetch retains the values at sampling time. Sampling probabilities, keys, priority readiness, index ordering and locking are unchanged. Disabled storage omits both keys. Top episode memory computes both on admission, with all flags true. ReplaceLane requires disabled return storage because replacement supplies no discount.
+Each field specifies the reward column `reward_column` and discount component `gamma_component` independently. Both default to 0. Under the write lock, Replay computes G backward over the transitions of the same episode still present in the lane, using γ from the terminating Push and the one-step reward of each transition. Termination takes precedence when both termination and truncation occur. For truncation alone, Replay writes only fields with `include_truncated = true`. Overwriting a slot resets its value to 0 and its flag to false.
+
+Sample info contains a floating-point value under `key` (default name `episode_discounted_return`) and a Boolean flag under `key + "_known"`. Empty keys, collisions with other fields or existing keys, and out-of-range columns or components are rejected. Prefetched bundles retain the values from the time of sampling. On admission, top episode memory independently computes the return under the default name and sets the known flag to true for every row. For fields defined only in the main Replay, memory rows contain 0 and false. ReplaceLane fails when Replay has return fields because it receives no γ.
 
 ### 6.2 One-Deep Prefetch and CUDA Transfer
 
@@ -294,7 +296,7 @@ Before any future starts, `Push` delegates synchronously to the inner buffer. Du
 
 Concrete Agent Configs and Run configuration artifacts are authoritative for external keys.
 
-`CreateReplayBuffer` validates the sampler, initial priority and normalization enums and requires finite, nonnegative α and fixed priority. Direct uniform sampling requires `fixed` initialization. Pass an estimator for prioritized sampling with `actor_approx`.
+`CreateReplayBuffer` validates the `sampler_type`, initial priority, and normalization enums and requires finite, nonnegative α and fixed priority. Direct uniform sampling requires `fixed` initialization. Pass an estimator for prioritized sampling with `actor_approx`.
 
 ### 7.2 Storage Lifetimes
 
@@ -313,7 +315,7 @@ Push validates start flags, observations, actions and info for active rows, incl
 - Before writing, `DefaultReplayBuffer::Push()` preflights `episode_start` for active rows. Each lane expects true for its first active row and then exactly when the preceding active row had `done || truncated`; a mismatch in any lane fails fast without writing any lane.
 - Validate shapes, lane counts, stack keys, index ranges, and priorities at boundaries.
 - Background sampling/transfer exceptions are rethrown by future `get()` or at the next synchronization boundary.
-- `DefaultReplayBuffer` protects Push with a unique storage lock, Sample with shared storage and metadata locks, and Size/priority updates with the metadata lock. Preserve lock order and determinism when optimizing concurrency.
+- `DefaultReplayBuffer` protects Push with a unique storage lock, Sample with a shared lock on storage and the metadata lock, and Size/priority updates with the metadata lock. Preserve lock order and determinism when optimizing concurrency.
 - Optimizations changing Push/Sample/priority-update ordering must make reproducibility and stale-batch semantics explicit.
 - `ReplayInitialPriorityHint::GetPayloadCpu()` performs synchronous D2H once for packed `float32[B,K]` as one Tensor and caches that CPU Tensor. ReplayBuffer copies each row into a small opaque array and passes non-owning spans to the Estimator. Concrete Agents define column schemas.
 
@@ -364,7 +366,7 @@ DQN's inner Learner constructs and owns independent `RandomGenerator` Resources 
 
 ### 7.8 Probes by Sampling History
 
-`ProbeSamplingHistory(request, random, gammas)` partitions sampleable entries from the same storage/metadata snapshot into never-sampled U and sampled S using existing `sampled_once_`. Ordinary Sample, including prefetched samples, moves entries to S; replacement by a new generation on ring Push returns them to U. Dummies and history margins are excluded.
+`ProbeSamplingHistory(request, random, gammas)` uses the existing `sampled_once_` to partition sampleable entries from the same storage/metadata snapshot into the never-sampled group U and the sampled group S. Ordinary Sample, including prefetched samples, moves entries to S. Replacing an entry with a new generation on ring Push returns it to U. Dummies and history margins are excluded.
 
 `counts` returns both group populations and mean ages. Age is the difference between the lane's write cursor and retained logical index, measured in Pushes to that lane including episode-end dummies. Dummies themselves do not contribute to the average. Empty groups have NaN mean age. Population-only requests create no candidate Tensors, sampling RNG, or Experience batches.
 
@@ -381,7 +383,7 @@ See the [Replay comparison procedure](../../src/core/base/testdata/rfd0228/READM
 - [RFD0121 validation](../../src/core/base/testdata/rfd0121/README.md): component returns and discounts, constant preservation and scheduled recomputation, initial priorities, window rejection, and single-component equivalence.
 
 - [RFD0128 validation](../../src/core/base/testdata/rfd0128/README.md): transfer, traversal, and string formatting of every field; preservation of undefined Tensors on CPU/CUDA; comparison with the original executable.
-- [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md): action-change and episode-end windows, terminal/dummy boundaries, ring wrap and transfer.
+- [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md) covers action_change and episode_end windows, termination, dummy slots, ring wrap, and transfers.
 
 Use [RFD0101 validation assets](../../src/core/base/testdata/rfd0101/README.md) for staged comparisons, short actual Runs, and comparison of every key across seven Envs.
 
@@ -406,11 +408,11 @@ The 384-case matrix uses `[.][integrity_assay]`, excluding it from the ordinary 
 
 ### Episode transfer and mixed batches
 
-`CreateReplayBuffer()` returns an `EpisodeReplayBuffer`, which inherits from `ReplayBuffer` and `EpisodeLaneController`. Ordinary callers can use it as a `ReplayBuffer`. `CreateEpisodeCapturingReplayBuffer()` takes an `EpisodeReplayBuffer` and exports the latest completed episode from the same replay that received the push. `TopEpisodeMemory` takes its destination as an `EpisodeLaneController` and replaces a lane in the uniform replay. When a suffix lacks earlier frames, sampling skips the starts that cannot reconstruct a full stack. Sampling includes the last real transition. Truncation retains its pre-reset observation for bootstrapping. A true terminal carries no bootstrap value.
+`CreateReplayBuffer()` returns an `EpisodeReplayBuffer`, which inherits from `ReplayBuffer` and `EpisodeLaneController`. Ordinary callers can use it as a `ReplayBuffer`. `CreateEpisodeCapturingReplayBuffer()` takes an `EpisodeReplayBuffer` so the resulting wrapper can extract the episode that just ended from the lane in the main Replay that received the Push. `TopEpisodeMemory` takes its destination as an `EpisodeLaneController` and replaces a lane in the uniform replay. When a suffix lacks earlier frames, sampling skips the starts that cannot reconstruct a full stack. Sampling includes the last real transition. Truncation retains the pre-reset observation so ordinary TD can bootstrap from it. A true terminal carries no bootstrap value.
 
-`EpisodeCapturingReplayBuffer` ranks the retained suffix via `TopEpisodeMemory` before requesting a copy. `CreateMixedReplayBuffer` concatenates samples in component order, fills a shortage from the Push destination and records the source in `replay_index`. Priority updates return to their originating Replay through the opaque item key. The prefetch wrapper surrounds the mixed Replay. [Top episode memory](216_top_episode_memory.en.md)
+`EpisodeCapturingReplayBuffer` passes the sum of rewards in the suffix that can be stored to `TopEpisodeMemory` and copies the suffix only if accepted. `CreateMixedReplayBuffer` draws the requested number of samples from each group, fills any shortfall from the Push destination, and concatenates the samples in group order. It records the source of each row in `replay_index`. Priority updates use the experience key to reach the original Replay. The prefetch wrapper surrounds the mixed Replay. [Top episode memory](216_top_episode_memory.en.md)
 
-Each sampling path encodes the source in the returned key, including diagnostic draws from the primary replay. Before updating multiple PERs, the wrapper calls `ReplayPriorityController::TryValidatePriorityKeys()` on the destinations. It returns `true` after checking the keys, throws for invalid keys, and defaults to `false` for an implementation without preflight support. A previously valid generation that has been overwritten counts as stale at update time. If one destination lacks preflight support, the wrapper updates it first. If two or more lack support, it rejects the request before writing. Nested mixed replays check the underlying destinations and sum the applied and stale counts.
+Each sampling path encodes its source group in the key it returns. History diagnostics on the main Replay can pass that same key back for priority updates. Before updating multiple PERs, the wrapper calls `ReplayPriorityController::TryValidatePriorityKeys()` on the destinations. It returns `true` after checking the keys, throws for invalid keys, and defaults to `false` for an implementation without preflight support. A previously valid generation that has been overwritten counts as stale at update time. If one destination lacks preflight support, the wrapper updates it first. If two or more lack support, it rejects the request before writing. Nested mixed replays check the underlying destinations and sum the applied and stale counts.
 
 ## 9. Related Documents
 

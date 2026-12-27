@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/apps/120_metrics_viewer.md|Metrics Viewer]]"
   - "[[docs/wiki/concepts/framework/311_dev_tools.md|開発プロセス・開発ツール・テスト基盤（311）]]"
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
-updated: 2026-12-20
+updated: 2026-12-27
 ---
 # アプリケーションとツール
 
@@ -16,13 +16,14 @@ updated: 2026-12-20
 
 ## 元の材料
 
-[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:337b96b555aa3059bf110739245a6b84247e5d84
+[アプリケーションとツール](../../../design/160_applications_and_tools.jp.md) blob:db21a137b05cce93b9d7da712e52b5a754f16e38
 
 ## 要点
 
 - 手動操作と EvalActionPanel は初回の Reset を済ませて lane 0 の合法性を調べ、実行できない操作を止める。
 - Runner、Metrics Viewer、Optuna の共通の受け渡し先は Run ディレクトリである。
 - Runner が設定から学習・評価を開始し、Evaluation Trace や Logs を画面に表示する。
+- 状態価値 V を有効にした DefaultDQN では、Evaluation Trace の追加列と HeatMap で V を確認できる。
 - Viewer は Run の記録を読み、表示範囲に必要なデータをブラウザへ返す。
 - Optuna harness は複数 seed の試行と Runner 子プロセスの起動・終了・タイムアウトを管理する。
 - 開発ツールは wiki の材料・リンク・取り込み記録や、課題一覧とトピック別まとめの対応を検査・更新する。
@@ -45,6 +46,9 @@ updated: 2026-12-20
 
 ### 5. 処理フロー
 
+- Evaluation Trace の既定列 `V_q` と別に、`$agent_step state_value` で V を表示できる。行動時と同じ履歴・直前の行動を使い、target で行動していても online の Q と V を参照する。重みを写す Actor では最後の同期時、共有する Actor では各 step の重みで計算する。
+- V の列を使うと Q の必要な部分と V を各 1 回計算し、重みを写す場合は 1 組分のメモリが増える。Trace を閉じている間は写しも計算も不要になる。DefaultDQN で V が無効なら空欄で Run ごとに 1 回 INFO を出す。Rainbow では未知のキーとして停止し、ステップ診断のない Agent では空欄になる。
+- HeatMap と画像メトリクスには `state-value-net.forward` と出力 `state_value` を指定する。V が無効なら HeatMap では選べず、画像メトリクスに指定した場合は起動時に停止する。
 - HTTP requestはMetricsマスタを直接読まず、background writerがcommitしたSQLite snapshotを読む。
 - 各rangeは前回応答へ依存せず、clientはviewport左右1画面を含む3画面windowを置換する。
 - 完全検証済みの`ready` / `error` Runはsource/cache属性が不変なら本文・fingerprint・SQLiteへ入らず、即時処理可能な`converting` backlogがないcycleは10秒sleepする。

@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 # ニューラルネットワーク
 
@@ -17,7 +17,7 @@ updated: 2026-12-25
 
 ## 元の材料
 
-[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:6b28f692d61c3ea388519f2f82093416caa29674
+[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:a54b60a6a42506fb7f2d86601679e515a294b2d7
 
 ## 要点
 
@@ -27,7 +27,7 @@ updated: 2026-12-25
 - フレームを重ねる軸と入力の形は構築時の契約に含まれ、Forward への入力がその仕様に合う必要がある。
 - clone とモデル同期では複製先の所有・更新のタイミングを扱う。dtype と device は呼び出す側の実行条件にも依存する。
 - 中間出力の取得や部分 Forward、Noisy Linear の実行状態は、通常の学習・評価から区別して指定する。
-- 入力キーと branch 名が同じ場合、構築時に選んだ入力を参照元として記録する。全体と部分の Forward、依存探索、構造図が同じ参照元を使う。
+- bind の参照先として入力と branch が同名なら、入力を優先する。Body の出力として公開するときは同名の branch が優先される。
 
 ## 内容
 
@@ -43,7 +43,7 @@ updated: 2026-12-25
 - `NetworkConfig` — block catalog、branch、出力key、config profileを保持するimmutableな構築情報。
 - `NetworkBuilder` — Config、入力spec、HeadFactory、deviceから完成したNetworkを構築する入口。
 - `NetworkModuleRepository` — type名からNetworkModuleFactoryを解決するprocess registry。
-- `NetworkHeadFactory` — dummy featureからAgent固有Headを構築する。
+- `NetworkHeadFactory` は dummy feature から Agent 固有の Head を構築する。`CanUseNoisyBody()` の既定は true。状態価値のように false を返す場合、Body に Noisy 層があると `NetworkBuilder` は Head の構築前に止まる。
 - `CompositeHeadFactory` — 名前・受け取るキー・factoryの組から、複数のHeadを1つのHeadにまとめる。
 - `NetworkForwardExecutor` — 対象Networkの寿命と用途別の準備済み処理を保持する公開実行器。
 
@@ -69,6 +69,8 @@ updated: 2026-12-25
 - `Clone(device)`は同じ構築情報とparameterを持つ別Network instanceを作る。
 - Observationの`uint8`から浮動小数への変換などはBoundaryPreprocessorのcontractとして扱う。
 - `MakeGraphViz`はNetworkのbranch、factorごとの依存edge、block、shape、parameter情報を構築情報から出力する。branch設定詳細を有効にした場合は`bind_concat_dim`も表示する。
+- `ForwardUpTo` は指定 branch とその依存先までを実行する。状態価値の推論などで Body の公開出力だけが必要なときは `Network::ForwardOutputs(input, keys)` を使う（§7.6）。入力を一度整形し、複数の出力が共有する branch も 1 回だけ実行する。Head を通さず、指定した公開名の値だけを返す。
+- `ForwardOutputs` は未公開の名前を拒む。直接公開した入力は one-hot 変換などを施した値で取得できる。入力だけの名前は公開していても `ForwardUpTo` の branch 名には使えない。
 
 ### 8. テストと拡張時の確認事項
 

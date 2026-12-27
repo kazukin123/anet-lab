@@ -8,7 +8,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/intrinsic_novelty.md|内的報酬による探索の比較]]"
   - "[[docs/wiki/concepts/methods/reward_scale_discount.md|報酬尺度と割引率]]"
   - "[[docs/wiki/concepts/framework/315_nn.md|315 ニューラルネットワーク]]"
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 # 外的と内的の価値の分解
 
@@ -16,17 +16,16 @@ updated: 2026-12-25
 
 ## 元の材料
 
-[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:745435f1d6a60c0c5ca2e9170aa6f45f2ee2761b
+[外的と内的の価値の分解](../../../design/214_value_decomposition.jp.md) blob:eafef49729d1546dd06ceb8ad48d0ceb81a5ab75
 
 ## 要点
 
-- 上位エピソード記憶から引いた行では内的 Head の損失が 0 になる。Actor は各分位点を実空間へ戻してから平均し、合法な行動の中で順位を求める。
 - DefaultDQN は外的と内的の価値を別々に学び、行動選択に使う値を β で結合できる。
 - ReplayBuffer は成分ごとの報酬・割引率・収益を保持し、外的・内的の意味や β を扱うのは DQN 側である。
 - 外的報酬と RND 由来の内的報酬は、それぞれのスケーラと終端の扱いを通す。
 - 目標値・損失・優先度をどう構成するかは、分離した Head、最適化の方法と対応する。
 - 診断は Head 別の値、結合値と行動への影響を区別する。選択した構成で成立しない値は NaN になる。
-- 上位エピソードから引いた行の下限損失は外的 Head に掛ける。その行の内的 Head と skip の損失は 0 で、勾配を分ける設定でも外的側で更新する。
+- 上位エピソード記憶から引いた行では内的 Head の損失は 0。下限損失と margin 損失の勾配は外的 Head に流す。
 
 ## 内容
 
@@ -47,7 +46,9 @@ updated: 2026-12-25
 
 ### 5. 診断
 
+- `$agent_step` の `extrinsic_q_state_value` と `intrinsic_q_state_value` は各 Head の Q から求めた状態価値 V_q、`q_state_value` は結合した値を示す。外的 V_q は合法手から選んだ行動の外的 Q で、Munchausen 有効時は方策に基づく soft 価値になる。TBO 有効時は変換後の値を記録する。
 - Actor は各 Head の実空間の Q とその Actor が自分の step で評価した行動用の β で行動選択への寄与を比較する。分布型は各分位点を逆変換してから平均する。比べるのは外的 Q と結合 Q の1位の不一致、行動を変えたときの外的 Q の差、外的 Q と β を掛けた内的 Q それぞれの1位と2位の差である。
+- Actor は強制行動を反映したあとで、外的 Q_sa・外的 V_q・Munchausen 項・内的 Q_sa・内的 V_q の 5 列を 1 回の推論から作る。`combined` では先頭 2 列が結合後の値になり、末尾 2 列は 0 になる。
 
 ### 6. 保存と復元
 

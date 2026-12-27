@@ -10,7 +10,7 @@ area: []
 type: 機能改善
 domain: 開発
 ai_judge: 残件有り
-ai_judged: 2026-12-25
+ai_judged: 2026-12-27
 docs:
   - AGENTS.md
   - docs/wiki/README.md
@@ -91,6 +91,8 @@ ADR（`docs/adr/`）は「なぜ今この形か」の記録で、[AGENTS.md](../
 - 2026-12-25 監査（drift × 135）: 設計 135 が ADR へリンクするのは 0085 と 0107 だけである。135 が説明する決定のうち、`DropKeys` で外したキーを保存する Frame からも外し、受入れの出力のキーで観測を絞る ADR 0110（§2.3・§6.1・§6.3）、Forwarder を依頼ごとに作る ADR 0094（§2.1）、stack 軸と並びの正しさを呼ぶ側が確かめる ADR 0096（§2.1・§6.1）、Forwarder を共通の口にする ADR 0084（§2.1）は、日本語の設計文書（`docs/design/*.jp.md`）のどこからもリンクも番号での言及も無い。本文の説明は今のコードと一致していて、たどれないのは理由と、選ばなかった形だけである。[135 87行](../../design/135_forwarder_and_perception.jp.md#L87)・[135 124行](../../design/135_forwarder_and_perception.jp.md#L124)・[ADR 0110](../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)
 - 2026-12-25 監査（drift × 130）: 設計 130 が説明する決定のうち、NN の設定を Agent の設定の下（`<agent>.net.*`）に置く ADR 0030（§2.4・§6.1）と、stack の対象のキーが 1 枚でも stack 軸を持つ ADR 0086（§2.2）は、日本語の設計文書（`docs/design/*.jp.md`）のどこからもリンクも番号での言及も無い。0112（§6.3 の Dueling Head の直接合成）は同じ日の 214・216 の行、0111 は [issue-20261220-b4ed7f](issue-20261220-b4ed7f.md) に書いてある。0031・0032・0048・0055・0085 は、130 からのリンクは無いが、135・140・200 のどれかからリンクがある。[130 43行](../../design/130_neural_networks.jp.md#L43)・[130 233行](../../design/130_neural_networks.jp.md#L233)・[ADR 0030](../../adr/0030-nn-config-tree-under-agent-prefix.md)・[ADR 0086](../../adr/0086-perception-stack-target-keys-always-carry-stack-axis.md)
 - 2026-12-25 監査（drift × 210）: 設計 210 が ADR へリンクするのは 0015 だけである。210 が説明する決定のうち、後から来た問い合わせを query channel ごとにサーバー側で優先する ADR 0023（§9.3）、Run の色を比較ごとの役割とする ADR 0041 と、`Auto Recolor` が新しく選んだ Run だけに色を配る ADR 0050（§7.4）、タグセットの作業用と初期値を分ける ADR 0067（§9.6）、設定表が `config_data.txt` をフレームワークの読み込みの規則で読む ADR 0089（§9.7）は、日本語の設計文書（`docs/design/*.jp.md`）のどこからもリンクも番号での言及も無い。本文の説明は今のコードと一致していて、たどれないのは理由と、選ばなかった形だけである。[210 676行](../../design/210_metrics_viewer.jp.md#L676)・[210 905行](../../design/210_metrics_viewer.jp.md#L905)・[210 982行](../../design/210_metrics_viewer.jp.md#L982)・[210 994行](../../design/210_metrics_viewer.jp.md#L994)
+
+- 2026-12-27 監査（backlog、ADR への入口）で、[ADR](../../adr/) 114 件への直接リンクをファイル名で重複を除いて数え直した。[設計文書](../../design/)の日本語版 23 本からは 67 件、[アプリ](../../wiki/concepts/apps/)と[フレームワーク](../../wiki/concepts/framework/)のトピック別まとめ 17 本からは 100 件、両方からは 62 件。どちらにも直接リンクがないのは 0017・0020・0023・0050・0052・0061・0076・0097・0098 の 9 件。本文中の番号だけの言及と Wiki の他のページは集計から除いた。例えば [DQN の独立した状態価値](../../design/200_dqn_agents.jp.md#L708) と [Replay の割引収益](../../design/150_replay_buffer.jp.md#L229) に対応する [ADR 0113](../../adr/0113-state-value-is-second-auxiliary-network-without-target.md)・[0114](../../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md) は、どちらもトピック別まとめからはたどれるが、日本語の設計文書から直接たどれない。
 
 ## 影響
 

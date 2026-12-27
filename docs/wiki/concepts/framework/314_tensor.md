@@ -216,17 +216,31 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261227-35508f](../../../management/issues/issue-20261227-35508f.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 314_tensor | アルゴリズム | 不整合 | — | 未確認 | 用語集の実空間Q値が、TBO を逆変換すると環境報酬の単位に戻ると読める |
+| [issue-20261227-4f3aac](../../../management/issues/issue-20261227-4f3aac.md) | 未着手 | 6.5 | — | コード | 監査 | 317_metrics, 318_rl_core, 314_tensor | 学習基盤 | 不具合 | — | 未確認 | 時系列ヒストグラムの出力を止めても学習のたびに全件を採取し続け、保持するメモリが増え続ける |
+| [issue-20261227-b2b70f](../../../management/issues/issue-20261227-b2b70f.md) | 未着手 | 6.5 | — | コード | 監査 | 314_tensor, 324_dqn | 基盤 | 不具合 | — | 未確認 | DQN の初期割引率が 1 のとき、自動で決まる報酬倍率が 0 になり Q の学習から外的報酬が消える |
 | [issue-20261213-ca9b61](../../../management/issues/issue-20261213-ca9b61.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor | 基盤 | 不整合 | — | 残件有り | 設計155の GetAll の説明から空のときの例外と保存領域を再利用した後の扱いが抜けている |
-| [issue-20261225-3f42ba](../../../management/issues/issue-20261225-3f42ba.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | CONTEXT.md の Forwarder・履歴開始の説明が、系列ストアが行ごとの履歴を持つ今の形と合わず、系列ストアの項も無い |
-| [issue-20261225-820697](../../../management/issues/issue-20261225-820697.md) | 未着手 | 5.0 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 未確認 | RND の観測の正規化で外れ値の除外を有効にすると、画像の観測では最初の外れ値で Run が止まる |
-| [issue-20261225-6c3a59](../../../management/issues/issue-20261225-6c3a59.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor, 317_metrics | 学習基盤 | 不具合 | — | 未確認 | HeatMap 型の画像メトリクスが flags・image_width・image_height を捨て、MeanMode と書いた PER の優先度の図を合計で描く |
-| [issue-20261225-8b0003](../../../management/issues/issue-20261225-8b0003.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 定数の観測の正規化では成立しない統計（obs_norm.count など 4 つ）が、NaN でなく 0 と記録される |
-| [issue-20261225-38f791](../../../management/issues/issue-20261225-38f791.md) | 未着手 | 3.5 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 報酬スケーラが clip_range・epsilon・reference_q_std の値域を検査せず、0 や負の値で報酬が全部 0 か NaN になる |
+| [issue-20261225-3f42ba](../../../management/issues/issue-20261225-3f42ba.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor, 318_rl_core | 学習基盤 | 不整合 | — | 残件有り | CONTEXT.md の Forwarder・履歴開始の説明が、系列ストアが行ごとの履歴を持つ今の形と合わず、系列ストアの項も無い |
+| [issue-20261227-42de5a](../../../management/issues/issue-20261227-42de5a.md) | 未着手 | 6.0 | — | 文書 | 監査 | 314_tensor, 324_dqn | 学習基盤 | 不整合 | — | 未確認 | ADR 0086 の注記が重ねる枚数の設定元と 1 枚分の stack 軸を足す場所を ADR 0107 より前の形で説明している |
+| [issue-20261225-820697](../../../management/issues/issue-20261225-820697.md) | 未着手 | 5.0 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 残件有り | RND の観測の正規化で外れ値の除外を有効にすると、画像の観測では最初の外れ値で Run が止まる |
+| [issue-20261227-4cd75a](../../../management/issues/issue-20261227-4cd75a.md) | 未着手 | 5.0 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 未確認 | TensorDict のキーごとに分割する軸の長さが違うと、Unbind が範囲外を読むか末尾を捨てる |
+| [issue-20261225-6c3a59](../../../management/issues/issue-20261225-6c3a59.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor, 317_metrics | 学習基盤 | 不具合 | — | 残件有り | HeatMap 型の画像メトリクスが flags・image_width・image_height を捨て、MeanMode と書いた PER の優先度の図を合計で描く |
+| [issue-20261225-8b0003](../../../management/issues/issue-20261225-8b0003.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 残件有り | 定数の観測の正規化では成立しない統計（obs_norm.count など 4 つ）が、NaN でなく 0 と記録される |
+| [issue-20261227-e5f4a5](../../../management/issues/issue-20261227-e5f4a5.md) | 未着手 | 4.0 | — | コード | 監査 | 317_metrics, 318_rl_core, 314_tensor | 学習基盤 | 不具合 | — | 未確認 | CPU で行動別の Q 値を選んだヒートマップに別の行動の値が混ざる |
+| [issue-20261227-f0fa2e](../../../management/issues/issue-20261227-f0fa2e.md) | 未着手 | 4.0 | — | コード | 監査 | 314_tensor, 317_metrics | 基盤 | 不具合 | — | 未確認 | 動的な報酬スケーラが 2 件集めるまで、実際の倍率が違っても reward_scaler.scale に 1 を返す |
+| [issue-20261225-38f791](../../../management/issues/issue-20261225-38f791.md) | 未着手 | 3.5 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 残件有り | 報酬スケーラが clip_range・epsilon・reference_q_std の値域を検査せず、0 や負の値で報酬が全部 0 か NaN になる |
+| [issue-20261227-4d0736](../../../management/issues/issue-20261227-4d0736.md) | 未着手 | 3.5 | — | 文書 | 監査 | 314_tensor, 324_dqn | 学習基盤 | 不整合 | — | 未確認 | 設計 135 の Series 設定表に行動列の名前と観測キーの衝突で構築を拒む条件が無い |
+| [issue-20261227-a2d617](../../../management/issues/issue-20261227-a2d617.md) | 未着手 | 3.5 | — | コード | 監査 | 314_tensor, 317_metrics, 318_rl_core | UI | 不具合 | — | 未確認 | Conv2d の画像倍率を 0 にすると録画対象でも画像が 1 枚も出ず、配置の JSON だけが残る |
+| [issue-20261227-a2fe2c](../../../management/issues/issue-20261227-a2fe2c.md) | 未着手 | 3.5 | — | 文書 | 監査 | 324_dqn, 314_tensor | 学習基盤 | 不整合 | — | 未確認 | 設計 135 が DQN の Actor の初回照合と履歴への書き込みを全構成で行うように説明している |
 | [issue-20261201-e77032](../../../management/issues/issue-20261201-e77032.md) | 未着手 | 3.0 | — | コード | 監査 | 324_dqn, 314_tensor | 学習基盤 | リファクタリング | — | 残件有り | RND の rollout 抽選で各サンプルの通し番号を分解して直後に同じ番号へ戻している |
-| [issue-20261225-8e070d](../../../management/issues/issue-20261225-8e070d.md) | 未着手 | 3.0 | — | コード | 監査 | 314_tensor | 基盤 | リファクタリング | — | 未確認 | 汎用の ForwarderBuilder が RL の依頼の種類の名前を見て、系列の範囲を部品に聞くかどうかを決めている |
+| [issue-20261225-8e070d](../../../management/issues/issue-20261225-8e070d.md) | 未着手 | 3.0 | — | コード | 監査 | 314_tensor | 基盤 | リファクタリング | — | 残件有り | 汎用の ForwarderBuilder が RL の依頼の種類の名前を見て、系列の範囲を部品に聞くかどうかを決めている |
+| [issue-20261227-16495e](../../../management/issues/issue-20261227-16495e.md) | 未着手 | 3.0 | — | コード | 監査 | 326_ppo, 314_tensor | 学習基盤 | 不整合 | — | 未確認 | PPO の初回の経験で value だけを別の device に置くと、後から渡した正常な経験で止まる |
 | [issue-20261103-9df5c5](../../../management/issues/issue-20261103-9df5c5.md) | 未着手 | 2.7 | — | コード | RFD | 318_rl_core, 110_runner_app, 314_tensor | 学習基盤 | 不具合 | [RFD0146](../../../memo/0146_notifier_scoped_detach_10rfd.md) | 残件有り | Notifier::AttachScoped の Detach 契約修復 — wrapper ハンドルを返す |
+| [issue-20261227-18945e](../../../management/issues/issue-20261227-18945e.md) | 未着手 | 2.7 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 観測の外れ値を除く設定で NaN を含む行が統計に入り、続く有限の観測も正規化できなくなる |
 | [issue-20261113-b96b2c](../../../management/issues/issue-20261113-b96b2c.md) | 未着手 | 2.3 | — | コード | RFD | 324_dqn, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | 観測の正規化の統計が checkpoint に保存されず、統計を使う構成では checkpoint 引き継ぎのたびに 0 から始まる |
 | [issue-20261217-d0a575](../../../management/issues/issue-20261217-d0a575.md) | 未着手 | 2.3 | — | コード | その他 | 314_tensor | 基盤 | 不具合 | — | 残件有り | 観測の正規化の running が 32 ビットの入力を前提にし、16 ビットの観測では Release で結果がずれ、Debug では止まる |
+| [issue-20261227-3c8084](../../../management/issues/issue-20261227-3c8084.md) | 未着手 | 2.3 | — | コード | 監査 | 317_metrics, 314_tensor, 318_rl_core | 学習基盤 | 不具合 | — | 未確認 | Atari の uint8 観測を画像メトリクスで全要素取得すると Release では全要素を 0 として扱う |
+| [issue-20261227-869c2b](../../../management/issues/issue-20261227-869c2b.md) | 未着手 | 2.3 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 系列ストアの 2 列を GetAll のビューで入れ替えると、Append と ReplaceLane が両列に同じ値を書き込む |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件有り | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261122-258ef8](../../../management/issues/issue-20261122-258ef8.md) | 未着手 | 1.2 | — | コード | RFD | 321_agent_core, 324_dqn, 314_tensor | 学習基盤 | 不具合 | — | 残件有り | 統計つきの観測の正規化で、Actor が Agent の排他の外で統計を読み、学習と並んで走る評価の Actor で読み書きが競合する |
 | [issue-20261116-cc5942](../../../management/issues/issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
@@ -235,5 +249,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-f40ae8](../../../management/issues/issue-20261103-f40ae8.md) | 未着手 | 0.9 | — | コード | RFD | 317_metrics, 314_tensor, 318_rl_core | UI | 性能改善 | [RFD0056](../../../memo/0056_timehistogram_fine_grid_10rfd.md) | 残件有り | TimeHistogram fine-bin保持・描画時集約 |
 | [issue-20261122-ba42c9](../../../management/issues/issue-20261122-ba42c9.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | RND の観測の加工（byte を float に直す、自前の統計で正規化する）が、Q の側の Forwarder の並びと別に書かれている |
 
-着手できる 18 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
+着手できる 32 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

@@ -2,249 +2,222 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "anet-lab 学習ステップの呼び出し順序",
+    "title": "DefaultDQN の 1 ステップ",
     "quality_profile": "showcase",
     "viewBox": [
-      1080,
-      692
+      1320,
+      750
     ],
-    "column_fit": "spread"
+    "column_fit": "spread",
+    "legend": {
+      "entries": {
+        "default": {
+          "label": "呼び出し"
+        },
+        "emphasis": {
+          "label": "主要処理"
+        },
+        "return": {
+          "label": "応答"
+        }
+      }
+    }
   },
   "participants": [
     {
-      "id": "thread",
-      "type": "backend",
-      "label": "RunnerThread",
-      "sublabel": "TrainThread"
+      "id": "train",
+      "type": "frontend",
+      "label": "TrainRunner"
     },
     {
-      "id": "runner",
+      "id": "environment",
       "type": "backend",
-      "label": "TrainRunner",
-      "sublabel": "Serial の DoStep"
+      "label": "BatchEnv"
     },
     {
       "id": "actor",
       "type": "backend",
-      "label": "dqn::Actor",
-      "sublabel": "Train Actor"
-    },
-    {
-      "id": "forwarder",
-      "type": "backend",
-      "label": "Forwarder",
-      "sublabel": "観測の加工"
+      "label": "Actor"
     },
     {
       "id": "network",
       "type": "backend",
-      "label": "NetworkModel",
-      "sublabel": "online / target"
-    },
-    {
-      "id": "env",
-      "type": "backend",
-      "label": "BatchEnv",
-      "sublabel": "CPU の lane"
+      "label": "Network"
     },
     {
       "id": "learner",
       "type": "backend",
-      "label": "Learner",
-      "sublabel": "DefaultDQNAgent"
+      "label": "Learner"
     },
     {
       "id": "replay",
       "type": "database",
-      "label": "ReplayBuffer",
-      "sublabel": "CPU ring"
+      "label": "ReplayBuffer"
     },
     {
-      "id": "notifier",
+      "id": "notify",
       "type": "messagebus",
-      "label": "Notifier",
-      "sublabel": "Observer へ配る"
-    }
-  ],
-  "segments": [
-    {
-      "from": 154,
-      "to": 278,
-      "label": "行動選択"
+      "label": "Notifier"
     },
     {
-      "from": 282,
-      "to": 362,
-      "label": "Env の Step"
-    },
-    {
-      "from": 366,
-      "to": 550,
-      "label": "学習の更新"
-    },
-    {
-      "from": 554,
-      "to": 606,
-      "label": "通知と記録"
+      "id": "metric",
+      "type": "database",
+      "label": "MetricsLogger"
     }
   ],
   "messages": [
     {
-      "from": "thread",
-      "to": "runner",
-      "y": 166,
-      "label": "DoUpdateFrame",
-      "variant": "emphasis"
+      "id": "spec",
+      "from": "train",
+      "to": "environment",
+      "y": 165,
+      "label": "spec・初回 Reset",
+      "variant": "default"
     },
     {
-      "from": "runner",
+      "id": "choose",
+      "from": "train",
       "to": "actor",
-      "y": 190,
-      "label": "MakeAction(counts, state)",
+      "y": 196,
+      "label": "MakeAction（現在の状態）",
       "variant": "emphasis"
     },
     {
-      "from": "actor",
-      "to": "forwarder",
-      "y": 214,
-      "label": "履歴から系列を取得"
-    },
-    {
+      "id": "forward",
       "from": "actor",
       "to": "network",
-      "y": 242,
-      "label": "forward（device 上）"
+      "y": 227,
+      "label": "Perception で推論",
+      "variant": "default"
     },
     {
+      "id": "action",
       "from": "actor",
-      "to": "runner",
-      "y": 266,
-      "label": "BatchActionInfo",
+      "to": "train",
+      "y": 258,
+      "label": "行動と付加情報",
       "variant": "return"
     },
     {
-      "from": "runner",
-      "to": "env",
-      "y": 294,
-      "label": "Step(action_info)",
+      "id": "step",
+      "from": "train",
+      "to": "environment",
+      "y": 289,
+      "label": "Step",
       "variant": "emphasis"
     },
     {
-      "from": "env",
-      "to": "runner",
-      "y": 322,
-      "label": "BatchStepResult",
+      "id": "result",
+      "from": "environment",
+      "to": "train",
+      "y": 320,
+      "label": "報酬と次状態",
       "variant": "return"
     },
     {
-      "from": "runner",
-      "to": "notifier",
-      "y": 350,
-      "label": "EpisodeEndEvent（終端時）",
-      "variant": "dashed"
+      "id": "ended",
+      "from": "train",
+      "to": "notify",
+      "y": 351,
+      "label": "終了グループごとに EpisodeEndEvent",
+      "variant": "default"
     },
     {
-      "from": "runner",
+      "id": "experience",
+      "from": "train",
       "to": "learner",
-      "y": 378,
-      "label": "UpdateFromBatch(counts, exp)",
+      "y": 390,
+      "label": "Agent が UpdateFromBatch を受ける（リセット前の次状態）",
       "variant": "emphasis"
     },
     {
-      "from": "learner",
-      "to": "forwarder",
-      "y": 406,
-      "label": "Frame を作り統計を更新"
-    },
-    {
+      "id": "store",
       "from": "learner",
       "to": "replay",
-      "y": 430,
-      "label": "Push・Sample"
+      "y": 421,
+      "label": "Push",
+      "variant": "default"
     },
     {
+      "id": "sample",
+      "from": "learner",
+      "to": "replay",
+      "y": 452,
+      "label": "Sample",
+      "variant": "default"
+    },
+    {
+      "id": "batch",
       "from": "replay",
       "to": "learner",
-      "y": 458,
-      "label": "ExperienceSamples",
+      "y": 483,
+      "label": "学習用バッチ",
       "variant": "return"
     },
     {
-      "from": "learner",
-      "to": "forwarder",
-      "y": 482,
-      "label": "系列の束 → Perception"
-    },
-    {
+      "id": "optimize",
       "from": "learner",
       "to": "network",
-      "y": 510,
-      "label": "loss・backward・optimizer"
+      "y": 514,
+      "label": "損失計算と更新",
+      "variant": "emphasis"
     },
     {
+      "id": "updates",
       "from": "learner",
-      "to": "runner",
-      "y": 538,
-      "label": "BatchUpdateResultList",
+      "to": "train",
+      "y": 545,
+      "label": "更新結果のリスト",
       "variant": "return"
     },
     {
-      "from": "runner",
-      "to": "notifier",
-      "y": 566,
-      "label": "LearnEvent → OnLearn",
-      "variant": "emphasis"
+      "id": "learn_event",
+      "from": "train",
+      "to": "notify",
+      "y": 584,
+      "label": "結果があれば LearnEvent",
+      "variant": "default"
     },
     {
-      "from": "runner",
-      "to": "notifier",
-      "y": 594,
-      "label": "TrainEvent → OnTrain",
-      "variant": "emphasis"
-    }
-  ],
-  "activations": [
-    {
-      "participant": "runner",
-      "from": 160,
-      "to": 600,
-      "type": "backend"
+      "id": "train_event",
+      "from": "train",
+      "to": "notify",
+      "y": 615,
+      "label": "毎回 TrainEvent",
+      "variant": "default"
     },
     {
-      "participant": "actor",
-      "from": 184,
-      "to": 272,
-      "type": "backend"
-    },
-    {
-      "participant": "learner",
-      "from": 372,
-      "to": 544,
-      "type": "backend"
+      "id": "log",
+      "from": "notify",
+      "to": "metric",
+      "y": 646,
+      "label": "購読例　LogScalar",
+      "variant": "default"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "代表経路",
+      "title": "SerialTrainRunner の例",
       "items": [
-        "DefaultDQN の直列更新。Actor は履歴から観測や直前の行動を取り出す。Pipeline は学習を別スレッドに渡す。",
-        "Replay は有効行をキーごとに書く。割引収益の計算後に打ち切りの終端行を追加する。"
-      ]
-    },
-    {
-      "dot": "amber",
-      "title": "条件つきの呼び出し",
-      "items": [
-        "更新可能で credit があれば Sample を呼ぶ。PER の重みは通常 Replay の抽選ごとに正規化し、別記憶との合流後には割り直さない。",
-        "無効な行は学習に使わず、履歴を読む Actor やほかの Agent では停止する。"
+        "更新は 0 回以上。有効行があれば学習無効でも通知用に 1 件返す。",
+        "通知後に次の状態に移り、カウンターを進める。"
       ]
     },
     {
       "dot": "emerald",
-      "title": "通知の先",
+      "title": "Pipeline と評価",
       "items": [
-        "EpisodeEvalObserver は評価時期を判定し、ログ用 Observer はメトリクスを、StepStatusObserver は速度を数える。"
+        "Pipeline は推論後に前回の学習と今回の Step を並行する。",
+        "評価では Replay の保存も学習もしない。"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "通知の中で記録",
+      "items": [
+        "Observer は通知のたびに出力を判定する。",
+        "PPO は Replay を使わず、rollout ごとに更新する。"
       ]
     }
   ]

@@ -2,62 +2,88 @@
   "schema_version": 1,
   "diagram_type": "workflow",
   "meta": {
-    "title": "RFD を起こし、実装して確かめる",
+    "title": "RFD の起票から人間のレビューまで",
     "quality_profile": "showcase",
     "viewBox": [
-      1110,
-      714
-    ]
+      1302,
+      840
+    ],
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "ガイド"
+        },
+        "backend": {
+          "label": "作業"
+        },
+        "external": {
+          "label": "個別指示"
+        },
+        "database": {
+          "label": "記録"
+        },
+        "security": {
+          "label": "判断"
+        },
+        "messagebus": {
+          "label": "CI"
+        }
+      }
+    }
   },
   "lanes": [
     {
-      "id": "human",
+      "id": "owner",
       "label": "人間"
     },
     {
-      "id": "inspection",
+      "id": "scrutiny",
       "label": "精査側"
     },
     {
-      "id": "authoring",
+      "id": "author",
       "label": "起票側"
     },
     {
-      "id": "implementing",
+      "id": "implement",
       "label": "実装側"
     },
     {
-      "id": "common",
+      "id": "shared",
       "label": "共通文書"
+    },
+    {
+      "id": "checks",
+      "label": "CI"
     }
   ],
   "phases": [
     {
-      "id": "read",
+      "id": "entry",
       "label": "入口",
       "fromCol": 0,
       "toCol": 0
     },
     {
-      "id": "shape",
+      "id": "design",
       "label": "設計",
       "fromCol": 1,
       "toCol": 1
     },
     {
-      "id": "implement",
+      "id": "implementation",
       "label": "実装",
       "fromCol": 2,
       "toCol": 2
     },
     {
-      "id": "verify",
+      "id": "test",
       "label": "検証",
       "fromCol": 3,
       "toCol": 4
     },
     {
-      "id": "handoff",
+      "id": "handover",
       "label": "引き渡し",
       "fromCol": 5,
       "toCol": 5
@@ -65,224 +91,288 @@
   ],
   "nodes": [
     {
-      "id": "read_rules",
-      "lane": "common",
+      "id": "open",
+      "lane": "shared",
       "col": 0,
       "type": "frontend",
-      "label": "入口読み",
-      "sublabel": "AGENTS.md"
+      "label": "入口を読む",
+      "width": 92,
+      "height": 58
     },
     {
-      "id": "read_personal",
-      "lane": "common",
+      "id": "local",
+      "lane": "shared",
       "col": 1,
       "type": "external",
       "label": "ユーザー環境",
-      "sublabel": "指示・skill",
-      "width": 108
+      "width": 108,
+      "height": 58
     },
     {
-      "id": "write_rfd",
-      "lane": "authoring",
+      "id": "draft",
+      "lane": "author",
       "col": 1,
       "type": "backend",
-      "label": "起票",
-      "sublabel": "グリル・起草"
+      "label": "グリルと起票",
+      "width": 112,
+      "height": 58
     },
     {
-      "id": "regrill_rfd",
-      "lane": "inspection",
+      "id": "second",
+      "lane": "scrutiny",
       "col": 1,
       "type": "backend",
       "label": "再グリル",
-      "sublabel": "別の枠で精査"
+      "width": 108,
+      "height": 58
     },
     {
-      "id": "human_adjust",
-      "lane": "human",
+      "id": "resolve",
+      "lane": "owner",
       "col": 1,
-      "type": "external",
-      "label": "調整",
-      "sublabel": "枠を仲介"
+      "type": "security",
+      "label": "人間の調整",
+      "width": 102,
+      "height": 58
     },
     {
-      "id": "edit_validate",
-      "lane": "implementing",
+      "id": "make",
+      "lane": "implement",
       "col": 2,
       "type": "backend",
-      "label": "計画・実装",
-      "sublabel": "条件読み・編集"
+      "label": "計画と実装",
+      "width": 108,
+      "height": 58
     },
     {
-      "id": "verify_work",
-      "lane": "implementing",
+      "id": "verify",
+      "lane": "implement",
       "col": 3,
       "type": "backend",
       "label": "検証",
-      "sublabel": "テスト章"
+      "width": 94,
+      "height": 58
     },
     {
-      "id": "review_work",
-      "lane": "authoring",
+      "id": "author_check",
+      "lane": "author",
       "col": 5,
-      "type": "backend",
+      "type": "security",
       "label": "レビュー",
-      "sublabel": "観点で判定"
+      "width": 98,
+      "height": 58
     },
     {
-      "id": "human_commit",
-      "lane": "human",
+      "id": "finish",
+      "lane": "owner",
       "col": 5,
-      "type": "external",
-      "label": "人のレビュー",
-      "sublabel": "人間がcommit",
-      "width": 104
+      "type": "security",
+      "label": "人が確認",
+      "width": 104,
+      "height": 58
     },
     {
-      "id": "routine_work",
-      "lane": "inspection",
+      "id": "upkeep",
+      "lane": "scrutiny",
       "col": 0,
       "type": "backend",
       "label": "定常整備",
-      "sublabel": "housekeeping"
+      "width": 92,
+      "height": 58
     },
     {
-      "id": "run_analysis",
-      "lane": "implementing",
+      "id": "analysis",
+      "lane": "implement",
       "col": 5,
-      "type": "backend",
-      "label": "Run分析",
-      "sublabel": "030・inspect"
+      "type": "frontend",
+      "label": "Run 分析",
+      "width": 104,
+      "height": 58
     },
     {
-      "id": "experiment_record",
-      "lane": "common",
+      "id": "log",
+      "lane": "shared",
       "col": 5,
       "type": "database",
       "label": "実験記録",
-      "sublabel": "experiments"
+      "width": 100,
+      "height": 58
     },
     {
-      "id": "build_guide",
-      "lane": "common",
+      "id": "trouble",
+      "lane": "shared",
       "col": 3,
-      "type": "backend",
-      "label": "ビルド",
-      "sublabel": "040"
+      "type": "frontend",
+      "label": "ビルド確認",
+      "width": 108,
+      "height": 58
+    },
+    {
+      "id": "ci_scope",
+      "lane": "checks",
+      "col": 2,
+      "type": "messagebus",
+      "label": "CI 定義",
+      "width": 112,
+      "height": 58
     }
   ],
   "mainPath": [
-    "read_rules",
-    "read_personal",
-    "write_rfd",
-    "regrill_rfd",
-    "human_adjust",
-    "edit_validate",
-    "verify_work",
-    "review_work",
-    "human_commit"
+    "open",
+    "local",
+    "draft",
+    "second",
+    "resolve",
+    "make",
+    "verify",
+    "author_check",
+    "finish"
   ],
   "edges": [
     {
-      "from": "read_rules",
-      "to": "read_personal"
+      "id": "open-local",
+      "from": "open",
+      "to": "local",
+      "role": "main"
     },
     {
-      "from": "read_personal",
-      "to": "write_rfd",
+      "id": "local-draft",
+      "from": "local",
+      "to": "draft",
       "fromSide": "top",
-      "toSide": "bottom"
+      "toSide": "bottom",
+      "role": "main"
     },
     {
-      "from": "write_rfd",
-      "to": "regrill_rfd",
+      "id": "draft-second",
+      "from": "draft",
+      "to": "second",
       "fromSide": "top",
-      "toSide": "bottom"
+      "toSide": "bottom",
+      "role": "main"
     },
     {
-      "from": "regrill_rfd",
-      "to": "human_adjust",
+      "id": "second-resolve",
+      "from": "second",
+      "to": "resolve",
       "fromSide": "top",
-      "toSide": "bottom"
+      "toSide": "bottom",
+      "role": "main"
     },
     {
-      "from": "human_adjust",
-      "to": "edit_validate",
+      "id": "resolve-make",
+      "from": "resolve",
+      "to": "make",
       "fromSide": "right",
-      "toSide": "top"
+      "toSide": "top",
+      "role": "main",
+      "label": "条件読み・設定と 020"
     },
     {
-      "from": "edit_validate",
-      "to": "verify_work"
+      "id": "make-verify",
+      "from": "make",
+      "to": "verify",
+      "role": "main"
     },
     {
-      "from": "verify_work",
-      "to": "review_work",
+      "id": "verify-author_check",
+      "from": "verify",
+      "to": "author_check",
       "fromSide": "top",
-      "toSide": "left"
+      "toSide": "left",
+      "role": "main"
     },
     {
-      "from": "review_work",
-      "to": "human_commit",
+      "id": "author_check-finish",
+      "from": "author_check",
+      "to": "finish",
       "fromSide": "top",
-      "toSide": "bottom"
+      "toSide": "bottom",
+      "role": "main"
     },
     {
-      "from": "read_rules",
-      "to": "routine_work",
-      "label": "整備の入口",
+      "id": "open-upkeep",
+      "from": "open",
+      "to": "upkeep",
+      "fromSide": "left",
+      "toSide": "left",
       "role": "branch",
-      "fromSide": "top",
-      "toSide": "bottom"
+      "via": [
+        [
+          12,
+          615
+        ],
+        [
+          12,
+          243
+        ]
+      ]
     },
     {
-      "from": "verify_work",
-      "to": "run_analysis",
-      "label": "Run で確かめる",
+      "id": "verify-trouble",
+      "from": "verify",
+      "to": "trouble",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "040 §6・§8",
+      "role": "branch"
+    },
+    {
+      "id": "make-ci_scope",
+      "from": "make",
+      "to": "ci_scope",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Windows Build",
       "role": "branch",
+      "labelAt": [
+        300,
+        658
+      ]
+    },
+    {
+      "id": "verify-analysis",
+      "from": "verify",
+      "to": "analysis",
       "fromSide": "right",
-      "toSide": "left"
+      "toSide": "left",
+      "label": "030・inspect_run.py",
+      "role": "branch",
+      "labelAt": [
+        525,
+        450
+      ]
     },
     {
-      "from": "run_analysis",
-      "to": "experiment_record",
-      "label": "結論を書く",
-      "role": "branch",
+      "id": "analysis-log",
+      "from": "analysis",
+      "to": "log",
       "fromSide": "bottom",
-      "toSide": "top"
-    },
-    {
-      "from": "verify_work",
-      "to": "build_guide",
-      "label": "詰まったら",
-      "role": "branch",
-      "fromSide": "bottom",
-      "toSide": "top"
+      "toSide": "top",
+      "label": "experiments",
+      "role": "branch"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "工程の非対称",
+      "title": "個別指示・skill を確認",
       "items": [
-        "起票・精査・実装は別の枠に置ける。少なくとも起票と精査は分ける。",
-        "実装計画は実装する枠が作り、コミット前に人間がレビューする。"
+        "起票とは別の枠で再グリルする。"
       ]
     },
     {
       "dot": "emerald",
-      "title": "読む条件と畳んだ工程",
+      "title": "計画と実装",
       "items": [
-        "工程ごとの読む条件は README の表 2 が持つ。図はラベルだけを持つ。",
-        "実装を検証したら起票側でレビューし、人間がコミット前に確認する。"
+        "実装側が計画し、設定と 020 §3 を同時に直す。"
       ]
     },
     {
-      "dot": "slate",
-      "title": "引き渡し",
+      "dot": "violet",
+      "title": "テスト章から検証資材へ",
       "items": [
-        "commit・push は人間だけ。anet-prepare-commit は文案と選ばれたときのステージまで。",
-        "定常整備は組み込みと利用側の候補を調べ、人間が対象と順序を了承してから実行する。"
+        "人がレビュー後に commit・push する。"
       ]
     }
   ]

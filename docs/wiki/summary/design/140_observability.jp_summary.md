@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/318_rl_core.md|318 強化学習 共通基盤]]"
   - "[[docs/wiki/concepts/measurement/metrics_resolution.md|Metrics Viewerの表示粒度]]"
   - "[[docs/wiki/concepts/measurement/diagnostic_cost.md|計測の負荷と比較条件]]"
-updated: 2026-12-13
+updated: 2026-12-27
 ---
 # 可観測性
 
@@ -17,7 +17,7 @@ updated: 2026-12-13
 
 ## 元の材料
 
-[可観測性](../../../design/140_observability.jp.md) blob:50ee56d2032b3b010a0b3754de4231349b36eedd
+[可観測性](../../../design/140_observability.jp.md) blob:466e90c50f43a8968bf6b0374d9ef98ee6269a4e
 
 ## 要点
 
@@ -26,6 +26,7 @@ updated: 2026-12-13
 - 各 scalar 行はタグ・step・値を持ち、軸名を持たない。タグごとの座標は `metrics.scalar.defs` の `runner` と `step_axis` で確認する。
 - 個体単位の trace と集約した scalar は、観測対象と記録のタイミングが異なる。
 - Evaluation Trace では、遷移の成立と後から届く採点結果の対応を保つ。
+- DefaultDQN の Evaluation Trace では、Q から求める既定列 `V_q` と、外的報酬から学んだ状態価値の追加列 `V` を並べて読める。
 - 画像メモリの寿命と終了時の出力確定を管理し、計測にかかる費用は学習の性能と分けて読む。
 - 構築時の `WireMetrics` が購読先を接続する。設定・JSON・DOT の個別ファイルへの書き込みに失敗したときは、種類とタグごとに Run 中に一度 WARN を出す。
 
@@ -54,6 +55,10 @@ updated: 2026-12-13
 - `StepCounts`はRunnerごとのメンバであり、軸名はグローバルに一意な座標を指さない。stepの同一性は「どのRunnerのcounterか」と「どの軸か」の組で決まる。 本書ではこの組をstep座標系と呼ぶ。
 - Evaluation Trace では `$agent`・`$env`・`$exp`・`$update_result`は列で使えない。集約prefixを使えるのは`$runner`のepisode_return/episode_stepsだけで、完了しない行ではNaNになる。未知キーは最初の読出しでfail-fast、既知未成立と非有限値は空欄にする。metrics DSLへ`$agent_step`を足すものではない。
 - 生成器は行追加と遅延列確定を別々に知らせる。GUIの保持上限を超えた行の画像を保持し続けない。列解析・時点・診断・再生の公開経路と数値等価性はRFD0094検証資材で確かめる。
+- 既定の列 410 は `$agent_step q_state_value` を `V_q` として示す。合法手の最大 Q で、Munchausen では温度を反映した値になる。価値分解時には Actor の β で結合し、各 Head の値は `extrinsic_q_state_value` と `intrinsic_q_state_value` で読める。
+- DefaultDQN の `$agent_step state_value` は行動時の入力で online の V を求める。target で行動しても、重みを写す Actor なら最後の同期時、共有なら各 step の重みを使う。V が無効なら空欄になる。
+- 任意の `metrics.scalar.@state_value` は `57_agent_state_value/` に重み付け前の平均二乗誤差、教師のある割合、予測と教師の平均、説明分散、クリップ前の勾配ノルムを記録する。平均と分散は Replay 本体で教師のある行から求める。
+- V が無効なら 6 指標とも NaN。教師が 0 行なら割合と勾配ノルムだけが 0 で、残りは NaN。教師が 1 行か分散が 0 なら説明分散だけが NaN になる。`merge` では Q の勾配と更新量に V の寄与を含め、勾配の雑音は Q の損失だけで測る。
 
 ### 7. 出力とlifetime
 

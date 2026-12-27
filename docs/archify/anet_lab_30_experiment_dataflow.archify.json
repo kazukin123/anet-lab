@@ -2,263 +2,351 @@
   "schema_version": 1,
   "diagram_type": "dataflow",
   "meta": {
-    "title": "anet-lab 実験データの流れ",
-    "quality_profile": "showcase",
+    "title": "DefaultDQN の学習データと Run の記録",
     "viewBox": [
-      1080,
-      640
-    ]
+      1082,
+      694
+    ],
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "emphasis": {
+          "label": "学習から閲覧へ"
+        },
+        "default": {
+          "label": "別の出力先"
+        },
+        "database": {
+          "label": "保存先"
+        }
+      }
+    }
   },
   "stages": [
     {
-      "label": "設定"
+      "label": "入力と遷移"
     },
     {
-      "label": "Env"
+      "label": "保存と学習"
     },
     {
-      "label": "行動と経験"
+      "label": "通知と集計"
     },
     {
-      "label": "学習と記録"
+      "label": "Run フォルダ"
     },
     {
-      "label": "成果物と消費"
+      "label": "閲覧と分析"
     }
   ],
   "nodes": [
     {
-      "id": "config",
-      "type": "backend",
-      "label": "ConfigData",
-      "sublabel": "workspace＋CLI",
+      "id": "workspace",
+      "label": "Workspace",
+      "sublabel": "設定と CLI",
+      "stage": 0,
+      "row": 0,
+      "type": "frontend",
+      "width": 132,
+      "height": 64
+    },
+    {
+      "id": "state",
+      "label": "BatchEnv",
+      "sublabel": "spec と現在の状態",
       "stage": 0,
       "row": 1,
-      "tag": "_main.txt"
+      "type": "backend",
+      "width": 132,
+      "height": 64
     },
     {
-      "id": "env",
+      "id": "policy",
+      "label": "Actor",
+      "sublabel": "Perception → 行動",
+      "stage": 0,
+      "row": 2,
       "type": "backend",
-      "label": "BatchEnv",
-      "sublabel": "State・reward（CPU）",
+      "width": 132,
+      "height": 64
+    },
+    {
+      "id": "experience",
+      "label": "経験",
+      "sublabel": "現状態・行動・報酬・次状態",
+      "stage": 0,
+      "row": 3,
+      "type": "backend",
+      "width": 132,
+      "height": 64
+    },
+    {
+      "id": "store",
+      "label": "ReplayBuffer",
+      "sublabel": "Frame と報酬・CPU",
+      "stage": 1,
+      "row": 3,
+      "type": "database",
+      "width": 132,
+      "height": 64
+    },
+    {
+      "id": "sample",
+      "label": "ミニバッチ",
+      "sublabel": "学習用 device へ",
+      "stage": 1,
+      "row": 2,
+      "type": "backend",
+      "width": 132,
+      "height": 64
+    },
+    {
+      "id": "loss",
+      "label": "Learner",
+      "sublabel": "Q と任意の V の損失",
       "stage": 1,
       "row": 1,
-      "tag": "EnvSpec"
-    },
-    {
-      "id": "actor",
       "type": "backend",
-      "label": "Actor",
-      "sublabel": "Perception → forward",
-      "stage": 2,
-      "row": 0,
-      "tag": "推論"
+      "width": 132,
+      "height": 64
     },
     {
-      "id": "replay",
-      "type": "database",
-      "label": "ReplayBuffer",
-      "sublabel": "Frame を CPU で保管",
+      "id": "event",
+      "label": "Notifier",
+      "sublabel": "Observer が集計",
       "stage": 2,
-      "row": 2,
-      "tag": "N-step・PER"
-    },
-    {
-      "id": "recorder",
-      "type": "messagebus",
-      "label": "Observer",
-      "sublabel": "Event から値を読む",
-      "stage": 3,
       "row": 1,
-      "tag": "MetricsLogger"
-    },
-    {
-      "id": "learner",
-      "type": "backend",
-      "label": "Learner",
-      "sublabel": "Perception → loss",
-      "stage": 3,
-      "row": 2,
-      "tag": "device"
-    },
-    {
-      "id": "viewer",
-      "type": "external",
-      "label": "Metrics Viewer",
-      "sublabel": "SQLite cache・比較",
-      "stage": 4,
-      "row": 2,
-      "tag": "導出 cache",
-      "width": 132
+      "type": "messagebus",
+      "width": 132,
+      "height": 64
     },
     {
       "id": "master",
+      "label": "Metricsマスタ",
+      "sublabel": "metrics.jsonl",
+      "stage": 3,
+      "row": 1,
       "type": "database",
-      "label": "metrics.jsonl",
-      "sublabel": "Metricsマスタ",
+      "width": 132,
+      "height": 64
+    },
+    {
+      "id": "video",
+      "label": "動画と画像",
+      "sublabel": "MKV・任意の PNG",
+      "stage": 3,
+      "row": 3,
+      "type": "database",
+      "width": 132,
+      "height": 64
+    },
+    {
+      "id": "viewer",
+      "label": "Metrics Viewer",
+      "sublabel": "SQLite は再生成可",
       "stage": 4,
       "row": 1,
-      "tag": "正本",
-      "width": 132
+      "type": "external",
+      "width": 132,
+      "height": 64
     },
     {
-      "id": "tools",
-      "type": "external",
-      "label": "bridge・inspect_run",
+      "id": "bridge",
+      "label": "外部連携",
       "sublabel": "TensorBoard・MLflow",
       "stage": 4,
-      "row": 0,
-      "tag": "読むだけ",
-      "width": 132
-    },
-    {
-      "id": "config_copy",
-      "type": "database",
-      "label": "config_data.txt",
-      "sublabel": "Run の設定の写し",
-      "stage": 4,
-      "row": 3,
-      "tag": "config/",
-      "width": 132
+      "row": 2,
+      "type": "external",
+      "width": 132,
+      "height": 64
     }
   ],
   "flows": [
     {
-      "id": "config-env",
-      "from": "config",
-      "to": "env",
-      "label": "env 設定・seed",
-      "classification": "構築時",
+      "id": "workspace_state",
+      "from": "workspace",
+      "to": "state",
+      "label": "設定",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "variant": "emphasis",
+      "via": [
+        [
+          100,
+          217
+        ]
+      ],
+      "labelAt": [
+        126,
+        217
+      ]
+    },
+    {
+      "id": "state_policy",
+      "from": "state",
+      "to": "policy",
+      "label": "観測",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "variant": "emphasis",
+      "via": [
+        [
+          100,
+          331
+        ]
+      ],
+      "labelAt": [
+        126,
+        331
+      ]
+    },
+    {
+      "id": "policy_experience",
+      "from": "policy",
+      "to": "experience",
+      "label": "行動",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "variant": "emphasis",
+      "via": [
+        [
+          100,
+          445
+        ]
+      ],
+      "labelAt": [
+        126,
+        445
+      ]
+    },
+    {
+      "id": "experience_store",
+      "from": "experience",
+      "to": "store",
+      "label": "Push",
       "variant": "emphasis"
     },
     {
-      "id": "env-actor",
-      "from": "env",
-      "to": "actor",
-      "label": "State",
-      "classification": "CPU TensorDict",
+      "id": "store_sample",
+      "from": "store",
+      "to": "sample",
+      "label": "Sample",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "variant": "emphasis",
+      "via": [
+        [
+          315,
+          445
+        ]
+      ],
+      "labelAt": [
+        348,
+        445
+      ]
+    },
+    {
+      "id": "sample_loss",
+      "from": "sample",
+      "to": "loss",
+      "label": "系列",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "variant": "emphasis",
+      "via": [
+        [
+          315,
+          331
+        ]
+      ],
+      "labelAt": [
+        341,
+        331
+      ]
+    },
+    {
+      "id": "loss_event",
+      "from": "loss",
+      "to": "event",
+      "label": "更新結果",
       "variant": "emphasis"
     },
     {
-      "id": "env-replay",
-      "from": "env",
-      "to": "replay",
-      "label": "Experience",
-      "classification": "受入れで Frame に",
+      "id": "event_master",
+      "from": "event",
+      "to": "master",
+      "label": "記録",
       "variant": "emphasis"
     },
     {
-      "id": "replay-learner",
-      "from": "replay",
-      "to": "learner",
-      "label": "minibatch",
-      "classification": "device 転送",
+      "id": "master_viewer",
+      "from": "master",
+      "to": "viewer",
+      "label": "読込",
       "variant": "emphasis"
     },
     {
-      "id": "actor-recorder",
-      "from": "actor",
-      "to": "recorder",
-      "label": "ActionInfo",
-      "classification": "TrainEvent",
-      "fromSide": "right",
+      "id": "event_video",
+      "from": "event",
+      "to": "video",
+      "label": "フレーム",
+      "variant": "default",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "via": [
+        [
+          530,
+          437
+        ],
+        [
+          745,
+          437
+        ]
+      ]
+    },
+    {
+      "id": "master_bridge",
+      "from": "master",
+      "to": "bridge",
+      "label": "数値",
+      "variant": "default",
+      "fromSide": "bottom",
       "toSide": "top",
       "via": [
         [
           745,
-          157
-        ]
-      ]
-    },
-    {
-      "id": "env-recorder",
-      "from": "env",
-      "to": "recorder",
-      "label": "StepResult",
-      "classification": "TrainEvent・EpisodeEnd"
-    },
-    {
-      "id": "learner-recorder",
-      "from": "learner",
-      "to": "recorder",
-      "label": "LearnEvent",
-      "classification": "UpdateResult"
-    },
-    {
-      "id": "recorder-master",
-      "from": "recorder",
-      "to": "master",
-      "label": "scalar・trace 追記",
-      "classification": "JSONL",
-      "variant": "emphasis",
-      "labelAt": [
-        848,
-        314
-      ]
-    },
-    {
-      "id": "master-viewer",
-      "from": "master",
-      "to": "viewer",
-      "label": "取り込み",
-      "classification": "再生成できる",
-      "variant": "dashed"
-    },
-    {
-      "id": "master-tools",
-      "from": "master",
-      "to": "tools",
-      "label": "読み取り",
-      "classification": "別 process",
-      "variant": "dashed"
-    },
-    {
-      "id": "config-copy",
-      "from": "config",
-      "to": "config_copy",
-      "label": "設定の写し",
-      "classification": "起動時に書く",
-      "fromSide": "bottom",
-      "toSide": "left",
-      "via": [
+          339
+        ],
         [
-          100,
-          499
+          960,
+          339
         ]
       ]
-    },
-    {
-      "id": "copy-viewer",
-      "from": "config_copy",
-      "to": "viewer",
-      "label": "Config タブ",
-      "classification": "Run 間の差",
-      "variant": "dashed"
     }
   ],
   "cards": [
     {
-      "dot": "emerald",
-      "title": "正本と導出物",
+      "dot": "cyan",
+      "title": "行動と学習",
       "items": [
-        "metrics.jsonl（.gz）と config/ が正本。Viewer が Run フォルダに置く metrics_cache.db は作り直せる cache",
-        "任意購読の q_update は online Q の全更新前後の差と比を記録する。画像は images/、動画は videos/、構造図は dot/。"
+        "TrainRunner が Step を呼ぶ。経験にはリセット前の次状態を使う。",
+        "抽選した系列から学習用の Perception を作る。"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "保存先を分ける",
+      "items": [
+        "MetricsLogger は scalar・trace と動画のパスを記録する。",
+        "実効設定は config/config_data.txt にも保存。"
       ]
     },
     {
       "dot": "violet",
-      "title": "device・process・観測の加工",
+      "title": "別プロセスで読む",
       "items": [
-        "Actor と Learner が必要なデータを実行先の device に移す。Viewer、bridge、inspect_run は別プロセスでファイルを読む。",
-        "Actor は直近の履歴、ReplayBuffer は抽選した履歴を使い、Forwarder が系列の束を Perception に変換する。DropKeys で外した観測キーは Frame に入れない。"
-      ]
-    },
-    {
-      "dot": "cyan",
-      "title": "根拠",
-      "items": [
-        "系列の範囲は SpecForwarder::GetRequiredSeries、Frame は frame_intake_、学習用の加工は Learner::MakeSamplePerception。ログは MetricsLogger が書く。",
-        "読み手: MetricsIngestor.java、RunConfigService.java、apps/tools/metrics_source.py"
+        "metrics.jsonl を優先。なければ metrics.jsonl.gz を読む。",
+        "Viewer はキャッシュを作る。inspect_run.py は鮮度を確かめて使う。"
       ]
     }
   ]

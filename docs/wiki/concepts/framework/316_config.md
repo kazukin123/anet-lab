@@ -7,7 +7,7 @@ aliases:
   - 在庫
   - 完全キー
 description: ConfigDataに設定を集約し、ConfigResolverがinclude・selection・Run・CLI・継承とprofileを解決する。
-updated: 2026-12-16
+updated: 2026-12-27
 ---
 # 316 設定管理
 
@@ -56,6 +56,7 @@ updated: 2026-12-16
 - 2026-11-23: 観測加工の出荷設定を移行し、設定の固定入力と未読キー検査を新しい配置にそろえた（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§7.5・§7.8）
 - 2026-12-01 ProfiledValue の存在判定と scaler の変換・clip の共通部分を整理した（出典: [RFD0211](../../../memo/0211_nn_config_env_refactors_and_tool_tests_10rfd.md)、§1.3・§4・§7）。
 - 2026-12-16: 出荷設定の検証が、未使用のカタログの `Embedding` にだけ仮の入力の宣言を渡し、宣言から行数を決める設定も全キーを読んだかを確かめるようにした（出典: [実装の記録](../../../memo/0227_embedding_lookup_and_token_mask_20impl.md)、主な変更・設定と文書）。
+- 2026-12-26: 評価の Trace の既定列を検査する設定テストを、従来の Q 由来の値を示す `q_state_value` と見出し `V_q` に合わせた（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§5「移行対象」・§6 の A20）。
 
 ## 選ばなかった形
 
@@ -112,6 +113,7 @@ updated: 2026-12-16
 - 評価スケジュールの既定を変えるときは、Atari の通常構成と評価専用、LunarLander・GridMaze・DropMerge のスキップ構成で解決結果を確かめる（出典: [RFD0158](../../../memo/0158_eval_schedule_first_fire_10rfd.md)、§7）
 - 観測加工の設定を移すときは、旧キーが製品コードと出荷設定に残っていないことと、未読キーの検証が旧キーを検出することを確かめる（出典: [RFD0161](../../../memo/0161_observation_pipeline_10rfd.md)、§7.8・§9）
 - 接続先の入力の宣言が無いカタログの `Embedding` に行数を求める本体の仕様は変えず、出荷設定の検証の側で宣言を渡す（出典: [実装の記録](../../../memo/0227_embedding_lookup_and_token_mask_20impl.md)、設定と文書）。
+- 設定エラーの期待一覧を変更するときは、関係する文と設定名の追加で拾い方が変わる行に絞り、既存の差が増減しないことを変更前後の検査で確かめる（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§5「期待の一覧の直し方」・§6 の A21）。
 
 ## 外の事例
 
@@ -162,15 +164,20 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261225-f8ca27](../../../management/issues/issue-20261225-f8ca27.md) | 未着手 | 6.5 | — | コード | 監査 | 316_config | 基盤 | 不具合 | — | 未確認 | コマンドラインの設定の上書きに空白が入ると、= の無い引数として黙って捨てられ、既定の値のまま Run が進む |
-| [issue-20261225-2ef8d8](../../../management/issues/issue-20261225-2ef8d8.md) | 未着手 | 5.0 | — | コード | 監査 | 316_config | 基盤 | 不具合 | — | 未確認 | コマンドラインの設定値に日本語などの ASCII 以外の文字があると、起動が止まるか、上書きが黙って捨てられる |
+| [issue-20261227-b224b7](../../../management/issues/issue-20261227-b224b7.md) | 未着手 | 7.0 | — | 文書 | 監査 | 318_rl_core, 317_metrics, 316_config | 学習基盤 | 不整合 | — | 未確認 | 設計100の定期評価の説明で use_background=false の同期実行と専用スレッドを作る条件が分からない |
+| [issue-20261225-f8ca27](../../../management/issues/issue-20261225-f8ca27.md) | 未着手 | 6.5 | — | コード | 監査 | 316_config | 基盤 | 不具合 | — | 残件有り | コマンドラインの設定の上書きに空白が入ると、= の無い引数として黙って捨てられ、既定の値のまま Run が進む |
+| [issue-20261227-32b5bb](../../../management/issues/issue-20261227-32b5bb.md) | 未着手 | 6.0 | — | 文書 | 監査 | 324_dqn, 316_config | 基盤 | 不整合 | — | 未確認 | ADR 0019 が IQN の UQE で上側の平均を選ぶ設定を旧キーのまま案内している |
+| [issue-20261227-434613](../../../management/issues/issue-20261227-434613.md) | 未着手 | 6.0 | — | 文書 | 監査 | 316_config | 基盤 | 不整合 | — | 未確認 | 設計100の静的構造図が設定解決器を ConfigManager 所有のオブジェクトとして描いている |
+| [issue-20261225-2ef8d8](../../../management/issues/issue-20261225-2ef8d8.md) | 未着手 | 5.0 | — | コード | 監査 | 316_config | 基盤 | 不具合 | — | 残件有り | コマンドラインの設定値に日本語などの ASCII 以外の文字があると、起動が止まるか、上書きが黙って捨てられる |
 | [issue-20261202-580f5d](../../../management/issues/issue-20261202-580f5d.md) | 未着手 | 4.3 | — | コード | 実装 | 311_dev_tools, 316_config | 開発 | 不具合 | — | 残件有り | 既定キー監査が Metrics Viewer の Python 代入 4 行を設定として誤検出する |
-| [issue-20261225-336ad1](../../../management/issues/issue-20261225-336ad1.md) | 未着手 | 4.0 | — | コード | 監査 | 316_config, 317_metrics | 基盤 | 不具合 | — | 未確認 | 部品ごとの設定の記録が小数第 6 位で丸められ、1e-8 の設定が 0.0、6.25e-5 の学習率が 6.3e-05 と残る |
+| [issue-20261225-336ad1](../../../management/issues/issue-20261225-336ad1.md) | 未着手 | 4.0 | — | コード | 監査 | 316_config, 317_metrics | 基盤 | 不具合 | — | 残件有り | 部品ごとの設定の記録が小数第 6 位で丸められ、1e-8 の設定が 0.0、6.25e-5 の学習率が 6.3e-05 と残る |
 | [issue-20261201-a79486](../../../management/issues/issue-20261201-a79486.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 320_env_core | 基盤 | 不具合 | — | 残件有り | Env 別の設定記録で浮動小数点数の有効桁が失われる |
+| [issue-20261227-6c05bc](../../../management/issues/issue-20261227-6c05bc.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config, 318_rl_core, 315_nn | 基盤 | 不具合 | — | 未確認 | run.seed にカンマと空白を前置した負数を書くと符号なし整数の最大値で起動できる |
+| [issue-20261227-d09ee9](../../../management/issues/issue-20261227-d09ee9.md) | 未着手 | 3.5 | — | コード | 監査 | 316_config | 基盤 | 不具合 | — | 未確認 | 設定ファイルの内容が末尾改行なしの x= だけだと、明示した空文字を読み飛ばす |
 | [issue-20261207-3a0171](../../../management/issues/issue-20261207-3a0171.md) | 未着手 | 3.0 | — | コード | その他 | 324_dqn, 316_config | 学習基盤 | 不具合 | — | 残件有り | 楽観ターゲットのとき、設定の写しにターゲットの方策の spatial.enabled = true と行動側の段々の値が載るが、実際は段々を切って動く |
 | [issue-20261111-cdc102](../../../management/issues/issue-20261111-cdc102.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 315_nn, 324_dqn | 基盤 | リファクタリング | — | 残件有り | WeightInitConfig などの設定の部品に読み取りの口が無く、使う側が 1 キーずつ読むので、同じ 6〜8 行が十数か所にあり、読み方も食い違っている |
-| [issue-20261225-09fc48](../../../management/issues/issue-20261225-09fc48.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 324_dqn, 325_muzero, 326_ppo | 基盤 | リファクタリング | — | 未確認 | 設定の値域と選択肢の検査を書く共通の関数が core に無く、DQN・PPO・ImageCls・MuZero・正規化の部品が別々に書いている |
-| [issue-20261226-cfa28e](../../../management/issues/issue-20261226-cfa28e.md) | 未着手 | 2.7 | — | コード | RFD | 311_dev_tools, 316_config | 開発 | 不整合 | — | 未確認 | 設定のエラー文を検査する道具（RFD0194）の期待の一覧が、今のコードと 66 組ずれていて、完全キーの抜けを見分けられない |
+| [issue-20261225-09fc48](../../../management/issues/issue-20261225-09fc48.md) | 未着手 | 2.7 | — | コード | 監査 | 316_config, 324_dqn, 325_muzero, 326_ppo | 基盤 | リファクタリング | — | 残件有り | 設定の値域と選択肢の検査を書く共通の関数が core に無く、DQN・PPO・ImageCls・MuZero・正規化の部品が別々に書いている |
+| [issue-20261226-cfa28e](../../../management/issues/issue-20261226-cfa28e.md) | 未着手 | 2.7 | — | コード | RFD | 311_dev_tools, 316_config | 開発 | 不整合 | — | 残件有り | 設定のエラー文を検査する道具（RFD0194）の期待の一覧が、今のコードと 66 組ずれていて、完全キーの抜けを見分けられない |
 | [issue-20261108-06a3f0](../../../management/issues/issue-20261108-06a3f0.md) | 未着手 | 2.6 | — | コード | その他 | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari.txt の本流（サンプル効率優先・実時間優先）が Run プロファイル 11〜14 個の連結と本体の A2 の行と bat の引数の重ね合わせで定義され、人が読んで構成を理解できない |
 | [issue-20261108-f0f243](../../../management/issues/issue-20261108-f0f243.md) | 未着手 | 2.6 | — | コード | RFD | 316_config, 322_env_individual | 基盤 | リファクタリング | [RFD0118](../../../memo/0118_atari_run_profile_flatten_10rfd.md) | 残件有り | Atari の Run プロファイルの整理（本流を 1 つの平らなプロファイルにする） |
 | [issue-20261103-7c9a70](../../../management/issues/issue-20261103-7c9a70.md) | 未着手 | 2.5 | — | コード | 監査 | 316_config | 基盤 | 不整合 | [RFD0181](../../../memo/0181_config_file_layout_10rfd.md) | 残件有り | Agentの切替プロファイル@fast/@balance/@heavyがcommon.txtにあり、020 §3.6の表（agent.txtの役割）と食い違う |
@@ -187,5 +194,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261129-3b0dfd](../../../management/issues/issue-20261129-3b0dfd.md) | 未着手 | 1.4 | [issue-20261103-7c8cd7](../../../management/issues/issue-20261103-7c8cd7.md) | コード | その他 | 316_config, 110_runner_app | 基盤 | 機能改善 | — | 残件有り | 設定ファイルをalgoごとに分け、使うalgoのファイルだけを読み込んで、使わないAgentのキーを実効設定に入れない案 |
 | [issue-20261115-b02db6](../../../management/issues/issue-20261115-b02db6.md) | 未着手 | 1.3 | [issue-20261103-b4e5c9](../../../management/issues/issue-20261103-b4e5c9.md) | コード | その他 | 316_config, 324_dqn, 315_nn | 基盤 | リファクタリング | — | 残件有り | RND の Head の出力次元 intrinsic.rnd.output_dim が rnd の直下にあり、Head の初期値 intrinsic.rnd.head.init.* と置き場が分かれている |
 
-着手できる 22 / 待ち 2 / 保留 0 / 次版 0 / 解決 0
+着手できる 27 / 待ち 2 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

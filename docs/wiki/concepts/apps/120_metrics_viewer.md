@@ -265,16 +265,29 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
-| [issue-20261225-713cbc](../../../management/issues/issue-20261225-713cbc.md) | 未着手 | 6.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 210 と 040 の Viewer の起動手順が apps/runner から起動させ、Run が 1 つも出ず、リポジトリの外にタグセットとログを作る |
-| [issue-20261225-e6373d](../../../management/issues/issue-20261225-e6373d.md) | 未着手 | 5.0 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 未確認 | Metrics Viewer で Metrics マスタの読み取りが途中で失敗したときの状態を確かめるテストが無く、完走した Run が再起動しても error のまま残る経路に気づけない |
+| [issue-20261227-5dca5f](../../../management/issues/issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 未確認 | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
+| [issue-20261227-ea89d5](../../../management/issues/issue-20261227-ea89d5.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 160 は workspace を切り替えて最後の参照を返すと旧 Run の gzip が閉じるとしている |
+| [issue-20261227-54a020](../../../management/issues/issue-20261227-54a020.md) | 未着手 | 8.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 160 は metrics.jsonl への通常の追記でも SQLite キャッシュが別の世代になると説明している |
+| [issue-20261227-0c84bd](../../../management/issues/issue-20261227-0c84bd.md) | 未着手 | 7.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 210 の maxPoints に、記録が 2 点だけでも上限の設定によって画面の要求が 400 になる条件が無い |
+| [issue-20261227-1d0c58](../../../management/issues/issue-20261227-1d0c58.md) | 未着手 | 7.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 160 は Viewer の取り込み待ちが一律 10 秒としており、選択 Run の追記を先に検出する条件が分からない |
+| [issue-20261227-936bbd](../../../management/issues/issue-20261227-936bbd.md) | 未着手 | 7.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 210 のキャッシュ検査で接続できないときの説明が、再構築と Run の停止に分かれている |
+| [issue-20261227-bc1ba8](../../../management/issues/issue-20261227-bc1ba8.md) | 未着手 | 7.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 210 は不正な JSON に invalid_request を返す API を workspace とタグセットに限っているが、設定と範囲統計も返す |
+| [issue-20261225-713cbc](../../../management/issues/issue-20261225-713cbc.md) | 未着手 | 6.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 残件有り | 設計 210 と 040 の Viewer の起動手順が apps/runner から起動させ、Run が 1 つも出ず、リポジトリの外にタグセットとログを作る |
+| [issue-20261227-91ea20](../../../management/issues/issue-20261227-91ea20.md) | 未着手 | 6.0 | — | コード | 監査 | 120_metrics_viewer | UI | 不具合 | — | 未確認 | Metrics Viewer のキャッシュ検査中に Run フォルダを移すと、全 workspace の取り込みが止まることがある |
+| [issue-20261225-e6373d](../../../management/issues/issue-20261225-e6373d.md) | 未着手 | 5.0 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 残件有り | Metrics Viewer で Metrics マスタの読み取りが途中で失敗したときの状態を確かめるテストが無く、完走した Run が再起動しても error のまま残る経路に気づけない |
+| [issue-20261227-0c08eb](../../../management/issues/issue-20261227-0c08eb.md) | 未着手 | 4.5 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 210 はキャッシュを作り直すときだけ排他すると書くが、通常の追記の準備中も読み取りが待つ |
+| [issue-20261227-9e0579](../../../management/issues/issue-20261227-9e0579.md) | 未着手 | 4.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 160 は Metrics Viewer が 1 つの保存レベルだけでグラフの表示区間を作ると説明している |
 | [issue-20261220-9a29ca](../../../management/issues/issue-20261220-9a29ca.md) | 未着手 | 3.5 | — | コード | 監査 | 120_metrics_viewer | UI | 不具合 | — | 残件有り | Metrics Viewer で初回の取得に失敗すると Auto Reload が成功しても Error 表示が消えない |
+| [issue-20261227-74841f](../../../management/issues/issue-20261227-74841f.md) | 未着手 | 3.5 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 160 の Reload は Plotly のグラフを毎回作り直す説明のままで、変更のないグラフを再利用する条件が無い |
+| [issue-20261227-d8c965](../../../management/issues/issue-20261227-d8c965.md) | 未着手 | 3.3 | — | コード | 監査 | 120_metrics_viewer | UI | 不具合 | — | 未確認 | Metrics Viewer で workspace 切り替え後に Run 一覧の取得が失敗すると、前の workspace の Run が選択中のまま画面に残る |
 | [issue-20261220-1c0a18](../../../management/issues/issue-20261220-1c0a18.md) | 未着手 | 3.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 残件有り | 設計 210 の問い合わせの分離・自動配色・タグセット・設定表に対応する ADR へのリンクが無い |
-| [issue-20261225-d825ae](../../../management/issues/issue-20261225-d825ae.md) | 未着手 | 2.7 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 未確認 | Metrics Viewer の取り込みで、変化の有無の判定を IngestScheduler と MetricsIngestor の 2 か所が持ち、後者の近道は製品の経路でほぼ当たらない |
+| [issue-20261225-d825ae](../../../management/issues/issue-20261225-d825ae.md) | 未着手 | 2.7 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 残件有り | Metrics Viewer の取り込みで、変化の有無の判定を IngestScheduler と MetricsIngestor の 2 か所が持ち、後者の近道は製品の経路でほぼ当たらない |
 | [issue-20261220-bfdee6](../../../management/issues/issue-20261220-bfdee6.md) | 未着手 | 2.5 | — | コード | 監査 | 120_metrics_viewer | UI | 不具合 | — | 残件有り | Metrics Viewer で取得中に Workspace の切り替えに失敗すると読み込み表示が残る |
 | [issue-20261220-3b5515](../../../management/issues/issue-20261220-3b5515.md) | 未着手 | 2.3 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 残件有り | Metrics Viewer の軸の変更と凡例の操作で、表示範囲とグラフの再描画をそれぞれ組み立てている |
+| [issue-20261227-827cac](../../../management/issues/issue-20261227-827cac.md) | 未着手 | 2.3 | — | コード | 監査 | 120_metrics_viewer | UI | リファクタリング | — | 未確認 | Metrics Viewer のグラフと範囲統計が、問い合わせ中の Run ごとの接続を別々の手順で保持・解放している |
 | [issue-20261103-0ef7b8](../../../management/issues/issue-20261103-0ef7b8.md) | 未着手 | 1.6 | — | コード | RFD | 317_metrics, 311_dev_tools, 316_config, 318_rl_core, 321_agent_core, 120_metrics_viewer, 110_runner_app | UI | 機能改善 | [RFD0108](../../../memo/0108_metrics_tag_numbering_10rfd.md) | 残件有り | メトリクスの tag の番号を全体で振り直す（群の番号と群の中の番号） |
 | [issue-20261103-52bda0](../../../management/issues/issue-20261103-52bda0.md) | 未着手 | 1.4 | — | コード | RFD | 318_rl_core, 321_agent_core, 120_metrics_viewer, 311_dev_tools | UI | 機能改善 | [RFD0096](../../../memo/0096_metrics_step_axis_interval_10rfd.md) | 残件有り | メトリクスの横軸と間隔を数える単位を分ける |
 | [issue-20261103-c16aab](../../../management/issues/issue-20261103-c16aab.md) | 未着手 | 1.0 | — | コード | RFD | 320_env_core, 322_env_individual, 312_util, 120_metrics_viewer, 311_dev_tools | UI | 機能追加 | [RFD0154](../../../memo/0154_scalar_threshold_rate_10rfd.md) | 残件有り | スカラー閾値越え率の汎用化（Observation 層 / Viewer 層） |
 
-着手できる 11 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
+着手できる 24 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 # ANET フレームワーク全体概要
 
@@ -19,7 +19,7 @@ updated: 2026-12-25
 
 ## 元の材料
 
-[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:9e6c8450b4246fbf04f833dd05db6a70f31b83d8
+[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:6d2792bd513895ab5d48360a5b8ae8b3557eff5c
 
 ## 要点
 
@@ -27,7 +27,7 @@ updated: 2026-12-25
 - ANET は Env・Agent・Runner・Observer の契約を分け、共通の実行基盤で学習と評価を行う。
 - Env が観測の形と行動の仕様を宣言し、Actor が行動を選び、Learner が蓄積した経験を使う。
 - 経験数・学習更新・環境の進行を別々の step 軸で数える。メトリクスを比較するときは記録軸をそろえる。
-- Agent、Env、Network の追加は公開の拡張点を通し、設定から実装を構築する。
+- Agent・Env・NN Head は基盤の外から追加できる。NN module の登録口は基盤の内部にある。
 - 具象 Agent には DQN 系、PPO 系、MuZero 試作、ImageCls がある。PPO 系は方策を直接学び、Replay を使わずに rollout をためて学ぶ。
 - Run の設定と出力を Run ディレクトリに集め、Runner の画面と事後の分析ツールから参照する。
 - Learner が Replay を構築する。上位エピソード記憶では `EpisodeLaneController` がコピーを受け持ち、`CreateMixedReplayBuffer` が抽選件数と Push の受け先をまとめる。
@@ -49,6 +49,7 @@ updated: 2026-12-25
 
 - `AnetRLRunner` が設定と実行をまとめる入口です。学習処理は `anet-core` の抽象と共通実装を経由して具象 Agent・Env を利用します。メトリクスは Runner と Observer から Run ディレクトリへ記録され、Viewer や補助ツールが実行プロセスとは独立して読み取ります。
 - コードマップでは、`src/algo/` に DQN、PPO、MuZero、ImageCls の Agent 実装と系統別テストを置く。
+- ReplayBuffer の拡張点には、エピソードの割引収益を指定する `ReplayBufferConfig::episode_discounted_returns` と、抽選を設定する `ReplayPerConfig` がある（§4.3）。
 
 ### 5. 機能一覧
 
@@ -75,7 +76,6 @@ updated: 2026-12-25
 
 ### その後の変更
 
-- 拡張点の表の ReplayBuffer の行に `ReplayBufferConfig::episode_discounted_return` が加わった。
 - §3 の State の説明に `BatchState::active` が加わった。受け取った Agent が扱う行を示し、未定義なら全行が有効である。
 
 - 各 lane の Reset・Step が返す観測は BatchEnv の宣言とキー・形・型をそろえる。Replay の抽選には `ReplayPerConfig` を渡し、重要度重みの正規化は既定で通常 Replay の抽選ごとの最大値を使う。

@@ -2,191 +2,244 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "anet-lab システム構成",
+    "title": "anet-lab　実験を動かす部品と Run の記録",
+    "viewBox": [
+      1312,
+      638
+    ],
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "89076d83d2d2c25045bac54869a19138d8ee3fd4"
+      "revision": "000cc27b58e54f8e7b2709a6015376d9ddd69290"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "操作"
+        },
+        "backend": {
+          "label": "実行と学習"
+        },
+        "database": {
+          "label": "記録"
+        },
+        "messagebus": {
+          "label": "通知"
+        },
+        "external": {
+          "label": "閲覧と分析"
+        }
+      }
     }
   },
   "components": [
     {
       "id": "runner_app",
       "type": "frontend",
-      "label": "AnetRLRunner",
-      "sublabel": "RunnerApp・wxWidgets GUI",
-      "tag": "src/apps/runner",
+      "label": "RunnerApp",
+      "sublabel": "Workspace・設定・画面",
       "pos": [
-        40,
-        70
+        48,
+        256
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
         {
           "path": "src/apps/runner/src/RunnerApp.cpp",
-          "line": 300,
-          "label": "RunnerApp::OnInit"
+          "line": 347,
+          "label": "入力の選択"
         },
-        {
-          "path": "src/apps/runner/src/StepStatusObserver.hpp",
-          "label": "StepStatusObserver（Pause と速度表示）"
-        },
-        {
-          "path": "src/apps/runner/CMakeLists.txt",
-          "line": 47,
-          "label": "AnetRLRunner のリンク"
-        }
-      ]
-    },
-    {
-      "id": "workspace_config",
-      "type": "backend",
-      "label": "ワークスペースと設定",
-      "sublabel": "WorkspaceService・ConfigManager",
-      "tag": "anet-core-base",
-      "pos": [
-        400,
-        70
-      ],
-      "size": [
-        190,
-        80
-      ],
-      "sources": [
         {
           "path": "src/core/base/src/app_util.cpp",
           "line": 540,
-          "label": "CreateWorkspaceConfigManager"
+          "label": "設定の重ね合わせ"
         },
         {
-          "path": "src/core/base/include/anet/config.hpp",
-          "line": 409,
-          "label": "ConfigManager"
-        },
-        {
-          "path": "apps/runner/config/_main.txt",
-          "label": "共通 _main.txt"
+          "path": "src/apps/runner/src/RunnerApp.cpp",
+          "line": 542,
+          "label": "画面と学習の接続"
         }
       ]
     },
     {
-      "id": "run_manager",
+      "id": "run",
       "type": "backend",
       "label": "RunManager",
-      "sublabel": "Run の部品を設定から構築",
-      "tag": "anet-core-base",
+      "sublabel": "Env → Agent → TrainRunner",
       "pos": [
-        760,
-        70
+        303,
+        256
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
           "line": 1063,
-          "label": "RunManager::RunManager"
+          "label": "Run の構築"
         },
         {
-          "path": "src/core/base/include/anet/trainer.hpp",
-          "line": 273,
-          "label": "class RunManager"
+          "path": "src/core/base/src/trainer.cpp",
+          "line": 1121,
+          "label": "Env と Agent の生成"
+        },
+        {
+          "path": "src/apps/runner/src/RunnerApp.cpp",
+          "line": 467
         }
       ]
     },
     {
-      "id": "network",
-      "type": "backend",
-      "label": "NetworkModel",
-      "sublabel": "libtorch・online / target",
-      "tag": "anet-algo-dqn",
-      "pos": [
-        1120,
-        70
-      ],
-      "size": [
-        190,
-        80
-      ],
-      "sources": [
-        {
-          "path": "src/algo/dqn/src/dqn_network_model.hpp",
-          "line": 41,
-          "label": "dqn::NetworkModel"
-        },
-        {
-          "path": "src/core/base/include/anet/nn.hpp",
-          "line": 210,
-          "label": "Network（Forwarder を実装）"
-        },
-        {
-          "path": "CMakeLists.txt",
-          "line": 172,
-          "label": "find_package(Torch)"
-        }
-      ]
-    },
-    {
-      "id": "notifier",
-      "type": "messagebus",
-      "label": "Notifier",
-      "sublabel": "Event を Observer へ配る",
-      "tag": "anet-core-base",
-      "pos": [
-        400,
-        240
-      ],
-      "size": [
-        190,
-        80
-      ],
-      "sources": [
-        {
-          "path": "src/core/base/include/anet/rl.hpp",
-          "line": 1297,
-          "label": "class Notifier"
-        },
-        {
-          "path": "src/core/base/src/observers.cpp",
-          "line": 667,
-          "label": "EpisodeEvalObserver::OnLearn"
-        }
-      ]
-    },
-    {
-      "id": "train_runner",
+      "id": "train",
       "type": "backend",
       "label": "TrainRunner",
-      "sublabel": "Serial / Pipeline の 1 step",
-      "tag": "anet-core-base",
+      "sublabel": "RunnerThread が反復",
       "pos": [
-        760,
-        240
+        558,
+        256
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
         {
           "path": "src/core/base/src/trainer.cpp",
+          "line": 1349,
+          "label": "ProcessStep"
+        },
+        {
+          "path": "src/core/base/src/trainer.cpp",
           "line": 564,
-          "label": "SerialTrainRunner::DoStep"
+          "label": "Serial"
         },
         {
           "path": "src/core/base/src/trainer.cpp",
           "line": 707,
-          "label": "PipelineTrainRunner::DoStep"
+          "label": "Pipeline"
+        }
+      ]
+    },
+    {
+      "id": "events",
+      "type": "messagebus",
+      "label": "Notifier",
+      "sublabel": "Observer へ通知",
+      "pos": [
+        813,
+        256
+      ],
+      "size": [
+        196,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/core/base/src/rl.cpp",
+          "line": 1279
+        },
+        {
+          "path": "src/core/base/src/rl.cpp",
+          "line": 1290
+        },
+        {
+          "path": "src/core/base/src/observers.cpp",
+          "line": 667,
+          "label": "定期評価"
+        }
+      ]
+    },
+    {
+      "id": "writer",
+      "type": "database",
+      "label": "MetricsLogger",
+      "sublabel": "Run フォルダに追記",
+      "pos": [
+        1068,
+        256
+      ],
+      "size": [
+        196,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/apps/runner/src/RunnerApp.cpp",
+          "line": 405
+        },
+        {
+          "path": "src/core/base/src/metrics_logger.cpp",
+          "line": 211,
+          "label": "metrics.jsonl"
+        },
+        {
+          "path": "src/core/base/include/anet/metrics_logger.hpp",
+          "line": 202,
+          "label": "scalar と trace"
+        }
+      ]
+    },
+    {
+      "id": "env",
+      "type": "backend",
+      "label": "BatchEnv",
+      "sublabel": "環境をまとめて Step",
+      "pos": [
+        303,
+        68
+      ],
+      "size": [
+        196,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/core/base/src/trainer.cpp",
+          "line": 1126
         },
         {
           "path": "src/core/base/src/trainer.cpp",
-          "line": 1349,
-          "label": "RunnerThread::ProcessStep"
+          "line": 616,
+          "label": "行動を渡す"
+        },
+        {
+          "path": "src/core/base/src/trainer.cpp",
+          "line": 666,
+          "label": "次の状態"
+        }
+      ]
+    },
+    {
+      "id": "actor",
+      "type": "backend",
+      "label": "Actor",
+      "sublabel": "観測から行動を選ぶ",
+      "pos": [
+        558,
+        68
+      ],
+      "size": [
+        196,
+        84
+      ],
+      "sources": [
+        {
+          "path": "src/core/base/src/trainer.cpp",
+          "line": 37
+        },
+        {
+          "path": "src/algo/dqn/src/dqn_actor.cpp",
+          "line": 1731
+        },
+        {
+          "path": "src/algo/dqn/src/dqn_actor.cpp",
+          "line": 1801,
+          "label": "必要なキーの転送"
         }
       ]
     },
@@ -194,88 +247,57 @@
       "id": "agent",
       "type": "backend",
       "label": "Agent",
-      "sublabel": "Actor・Learner・Perception",
-      "tag": "anet-algo-dqn ほか",
+      "sublabel": "例　DefaultDQNAgent",
       "pos": [
-        1120,
-        240
+        813,
+        68
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
         {
-          "path": "src/core/base/include/anet/agent.hpp",
-          "label": "Agent の公開インターフェイス"
-        },
-        {
-          "path": "src/algo/ppo/src/ppo.cpp",
-          "line": 6,
-          "label": "PPO の登録"
+          "path": "src/algo/dqn/src/default_dqn_agent.cpp",
+          "line": 1002,
+          "label": "Actor の生成"
         },
         {
           "path": "src/algo/dqn/src/default_dqn_agent.cpp",
-          "label": "DefaultDQN の実装"
+          "line": 1312,
+          "label": "Learner の窓口"
+        },
+        {
+          "path": "src/core/base/src/trainer.cpp",
+          "line": 1148
         }
       ]
     },
     {
-      "id": "metrics_logger",
+      "id": "model",
       "type": "backend",
-      "label": "MetricsLogger",
-      "sublabel": "JSONL・画像・動画を書く",
-      "tag": "anet-core-base",
+      "label": "NetworkModel",
+      "sublabel": "Q と任意の状態価値 V",
       "pos": [
-        400,
-        410
+        1068,
+        68
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
         {
-          "path": "src/core/base/include/anet/metrics_logger.hpp",
-          "line": 195,
-          "label": "class MetricsLogger"
+          "path": "src/algo/dqn/src/default_dqn_agent.cpp",
+          "line": 694
         },
         {
-          "path": "src/core/base/src/metrics_logger.cpp",
-          "line": 211,
-          "label": "JsonlBackend::Open"
-        }
-      ]
-    },
-    {
-      "id": "batch_env",
-      "type": "backend",
-      "label": "BatchEnv",
-      "sublabel": "lane ごとに Reset / Step",
-      "tag": "anet-env-*",
-      "pos": [
-        760,
-        410
-      ],
-      "size": [
-        190,
-        80
-      ],
-      "sources": [
-        {
-          "path": "src/core/base/include/anet/env.hpp",
-          "line": 403,
-          "label": "BatchEnvBuilder"
+          "path": "src/algo/dqn/src/dqn_network_model.cpp",
+          "line": 196
         },
         {
-          "path": "src/core/base/src/env.cpp",
-          "line": 894,
-          "label": "ThreadPoolDiscreteEnv::Step"
-        },
-        {
-          "path": "src/env/gridmaze/src/GridMaze.cpp",
-          "line": 10,
-          "label": "InitGridMaze"
+          "path": "apps/runner/config/agent.txt",
+          "line": 418
         }
       ]
     },
@@ -283,88 +305,83 @@
       "id": "replay",
       "type": "database",
       "label": "ReplayBuffer",
-      "sublabel": "lane 別 ring・N-step・PER",
-      "tag": "anet-core-base",
+      "sublabel": "経験の保存・抽選",
       "pos": [
-        1120,
-        410
+        303,
+        444
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
         {
           "path": "src/algo/dqn/src/dqn_learner.cpp",
-          "line": 1011,
-          "label": "Learner::SetupReplayBuffer（上位エピソード記憶）"
+          "line": 1020
         },
         {
-          "path": "src/core/base/src/replay_buffer_impl.cpp",
-          "label": "MixedReplayBuffer の抽選と優先度更新"
+          "path": "src/algo/dqn/src/dqn_learner.cpp",
+          "line": 1981
         },
         {
-          "path": "src/core/base/include/anet/tensor_store.hpp",
-          "label": "LaneTimeTensorStore"
+          "path": "src/algo/dqn/src/dqn_learner.cpp",
+          "line": 2011
         }
       ]
     },
     {
-      "id": "run_artifact",
-      "type": "database",
-      "label": "Run フォルダ",
-      "sublabel": "metrics.jsonl・config・images",
-      "tag": "data/workspaces",
+      "id": "learn",
+      "type": "backend",
+      "label": "Learner",
+      "sublabel": "抽選したバッチで更新",
       "pos": [
-        400,
-        580
+        558,
+        444
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
         {
-          "path": "src/core/base/src/app_util.cpp",
-          "line": 211,
-          "label": "GetDataRootDir"
+          "path": "src/algo/dqn/src/default_dqn_agent.cpp",
+          "line": 1397
         },
         {
-          "path": "src/core/base/src/metrics_logger.cpp",
-          "line": 752,
-          "label": "config/<tag>.txt"
+          "path": "src/algo/dqn/src/dqn_learner.cpp",
+          "line": 2012
+        },
+        {
+          "path": "src/algo/dqn/src/dqn_learner.cpp",
+          "line": 3164
         }
       ]
     },
     {
-      "id": "metrics_viewer",
+      "id": "readers",
       "type": "external",
-      "label": "Metrics Viewer",
-      "sublabel": "Spring Boot・Run 比較",
-      "tag": "src/apps/metrics-viewer",
+      "label": "閲覧と分析",
+      "sublabel": "Metrics Viewer・Python",
       "pos": [
-        760,
-        580
+        1068,
+        444
       ],
       "size": [
-        190,
-        80
+        196,
+        84
       ],
       "sources": [
+        {
+          "path": "src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/MetricsIngestor.java",
+          "line": 665
+        },
+        {
+          "path": "apps/tools/metrics_source.py",
+          "line": 13
+        },
         {
           "path": "src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/infra/MetricsCacheDatabase.java",
-          "line": 164,
-          "label": "Run フォルダの metrics_cache.db"
-        },
-        {
-          "path": "src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RunConfigService.java",
-          "line": 32,
-          "label": "config/config_data.txt"
-        },
-        {
-          "path": "src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/view/MetricsViewerController.java",
-          "line": 99,
-          "label": "range-stats.json"
+          "line": 28
         }
       ]
     }
@@ -372,114 +389,133 @@
   "boundaries": [
     {
       "kind": "region",
-      "label": "TrainThread（RunnerThread）",
+      "label": "wxWidgets の画面",
       "wraps": [
-        "notifier",
-        "train_runner",
-        "agent"
-      ]
+        "runner_app"
+      ],
+      "pad": 24
     },
     {
       "kind": "region",
-      "label": "Env worker thread",
+      "label": "Run の構築と制御",
       "wraps": [
-        "batch_env"
-      ]
-    },
-    {
-      "kind": "region",
-      "label": "device（CUDA 可）",
-      "wraps": [
-        "network"
-      ]
+        "run",
+        "train",
+        "events",
+        "writer",
+        "env",
+        "actor",
+        "agent",
+        "model"
+      ],
+      "pad": 26
     },
     {
       "kind": "security-group",
-      "label": "ファイル境界（別 process が読む）",
+      "label": "別プロセス",
       "wraps": [
-        "run_artifact",
-        "metrics_viewer"
+        "readers"
       ],
-      "pad": 40
+      "pad": 26
+    },
+    {
+      "kind": "region",
+      "label": "DefaultDQN の学習",
+      "wraps": [
+        "learn",
+        "replay"
+      ],
+      "pad": 26
     }
   ],
   "connections": [
     {
-      "id": "app-config",
+      "id": "runner_app_run",
       "from": "runner_app",
-      "to": "workspace_config",
-      "label": "workspace 選択",
+      "to": "run",
       "variant": "emphasis"
     },
     {
-      "id": "config-run",
-      "from": "workspace_config",
-      "to": "run_manager",
-      "label": "ConfigData",
+      "id": "run_train",
+      "from": "run",
+      "to": "train",
       "variant": "emphasis"
     },
     {
-      "id": "run-train",
-      "from": "run_manager",
-      "to": "train_runner",
-      "label": "構築",
+      "id": "train_events",
+      "from": "train",
+      "to": "events",
+      "variant": "emphasis"
+    },
+    {
+      "id": "events_writer",
+      "from": "events",
+      "to": "writer",
+      "variant": "emphasis"
+    },
+    {
+      "id": "writer_readers",
+      "from": "writer",
+      "to": "readers",
+      "label": "ファイル",
       "variant": "emphasis",
-      "labelDy": 24
+      "labelAt": [
+        1166,
+        391
+      ]
     },
     {
-      "id": "train-agent",
-      "from": "train_runner",
-      "to": "agent",
-      "label": "MakeAction / 学習更新",
-      "variant": "emphasis"
+      "id": "run_env",
+      "from": "run",
+      "to": "env",
+      "label": "構築",
+      "variant": "default"
     },
     {
-      "id": "agent-network",
+      "id": "train_actor",
+      "from": "train",
+      "to": "actor",
+      "label": "行動選択",
+      "variant": "default"
+    },
+    {
+      "id": "actor_env",
+      "from": "actor",
+      "to": "env",
+      "label": "行動",
+      "variant": "default"
+    },
+    {
+      "id": "agent_actor",
       "from": "agent",
-      "to": "network",
-      "label": "forward / backward",
-      "variant": "emphasis"
+      "to": "actor",
+      "label": "生成",
+      "variant": "default"
     },
     {
-      "id": "agent-replay",
+      "id": "agent_model",
       "from": "agent",
+      "to": "model",
+      "label": "所有",
+      "variant": "default"
+    },
+    {
+      "id": "train_learn",
+      "from": "train",
+      "to": "learn",
+      "label": "経験",
+      "variant": "default",
+      "labelAt": [
+        656,
+        391
+      ]
+    },
+    {
+      "id": "learn_replay",
+      "from": "learn",
       "to": "replay",
-      "label": "Push / Sample",
-      "labelDy": 24
-    },
-    {
-      "id": "train-env",
-      "from": "train_runner",
-      "to": "batch_env",
-      "label": "Reset / Step",
-      "labelDy": 24
-    },
-    {
-      "id": "train-notifier",
-      "from": "train_runner",
-      "to": "notifier",
-      "label": "Notify(Event)"
-    },
-    {
-      "id": "notifier-logger",
-      "from": "notifier",
-      "to": "metrics_logger",
-      "label": "Observer が記録",
-      "labelDy": 24
-    },
-    {
-      "id": "logger-artifact",
-      "from": "metrics_logger",
-      "to": "run_artifact",
-      "label": "metrics.jsonl 追記",
-      "labelDy": 24
-    },
-    {
-      "id": "artifact-viewer",
-      "from": "run_artifact",
-      "to": "metrics_viewer",
-      "label": "取り込み",
-      "variant": "dashed"
+      "label": "抽選",
+      "variant": "default"
     }
   ],
   "cards": [
@@ -487,24 +523,24 @@
       "dot": "cyan",
       "title": "起動と構築",
       "items": [
-        "OnInit が workspace を解決し、共通 _main.txt に workspace config と key=value を重ねる",
-        "DQN・MuZero・PPO などを登録する。追加登録の指定があれば OnInit で呼び、背景スレッドで RunManager を構築する。"
+        "CLI と Workspace の設定を検証し、別スレッドで Run を組む。",
+        "CMake・C++20・wxWidgets・libtorch を使う。"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "DefaultDQN の分担",
+      "items": [
+        "TrainRunner が Actor の行動を BatchEnv に渡す。",
+        "Replay は CPU に保持し、抽選後に学習用 device へ移す。"
       ]
     },
     {
       "dot": "violet",
-      "title": "thread・device・観測の加工",
+      "title": "Run フォルダの境界",
       "items": [
-        "直列では行動・Step・学習・通知の順。Pipeline は学習を LearnThread に渡す。BatchEnv は担当する行ごとに観測を検査して写す。",
-        "DefaultDQN の Actor と ReplayBuffer は別々に Frame の履歴を持つ。DropKeys で外したキーはどちらにも入らない。"
-      ]
-    },
-    {
-      "dot": "amber",
-      "title": "外部依存とファイル境界",
-      "items": [
-        "libtorch・wxWidgets・Box2D・Tracy・Catch2。Atari は ALE_ROOT がある時だけ。動画は ffmpeg",
-        "Metrics Viewer は Java 17・Spring Boot・SQLite の別 process。metrics と設定を読み、Run フォルダへは cache だけを書く"
+        "metrics.jsonl を優先。なければ metrics.jsonl.gz を読む。",
+        "Java 17・Spring Boot で閲覧し、SQLite に集計を保存。"
       ]
     }
   ]
