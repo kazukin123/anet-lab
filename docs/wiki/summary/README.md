@@ -137,12 +137,13 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## 作業ノート
 
-14 本。
+15 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
 | [作業ノート：Atari の学習で命を失うことの扱い](reports/notes/atari_life_loss_handling_summary.md) | [atari_life_loss_handling](../../../reports/notes/atari_life_loss_handling.md) | 2026-12-09 |
 | [バッチを作る手順を束ねる役](reports/notes/batch_assembly_ownership_summary.md) | [batch_assembly_ownership](../../../reports/notes/batch_assembly_ownership.md) | 2026-12-13 |
+| [CPU から CUDA へ非同期転送した入力の再利用](reports/notes/cuda_transfer_completion_summary.md) | [cuda_transfer_completion](../../../reports/notes/cuda_transfer_completion.md) | 2026-12-28 |
 | [作業ノート：分布型の価値学習の Atari の公開成績](reports/notes/distributional_rl_atari_scores_summary.md) | [distributional_rl_atari_scores](../../../reports/notes/distributional_rl_atari_scores.md) | 2026-12-11 |
 | [合法でない行動を選択と目標から外す方法](reports/notes/invalid_action_masking_summary.md) | [invalid_action_masking](../../../reports/notes/invalid_action_masking.md) | 2026-12-13 |
 | [MetricsViewer 複数 Run の表示粒度: 再現調査と対応方針](reports/notes/metrics_viewer_resolution_investigation_2026-10-10_summary.md) | [metrics_viewer_resolution_investigation_2026-10-10](../../../reports/notes/metrics_viewer_resolution_investigation_2026-10-10.md) | 2026-11-28 |
@@ -158,7 +159,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 
 ## RFD
 
-231 本。
+232 本。
 
 | サマリ | 材料 | 最後に直した日 |
 | --- | --- | --- |
@@ -393,6 +394,7 @@ wiki のサマリを材料の種類ごとに並べる。点検とブランチの
 | [NN の Branch でテンソルの連続範囲を切り出す](rfd/0233_nn_slice_block_10rfd_summary.md) | [0233_nn_slice_block_10rfd](../../memo/0233_nn_slice_block_10rfd.md) | 2026-12-25 |
 | [Dueling Head で Body が出力した V・A を直接合成する](rfd/0234_dueling_body_outputs_10rfd_summary.md) | [0234_dueling_body_outputs_10rfd](../../memo/0234_dueling_body_outputs_10rfd.md) | 2026-12-25 |
 | [実際の報酬から学ぶ、Q から独立した状態価値 V を DefaultDQNAgent に足す](rfd/0235_state_value_network_10rfd_summary.md) | [0235_state_value_network_10rfd](../../memo/0235_state_value_network_10rfd.md) | 2026-12-27 |
+| [DQN の観測転送・行対応表と Learner ごとの経験作成](rfd/0236_dqn_learner_realtime_10rfd_summary.md) | [0236_dqn_learner_realtime_10rfd](../../memo/0236_dqn_learner_realtime_10rfd.md) | 2026-12-28 |
 
 ## 設計文書
 

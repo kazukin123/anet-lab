@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 321_agent_core
 description: Agent、Actor、Learnerの生成・行動・更新と、Agentが所有するResource、更新部品が所有するStateの境界を扱う。
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 # 321 Agent 共通基盤
 
@@ -410,6 +410,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261125-0e98cb](../../../management/issues/issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
 | [issue-20261122-c1744a](../../../management/issues/issue-20261122-c1744a.md) | 対応中 | 2.6 | — | コード | RFD | 321_agent_core, 324_dqn | 学習基盤 | 機能改善 | [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) | 残件有り | RND と補助学習の設定キーが段階とモードの関係を表しておらず、warm-up の 1 つの件数が 2 つの待ちを束ねていて、設計文書 212 から設定と動きを引きにくい |
 | [issue-20261125-5cef87](../../../management/issues/issue-20261125-5cef87.md) | 対応中 | 2.2 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | 価値の分解の目標値（MakeDecomposedTargets）が、RFD0125 で 1 か所にした Munchausen の評価と hard target の行動選択を写し、分布ごとの違いを quantile_mode の分岐で書いている |
+| [issue-20261228-07db50](../../../management/issues/issue-20261228-07db50.md) | 調査中 | 0.8 | — | コード | その他 | 318_rl_core, 321_agent_core | 学習基盤 | 性能改善 | [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | 複数の Agent を束ねる側で、経験を必要としない Learner 向けの経験作成を省略できるようにする |
 | [issue-20261227-3e0951](../../../management/issues/issue-20261227-3e0951.md) | 未着手 | 8.0 | — | 文書 | 監査 | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 用語集で学習入力から除くとする action_mask を、DQN は明示的に入力に指定できる |
 | [issue-20261227-10433f](../../../management/issues/issue-20261227-10433f.md) | 未着手 | 7.0 | — | コード | 監査 | 321_agent_core, 324_dqn | 学習基盤 | 不整合 | — | 未確認 | agent.txt の方策の説明が、Actor を選ぶ条件を RunMode としている |
 | [issue-20261227-8e1494](../../../management/issues/issue-20261227-8e1494.md) | 未着手 | 7.0 | — | 文書 | 監査 | 321_agent_core, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | ADR 0027 の評価設定に旧接頭辞 train と評価タグごとの clone_model が現役の決定として残る |
@@ -474,7 +475,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-afe841](../../../management/issues/issue-20261103-afe841.md) | 未着手 | 0.8 | — | コード | RFD | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 機能追加 | [RFD0145](../../../memo/0145_staged_batch_replay_schedule_10rfd.md) | 残件有り | DefaultDQN Staged Batch / Replay Schedule |
 | [issue-20261212-e86edb](../../../management/issues/issue-20261212-e86edb.md) | 未着手 | 0.8 | — | コード | RFD | 326_ppo, 321_agent_core | アルゴリズム | 機能追加 | — | 残件有り | PPO 系の行動の分布が観測の action_mask を使わず、合法でない行動を選びうる |
 | [issue-20261213-d3b054](../../../management/issues/issue-20261213-d3b054.md) | 未着手 | 0.8 | — | コード | RFD | 324_dqn, 321_agent_core | 学習基盤 | 機能追加 | — | 残件有り | DQN の Actor が、過去の行を読む観測の加工・skip・NoisyNet のエピソード保持の構成で、偽の行を受け取ると止まる |
-| [issue-20261228-07db50](../../../management/issues/issue-20261228-07db50.md) | 未着手 | 0.8 | — | コード | その他 | 318_rl_core, 321_agent_core | 学習基盤 | 性能改善 | — | 未確認 | 複数の Agent を束ねる側で、経験を必要としない Learner 向けの経験作成を省略できるようにする |
 | [issue-20261103-969184](../../../management/issues/issue-20261103-969184.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 318_rl_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0174](../../../memo/0174_llm_actor_10rfd.md) | 残件有り | LLM Actor（LLM の事前知識で行動する Actor。単独 Agent と DQN ハイブリッド） |
 | [issue-20261113-6f954f](../../../management/issues/issue-20261113-6f954f.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 324_dqn | 学習基盤 | リファクタリング | — | 残件有り | Learner の診断の購読が、Run で使う診断の宣言と、呼び出しごとの要求を 1 つの口で兼ねている |
 | [issue-20261122-ba42c9](../../../management/issues/issue-20261122-ba42c9.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | RND の観測の加工（byte を float に直す、自前の統計で正規化する）が、Q の側の Forwarder の並びと別に書かれている |

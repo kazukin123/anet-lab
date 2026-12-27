@@ -11,7 +11,7 @@ aliases:
   - FrameStack
   - 観測の加工
 description: device転送とframe stack、観測の加工（Forwarderの並び）を担い、sampleのTensorとCPUに残すmetadata、非同期転送の寿命を扱う。
-updated: 2026-12-20
+updated: 2026-12-28
 ---
 # 314 テンソル処理
 
@@ -147,6 +147,7 @@ updated: 2026-12-20
 
 ## 外の事例
 
+- PyTorch には複数の転送を最後にまとめて待つ例がある。ページ固定した CPU の入力を転送中に上書きすると、GPU に届く値が変わり得る。入力転送の直後に記録した CUDA イベントの完了を待てば、後続の推論中でも入力を再利用できる。CPU へ戻す結果は、そのコピーの完了後に読む（出典: [CPU から CUDA へ非同期転送した入力の再利用](../../../../reports/notes/cuda_transfer_completion.md)、入力の転送完了を待つ範囲）。
 - TorchRL の TensorDict は先頭の batch shape を共有する tensor を格納し、batch 軸の indexing と reshape を全要素へ一括して適用する（出典: [Survey: TorchRL の設計と現状 ― Transforms、実装の参考、実験結果の比較元](../../../../reports/survey/torchrl_survey_2026-11-20.md)、2. 設計の全体像「2.2 TensorDict と TensorDictModule」）。
 - frame stack と 1 フレーム＋再帰（LSTM など）の比較は出典ごとに比べ方が違う。DRQN は Atari 9 本で系統的な差なし、R2D2 は 4 フレーム＋LSTM が 4 フレームの FF を中央値で上回り、NGU・MEME は frame stack をやめた構成を使う（出典: [RNN 系のサーベイ](../../../../reports/survey/rnn_family_rl_survey_2026-12-02.md)、§4.9）
 - Reverb の TrajectoryWriter は、同じ履歴から列ごとに異なる長さを参照できる。（出典: [行動選択の履歴と Replay の保存](../../../../reports/notes/recent_history_and_replay_storage.md)、§2）
@@ -216,6 +217,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261228-67333e](../../../management/issues/issue-20261228-67333e.md) | 調査中 | 1.2 | — | コード | その他 | 324_dqn, 314_tensor | 学習基盤 | 性能改善 | [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | DQN の評価用推論で CPU から CUDA に観測を送るときのキーごとの同期待ちを減らす |
 | [issue-20261227-35508f](../../../management/issues/issue-20261227-35508f.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 314_tensor | アルゴリズム | 不整合 | — | 未確認 | 用語集の実空間Q値が、TBO を逆変換すると環境報酬の単位に戻ると読める |
 | [issue-20261227-4f3aac](../../../management/issues/issue-20261227-4f3aac.md) | 未着手 | 6.5 | — | コード | 監査 | 317_metrics, 318_rl_core, 314_tensor | 学習基盤 | 不具合 | — | 未確認 | 時系列ヒストグラムの出力を止めても学習のたびに全件を採取し続け、保持するメモリが増え続ける |
 | [issue-20261227-b2b70f](../../../management/issues/issue-20261227-b2b70f.md) | 未着手 | 6.5 | — | コード | 監査 | 314_tensor, 324_dqn | 基盤 | 不具合 | — | 未確認 | DQN の初期割引率が 1 のとき、自動で決まる報酬倍率が 0 になり Q の学習から外的報酬が消える |
@@ -243,7 +245,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261227-869c2b](../../../management/issues/issue-20261227-869c2b.md) | 未着手 | 2.3 | — | コード | 監査 | 314_tensor | 基盤 | 不具合 | — | 未確認 | 系列ストアの 2 列を GetAll のビューで入れ替えると、Append と ReplaceLane が両列に同じ値を書き込む |
 | [issue-20261103-785e68](../../../management/issues/issue-20261103-785e68.md) | 未着手 | 2.0 | — | コード | RFD | 315_nn, 318_rl_core, 321_agent_core, 324_dqn, 319_gui, 320_env_core, 314_tensor, 312_util, 110_runner_app, 322_env_individual, 325_muzero | 開発 | リファクタリング | [RFD0169](../../../memo/0169_outside_core_extension_layout_10rfd.md) | 残件有り | anet-core の外で実装する拡張点とコード配置の規約 |
 | [issue-20261122-258ef8](../../../management/issues/issue-20261122-258ef8.md) | 未着手 | 1.2 | — | コード | RFD | 321_agent_core, 324_dqn, 314_tensor | 学習基盤 | 不具合 | — | 残件有り | 統計つきの観測の正規化で、Actor が Agent の排他の外で統計を読み、学習と並んで走る評価の Actor で読み書きが競合する |
-| [issue-20261228-67333e](../../../management/issues/issue-20261228-67333e.md) | 未着手 | 1.2 | — | コード | その他 | 324_dqn, 314_tensor | 学習基盤 | 性能改善 | — | 未確認 | DQN の評価用推論で CPU から CUDA に観測を送るときのキーごとの同期待ちを減らす |
 | [issue-20261116-cc5942](../../../management/issues/issue-20261116-cc5942.md) | 未着手 | 1.1 | — | コード | その他 | 318_rl_core, 321_agent_core, 314_tensor, 324_dqn | 学習基盤 | 性能改善 | — | 残件有り | 同じデータを何度もdevice間で転送している箇所を洗い出して減らす（Replayのobsとnext_obsの重なるフレーム、RNDの採点とActorが別々に送る観測など） |
 | [issue-20261111-d1d12b](../../../management/issues/issue-20261111-d1d12b.md) | 未着手 | 1.0 | — | コード | 監査 | 321_agent_core, 315_nn, 318_rl_core, 317_metrics, 316_config, 312_util, 313_profiling, 314_tensor, 322_env_individual, 110_runner_app | 学習基盤 | リファクタリング | — | 残件有り | 今は起こさないリファクタリング候補 16 群を暫定で 1 件にまとめた（手を付けるときに群ごとに分けて起票し直す） |
 | [issue-20261122-d9499f](../../../management/issues/issue-20261122-d9499f.md) | 未着手 | 1.0 | — | コード | RFD | 316_config, 324_dqn, 314_tensor, 315_nn | 基盤 | 機能改善 | — | 残件有り | 見直したあとの設定の形と通知の決まりに沿わない設定キーと通知が、RND の外に残る（全体は調べていない） |
