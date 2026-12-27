@@ -493,6 +493,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261203-78c85a](../../../management/issues/issue-20261203-78c85a.md) | 未着手 | 0.9 | — | コード | その他 | 110_runner_app, 318_rl_core | 学習基盤 | 機能追加 | — | 残件有り | 走行中の Run に外から checkpoint の保存や評価を頼む口（REST などの API）が無く、Runner の画面の操作でしか頼めない |
 | [issue-20261217-b747ce](../../../management/issues/issue-20261217-b747ce.md) | 未着手 | 0.9 | — | コード | その他 | 318_rl_core | 学習基盤 | 機能追加 | — | 残件有り | Runner が 1 つの Run に Agent を 1 つしか持てず、席ごとに別の Agent を当てる対局と、評価だけ相手を替えることを、Runner の設定では組めない |
 | [issue-20261103-afe841](../../../management/issues/issue-20261103-afe841.md) | 未着手 | 0.8 | — | コード | RFD | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 機能追加 | [RFD0145](../../../memo/0145_staged_batch_replay_schedule_10rfd.md) | 残件有り | DefaultDQN Staged Batch / Replay Schedule |
+| [issue-20261228-07db50](../../../management/issues/issue-20261228-07db50.md) | 未着手 | 0.8 | — | コード | その他 | 318_rl_core, 321_agent_core | 学習基盤 | 性能改善 | — | 未確認 | 複数の Agent を束ねる側で、経験を必要としない Learner 向けの経験作成を省略できるようにする |
 | [issue-20261103-969184](../../../management/issues/issue-20261103-969184.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 318_rl_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0174](../../../memo/0174_llm_actor_10rfd.md) | 残件有り | LLM Actor（LLM の事前知識で行動する Actor。単独 Agent と DQN ハイブリッド） |
 | [issue-20261119-497fce](../../../management/issues/issue-20261119-497fce.md) | 未着手 | 0.6 | — | コード | その他 | 324_dqn, 318_rl_core | アルゴリズム | 機能追加 | — | 残件有り | 内的の価値を非エピソードにしても、n-stepの和がエピソードの終わりで切れ、Burdaらのように内的の収益がエピソードをまたいで続かない |
 | [issue-20261129-216561](../../../management/issues/issue-20261129-216561.md) | 未着手 | 0.6 | — | コード | RFD | 326_ppo, 318_rl_core | アルゴリズム | 機能追加 | — | 残件有り | 上位エピソード記憶を PPO 系から使えない（エピソードの渡し方と、損失の側の使い方が決まっていない） |
@@ -503,7 +504,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-6661d2](../../../management/issues/issue-20261103-6661d2.md) | 未着手 | 1.3 | [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md), [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) | コード | RFD | 318_rl_core, 324_dqn, 110_runner_app | 学習基盤 | 機能追加 | [RFD0136](../../../memo/0136_best_checkpoint_10rfd.md) | 残件有り | best checkpoint の自動保存（eval 自己ベスト更新時の重み保持） |
 | [issue-20261103-578986](../../../management/issues/issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 
-着手できる 91 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
+着手できる 92 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) — DropMerge の評価スコア（本家互換スコアほか複数の軸）
 - 関連する課題: [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) — 999: train/eval mode 整理後の排他精査 RFD（草案）
