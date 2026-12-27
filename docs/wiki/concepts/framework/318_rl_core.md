@@ -398,6 +398,7 @@ updated: 2026-12-28
 - [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) — RFD0228: 観測キーが多いときに遅い Replay の Push と Env の結果の書き込みを、キーごとにまとめて書く形に変える
 - [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
 - [RFD0235](../../../memo/0235_state_value_network_10rfd.md) — RFD0235　実際の報酬から学ぶ、Q から独立した状態価値 V を DefaultDQNAgent に足す
+- [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) — RFD0236　DQN の観測転送・行対応表と Learner ごとの経験作成
 
 ## 課題
 
@@ -408,7 +409,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261130-eb5240](../../../management/issues/issue-20261130-eb5240.md) | 対応中 | 1.5 | — | コード | その他 | 318_rl_core, 324_dqn | アルゴリズム | 機能改善 | [RFD0218](../../../memo/0218_top_episode_shorter_on_tie_10rfd.md) | 残件有り | 上位エピソード記憶の採用と入れ替えが報酬の回数と新しさだけで決まり、Montezuma で部屋 22 まで行ったゲームが骸骨の経路のゲームと同点で押し出され得て、下位の枠は最新の長いゲームで埋まる |
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
-| [issue-20261228-07db50](../../../management/issues/issue-20261228-07db50.md) | 調査中 | 0.8 | — | コード | その他 | 318_rl_core, 321_agent_core | 学習基盤 | 性能改善 | [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | 複数の Agent を束ねる側で、経験を必要としない Learner 向けの経験作成を省略できるようにする |
 | [issue-20261227-00cedc](../../../management/issues/issue-20261227-00cedc.md) | 未着手 | 9.0 | — | 文書 | 監査 | 318_rl_core, 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 用語集の learn step が、DQN の学習を止めても評価のために進む回数を含んでいない |
 | [issue-20261227-3e0951](../../../management/issues/issue-20261227-3e0951.md) | 未着手 | 8.0 | — | 文書 | 監査 | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 用語集で学習入力から除くとする action_mask を、DQN は明示的に入力に指定できる |
 | [issue-20261227-be7b5c](../../../management/issues/issue-20261227-be7b5c.md) | 未着手 | 8.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core, 311_dev_tools | 学習基盤 | 不整合 | — | 未確認 | 用語集の metrics 定義レコードで trace の項目と設定から定義を復元する条件が分からない |
@@ -504,7 +504,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-6661d2](../../../management/issues/issue-20261103-6661d2.md) | 未着手 | 1.3 | [issue-20261103-f39d10](../../../management/issues/issue-20261103-f39d10.md), [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) | コード | RFD | 318_rl_core, 324_dqn, 110_runner_app | 学習基盤 | 機能追加 | [RFD0136](../../../memo/0136_best_checkpoint_10rfd.md) | 残件有り | best checkpoint の自動保存（eval 自己ベスト更新時の重み保持） |
 | [issue-20261103-578986](../../../management/issues/issue-20261103-578986.md) | 未着手 | 0.6 | [issue-20261103-b68e49](../../../management/issues/issue-20261103-b68e49.md) | コード | RFD | 318_rl_core, 319_gui, 110_runner_app | 学習基盤 | 機能追加 | [RFD0160](../../../memo/0160_input_target_train_forced_action_10rfd.md) | 残件有り | 操作入力の入力先切替と Train 側の強制行動（学習への反映） |
 
-着手できる 92 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
+着手できる 91 / 待ち 5 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) — DropMerge の評価スコア（本家互換スコアほか複数の軸）
 - 関連する課題: [issue-20261103-2d66d2](../../../management/issues/issue-20261103-2d66d2.md) — 999: train/eval mode 整理後の排他精査 RFD（草案）

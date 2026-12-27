@@ -848,6 +848,9 @@ namespace anet::rl {
 
     class Learner {
     public:
+        /// 子専用の経験を作る前に配布ごとに一度だけ問い合わせる。副作用はなく、配布中は答えを保つ。
+        /// false なら、その回はこの子専用の経験作成と更新の両方を省いても副作用も結果も失わない。
+        virtual bool NeedsExperience() const { return true; }
         virtual BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences) = 0;
         virtual ~Learner() = default;
     };

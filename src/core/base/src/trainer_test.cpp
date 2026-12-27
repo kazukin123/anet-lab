@@ -937,6 +937,115 @@ TEST_CASE("Notifier retains its permanent observers under sustained concurrent r
     CheckConcurrentTrainAndLearnNotifications(2'000'000);
 }
 
+TEST_CASE("A parent prepares experience only for children requesting this intake", "[trainer][rfd0236]")
+{
+    struct Child : rl::Learner {
+        rl::BatchUpdateResultList UpdateFromBatch(const rl::StepCounts& step, const rl::BatchExperience& batch) override
+        {
+            received.push_back(batch);
+            steps.push_back(step);
+            return empty_first && received.size() == 1 ? rl::BatchUpdateResultList{} : results;
+        }
+
+        bool empty_first = false;
+        std::vector<rl::BatchExperience> received;
+        std::vector<rl::StepCounts> steps;
+        rl::BatchUpdateResultList results{std::make_shared<TestBatchUpdateResult>()};
+    };
+    struct SelectiveChild final : Child {
+        bool NeedsExperience() const override
+        {
+            ++queries;
+            if (fail) throw std::runtime_error("child query failed");
+            return needed;
+        }
+
+        bool needed = true;
+        bool fail = false;
+        mutable int queries = 0;
+    };
+
+    Child regular;
+    SelectiveChild accumulating;
+    SelectiveChild optional;
+    accumulating.empty_first = true;
+    optional.needed = false;
+    std::vector<Child*> children{&regular, &accumulating, &optional};
+    SECTION("All needed") { optional.needed = true; }
+    SECTION("None needed") {
+        accumulating.needed = false;
+        children = {&accumulating, &optional};
+    }
+    SECTION("Mixed and changing") {}
+    SECTION("A query error is not permission to skip") {
+        optional.fail = true;
+        CHECK_THROWS_AS(static_cast<const rl::Learner&>(optional).NeedsExperience(), std::runtime_error);
+        return;
+    }
+
+    // 各回の比較元は全員分の経験を作る。不要な子は副作用も結果もない。
+    const bool none = !accumulating.needed;
+    for (int round = 0; round < 2; ++round) {
+        const auto intake = static_cast<rl::step_t>(round + 1);
+        const rl::StepCounts step{.train_step = intake, .exp_step = 2 * intake};
+        rl::BatchExperience parent;
+        parent.reward = torch::tensor({1.f, 2.f}) + round;
+        parent.state.active = torch::tensor({true, round == 0});
+        const auto expected_reward = parent.reward.clone();
+        const auto expected_active = parent.state.active.clone();
+        if (round == 1 && !none) optional.needed = true;
+        rl::Notifier notifier;
+        int notifications = 0;
+        notifier.Attach<rl::FunctionTrainObserver>([&](const rl::TrainEvent& event) {
+            ++notifications;
+            CHECK(torch::equal(event.experience.reward, expected_reward));
+            CHECK(torch::equal(event.experience.state.active, expected_active));
+        });
+        const auto prepare = [&] {
+            auto copy = parent;
+            copy.reward = parent.reward.clone();
+            copy.state.active = parent.state.active.clone();
+            return copy;
+        };
+        rl::BatchUpdateResultList expected;
+        rl::BatchUpdateResultList actual;
+        int prepared = 0;
+        int expected_count = 0;
+        for (auto* child : children) {
+            const bool required = child != &optional ? !none : optional.needed;
+            const auto reference = prepare();
+            if (required) {
+                ++expected_count;
+                if (child != &accumulating || round != 0)
+                    expected.insert(expected.end(), child->results.begin(), child->results.end());
+            }
+
+            // 配布側は全 lane をまとめて 1 回問い合わせ、必要な子にだけ経験を用意する。
+            const auto previous = child->received.size();
+            if (child->NeedsExperience()) {
+                if (child == &accumulating) CHECK(accumulating.queries == round + 1);
+                if (child == &optional) CHECK(optional.queries == round + 1);
+                ++prepared;
+                const auto batch = prepare();
+                const auto results = child->UpdateFromBatch(step, batch);
+                actual.insert(actual.end(), results.begin(), results.end());
+            }
+            REQUIRE(child->received.size() == previous + required);
+            if (!required) continue;
+            CHECK(torch::equal(child->received.back().reward, reference.reward));
+            CHECK(torch::equal(child->received.back().state.active, reference.state.active));
+            CHECK(child->steps.back().train_step == step.train_step);
+            CHECK(child->steps.back().exp_step == step.exp_step);
+        }
+        CHECK(prepared == expected_count);
+        CHECK(accumulating.queries == round + 1);
+        CHECK(optional.queries == round + 1);
+        CHECK(actual == expected);
+        notifier.Notify(rl::TrainEvent{{parent, {}, step, {}, actual}, {}, {}, {}});
+        CHECK(notifications == 1);
+    }
+}
+
 TEST_CASE("Train runners fire LearnEvent only for a non-empty update result list", "[trainer][learn_event]")
 {
     // 評価は EpisodeEvalObserver::OnLearn からしか駆動されないため、update結果が空だと
@@ -949,8 +1058,20 @@ TEST_CASE("Train runners fire LearnEvent only for a non-empty update result list
         auto notifier = std::make_shared<rl::Notifier>();
 
         int learn_event_count = 0;
-        notifier->Attach(std::make_shared<rl::FunctionLearnObserver>(
-            [&learn_event_count](const rl::LearnEvent&) { ++learn_event_count; }));
+        int train_event_count = 0;
+        const auto check_experience = [&](const rl::UpdateEvent& event) {
+            CHECK(event.update_result_list.size() == static_cast<size_t>(result_count));
+            CHECK(torch::equal(event.experience.reward, torch::zeros({1})));
+            REQUIRE(event.experience.action);
+        };
+        notifier->Attach<rl::FunctionLearnObserver>([&](const rl::LearnEvent& event) {
+            ++learn_event_count;
+            check_experience(event);
+        });
+        notifier->Attach<rl::FunctionTrainObserver>([&](const rl::TrainEvent& event) {
+            ++train_event_count;
+            check_experience(event);
+        });
 
         rl::StepCounts counts;
         if (pipeline) {
@@ -965,6 +1086,7 @@ TEST_CASE("Train runners fire LearnEvent only for a non-empty update result list
             counts = runner->DoStep();
             runner->Shutdown();
         }
+        CHECK(train_event_count == 1);
         return std::pair<int, rl::step_t>{ learn_event_count, counts.learn_step };
     };
 

@@ -1,4 +1,7 @@
 #include "anet/test/catch.hpp"
+#include <ATen/record_function.h>
+#include <c10/util/ScopeExit.h>
+#include <c10/util/ThreadLocalDebugInfo.h>
 #include "anet/test/nn.hpp"
 #include "anet/nn_util.hpp"
 #include "anet/tensor_check.hpp"
@@ -2103,8 +2106,11 @@ TEST_CASE("Learner stops polling replay buffer size after minibatch threshold is
         return counts;
     };
 
+    REQUIRE(learner.NeedsExperience());
     auto cold_result = learner.UpdateFromBatch(make_counts(0), MakeDeterminismExperience(0, 1));
     REQUIRE(cold_result.empty());
+    CHECK(replay_buffer->push_count == 1);
+    CHECK(learner.NeedsExperience());
     REQUIRE(replay_buffer->size_count == 1);
     REQUIRE(replay_buffer->sample_count == 0);
 
@@ -2127,6 +2133,10 @@ TEST_CASE("Disabled learner leaves the replay buffer and the network untouched",
     AutocastProbeNetworkModel model(probe_state, torch::Device(torch::kCPU));
     dqn::LearnerConfig config = WithDefaultLearnerForwardConfig();
     config.enabled = false;
+    config.gamma.type = kRfd0121Linear;
+    config.gamma.start = 0.5f;
+    config.gamma.end = 1.f;
+    config.gamma.steps = 2;
     config.replay_batch_size = 2;
     config.update_warmup_steps = 0;
     config.update_interval = 1;
@@ -2150,7 +2160,11 @@ TEST_CASE("Disabled learner leaves the replay buffer and the network untouched",
         rl::StepCounts counts;
         counts.train_step = step;
         counts.exp_step = step;
+        REQUIRE(learner.NeedsExperience());
         auto results = learner.UpdateFromBatch(counts, rl::BatchExperience{});
+        // 停止中も経験ステップに従って割引率が進む。
+        const auto gamma = dqn::kLearnerScheduleMetricKeys[dqn::LearnerScheduleMetric::Gamma];
+        CHECK(learner.GetScalar(gamma).value() == 0.5f + step * 0.25f);
         // 空を返すとLearnEventが発火せずevalが駆動されないので、1件返す契約。
         REQUIRE(results.size() == 1);
         REQUIRE(results.front() != nullptr);
@@ -4544,6 +4558,278 @@ TEST_CASE("DQN replay fit populations reach the update result without another fo
     CHECK(*sampled == 1.0f);
     CHECK(*unsampled == static_cast<float>(replay->Size() - 1));
     CHECK(probe->forward_count == before + 1);
+}
+
+namespace {
+    // この評価で CPU の 1 次元 int64 を反復するのは行対応表だけ。評価単位で新規作成分を取り出す。
+    struct MappingBuilds final : c10::DebugInfoBase {
+        std::vector<int64_t> groups;
+    };
+
+    class MappingLearner final : public dqn::Learner {
+    public:
+        using dqn::Learner::Learner;
+        using dqn::Learner::MakeLearningTargets;
+        using dqn::Learner::MakeTargetEvaluation;
+        using dqn::Learner::learning_rows_;
+    public:
+        void UseReplayBuffer(std::shared_ptr<rl::ReplayBuffer> replay) { replay_buffer_ = std::move(replay); }
+    public:
+        std::shared_ptr<dqn::BatchUpdateResult> UpdateFromSamples(const rl::ExperienceSamples& samples) override
+        {
+            MakeLearningTargets(samples, samples.obs, samples.next_state.next_obs,
+                torch::zeros({samples.actions.size(0), 1}), MakeTargetEvaluation(false));
+            return std::make_shared<dqn::BatchUpdateResult>();
+        }
+        dqn::LearningTargets MakeTarget(const rl::ExperienceSamples& samples, const anet::TensorDict& obs,
+            const anet::TensorDict& next_obs, const torch::Tensor& current, const dqn::TargetEvaluation& evaluation) override
+        {
+            auto targets = Learner::MakeTarget(samples, obs, next_obs, current, evaluation);
+            diagnostic.push_back(evaluation.diagnostic);
+            rows.push_back(obs.Size(0));
+            builds.push_back(std::exchange(counts->groups, {}));
+            return targets;
+        }
+    public:
+        std::shared_ptr<MappingBuilds> counts = std::make_shared<MappingBuilds>();
+        std::vector<bool> diagnostic;
+        std::vector<int64_t> rows;
+        std::vector<std::vector<int64_t>> builds;
+    };
+}
+
+TEST_CASE("Munchausen keeps the last mapping separately for learning and Replay fit", "[dqn][rfd0236][target_mapping]")
+{
+    const bool per = GENERATE(false, true);
+    const bool tempo = GENERATE(false, true);
+    CAPTURE(per, tempo);
+    auto config = WithDefaultLearnerForwardConfig();
+    config.replay_batch_size = 2;
+    config.update_warmup_steps = 0;
+    config.update_interval = 1;
+    config.replay_ratio = -1.0f;
+    config.per.enabled = per;
+    config.munchausen.enabled = true;
+    config.munchausen.log_policy_mode = dqn::MunchausenValues::kLogPolicyTarget;
+    config.replay_fit.probe.batch_size = 3;
+    anet::test::RegisterStandardNetworkModules();
+    const auto env = MakeLearnerEnvSpec();
+    const anet::nn::WeightInitConfig init;
+    anet::nn::NetworkConfig skip_net;
+    skip_net.output_keys[anet::nn::kKey_DefaultOutput] = anet::nn::kKey_DefaultOutput;
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 1}, .network_config = skip_net,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(1, 1, dqn::SkipNetworkMode::ActionOut, kNoneMode, 1, init), .seed = 99};
+    dqn::NetworkModel model({}, torch::kCPU, MakeAgentForwardNetworkConfig(), env.state_spec.obs_spec, 1,
+        std::make_shared<dqn::LinearHeadFactory>(1, init), false, 98, tempo ? &skip : nullptr);
+    MappingLearner learner(config, model, kTopEpisodeSingleLane, env, torch::kCPU, 123, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), dqn::LearnerForwardResources{}, 456);
+    const auto replay = std::make_shared<RecordingReplayBuffer>();
+    replay->SetSizeValues({6});
+    rl::ExperienceSamples group;
+    replay->Sample(group, 3, 0.0f, std::array{0.99f});
+    replay->history_result = rl::SamplingHistoryProbeResult{
+        .unsampled_count = 3, .sampled_count = 3, .unsampled = group, .sampled = group};
+    learner.UseReplayBuffer(replay);
+    std::vector<rl::ScalarMetricSubscription> subscriptions;
+    for (auto metric : {dqn::ReplayFitMetric::UnsampledTdMean, dqn::ReplayFitMetric::SampledTdMean, dqn::ReplayFitMetric::PerTdMean}) {
+        if (!per && metric != dqn::ReplayFitMetric::UnsampledTdMean) continue;
+        subscriptions.push_back({.source_key = dqn::kReplayFitMetricKeys[metric], .event = rl::EventType::LEARN,
+            .target = rl::EventField::UPDATE_RESULT, .interval = 1, .scope = rl::RunnerScope::TRAIN});
+    }
+    learner.ConfigureScalarMetricSubscriptions(subscriptions);
+    c10::DebugInfoGuard guard(c10::DebugInfoKind::TEST_INFO, learner.counts);
+    const auto handle = at::addThreadLocalCallback(at::RecordFunctionCallback(
+        [](const at::RecordFunction& fn) -> std::unique_ptr<at::ObserverContext> {
+            if (std::string_view(fn.name()) != "aten::repeat") return nullptr;
+            const auto args = fn.inputs();
+            const auto& source = args[0].toTensor();
+            if (source.dim() == 1 && source.is_cpu() && source.scalar_type() == torch::kInt64) {
+                auto* counts = static_cast<MappingBuilds*>(c10::ThreadLocalDebugInfo::get(c10::DebugInfoKind::TEST_INFO));
+                counts->groups.push_back(args[1].toIntVector().at(0));
+            }
+            return nullptr;
+        }).needsInputs(true));
+    const auto remove = c10::make_scope_exit([&] { at::removeCallback(handle); });
+    if (tempo) {
+        rl::ExperienceSamples batch;
+        replay->Sample(batch, 2, 0.0f, std::array{0.99f});
+        batch.window.lengths = batch.n_steps;
+        batch.window.returns = batch.target_returns;
+        batch.window.terminals = batch.next_state.terminals;
+        batch.window.next_obs = batch.obs;
+        for (int i = 0; i < 2; ++i) {
+            learner.UpdateFromSamples(batch);
+            learner.MakeTarget(batch, batch.obs, batch.next_state.next_obs, torch::zeros({2, 1}), learner.MakeTargetEvaluation(true));
+        }
+        CHECK(learner.builds == std::vector<std::vector<int64_t>>{{3}, {2}, {}, {}});
+        // 合計は 4 行のままでも、次が 1 行、窓終端が 3 行なら元の遷移に対応しない。
+        batch.next_state.next_obs = anet::TensorDict(kVectorKey, torch::ones({1, 2}));
+        batch.window.next_obs = anet::TensorDict(kVectorKey, torch::ones({3, 2}));
+        CHECK_THROWS(learner.UpdateFromSamples(batch));
+        return;
+    }
+    for (rl::step_t step : {5, 6})
+        REQUIRE(learner.UpdateFromBatch(rl::StepCounts{.exp_step = step}, MakeDeterminismExperience(step, 1)).size() == 1);
+    if (per) {
+        CHECK(learner.diagnostic == std::vector<bool>{true, true, true, false, true, true, true, false});
+        CHECK(learner.rows == std::vector<int64_t>{3, 3, 2, 2, 3, 3, 2, 2});
+        CHECK(learner.builds == std::vector<std::vector<int64_t>>{{2}, {}, {2}, {2}, {2}, {}, {2}, {}});
+    } else {
+        // 件数変更時は固定長の更新入口を通さず、学習用ターゲットだけを評価する。
+        for (int rows : {1, 1, 2}) {
+            rl::ExperienceSamples batch;
+            replay->Sample(batch, rows, 0.0f, std::array{0.99f});
+            learner.UpdateFromSamples(batch);
+        }
+        CHECK(learner.diagnostic == std::vector<bool>{true, false, true, false, false, false, false});
+        CHECK(learner.rows == std::vector<int64_t>{3, 2, 3, 2, 1, 1, 2});
+        CHECK(learner.builds == std::vector<std::vector<int64_t>>{{2}, {2}, {}, {}, {2}, {}, {2}});
+    }
+}
+
+TEST_CASE("Munchausen reuses only matching groups and devices", "[dqn][rfd0236][target_mapping]")
+{
+    dqn::MunchausenRowMapping cache;
+    const auto pair = cache.Get(2, false, torch::kCPU);
+    CHECK(cache.Matches(2, 4, torch::kCPU));
+    CHECK_FALSE(cache.Matches(2, 6, torch::kCPU));
+    CHECK_FALSE(cache.Matches(2, 4, torch::Device(torch::kCUDA, 0)));
+    const auto triple = cache.Get(2, true, torch::kCPU);
+    CHECK_FALSE(cache.Matches(3, 6, torch::kCPU));
+    CHECK(torch::equal(pair.GetIndices(), torch::tensor({0, 1, 0, 1}, torch::kInt64)));
+    CHECK(torch::equal(triple.GetIndices(), torch::tensor({0, 1, 0, 1, 0, 1}, torch::kInt64)));
+    for (bool window : {false, true}) {
+        CHECK_THROWS(cache.Get(0, window, torch::kCPU));
+        CHECK_THROWS(cache.Get(std::numeric_limits<int64_t>::max() / (window ? 3 : 2) + 1, window, torch::kCPU));
+    }
+    CHECK(cache.Matches(2, 6, torch::kCPU));
+    if (torch::cuda::is_available()) {
+        const torch::Device device(torch::kCUDA, 0);
+        cache.Get(2, true, device);
+        CHECK(cache.Matches(2, 6, device));
+        CHECK_FALSE(cache.Matches(2, 6, torch::Device(torch::kCUDA, 1)));
+        const at::cuda::CUDAStreamGuard guard(at::cuda::getStreamFromPool(false, 0));
+        const auto source = torch::arange(2, torch::TensorOptions().device(device));
+        const auto selected = cache.Get(2, true, device).SelectRows(source);
+        cache.Get(2, false, device);
+        CHECK(torch::equal(selected.cpu(), triple.GetIndices()));
+    }
+}
+
+TEST_CASE("Munchausen rejects malformed groups before a cached target forward", "[dqn][rfd0236][target_mapping]")
+{
+    auto config = WithDefaultLearnerForwardConfig();
+    config.munchausen.enabled = true;
+    config.per.enabled = false;
+    TestNetworkModel model;
+    MappingLearner learner(config, model, kTopEpisodeSingleLane, MakeLearnerEnvSpec(), torch::kCPU, 123, kTestAgentSeed,
+        std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}), dqn::LearnerForwardResources{}, 456);
+    RecordingReplayBuffer replay;
+    rl::ExperienceSamples batch;
+    replay.Sample(batch, 2, 0.0f, std::array{0.99f});
+    const auto current = torch::zeros({2, 1});
+    const auto evaluate = [&](const anet::TensorDict& next, bool window) {
+        auto evaluation = learner.MakeTargetEvaluation(false);
+        evaluation.has_window = window;
+        return learner.MakeTarget(batch, batch.obs, next, current, evaluation).primary;
+    };
+    const auto next = batch.next_state.next_obs;
+    const auto expected = evaluate(next, false);
+    CHECK_THROWS(evaluate(next, true));
+    for (int rows : {0, 1, 3, 4, 6}) {
+        CAPTURE(rows);
+        const anet::TensorDict wrong(kVectorKey, torch::ones({rows, 2}));
+        CHECK_THROWS(evaluate(wrong, false));
+    }
+    // 未使用のキーでも組内の行数の違いを見落とさない。
+    auto invalid = next;
+    constexpr char kExtraKey[] = "extra";
+    invalid.Set(kExtraKey, torch::ones({1, 2}));
+    CHECK_THROWS(evaluate(invalid, false));
+    CHECK(torch::equal(evaluate(next, false), expected));
+}
+
+TEST_CASE("Noisy target groups match a fresh mapping on every evaluation", "[dqn][rfd0236][target_mapping][noisynet]")
+{
+    const bool tempo = GENERATE(false, true);
+    const std::string mode = GENERATE(kRfd0121Off, dqn::MunchausenValues::kLogPolicyTarget,
+        dqn::MunchausenValues::kLogPolicyOnline, dqn::MunchausenValues::kLogPolicyOnlineReuse);
+    CAPTURE(tempo, mode);
+    ScopedNoopMetricsLogger logger;
+    anet::test::RegisterStandardNetworkModules();
+    auto data = MakeNoisyOptimizerTestData();
+    constexpr char kSample[] = "sample";
+    data.Set("DefaultDQNAgent.nn_forward.[sample].noisy.share", kSample);
+    data.Set("DefaultDQNAgent.learner.target.nn_forward_key", kSample);
+    auto config = MakeNoisyOptimizerLearnerConfig(data);
+    config.replay_batch_size = 2;
+    config.gamma.value = 0.9f;
+    config.use_double_dqn = false;
+    config.munchausen.enabled = mode != kRfd0121Off;
+    if (config.munchausen.enabled) config.munchausen.log_policy_mode = mode;
+    const auto env = MakeLearnerEnvSpec();
+    const auto records = std::make_shared<std::vector<ForwardContextRecord>>();
+    anet::nn::NetworkConfig skip_net;
+    skip_net.output_keys[anet::nn::kKey_DefaultOutput] = anet::nn::kKey_DefaultOutput;
+    dqn::SkipNetworkDefinition skip{.config = {.enabled = true, .max_length = 1}, .network_config = skip_net,
+        .head_factory = std::make_shared<dqn::SkipHeadFactory>(1, 1, dqn::SkipNetworkMode::ActionOut, kNoneMode,
+            1, anet::nn::WeightInitConfig{}), .seed = 99};
+    dqn::NetworkModel model({}, torch::kCPU, anet::nn::NetworkConfig(data), env.state_spec.obs_spec, 1,
+        std::make_shared<ForwardContextRecordingHeadFactory>(records), false, 98, tempo ? &skip : nullptr);
+    const auto make = [&] {
+        return std::make_unique<MappingLearner>(config, model, kTopEpisodeSingleLane, env, torch::Device(torch::kCPU),
+            123, kTestAgentSeed, std::make_shared<dqn::EpsilonGreedyActionPolicy>(dqn::ActionPolicyConfig{}),
+            SelectLearnerForwardResources(data), 456);
+    };
+    const auto fresh = make();
+    const auto reused = make();
+    rl::ExperienceSamples batch;
+    RecordingReplayBuffer replay;
+    replay.Sample(batch, 2, 0.0f, std::array{0.99f});
+    batch.window.lengths = batch.n_steps;
+    batch.window.returns = batch.target_returns;
+    batch.window.terminals = batch.next_state.terminals;
+    batch.window.next_obs = batch.obs;
+    const auto evaluate = [&](MappingLearner& learner, uint64_t clock) {
+        records->clear();
+        // 直接呼ぶターゲット評価でも、更新ごとに時計を進めて sample の再抽選を発生させる。
+        const auto base = learner.MakeTargetEvaluation(false);
+        const dqn::TargetEvaluation evaluation{
+            .info = anet::nn::NetworkForwardCallInfo({.clock = clock}), .forwards = base.forwards,
+            .target_capture = base.target_capture, .current_taus = base.current_taus, .target_taus = base.target_taus};
+        return learner.MakeLearningTargets(batch, batch.obs, batch.next_state.next_obs,
+            torch::zeros({2, 1}), evaluation);
+    };
+    const bool target = mode == dqn::MunchausenValues::kLogPolicyTarget;
+    const int groups = 1 + int(tempo) + int(target);
+    // 比較側は毎回 1 行用に入れ替え、2 行の評価では必ず新しい表を作る。
+    torch::Tensor previous;
+    for (uint64_t round = 0; round < 3; ++round) {
+        if (target) fresh->learning_rows_.Get(1, tempo, torch::kCPU);
+        const auto expected = evaluate(*fresh, round);
+        const auto reference = *records;
+        const auto actual = evaluate(*reused, round);
+        CHECK(torch::allclose(actual.primary, expected.primary, 1e-5, 1e-6));
+        if (tempo) CHECK(torch::allclose(actual.window, expected.window, 1e-5, 1e-6));
+        REQUIRE(records->size() == reference.size());
+        REQUIRE_FALSE(records->empty());
+        if (previous.defined()) CHECK_FALSE(torch::equal(previous, records->front().features));
+        previous = records->front().features;
+        int mapped = 0;
+        for (size_t i = 0; i < records->size(); ++i) {
+            const auto& record = records->at(i);
+            CHECK(record.clock == round);
+            CHECK(record.clock == reference[i].clock);
+            CHECK(torch::allclose(record.features, reference[i].features, 1e-5, 1e-6));
+            if (!record.row_mapping.defined()) continue;
+            ++mapped;
+            CHECK(torch::equal(record.row_mapping, torch::arange(2, torch::kInt64).repeat({groups})));
+            REQUIRE(record.features.size(0) == 2 * groups);
+            for (int group = 1; group < groups; ++group)
+                CHECK(torch::allclose(record.features.narrow(0, 0, 2), record.features.narrow(0, 2 * group, 2), 1e-5, 1e-6));
+        }
+        CHECK((mapped > 0) == (groups > 1));
+    }
 }
 
 TEST_CASE("DQN replay fit routes each subscription and retains update-specific values", "[dqn][replay_fit][demand]")

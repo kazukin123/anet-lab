@@ -398,6 +398,7 @@ updated: 2026-12-28
 - [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
 - [RFD0234](../../../memo/0234_dueling_body_outputs_10rfd.md) — RFD0234　Dueling Head で Body が出力した V・A を直接合成する
 - [RFD0235](../../../memo/0235_state_value_network_10rfd.md) — RFD0235　実際の報酬から学ぶ、Q から独立した状態価値 V を DefaultDQNAgent に足す
+- [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) — RFD0236　DQN の観測転送・行対応表と Learner ごとの経験作成
 
 ## 課題
 
@@ -410,7 +411,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261125-0e98cb](../../../management/issues/issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
 | [issue-20261122-c1744a](../../../management/issues/issue-20261122-c1744a.md) | 対応中 | 2.6 | — | コード | RFD | 321_agent_core, 324_dqn | 学習基盤 | 機能改善 | [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) | 残件有り | RND と補助学習の設定キーが段階とモードの関係を表しておらず、warm-up の 1 つの件数が 2 つの待ちを束ねていて、設計文書 212 から設定と動きを引きにくい |
 | [issue-20261125-5cef87](../../../management/issues/issue-20261125-5cef87.md) | 対応中 | 2.2 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | 価値の分解の目標値（MakeDecomposedTargets）が、RFD0125 で 1 か所にした Munchausen の評価と hard target の行動選択を写し、分布ごとの違いを quantile_mode の分岐で書いている |
-| [issue-20261228-07db50](../../../management/issues/issue-20261228-07db50.md) | 調査中 | 0.8 | — | コード | その他 | 318_rl_core, 321_agent_core | 学習基盤 | 性能改善 | [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | 複数の Agent を束ねる側で、経験を必要としない Learner 向けの経験作成を省略できるようにする |
 | [issue-20261227-3e0951](../../../management/issues/issue-20261227-3e0951.md) | 未着手 | 8.0 | — | 文書 | 監査 | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 用語集で学習入力から除くとする action_mask を、DQN は明示的に入力に指定できる |
 | [issue-20261227-10433f](../../../management/issues/issue-20261227-10433f.md) | 未着手 | 7.0 | — | コード | 監査 | 321_agent_core, 324_dqn | 学習基盤 | 不整合 | — | 未確認 | agent.txt の方策の説明が、Actor を選ぶ条件を RunMode としている |
 | [issue-20261227-8e1494](../../../management/issues/issue-20261227-8e1494.md) | 未着手 | 7.0 | — | 文書 | 監査 | 321_agent_core, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | ADR 0027 の評価設定に旧接頭辞 train と評価タグごとの clone_model が現役の決定として残る |
@@ -487,7 +487,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261108-227b05](../../../management/issues/issue-20261108-227b05.md) | 未着手 | 0.8 | [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | コード | RFD | 324_dqn, 321_agent_core | アルゴリズム | 調査 | — | 残件有り | RNDのpredictorを周期的に初期化してbonusを続かせる案は、GridMazeとLunarLanderの試行で利得が無く、実装を戻した |
 | [issue-20261103-5a783c](../../../management/issues/issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](../../../management/issues/issue-20261103-124da5.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 76 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
+着手できる 75 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) — DropMerge の評価スコア（本家互換スコアほか複数の軸）
 <!-- issues:end -->

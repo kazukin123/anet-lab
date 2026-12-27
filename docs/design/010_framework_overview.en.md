@@ -1,4 +1,4 @@
-<!-- translated-from: 010_framework_overview.jp.md blob:6d2792bd513895ab5d48360a5b8ae8b3557eff5c date:2026-12-27 progress:done -->
+<!-- translated-from: 010_framework_overview.jp.md blob:537ea4dd06cf2ff0254658905181e1098243d0b2 date:2026-12-28 progress:done -->
 # ANET Framework Overview
 
 > Primary perspective: overall structure (organized mainly by function, with major workflows included)
@@ -161,7 +161,7 @@ flowchart TB
 |---|---|---|---|---|---|
 | Env | `EnvFactory`, `Env` | Base types in `anet/env.hpp` | `EnvRepository::Regist` | Yes | GridMaze |
 | View | `ViewCreator` | View in `anet/gui.hpp` | `RegisterViewCreator` | Yes | GridMaze View |
-| Agent | `AgentFactory`, `Agent`, `Actor` | `anet/agent.hpp`, `anet/rl.hpp` | `RegisterAgentFactory` | Yes | DefaultDQN |
+| Agent | `AgentFactory`, `Agent`, `Actor`, `Learner` (including `NeedsExperience()`) | `anet/agent.hpp`, `anet/rl.hpp` | `RegisterAgentFactory` | Yes | DefaultDQN |
 | NN Head | `NetworkHead`, `NetworkHeadFactory` | Executor, initialization, and generic Heads in `anet/nn_head.hpp` | Head factory of `NetworkBuilder::BuildNetwork` | Yes | Dueling Head |
 | NN module | `NetworkModule` | Base type in `anet/nn_head.hpp`. The no-argument `GetTokenMaskHandling() const` returns a `TokenMaskRule` (either the existing handling or a `TokenMaskSlice`) | Internal module registration point | No, because the registration point is not public | Linear, [Slice](130_neural_networks.en.md#slice) |
 | Forwarder modules | `ForwarderModule`, `ForwarderModuleFactory` | `SpecForwarder`, `ForwarderModule::GetRequiredSeries` and `MakePassThroughForwarder` in `anet/forwarder.hpp` and `SeriesRange` in `anet/tensor_store.hpp` | `RegisterForwarderModuleFactory` | Yes | FrameStack, PrevAction, Series, SetSpec |

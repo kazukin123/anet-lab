@@ -133,6 +133,8 @@ ReplayBuffer は標本の位置と n-step 先を基準点に束を作る。Tempo
 
 Agent は受け取った観測から Frame のキーだけを計算 device へ移し、`MakeStartSeries` で開始直後の束を作る。`PrevAction` の各位置には −1 が入る。Forwarder の出力を Network に渡して可視化する。Run の `dot/` には `perception.structure.dot` と `perception.detail.dot` を記録する。
 
+DefaultDQN の評価関数は呼び出し中だけ入力を借りる。呼び出し側は別名を含めて入力を保持し、書き換えない。関数は転送元を保持し、正常に戻った直後も回復可能な例外を受けた直後も CPU 入力を再利用できるようにする。出力を CPU で読むには、計算と読み戻しの完了を別に待つ。
+
 ## 7. 設定・lifetime・エラー・性能特性
 
 ### 7.1 設定キー

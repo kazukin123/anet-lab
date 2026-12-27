@@ -1,4 +1,4 @@
-<!-- translated-from: 135_forwarder_and_perception.jp.md blob:36b0d53e3f64347001d51d30f6eb29df1b218b12 date:2026-12-15 progress:done -->
+<!-- translated-from: 135_forwarder_and_perception.jp.md blob:c6031b12a64b424cf466b9bf96d61d9fec63d04d date:2026-12-28 progress:done -->
 # Forwarder and Perception
 
 > Primary focus: Forwarder construction and execution, observation flow in DefaultDQN, and ownership of history.
@@ -133,6 +133,8 @@ At every reference point the previous action sequence ends one row earlier. A te
 ### 6.5 Visualization
 
 The Agent moves only the Frame keys of the observation to its compute device and uses `MakeStartSeries` to build a start-of-episode bundle. Every `PrevAction` position contains −1. The Network receives the Forwarder output for visualization. The Run's `dot/` directory contains `perception.structure.dot` and `perception.detail.dot`.
+
+DefaultDQN's evaluation function borrows its inputs for the duration of the call. Keep them alive and do not mutate them through any alias. The function retains the transfer sources so that CPU inputs can be reused immediately on normal return or after a recoverable exception. Reading outputs on the CPU still requires completion of the computation and the copy back.
 
 ## 7. Configuration, lifetime, errors, and performance
 

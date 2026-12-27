@@ -3,6 +3,8 @@
 #include "default_dqn_agent.hpp"
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
+#include <exception>
 #include <random>
 #include <functional>
 #include <memory>
@@ -934,6 +936,54 @@ void DefaultDQNAgent::LoadNetwork(const std::string& filename)
     }
 }
 
+bool EvaluationInputTransfer::CanBatch(const anet::TensorDict& frame, torch::Device device)
+{
+    if (!device.is_cuda()) return false;
+    // TensorDict の先頭だけでは CPU と別の CUDA 番号の混在を判断できない。
+    if (!device.has_index()) device.set_index(at::cuda::current_device());
+    bool has_cpu = false;
+    for (const auto& [key, value] : frame) {
+        if (!value.defined()) continue;
+        if (value.is_cpu()) has_cpu = true;
+        else if (value.device() != device) return false;
+    }
+    return has_cpu;
+}
+
+EvaluationInputTransfer::EvaluationInputTransfer(torch::Device device)
+    : stream_(at::cuda::getCurrentCUDAStream(device.index()))
+{
+}
+
+void EvaluationInputTransfer::RecordCompletion()
+{
+    // イベント作成・記録自体の失敗は部分転送と同じ扱いにする。
+    completion_.record(stream_);
+    recorded_ = true;
+}
+
+EvaluationInputTransfer::~EvaluationInputTransfer() noexcept
+{
+    // 推論は待たない。転送中の例外かイベントの確認失敗時だけストリーム全体を待つ。
+    if (recorded_) {
+        try {
+            completion_.synchronize();
+            return;
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "DQN evaluation input event wait failed on CUDA %d: %s. Waiting for the stream.\n",
+                static_cast<int>(stream_.device_index()), error.what());
+        }
+    }
+    try {
+        stream_.synchronize();
+    } catch (const std::exception& error) {
+        // 転送元を再利用できないので、呼び出し元による例外回復も許さない。
+        std::fprintf(stderr, "DQN evaluation input stream wait failed on CUDA %d: %s. Unsafe to reuse CPU inputs.\n",
+            static_cast<int>(stream_.device_index()), error.what());
+        std::terminate();
+    }
+}
+
 std::optional<anet::TensorDictFunction> DefaultDQNAgent::GetTensorDictFunction(const std::string& key)
 {
     // NetworkModel に委譲してベース関数を取得
@@ -951,10 +1001,17 @@ std::optional<anet::TensorDictFunction> DefaultDQNAgent::GetTensorDictFunction(c
         // 学習中の Network と統計の更新から読み出しを保護する。
         std::shared_lock<std::shared_mutex> lock(*self->mutex_);
         torch::NoGradGuard grad_guard;
-        // 可視化でも履歴と同じキーだけを転送する。
-        auto frame = self->frame_specs_.size() == self->env_spec_.state_spec.obs_spec.size()
-            ? obs.To(self->device_)
-            : SelectFrameKeys(obs, self->frame_specs_).To(self->device_);
+        ANET_PROFILE_SCOPE_FULL(evaluate, "DefaultDQNAgent::GetTensorDictFunction.evaluate");
+        // 選択済みの転送元は、完了待ちを担う transfer より長く保持する。
+        std::optional<anet::TensorDict> selected;
+        const auto& source = self->frame_specs_.size() == self->env_spec_.state_spec.obs_spec.size()
+            ? obs : selected.emplace(SelectFrameKeys(obs, self->frame_specs_));
+        std::optional<EvaluationInputTransfer> transfer;
+        if (EvaluationInputTransfer::CanBatch(source, self->device_)) transfer.emplace(self->device_);
+        auto frame = transfer ? source.To(self->device_, true) : source.To(self->device_);
+        if (transfer) transfer->RecordCompletion();
+
+        // 同じストリームに系列の生成と推論を発行してから、復帰時に入力の転送だけを待つ。
         const auto bundle = anet::MakeStartSeries(frame, action_specs, ranges);
         auto output = network_fn(perception->Forward(bundle));
         if (combine)

@@ -160,7 +160,7 @@ flowchart TB
 |---|---|---|---|---|---|
 | Env | `EnvFactory`、`Env` | `anet/env.hpp` の基底型 | `EnvRepository::Regist` | 書ける | GridMaze |
 | View | `ViewCreator` | `anet/gui.hpp` の View | `RegisterViewCreator` | 書ける | GridMaze の View |
-| Agent | `AgentFactory`、`Agent`、`Actor` | `anet/agent.hpp`、`anet/rl.hpp` | `RegisterAgentFactory` | 書ける | DefaultDQN |
+| Agent | `AgentFactory`、`Agent`、`Actor`、`Learner`（`NeedsExperience()` を含む） | `anet/agent.hpp`、`anet/rl.hpp` | `RegisterAgentFactory` | 書ける | DefaultDQN |
 | NN Head | `NetworkHead`、`NetworkHeadFactory` | `anet/nn_head.hpp` の実行器、初期化、汎用 Head | `NetworkBuilder::BuildNetwork` の Head factory | 書ける | Dueling Head |
 | NN module | `NetworkModule` | `anet/nn_head.hpp` の基底型。引数なしの `GetTokenMaskHandling() const` は `TokenMaskRule`（従来の扱いか `TokenMaskSlice`）を返す | 内部の module 登録口 | 登録口が非公開のため書けない | Linear、[Slice](130_neural_networks.jp.md#slice) |
 | Forwarder の部品 | `ForwarderModule`、`ForwarderModuleFactory` | `anet/forwarder.hpp` の `SpecForwarder`、`ForwarderModule::GetRequiredSeries`、`MakePassThroughForwarder` と `anet/tensor_store.hpp` の `SeriesRange` | `RegisterForwarderModuleFactory` | 書ける | FrameStack、PrevAction、Series、SetSpec |

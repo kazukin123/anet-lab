@@ -1,4 +1,4 @@
-<!-- translated-from: 110_agents_and_learning.jp.md blob:9ef556e1a886263283612bf8916ab6278adb054d date:2026-12-16 progress:done -->
+<!-- translated-from: 110_agents_and_learning.jp.md blob:3468126445f7e215806495db2683a20ff353891d date:2026-12-28 progress:done -->
 # Agents and Learning
 
 > Primary perspective: function (shared Agent, Actor, and Learner contracts, with processing stages in chronological order)
@@ -46,6 +46,15 @@ Future designs and unimplemented proposals are not normative specifications.
 Actors and Learners written outside the framework must also either handle inactive rows or call `state.RequireAllRowsActive(caller_name)` at entry. PPO, MuZero, ImageCls, and Rainbow stop on an inactive row and report the first such lane. For DefaultDQN's restrictions, see [DQN Agents](200_dqn_agents.en.md).
 
 Code that combines multiple Agents keeps the lane count and order. In inactive rows, it sets observations and rewards to 0 and every flag and the legal-action mask to false. It accumulates each Agent's rewards until that Agent's next turn or termination, and attaches the information from when the action was selected and any required priority hint. It passes forced actions only to the Agent choosing the action, and keeps that Agent's legal actions in the next observation at truncation. Prefetch references Experiences after they are passed, so do not modify them. See [RFD0225 §6.9](../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) for details.
+
+#### Experience requirements per child
+
+A parent combining multiple Agents may call each child's `Learner::NeedsExperience() const` once per intake across all lanes, before preparing that child's experience. The query has no side effects. The child and parent keep the answer valid until distribution finishes. Query exceptions propagate.
+
+- With the default `true`, call `UpdateFromBatch` with the same step counts, preserving row count, order and `active`. Process every result in the original order. Return true if statistics, schedules, Replay insertion or results for evaluation notifications are needed.
+- With `false`, the child guarantees that skipping this update loses no required effects or results. The parent can omit extraction, assembly, copying and transfer specific to that child along with its update. Do not fabricate experience or results.
+
+Keep shared experience and the parent's notification data even if every child declines. Never infer the next answer from disabled learning, an empty result list or inactive rows. Existing Runners continue to pass experience. Rebuild all dependents including external subclasses after adding this virtual function.
 
 ### 2.2 Actor Catalog and Creation
 

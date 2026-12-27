@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 #include <sstream>
+#include <ATen/cuda/CUDAEvent.h>
 #include <torch/torch.h>
 
 #include "anet/config.hpp"
@@ -899,6 +900,20 @@ namespace anet::rl::dqn {
     // ======================================================
     // DefaultDQNAgent
     // ======================================================
+
+    /// 評価関数の入力転送を発行する間だけ置き、例外のときも CPU 入力を返す前に完了させる。
+    class EvaluationInputTransfer {
+    public:
+        explicit EvaluationInputTransfer(torch::Device device);
+        ~EvaluationInputTransfer() noexcept;
+    public:
+        void RecordCompletion();
+        static bool CanBatch(const anet::TensorDict& frame, torch::Device device);
+    private:
+        const at::cuda::CUDAStream stream_;
+        at::cuda::CUDAEvent completion_;
+        bool recorded_ = false;
+    };
 
     class DefaultDQNAgent: public anet::rl::AgentBase, public anet::rl::Learner, public std::enable_shared_from_this<DefaultDQNAgent> {
     public:

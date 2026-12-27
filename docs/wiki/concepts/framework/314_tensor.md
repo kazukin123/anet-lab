@@ -217,7 +217,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [issue-20261228-67333e](../../../management/issues/issue-20261228-67333e.md) | 調査中 | 1.2 | — | コード | その他 | 324_dqn, 314_tensor | 学習基盤 | 性能改善 | [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | DQN の評価用推論で CPU から CUDA に観測を送るときのキーごとの同期待ちを減らす |
 | [issue-20261227-35508f](../../../management/issues/issue-20261227-35508f.md) | 未着手 | 7.0 | — | 文書 | 監査 | 324_dqn, 314_tensor | アルゴリズム | 不整合 | — | 未確認 | 用語集の実空間Q値が、TBO を逆変換すると環境報酬の単位に戻ると読める |
 | [issue-20261227-4f3aac](../../../management/issues/issue-20261227-4f3aac.md) | 未着手 | 6.5 | — | コード | 監査 | 317_metrics, 318_rl_core, 314_tensor | 学習基盤 | 不具合 | — | 未確認 | 時系列ヒストグラムの出力を止めても学習のたびに全件を採取し続け、保持するメモリが増え続ける |
 | [issue-20261227-b2b70f](../../../management/issues/issue-20261227-b2b70f.md) | 未着手 | 6.5 | — | コード | 監査 | 314_tensor, 324_dqn | 基盤 | 不具合 | — | 未確認 | DQN の初期割引率が 1 のとき、自動で決まる報酬倍率が 0 になり Q の学習から外的報酬が消える |
@@ -251,5 +250,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-f40ae8](../../../management/issues/issue-20261103-f40ae8.md) | 未着手 | 0.9 | — | コード | RFD | 317_metrics, 314_tensor, 318_rl_core | UI | 性能改善 | [RFD0056](../../../memo/0056_timehistogram_fine_grid_10rfd.md) | 残件有り | TimeHistogram fine-bin保持・描画時集約 |
 | [issue-20261122-ba42c9](../../../management/issues/issue-20261122-ba42c9.md) | 未着手 | 0.6 | — | コード | RFD | 321_agent_core, 314_tensor | 学習基盤 | 機能改善 | — | 残件有り | RND の観測の加工（byte を float に直す、自前の統計で正規化する）が、Q の側の Forwarder の並びと別に書かれている |
 
-着手できる 33 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
+着手できる 32 / 待ち 0 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

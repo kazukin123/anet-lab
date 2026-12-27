@@ -1,5 +1,8 @@
 #include "anet/test/catch.hpp"
 #include <string_view>
+#include <ATen/record_function.h>
+#include <c10/util/ScopeExit.h>
+#include <c10/util/ThreadLocalDebugInfo.h>
 #include "anet/test/nn.hpp"
 #include "anet/test/replay.hpp"
 #include "anet/test/agent.hpp"
@@ -1370,6 +1373,145 @@ TEST_CASE("DefaultDQN validates frame stacking when building perception", "[dqn]
 constexpr int kBoardWidth = 2048;
 constexpr char kOpponentBoard[] = "opponent_board";
 constexpr char kExtraObservation[] = "test_extra";
+
+TEST_CASE("Evaluation transfers selected CPU frames together before reusing their storage", "[dqn][rfd0236][evaluation_transfer]")
+{
+    ScopedNoopMetricsLogger logger;
+    PrepareNativeStackNetworkTest();
+    const bool drop = GENERATE(false, true);
+    const auto device = GENERATE(torch::Device(torch::kCPU), torch::Device(torch::kCUDA, 0));
+    if (device.is_cuda() && !torch::cuda::is_available()) SKIP("CUDA unavailable");
+    CAPTURE(device, drop);
+
+    // 実際の Frame 選択を通す。除外専用の列とは別に、型の異なる 2 列を転送する。
+    const auto env = MakeNativeStackEnvSpec({
+        {kVectorKey, {.shape = {8}, .scale = anet::ValueScale::Unscaled}},
+        {kExtraObservation, {.shape = {2}, .dtype = torch::kInt64}},
+        {kOpponentBoard, {.shape = {4}}}});
+    auto data = MakeNativeStackConfigData();
+    data.Set("net.branch.[main_feature].bind", kVectorKey);
+    data.Set("net.branch.[main_feature].structure", kFlattenLinear);
+    data.Set("DefaultDQNAgent.perception.block.[stack].count", 1);
+    if (drop) {
+        data.Set(kPerceptionStructure, "drop > stack");
+        data.Set("DefaultDQNAgent.perception.block.[drop].type", kDropKeys);
+        data.Set("DefaultDQNAgent.perception.block.[drop].keys", kOpponentBoard);
+    }
+    const auto agent = std::make_shared<dqn::DefaultDQNAgent>(
+        dqn::DefaultDQNAgentConfig(WithDefaultForwardConfig(data)), anet::nn::NetworkConfig(data),
+        rl::BatchEnvSpec{.num_envs = 2, .num_threads = 1}, env, device, 226);
+    const auto evaluate = agent->GetTensorDictFunction(kPolicyForwardKey).value();
+
+    struct Copies final : c10::DebugInfoBase {
+        int total = 0;
+        int blocking = 0;
+    };
+    for (const bool pinned : {false, true}) {
+        if (pinned && !device.is_cuda()) continue;
+        for (int resident = 0; resident <= 3; ++resident) {
+            CAPTURE(pinned, resident);
+            anet::TensorDict obs{{kVectorKey, torch::arange(16, torch::kFloat32).view({2, 8})},
+                {kExtraObservation, torch::ones({2, 2}, torch::kInt64)}, {kOpponentBoard, torch::ones({2, 4})}};
+            int index = 0;
+            int expected_copies = 0;
+            std::vector<torch::Tensor> aliases;
+            for (auto& [key, value] : obs) {
+                // 先頭だけ常駐する場合と、除外する列だけが CPU にある場合も扱う。
+                const bool on_device = resident == 1 ? index == 0
+                    : resident == 2 ? key != kOpponentBoard : resident == 3;
+                ++index;
+                if (on_device) value = value.to(device);
+                else if (pinned) value = value.pin_memory();
+                if (value.is_cpu() && device.is_cuda()) {
+                    aliases.push_back(value);
+                    if (!drop || key != kOpponentBoard) ++expected_copies;
+                }
+            }
+            const auto reference = evaluate(obs.To(device));
+            // 転送の指定を ATen の境界で記録し、復帰後は同期を挟まず元の領域を上書きする。
+            const auto copies = std::make_shared<Copies>();
+            c10::DebugInfoGuard guard(c10::DebugInfoKind::TEST_INFO, copies);
+            const auto handle = at::addThreadLocalCallback(at::RecordFunctionCallback(
+                [](const at::RecordFunction& fn) -> std::unique_ptr<at::ObserverContext> {
+                    if (std::string_view(fn.name()) != "aten::copy_") return nullptr;
+                    const auto args = fn.inputs();
+                    if (args.size() == 3 && args[0].toTensor().is_cuda() && args[1].toTensor().is_cpu()) {
+                        auto* state = static_cast<Copies*>(c10::ThreadLocalDebugInfo::get(c10::DebugInfoKind::TEST_INFO));
+                        ++state->total;
+                        if (!args[2].toBool()) ++state->blocking;
+                    }
+                    return nullptr;
+                }).needsInputs(true));
+            const auto remove = c10::make_scope_exit([&] { at::removeCallback(handle); });
+            const auto actual = evaluate(obs);
+            for (auto& value : aliases) value.fill_(99);
+            CHECK(copies->total == expected_copies);
+            CHECK(copies->blocking == 0);
+            REQUIRE(actual.size() == reference.size());
+            for (const auto& [key, expected] : reference) {
+                const auto& value = actual.At(key);
+                REQUIRE(value.sizes() == expected.sizes());
+                REQUIRE(value.scalar_type() == expected.scalar_type());
+                REQUIRE(value.device() == expected.device());
+                if (value.is_floating_point()) CHECK(torch::allclose(value.cpu(), expected.cpu(), 1e-5, 1e-6));
+                else CHECK(torch::equal(value.cpu(), expected.cpu()));
+            }
+        }
+    }
+    CHECK_THROWS(evaluate({}));
+    CHECK_THROWS(evaluate(anet::TensorDict{{kExtraObservation, torch::ones({2, 2}, torch::kInt64)}}));
+    // 必須の観測が未定義なら、同期転送した場合も選択後に転送する場合も失敗する。
+    const anet::TensorDict undefined{{kVectorKey, torch::Tensor{}},
+        {kExtraObservation, torch::ones({2, 2}, torch::kInt64)}, {kOpponentBoard, torch::ones({2, 4})}};
+    CHECK_THROWS(evaluate(undefined.To(device)));
+    CHECK_THROWS(evaluate(undefined));
+}
+
+TEST_CASE("Only CPU inputs mixed with the destination qualify for batched evaluation", "[dqn][rfd0236][evaluation_transfer]")
+{
+    using Transfer = dqn::EvaluationInputTransfer;
+    const torch::Device cuda(torch::kCUDA, 0);
+    anet::TensorDict inputs;
+    CHECK_FALSE(Transfer::CanBatch(inputs, cuda));
+    inputs.Set(kOpponentBoard, torch::Tensor{});
+    CHECK_FALSE(Transfer::CanBatch(inputs, cuda));
+    inputs.Set(kVectorKey, torch::ones({2}));
+    CHECK_FALSE(Transfer::CanBatch(inputs, torch::kCPU));
+    CHECK(Transfer::CanBatch(inputs, cuda));
+    CHECK_FALSE(inputs.To(torch::kCPU).At(kOpponentBoard).defined());
+    if (!torch::cuda::is_available()) return;
+    auto resident = inputs.To(cuda);
+    CHECK_FALSE(Transfer::CanBatch(resident, cuda));
+    resident.Set(kExtraObservation, torch::zeros({2}));
+    CHECK(Transfer::CanBatch(resident, cuda));
+    CHECK_FALSE(Transfer::CanBatch(resident, torch::Device(torch::kCUDA, 1)));
+    CHECK_FALSE(resident.To(cuda, true).At(kOpponentBoard).defined());
+}
+
+TEST_CASE("Evaluation returns CPU storage only after partial or recorded copies finish", "[dqn][rfd0236][evaluation_transfer]")
+{
+    if (!torch::cuda::is_available()) SKIP("CUDA unavailable");
+    const bool recorded = GENERATE(false, true);
+    const torch::Device device(torch::kCUDA, 0);
+    const auto stream = at::cuda::getStreamFromPool(false, device.index());
+    const at::cuda::CUDAStreamGuard guard(stream);
+    auto input = torch::ones({1024 * 1024}, torch::TensorOptions().pinned_memory(true));
+    auto alias = input.view({-1});
+    auto output = torch::empty_like(input, input.options().device(device).pinned_memory(false));
+    at::cuda::CUDAEvent copied;
+    // 同じ完了処理を通し、最初の転送直後と推論中に相当する位置で例外を起こす。
+    const auto fail = [&] {
+        dqn::EvaluationInputTransfer transfer(device);
+        output.copy_(input, true);
+        copied.record(stream);
+        if (recorded) transfer.RecordCompletion();
+        throw std::runtime_error("evaluation interrupted");
+    };
+    CHECK_THROWS_WITH(fail(), "evaluation interrupted");
+    alias.zero_();
+    CHECK(copied.query());
+    CHECK(torch::equal(output.cpu(), torch::ones_like(input)));
+}
 
 TEST_CASE("DefaultDQN excludes unused observations from frames", "[rfd0226][dqn]")
 {
