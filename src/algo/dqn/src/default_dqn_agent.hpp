@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 #include <sstream>
+#include <ATen/cuda/CUDAEvent.h>
 #include <torch/torch.h>
 
 #include "anet/config.hpp"
@@ -900,6 +901,20 @@ namespace anet::rl::dqn {
     // DefaultDQNAgent
     // ======================================================
 
+    /// 評価関数の入力転送を発行する間だけ置き、例外のときも CPU 入力を返す前に完了させる。
+    class EvaluationInputTransfer {
+    public:
+        explicit EvaluationInputTransfer(torch::Device device);
+        ~EvaluationInputTransfer() noexcept;
+    public:
+        void RecordCompletion();
+        static bool CanBatch(const anet::TensorDict& frame, torch::Device device);
+    private:
+        const at::cuda::CUDAStream stream_;
+        at::cuda::CUDAEvent completion_;
+        bool recorded_ = false;
+    };
+
     class DefaultDQNAgent: public anet::rl::AgentBase, public anet::rl::Learner, public std::enable_shared_from_this<DefaultDQNAgent> {
     public:
         DefaultDQNAgent(
@@ -909,6 +924,8 @@ namespace anet::rl::dqn {
             std::optional<seed_t> seed = std::nullopt);
         std::shared_ptr<anet::rl::Actor> CreateActor(const ActorRequest& request) const override;
         std::shared_ptr<anet::rl::Learner> CreateLearner() override;
+        bool NeedsObservation(const std::string& key) const override;
+        bool NeedsExperience(bool uses_results) const override;
     public:
         std::unique_ptr<AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const AgentStepDiagnosticsRequest& request) const override;
     public:
@@ -922,7 +939,7 @@ namespace anet::rl::dqn {
     public:
         int64_t Save(anet::OutputArchive& archive) const override;
     private:
-        BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences);
+        BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences) override;
     private:
         std::shared_ptr<anet::nn::NetworkHeadFactory> SelectHeadFactory() const;
         void RecordNetworkStructure(const anet::SpecForwarder& visualization) const;
@@ -941,6 +958,8 @@ namespace anet::rl::dqn {
         std::unique_ptr<anet::rl::dqn::NetworkModel> model_;
         std::unique_ptr<anet::ForwarderBuilder> perception_;
         std::shared_ptr<anet::SpecForwarder> frame_intake_;
+        bool updates_intake_state_ = false;
+        std::vector<std::string> optional_observation_keys_; ///< 受入れで落とし、ほかの部品も読まないキー
         anet::TensorSpecMap frame_specs_; ///< 受入れに残るキーの Env 宣言
         std::shared_ptr<anet::SpecForwarder> visualization_perception_;
         std::unique_ptr<anet::rl::RewardScaler> reward_scaler_ = nullptr;

@@ -17,6 +17,7 @@
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
+#include <ATen/cuda/CUDAContext.h>
 #include <ATen/ops/_foreach_lerp.h>
 #include "anet/profile.hpp"
 #include "anet/log.hpp"
@@ -170,6 +171,8 @@ torch::Tensor NetworkForwardRowMapping::GetIndices() const
 {
     ANET_PROFILE_FUNC();
     // Tensor の const API でも in-place 操作できるため、内部への別名を公開しない。
+    // 別ストリームへの複製も、差し替え後に元の領域を読み終える場合がある。
+    if (indices_.is_cuda()) indices_.record_stream(at::cuda::getCurrentCUDAStream(indices_.device().index()));
     return indices_.clone();
 }
 
@@ -182,6 +185,8 @@ torch::Tensor NetworkForwardRowMapping::SelectRows(const torch::Tensor& source) 
         ANET_SYSTEM_ERROR("NetworkForwardRowMapping source requires rows=" << source_rows_
             << " device=" << indices_.device() << ".");
     }
+    // 別ストリームで再利用した直後に表が差し替わっても、選択の完了まで領域を再利用させない。
+    if (indices_.is_cuda()) indices_.record_stream(at::cuda::getCurrentCUDAStream(indices_.device().index()));
     return source.index_select(0, indices_);
 }
 

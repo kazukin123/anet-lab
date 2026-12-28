@@ -132,11 +132,12 @@ SET "RNDRL=DefaultDQNAgent.intrinsic.learn.mode=rollout DefaultDQNAgent.intrinsi
 SET "TGRW=DefaultDQNAgent.intrinsic.beta=0.00005 DefaultDQNAgent.intrinsic.rnd.statistics.mode=variance_feedback DefaultDQNAgent.intrinsic.rnd.statistics.variance_feedback.use_clipping=false"
 SET "TGLN=DefaultDQNAgent.intrinsic.observation=state DefaultDQNAgent.intrinsic.learn.intake.ratio=1 DefaultDQNAgent.intrinsic.learn.intake.batch_size=1 DefaultDQNAgent.intrinsic.rnd.adam_eps=1e-5"
 
-SET "QUEUE=dm_sail"
+SET "QUEUE=dm_d04"
 if not "%~1"=="" SET "QUEUE=%~1"
 if /I "%QUEUE%"=="mz_r1kl" goto :mz_r1kl_stages
 if /I "%QUEUE%"=="ll_sail" goto :ll_sail_stages
 if /I "%QUEUE%"=="dm_sail" goto :dm_sail_stages
+if /I "%QUEUE%"=="dm_d04" goto :dm_sail_stages
 
 call :use_ws AtariSub-01 Atari.txt
 
@@ -758,6 +759,7 @@ REM The plasticity, policy churn and replay fit probes are metrics only (NoGrad)
 REM 4096/1024/1024 to 512/256/256 so that the probe forward fits the 8GB GPU of the sub machine (learning is unchanged).
 SET "DMPROBE=DefaultDQNAgent.learner.plasticity.probe.batch_size=512 DefaultDQNAgent.learner.policy_churn.probe.batch_size=256 DefaultDQNAgent.learner.replay_fit.probe.batch_size=256"
 SET "RUN_EXIT_CODE=0"
+if /I "%QUEUE%"=="dm_d04" goto :dm_d04_stages
 
 echo === D01. dropmerge 50m seed 1, 47e recipe + top episode memory with TD and the lower bound, plus the SAIL term on every replay row with clip_min 0 (LunarLander WFm0) ===
 call :find_done D01_dm_wfm0_s1
@@ -785,6 +787,43 @@ echo === D03e. dropmerge eval-only 5000 x 5: D03 final ===
 call :find_done D03e_dm_ev_gm
 if not defined DONE_DIR call :find_ckpt "run_*_D03_dm_gm_s1"
 if not defined DONE_DIR if defined CKPT call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMEVONLY% %DMGEVONLY% %DMGMET% %DMNDT20% %DMNZNET% "A3.auto_load_file=%CKPT%" %DMEVBIG% "%DMGSEL%" %DMGACT% %DMGSESBIG% %DMGMETG% %DMGMETS% "app.run_name=run_{t}_D03e_dm_ev_gm"
+if "%FAILED_RUNS%"=="0" goto :all_succeeded
+echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
+goto :beep_forever
+
+:dm_d04_stages
+SET "DMG8=%DMG% DefaultDQNAgent.learner.top_episode.batch_size=8"
+SET "DMINIT=net.block.[DMImpalaConv64].init.mode=default net.block.[DMImpalaConv128].init.mode=default net.block.[DMImpalaRes64].init1.mode=default net.block.[DMImpalaRes64].init2.mode=default net.block.[DMImpalaRes128].init1.mode=default net.block.[DMImpalaRes128].init2.mode=default net.block.[IQNTauProj2048].init.mode=default"
+SET "DMRNDBASE=run.$=run.@iqn32_stratified>run.@rnd"
+SET "DMVD=DefaultDQNAgent.intrinsic.value_mode=decomposed DefaultDQNAgent.intrinsic.reward_scaler.constant_scale=0.01 DefaultDQNAgent.intrinsic.beta=1"
+SET "DMMETVD=%DMMET%>metrics.scalar.@value_decomposition"
+
+echo === D04. dropmerge 50m seed 1, 47e recipe + top episode memory with TD only (D03), 8 memory rows per batch instead of 32 ===
+call :find_done D04_dm_gm8_s1
+if not defined DONE_DIR call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMB50M% %DMMUNCH% "%DMMET%" %DMMTAU3% %DMGEV% %DMGMET% %DMSGMET% %DMNDT20% %DMNZNET% %DMNZACT% %DMNZREP% %DMEPS4% %DMEV8% "%DMGSEL%" %DMGACT% %DMGSES% %DMGMETG% %DMGMETS% %DMPROBE% %DMG8% "app.run_name=run_{t}_D04_dm_gm8_s1"
+
+echo === D04e. dropmerge eval-only 5000 x 5: D04 final ===
+call :find_done D04e_dm_ev_gm8
+if not defined DONE_DIR call :find_ckpt "run_*_D04_dm_gm8_s1"
+if not defined DONE_DIR if defined CKPT call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMEVONLY% %DMGEVONLY% %DMGMET% %DMNDT20% %DMNZNET% "A3.auto_load_file=%CKPT%" %DMEVBIG% "%DMGSEL%" %DMGACT% %DMGSESBIG% %DMGMETG% %DMGMETS% "app.run_name=run_{t}_D04e_dm_ev_gm8"
+
+echo === D05. dropmerge 50m seed 1, 47e recipe with torch default init for the conv, residual and tau projection blocks ===
+call :find_done D05_dm_initdef_s1
+if not defined DONE_DIR call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMB50M% %DMMUNCH% "%DMMET%" %DMMTAU3% %DMGEV% %DMGMET% %DMSGMET% %DMNDT20% %DMNZNET% %DMNZACT% %DMNZREP% %DMEPS4% %DMEV8% "%DMGSEL%" %DMGACT% %DMGSES% %DMGMETG% %DMGMETS% %DMPROBE% %DMINIT% "app.run_name=run_{t}_D05_dm_initdef_s1"
+
+echo === D05e. dropmerge eval-only 5000 x 5: D05 final ===
+call :find_done D05e_dm_ev_initdef
+if not defined DONE_DIR call :find_ckpt "run_*_D05_dm_initdef_s1"
+if not defined DONE_DIR if defined CKPT call :run_exe "%DMBASE%" "%DMBATCH%" run.seed=1 %DMEVONLY% %DMGEVONLY% %DMGMET% %DMNDT20% %DMNZNET% "A3.auto_load_file=%CKPT%" %DMEVBIG% "%DMGSEL%" %DMGACT% %DMGSESBIG% %DMGMETG% %DMGMETS% "app.run_name=run_{t}_D05e_dm_ev_initdef"
+
+echo === D06. dropmerge 50m seed 1, 47e recipe + RND on the grid (run.@rnd) with the value decomposition ===
+call :find_done D06_dm_rnddec_s1
+if not defined DONE_DIR call :run_exe "%DMRNDBASE%" "%DMBATCH%" run.seed=1 %DMB50M% %DMMUNCH% "%DMMETVD%" %DMMTAU3% %DMGEV% %DMGMET% %DMSGMET% %DMNDT20% %DMNZNET% %DMNZACT% %DMNZREP% %DMEPS4% %DMEV8% "%DMGSEL%" %DMGACT% %DMGSES% %DMGMETG% %DMGMETS% %DMPROBE% %DMVD% "app.run_name=run_{t}_D06_dm_rnddec_s1"
+
+echo === D06e. dropmerge eval-only 5000 x 5: D06 final ===
+call :find_done D06e_dm_ev_rnddec
+if not defined DONE_DIR call :find_ckpt "run_*_D06_dm_rnddec_s1"
+if not defined DONE_DIR if defined CKPT call :run_exe "%DMRNDBASE%" "%DMBATCH%" run.seed=1 %DMEVONLY% %DMGEVONLY% %DMGMET% %DMNDT20% %DMNZNET% "A3.auto_load_file=%CKPT%" %DMEVBIG% "%DMGSEL%" %DMGACT% %DMGSESBIG% %DMGMETG% %DMGMETS% %DMVD% "app.run_name=run_{t}_D06e_dm_ev_rnddec"
 if "%FAILED_RUNS%"=="0" goto :all_succeeded
 echo === ALL DONE: %SUCCEEDED_RUNS% SUCCEEDED, %FAILED_RUNS% FAILED ===
 goto :beep_forever

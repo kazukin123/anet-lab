@@ -2445,6 +2445,47 @@ void Learner::AddCombinedActionValues(anet::TensorDict& output) const
         DecomposedValueCombiner::Combine(output, intrinsic_beta_, config_.use_tbo, config_.tbo_epsilon);
 }
 
+static int64_t GetMunchausenGroupCount(int64_t rows, bool has_window)
+{
+    const int64_t groups = has_window ? 3 : 2;
+    const auto max_rows = std::numeric_limits<int64_t>::max() / groups;
+    if (rows <= 0 || rows > max_rows)
+        ANET_SYSTEM_ERROR("Munchausen mapping with " << groups << " groups requires rows in [1,"
+            << max_rows << "], actual=" << rows << ".");
+    return groups;
+}
+
+static void ValidateMunchausenObservations(const anet::TensorDict& obs, int64_t rows, torch::Device device)
+{
+    for (const auto& [key, value] : obs) {
+        if (!value.defined() || value.dim() < 1)
+            ANET_SYSTEM_ERROR("Munchausen observation '" << key << "' requires a defined batch with " << rows << " rows.");
+        if (value.size(0) != rows || value.device() != device)
+            ANET_SYSTEM_ERROR("Munchausen observation '" << key << "' expected rows=" << rows << " device=" << device
+                << ", actual rows=" << value.size(0) << " device=" << value.device() << ".");
+    }
+}
+
+bool MunchausenRowMapping::Matches(int64_t rows, int64_t total, torch::Device device) const
+{
+    return mapping_ && mapping_->GetDevice() == device
+        && mapping_->GetSourceRows() == rows && mapping_->GetRows() == total;
+}
+
+anet::nn::NetworkForwardRowMapping MunchausenRowMapping::Get(int64_t rows, bool has_window, torch::Device device)
+{
+    ANET_PROFILE_FUNC();
+    const auto groups = GetMunchausenGroupCount(rows, has_window);
+    if (!Matches(rows, rows * groups, device)) {
+        // 検査と転送が成功してから差し替える。使用中の表の Tensor は呼び出し情報が保持する。
+        const anet::nn::NetworkForwardRowMapping next(
+            torch::arange(rows, torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU)).repeat({groups}),
+            rows, device);
+        mapping_.emplace(next);
+    }
+    return *mapping_;
+}
+
 std::vector<MunchausenForwardResult> Learner::ForwardMunchausenValues(
     const ExperienceSamples& samples, const anet::TensorDict& obs, const anet::TensorDict& next_obs,
     const anet::TensorDict& current, const TargetEvaluation& evaluation,
@@ -2458,14 +2499,19 @@ std::vector<MunchausenForwardResult> Learner::ForwardMunchausenValues(
     ANET_PROFILE_SCOPE(forward_target);
     auto target_input = next_obs;
     if (target_mode) {
+        const auto groups = GetMunchausenGroupCount(C, evaluation.has_window);
+        const auto expected = C * (groups - 1);
+        if (B != expected)
+            ANET_SYSTEM_ERROR("Munchausen expected endpoint rows=" << expected << ", actual=" << B << ".");
+        ValidateMunchausenObservations(obs, C, obs.device());
+        ValidateMunchausenObservations(next_obs, B, obs.device());
         for (const auto& [key, value] : obs) target_input.Set(key, torch::cat({value, next_obs.At(key)}, 0));
     }
     if (use_taus) target_input.Set(kKey_Taus, evaluation.target_taus(target_mode ? C + B : B));
     auto row_mapping = evaluation.info.GetRowMapping();
     if (target_mode) {
-        row_mapping.emplace(
-            torch::arange(C, torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU)).repeat({1 + B / C}),
-            C, target_input.device());
+        auto& rows = evaluation.diagnostic ? diagnostic_rows_ : learning_rows_;
+        row_mapping.emplace(rows.Get(C, evaluation.has_window, target_input.device()));
     }
     const auto target = evaluation.forwards->target->Forward(target_input,
         evaluation.info.WithRowMapping(std::move(row_mapping)), evaluation.target_capture);
@@ -2852,6 +2898,14 @@ LearningTargets Learner::MakeLearningTargets(const ExperienceSamples& samples, c
     if (!samples.window.lengths.defined()) ANET_SYSTEM_ERROR("Skip learner requires replay window lengths.");
     // 通常の n-step と、同じサンプル起点から抽選した k-step 窓の R・k・終端を並べ、同じ target 規則を適用する。
     auto window_obs = sample_perception_ ? sample_perception_->Forward(samples.window.next_obs) : samples.window.next_obs;
+    const bool target_mode = config_.munchausen.enabled
+        && config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget;
+    if (target_mode) {
+        // 連結後の総数が合っていても、次と窓終端の境界がずれていれば同じ遷移にならない。
+        GetMunchausenGroupCount(batch, true);
+        ValidateMunchausenObservations(next_obs, batch, obs.device());
+        ValidateMunchausenObservations(window_obs, batch, obs.device());
+    }
     auto combined = samples;
     combined.actions = torch::cat({samples.actions, samples.actions});
     combined.target_returns = torch::cat({samples.target_returns, samples.window.returns});
@@ -2859,17 +2913,21 @@ LearningTargets Learner::MakeLearningTargets(const ExperienceSamples& samples, c
     combined.next_state.terminals = torch::cat({samples.next_state.terminals, samples.window.terminals});
     anet::TensorDict endpoints;
     for (const auto& [key, value] : next_obs) endpoints.Set(key, torch::cat({value, window_obs.At(key)}));
+    // target 方式は現在を含めた表を最終評価で渡す。それ以外は次・窓終端の対応が必要。
+    std::optional<anet::nn::NetworkForwardRowMapping> mapping;
+    if (!target_mode) {
+        mapping.emplace(torch::arange(batch, torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU)).repeat({2}),
+            batch, endpoints.device());
+    }
     const TargetEvaluation paired{
         .diagnostic = evaluation.diagnostic,
-        .info = evaluation.info.WithRowMapping(anet::nn::NetworkForwardRowMapping(
-            torch::arange(batch, torch::TensorOptions().dtype(torch::kInt64).device(torch::kCPU)).repeat({2}), batch, endpoints.device())),
+        .has_window = true,
+        .info = evaluation.info.WithRowMapping(std::move(mapping)),
         .forwards = evaluation.forwards, .target_capture = evaluation.target_capture,
         .current_taus = evaluation.current_taus, .target_taus = evaluation.target_taus};
     // currentはBのまま、終端を2Bで渡す。Munchausen target方式はcurrentを1回だけ含む3Bになる。
     auto targets = MakeTarget(combined, obs, endpoints, current_all, paired);
     if (evaluation.target_capture) {
-        const bool target_mode = config_.munchausen.enabled
-            && config_.munchausen.log_policy_mode == MunchausenValues::kLogPolicyTarget;
         SetTargetCaptureSlice(batch, target_mode ? batch : 0);
     }
     targets.window = targets.primary.narrow(0, batch, batch);

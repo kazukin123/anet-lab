@@ -19,13 +19,10 @@
 | [issue-20261123-2cda10](issue-20261123-2cda10.md) | 調査中 | 1.5 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能追加 | — | 判定不能 | レビューの出し方（2 モデルのクロスレビューを使うか、Claude 側を API とサブスクのどちらで動かすか、どのモデルを使うか）を切り替える設定が無く、そのたびに個人の CLAUDE.md・AGENTS.md・スキル・スクリプトの文面を書き換えている |
 | [issue-20261130-eb5240](issue-20261130-eb5240.md) | 対応中 | 1.5 | — | コード | その他 | 318_rl_core, 324_dqn | アルゴリズム | 機能改善 | [RFD0218](../../memo/0218_top_episode_shorter_on_tie_10rfd.md) | 残件有り | 上位エピソード記憶の採用と入れ替えが報酬の回数と新しさだけで決まり、Montezuma で部屋 22 まで行ったゲームが骸骨の経路のゲームと同点で押し出され得て、下位の枠は最新の長いゲームで埋まる |
 | [issue-20261104-52ffba](issue-20261104-52ffba.md) | 対応中 | 1.4 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | 課題の仕組みに残る改善点をまとめて管理する（段階に分けた RFD の「実装済み」の時機ほか） |
-| [issue-20261228-248df5](issue-20261228-248df5.md) | 調査中 | 1.4 | — | コード | その他 | 324_dqn, 315_nn | 学習基盤 | 性能改善 | [RFD0236](../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | Munchausen DQN のターゲット評価で同じ行対応表の作成・検査・転送を繰り返している |
 | [issue-20261126-56483f](issue-20261126-56483f.md) | 対応中 | 1.3 | — | ハーネス | その他 | 311_dev_tools | 開発 | 機能追加 | [RFD0204](../../memo/0204_branch_merge_conflict_assist_10rfd.md) | 判定不能 | ブランチをまたぐマージの衝突（番号の重なり・wiki の追記・生成物）を、両側の内容と文脈を読んで解く AI の支援が無い |
 | [issue-20261103-955e50](issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
-| [issue-20261228-67333e](issue-20261228-67333e.md) | 調査中 | 1.2 | — | コード | その他 | 324_dqn, 314_tensor | 学習基盤 | 性能改善 | [RFD0236](../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | DQN の評価用推論で CPU から CUDA に観測を送るときのキーごとの同期待ちを減らす |
 | [issue-20261103-23d185](issue-20261103-23d185.md) | 対応中 | 0.9 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0187](../../memo/0187_issue_list_views_10rfd.md) | 残件有り | issue の一覧の見せ方（依存のツリー、スプレッドシート、見やすい表） |
 | [issue-20261205-6727bc](issue-20261205-6727bc.md) | 対応中 | 0.8 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能追加 | [RFD0219](../../memo/0219_wiki_summary_list_page_10rfd.md) | 残件有り | wiki のサマリを一覧するページが無く、Obsidian を使わない読み手がサマリを題名で探せない |
-| [issue-20261228-07db50](issue-20261228-07db50.md) | 調査中 | 0.8 | — | コード | その他 | 318_rl_core, 321_agent_core | 学習基盤 | 性能改善 | [RFD0236](../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | 複数の Agent を束ねる側で、経験を必要としない Learner 向けの経験作成を省略できるようにする |
 | [issue-20261227-00cedc](issue-20261227-00cedc.md) | 未着手 | 9.0 | — | 文書 | 監査 | 318_rl_core, 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 用語集の learn step が、DQN の学習を止めても評価のために進む回数を含んでいない |
 | [issue-20261227-5dca5f](issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 未確認 | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
 | [issue-20261227-dd6657](issue-20261227-dd6657.md) | 未着手 | 9.0 | — | 文書 | 監査 | 311_dev_tools | 開発 | 不整合 | — | 未確認 | 設計 160 の Optuna の図で、集計ファイルを保存する順番と試行を完了にする順番が逆になっている |
@@ -439,7 +436,7 @@
 | [issue-20261103-5a783c](issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](issue-20261103-124da5.md), [issue-20261103-75b8da](issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 | [issue-20261215-bcc177](issue-20261215-bcc177.md) | 未着手 | 0.6 | [issue-20261215-6da261](issue-20261215-6da261.md) | コード | RFD | 315_nn | 基盤 | 機能追加 | — | 残件有り | token の並びのまとめ方が平均と先頭の token に限られ、学習するまとめと、先頭の token を除いた平均が無い |
 
-着手できる 422 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
+着手できる 419 / 待ち 12 / 保留 0 / 次版 0 / 解決 0
 
 ## 解決待ち
 

@@ -111,6 +111,8 @@ TEST_CASE("PPO Learner returns one result per optimizer step when a rollout is f
     // 2 つ目の rollout も、器を空にしてから同じに進む。
     for (int rollout = 0; rollout < 2; ++rollout) {
         INFO("rollout=" << rollout);
+        REQUIRE(rig.learner->NeedsExperience(true));
+        REQUIRE(rig.learner->NeedsExperience(false));
         const auto results = FillRollout(rig, kRolloutLength, kLaneCount);
         REQUIRE(results.size() == static_cast<size_t>(kEpochs * kMinibatchCount));
         for (size_t i = 0; i < results.size(); ++i) {

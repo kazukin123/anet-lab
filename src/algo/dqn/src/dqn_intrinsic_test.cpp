@@ -18,6 +18,7 @@
 #include "default_dqn_agent.hpp"
 #include "dqn_assembler.hpp"
 #include "dqn_learner.hpp"
+#include "dqn_concrete_test.hpp"
 #include "anet/metrics.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/observers.hpp"
@@ -2334,13 +2335,64 @@ TEST_CASE("Checkpoint trace scores bonus before the first learning intake", "[rf
     CHECK(bonus == Catch::Approx(beta * std::clamp(normalized_error, 0.0f, multiplier_max - 1.0f)));
 }
 
-TEST_CASE("Disabled learning intake advances the Trace beta schedule", "[rfd0129][intrinsic]")
+TEST_CASE("DQN retains observations read by active RND before DropKeys", "[rfd0236][intrinsic][intake]")
+{
+    IntrinsicMetricsScope metrics;
+    const bool learning = GENERATE(false, true);
+    constexpr char kFrame[] = "frame";
+    auto data = IntrinsicAgentData(true);
+    data.Set("DefaultDQNAgent.learner.enabled", learning);
+    data.Set("DefaultDQNAgent.actor.[trace].nn_forward_key", kTraceForwardKey);
+    data.Set("DefaultDQNAgent.perception.structure", "drop");
+    data.Set("DefaultDQNAgent.perception.block.[drop].type", "DropKeys");
+    data.Set("DefaultDQNAgent.perception.block.[drop].keys", kObservation);
+    anet::rl::EnvSpec env;
+    env.state_spec.obs_spec = RndTestSpec();
+    env.state_spec.obs_spec[kFrame] = env.state_spec.obs_spec.at(kObservation);
+    env.action_spec.is_discrete = true;
+    env.action_spec.value_labels = {kTraceActionLabel};
+    env.reward_range = {-1000.0f, 1000.0f};
+    auto net = MakeIntrinsicNetworkConfig();
+    net.branches.at(kMainBranch).bind_terms = {{kFrame}};
+    const anet::rl::BatchEnvSpec batch{.num_envs = 2, .num_threads = 1};
+    const auto agent = std::make_shared<anet::rl::dqn::DefaultDQNAgent>(
+        anet::rl::dqn::DefaultDQNAgentConfig(data), net, batch, env, torch::kCPU, 123);
+    CHECK(agent->NeedsObservation(kObservation) == learning);
+    CHECK(agent->NeedsObservation(kFrame));
+    auto actor = agent->CreateActor({.batch_env_spec = batch, .env_spec = env,
+        .device = torch::kCPU, .seed = 42, .actor_key = kTraceActorKey});
+    const auto learner = agent->CreateLearner();
+    auto exp = IntrinsicExperience(2.0f, false, false, true);
+    for (auto* state : {&exp.state, &exp.next_state})
+        state->obs = anet::TensorDict{{kFrame, state->obs.At(kObservation)}};
+    if (learning) {
+        CHECK_THROWS_WITH(actor->MakeAction({}, exp.state), Catch::Matchers::ContainsSubstring(kObservation));
+        CHECK_THROWS(learner->UpdateFromBatch({}, exp));
+        for (auto* state : {&exp.state, &exp.next_state})
+            state->obs.Set(kObservation, state->obs.At(kFrame));
+    }
+    exp.action = actor->MakeAction({}, exp.state);
+    CHECK_NOTHROW(learner->UpdateFromBatch({}, exp));
+    CHECK(agent->NeedsObservation(kObservation) == learning);
+}
+
+TEST_CASE("Disabled learning intake advances the Trace beta schedule", "[rfd0129][intrinsic][rfd0236][intake]")
 {
     IntrinsicMetricsScope metrics;
     const bool clone_model = GENERATE(false, true);
     constexpr float kBetaStart = 0.2f;
     constexpr float multiplier_max = 5.0f;
     auto data = IntrinsicAgentData(true);
+    const bool decomposed = GENERATE(false, true);
+    if (decomposed) {
+        data.Set("DefaultDQNAgent.intrinsic.value_mode", anet::rl::dqn::DefaultDQNAgentConfig::kValueModeDecomposed);
+        data.Set("DefaultDQNAgent.intrinsic.value.head.use_dueling", false);
+        // 保存比較で学習済みの AdamW の履歴まで通す。
+        data.Set("DefaultDQNAgent.learner.use_n_step", false);
+        data.Set("DefaultDQNAgent.learner.per.enabled", false);
+        data.Set("DefaultDQNAgent.learner.update_warmup_steps", 0);
+        data.Set("DefaultDQNAgent.learner.update_interval", 1);
+    }
     data.Set("DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.warmup_steps", 0);
     data.Set("DefaultDQNAgent.intrinsic.rnd.statistics.whiten.obs_norm.pass_through", true);
     data.Set("DefaultDQNAgent.intrinsic.rnd.error_norm.standardize.use_clipping", true);
@@ -2372,6 +2424,57 @@ TEST_CASE("Disabled learning intake advances the Trace beta schedule", "[rfd0129
         .keys = {kStepIntrinsicError, kStepIntrinsicNormalizedError, kStepIntrinsicBonus}, .actor = actor});
     auto experience = IntrinsicExperience(1000.0f, false, false, true);
     experience.action = actor->MakeAction({}, experience.state);
+    if (decomposed) {
+        // 途中で省いた側の β は、行動には影響せず、評価と診断でだけ遅れる。
+        auto skipped = MakeIntrinsicAgent(data);
+        auto other = MakeIntrinsicTraceActor(skipped);
+        auto trace = skipped->CreateStepDiagnosticsProvider({.num_lanes = 2,
+            .keys = {kStepIntrinsicBonus}, .actor = other});
+        (void)other->MakeAction({}, experience.state);
+        REQUIRE_FALSE(skipped->CreateLearner()->NeedsExperience(false));
+        REQUIRE(evaluated->CreateLearner()->UpdateFromBatch({.exp_step = 5}, experience).size() == 1);
+        anet::test::CheckStoppedCheckpoint(*evaluated, *skipped, true, true);
+        auto inactive = experience;
+        inactive.state.active = torch::zeros({2}, torch::kBool);
+        for (const auto& owner : {evaluated, skipped})
+            CHECK(owner->CreateLearner()->UpdateFromBatch({.exp_step = 6}, inactive).empty());
+        anet::test::CheckStoppedCheckpoint(*evaluated, *skipped, true, true);
+        actor->Sync();
+        other->Sync();
+        const auto q = [&](const auto& owner) {
+            return owner->GetTensorDictFunction(kRfd0121PolicyNetForward).value()(experience.state.obs).At(kRfd0121Q);
+        };
+        const auto bonus = [&](const auto& provider) {
+            const auto result = provider->Observe(experience);
+            REQUIRE(result.current);
+            return result.current->GetScalar(kStepIntrinsicBonus, 0).value();
+        };
+        CHECK_FALSE(torch::equal(q(evaluated), q(skipped)));
+        const auto full_bonus = bonus(diagnostics);
+        const auto skipped_bonus = bonus(trace);
+        REQUIRE(full_bonus > skipped_bonus);
+        const anet::rl::StepCounts next{.exp_step = 10};
+        const auto left = actor->MakeAction(next, experience.state);
+        const auto right = other->MakeAction(next, experience.state);
+        anet::test::CheckChildAction(*left, *right);
+
+        // 学習側の更新に続き、写しを持つ診断だけは Actor 同期時に追い付く。
+        for (const auto& owner : {evaluated, skipped})
+            CHECK(owner->CreateLearner()->UpdateFromBatch(next, experience).size() == 1);
+        anet::test::CheckStoppedCheckpoint(*evaluated, *skipped, false, true);
+        anet::test::CheckIntakeTensor(q(evaluated), q(skipped));
+        if (clone_model) {
+            CHECK(bonus(diagnostics) == full_bonus);
+            CHECK(bonus(trace) == skipped_bonus);
+        } else {
+            CHECK(bonus(diagnostics) == bonus(trace));
+        }
+        actor->Sync();
+        other->Sync();
+        CHECK(bonus(diagnostics) == bonus(trace));
+        CHECK(bonus(trace) > full_bonus);
+        return;
+    }
 
     // 同じ checkpoint の同じ観測を採点し、β の予定だけが進んだことを照合する。
     for (const auto [exp_step, beta] : {std::pair{0, kBetaStart}, std::pair{5, 0.4f}}) {

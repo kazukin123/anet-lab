@@ -115,11 +115,13 @@ Agent は Env の観測 spec で経験受入れの Forwarder を作る。出力�
 
 ### 6.2 行動選択
 
-Actor は初回に絞る前の観測を Env の spec と照合する。毎回 Frame のキーだけを計算 device に移し、その観測と CPU 上の開始の印を、lane 一式で系列ストアに書く。途中から使い始めた Actor は、最初に受け取った観測を自分の履歴の先頭にする。最新行を基準点に束を取り出す。たとえば 4 枚で開始が A、次が B なら、その lane の束は順に `[A,A,A,A]`、`[A,A,A,B]` になる。Forwarder が束を加工したあと、方策を呼ぶ。
+DefaultDQN の Actor は初回に Env の仕様と届いた観測を照合する。必須キーの欠落は名前を示して拒否し、`NeedsObservation` が不要としたキーは省略できる。渡されたキーの行数、形、dtype を検査する。毎回 Frame のキーだけを計算 device に移し、履歴を使う場合は、その観測と CPU 上の開始の印を、lane 一式で系列ストアに書く。途中から使い始めた Actor は、最初に受け取った観測を自分の履歴の先頭にする。最新行を基準点に束を取り出す。たとえば 4 枚で開始が A、次が B なら、その lane の束は順に `[A,A,A,A]`、`[A,A,A,B]` になる。Forwarder が束を加工したあと、方策を呼ぶ。
 
 行動列が要求される構成では、新しい行の行動を一時的に −1 として書く。方策の選択、skip と強制行動を反映したあと、Env に返す行動番号をその行へ書く。例えば開始の step で行動 2 を実行すると、次の step の `prev_action` の末尾は 2 になる。
 
 ### 6.3 経験の受入れ
+
+受入れの `SpecForwarder` は、値を読むキーを `ReadsInput(key)` で、入力による状態更新の有無を `UpdatesStateFromInput()` で示す。既定はともに `true`。実際の並びの各位置に届くキーで判定する。素通し、`SetSpec`、`DropKeys` は値を読まず、状態も更新しない。例えば正規化してから落とすキーは、正規化の対象なら省略できない。
 
 Agent は現在と次の観測を `FrameWithStatsUpdate` に渡して統計を更新し、ReplayBuffer が Frame・行動・info と開始の印を保存する。`DropKeys` で外したキーは保存しない。`active` がある場合は有効な行だけで統計を更新し、ReplayBuffer に渡す全行の現在と次の観測も Frame のキーに絞る。この依頼には範囲の収集がない。
 
@@ -132,6 +134,8 @@ ReplayBuffer は標本の位置と n-step 先を基準点に束を作る。Tempo
 ### 6.5 可視化
 
 Agent は受け取った観測から Frame のキーだけを計算 device へ移し、`MakeStartSeries` で開始直後の束を作る。`PrevAction` の各位置には −1 が入る。Forwarder の出力を Network に渡して可視化する。Run の `dot/` には `perception.structure.dot` と `perception.detail.dot` を記録する。
+
+DefaultDQN の評価関数は呼び出し中だけ入力を借りる。呼び出し側は別名を含めて入力を保持し、書き換えない。関数は転送元を保持し、正常に戻った直後も回復可能な例外を受けた直後も CPU 入力を再利用できるようにする。出力を CPU で読むには、計算と読み戻しの完了を別に待つ。
 
 ## 7. 設定・lifetime・エラー・性能特性
 

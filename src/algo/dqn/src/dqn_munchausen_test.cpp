@@ -752,7 +752,8 @@ TEST_CASE("Munchausen target capture exposes only next state rows", "[dqn][munch
     const std::string kind = GENERATE("none", "qr", "iqn");
     const std::string mode = GENERATE("target", "online", "online_reuse");
     const bool per = GENERATE(false, true);
-    CAPTURE(kind, mode, per);
+    const bool repeat = GENERATE(false, true);
+    CAPTURE(kind, mode, per, repeat);
     const torch::Device device(torch::kCPU);
     auto online = std::make_shared<std::vector<SoftForward>>();
     auto target = std::make_shared<std::vector<SoftForward>>();
@@ -796,7 +797,13 @@ TEST_CASE("Munchausen target capture exposes only next state rows", "[dqn][munch
             std::make_shared<BatchActionInfo>(samples.actions), samples.target_returns,
             // truncatedは最終観測をstorageへ確定するため、1回のPushでnext特徴を含めてsample可能になる。
             BatchState(samples.next_state.next_obs, flags, torch::ones_like(flags), flags));
-        return learner.UpdateFromBatch(StepCounts{ .exp_step = 2 }, experience);
+        // 同じ表を使う 2 回目も、取得した特徴はその回の bootstrap 行に限る。
+        if (repeat) {
+            REQUIRE(learner.UpdateFromBatch(StepCounts{ .exp_step = 2 }, experience).size() == 1);
+            online->clear();
+            target->clear();
+        }
+        return learner.UpdateFromBatch(StepCounts{ .exp_step = repeat ? 4u : 2u }, experience);
     };
     const auto results = kind == "none" ? update.operator()<TDLearner>()
         : kind == "qr" ? update.operator()<QRLearner>() : update.operator()<IQNLearner>();

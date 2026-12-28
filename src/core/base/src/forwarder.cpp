@@ -283,6 +283,8 @@ namespace {
     public:
         const TensorSpecMap& GetInputSpecs() const override { return specs_; }
         const TensorSpecMap& GetOutputSpecs() const override { return specs_; }
+        bool ReadsInput(const std::string&) const override { return false; }
+        bool UpdatesStateFromInput() const override { return false; }
         TensorDict Forward(const TensorDict& input, ForwardCapture*) override { return input; }
     private:
         TensorSpecMap specs_;
@@ -307,6 +309,19 @@ namespace {
         const TensorSpecMap& GetOutputSpecs() const override
         {
             return blocks_.empty() ? input_specs_ : blocks_.back().forwarder->GetOutputSpecs();
+        }
+        bool ReadsInput(const std::string& key) const override
+        {
+            // 途中で落としたキーを後続の部品が必要とすることはない。
+            return std::ranges::any_of(blocks_, [&](const auto& block) {
+                return block.forwarder->GetInputSpecs().contains(key) && block.forwarder->ReadsInput(key);
+            });
+        }
+        bool UpdatesStateFromInput() const override
+        {
+            return std::ranges::any_of(blocks_, [](const auto& block) {
+                return block.forwarder->UpdatesStateFromInput();
+            });
         }
         TensorDict Forward(const TensorDict& input, ForwardCapture* capture) override
         {
@@ -579,16 +594,24 @@ namespace {
     class TransformForwarder final : public ConfiguredForwarder {
     public:
         TransformForwarder(const TensorSpecMap& input_specs, TensorSpecMap output_specs,
-            GraphVizDetails details, TensorDictFunction transform = {})
+            GraphVizDetails details, TensorDictFunction transform = {},
+            std::vector<std::string> read_keys = {}, bool updates_state = false)
             : ConfiguredForwarder(input_specs, std::move(output_specs), std::move(details)),
-              transform_(std::move(transform)) {}
+              transform_(std::move(transform)), read_keys_(std::move(read_keys)), updates_state_(updates_state) {}
     public:
+        bool ReadsInput(const std::string& key) const override
+        {
+            return std::ranges::find(read_keys_, key) != read_keys_.end();
+        }
+        bool UpdatesStateFromInput() const override { return updates_state_; }
         TensorDict Forward(const TensorDict& input, ForwardCapture*) override
         {
             return transform_ ? transform_(input) : input;
         }
     private:
         TensorDictFunction transform_;
+        std::vector<std::string> read_keys_;
+        bool updates_state_;
     };
 
     struct FrameStackBlockConfig final : ForwarderBlockConfig {
@@ -856,7 +879,7 @@ namespace {
                 }
             }
             return std::make_shared<TransformForwarder>(input_specs, std::move(output_specs), details_,
-                [normalizer, keys = std::move(keys), stacked_intake_keys = std::move(stacked_intake_keys), intake]
+                [normalizer, keys, stacked_intake_keys = std::move(stacked_intake_keys), intake]
                 (const TensorDict& input) {
                     ANET_PROFILE_SCOPE(NormalizeObservation);
                     TensorDict selected;
@@ -874,7 +897,7 @@ namespace {
                     const auto normalized = normalizer->Normalize(selected);
                     for (const auto& [key, tensor] : normalized) result.Set(key, tensor);
                     return result;
-                });
+                }, keys, intake && (running || constant_.use_clipping));
         }
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index) const override

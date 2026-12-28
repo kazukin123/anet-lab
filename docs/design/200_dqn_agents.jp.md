@@ -246,6 +246,8 @@ DefaultDQN の Actor は観測を device へ移し、開始の印と一緒に自
 
 DefaultDQN は可視化用の Perception の出力 spec を Network に渡し、行動選択と Sample の出力 spec を構築時に照合する。`perception.block.[stack].count` が 1 のときも、範囲を要求した観測の形は `[S, *frame_shape]` になる。保存には Env と同じ単フレーム spec を使う。[Forwarder と Perception](135_forwarder_and_perception.jp.md#61-構築)を参照。
 
+共有ロック内で `GetTensorDictFunction` の返す関数が選択済みの全キーを調べる。CUDA 宛てで CPU 入力があり、他の定義済み入力も CPU か転送先にある場合、現在のストリームで CPU 入力を非同期指定で送り、転送末尾にイベントを記録してから推論を発行する。関数を抜けるまでにイベントまでを一度待つ。他の場合は従来の `TensorDict::To` を使う。別の CUDA 番号も他のデバイスに当たる。転送途中の例外やイベントで完了を確認できない場合はそのストリームの完了を確認する。それも失敗すれば続行しない。
+
 ProfiledValueのrootの定数は `epsilon = 0.05` のようにbare値で指定し、`type` の既定は `constant` となる。実効typeがconstant以外の場合、bare値は `value` 欄に保持されるが、評価と型付きdumpには使われない。bare値だけで定数へ切り替えることはできないため、定数に戻す場合は `epsilon.type = constant` と意図するbare値を併記する。phase内の定数は `phase.[name].value` で指定する。
 
 時間の値は `epsilon`・`uqe.epsilon`・`uqe.tau` のProfiledValueで指定する。spatial explorationは `spatial.enabled` で選択し、`spatial.scale=linear|log` と `spatial.epsilon.first/last`・`spatial.uqe.epsilon.first/last`・`spatial.uqe.tau.first/last` でlaneの両端を指定する。両端もProfiledValueである。`SpatialLadderSchedule`が両端を評価してラダーを生成し、定数両端ではTensorを再利用する。既存のlane割り当てを保ち、1 laneはfirstとなる。
@@ -393,6 +395,8 @@ DqnLearner --> ActionPolicy : target用
 
 ### 6.1 Actor生成と行動選択
 
+[子ごとの問い合わせ](110_agents_and_learning.jp.md)では、DefaultDQN は受入れで落とし、ほかの部品も読まない観測キーだけに `NeedsObservation(key) == false` と答える。落とす前に正規化が読むキーや、稼働中の RND に渡す元の観測一式は必要。初回は必須キーの欠落を名前付きで拒否する。過去の行を読む構成は無効行が混じると従来どおり拒否する。
+
 DefaultDQN は Perception に `action_mask` が残ると、構築時に [Env の契約](120_environments.jp.md) と Actor・Learner の系列を検査する。同名の系列は Env の同じキーに由来し、現在の行で終わる必要がある。`has_stack_axis` が真なら `[B,S,A]` の最後の行を使う。Rainbow は Env の `[B,A]` を使う。Q・skip・RND は明示的に入力に指定でき、未使用の mask に警告を出さない。`DropKeys` で除くと DQN の合法手の検査と制限が外れ、Replay にも `action_mask` を保存しない。評価 Runner の強制の検査と RND の入力は Env の観測に従う。
 
 Greedy・UQE・Thompson は各 score が最大の合法手を選び、同点は番号の小さい順とする。ε の探索は各 lane の合法手から一様に引く。Actor は CPU の観測に合法手がないと行動選択前に止まり、打ち切りで `done` が偽の次の観測は Agent が Replay に入れる前に同じ検査をする。学習時は合法手のない行の値を 0 とする。Double DQN の online 選択、QR・IQN の分位、価値分解、skip の窓の終点でも、その局面の合法手から行動を選び、元の値を取り出す。診断も [合法手だけで集計する](140_observability.jp.md)。
@@ -501,7 +505,9 @@ sequenceDiagram
 
 DefaultDQNは外側AgentでRewardをscaleし、ObservationNormalizerの統計を更新してから生Observationとscale済みRewardを内側へ渡す。Rainbowはこの前処理を持たず、同じinner Learner contractへ直接委譲する。
 
-`learner.enabled=false`は学習を完全に止めた評価専用Runのための設定である。`learner.enabled` の既定は `true`。学習直後の評価が必要なタグには `run.eval_schedule.[tag].warmup_count = 0` を書き、継承した offset が不要なら `offset = 0` も書く（既定は先頭の発火を 1 回抑止する）。`learner.enabled=false` では ReplayBufferを構築せず、Push、Sample、forward、backward、optimizer stepのいずれも呼ばない。Optimizerはcheckpointのpayload互換のため構築したままとする。全診断keyが未成立=NaNの`BatchUpdateResult`を1件返す。LEARNイベントは`update_results`が空だと発火せず、評価は`EpisodeEvalObserver::OnLearn`から駆動されるためである。この形で1 train stepが1 learn stepになり、`eval_schedule`の`interval`をそのままtrain step周期として使える。Reward scale、Perception の統計更新、ActionPolicy の schedule は引き続き動く。観測統計を更新しない構成は Normalize を省くか、`perception.block.[norm].mode=none` または `constant` を使う。`auto_load_file`を伴わない`learner.enabled=false`は初期重みの評価になるため、1度だけWARNする。
+`learner.enabled=false`は学習を完全に止めた評価専用Runのための設定である。`learner.enabled` の既定は `true`。学習直後の評価が必要なタグには `run.eval_schedule.[tag].warmup_count = 0` を書き、継承した offset が不要なら `offset = 0` も書く（既定は先頭の発火を 1 回抑止する）。`learner.enabled=false` では ReplayBufferを構築せず、Push、Sample、forward、backward、optimizer stepのいずれも呼ばない。Optimizerはcheckpointのpayload互換のため構築したままとする。有効な行があれば全診断keyが未成立=NaNの`BatchUpdateResult`を1件返す。LEARNイベントは`update_results`が空だと発火せず、評価は`EpisodeEvalObserver::OnLearn`から駆動されるためである。この形で1 train stepが1 learn stepになり、`eval_schedule`の`interval`をそのままtrain step周期として使える。Reward scale、Perception の統計更新、ActionPolicy の schedule は引き続き動く。観測統計を更新しない構成は Normalize を省くか、`perception.block.[norm].mode=none` またはクリップ無効の `constant` を使う。`auto_load_file`を伴わない`learner.enabled=false`は初期重みの評価になるため、1度だけWARNする。
+
+`NeedsExperience(uses_results)` が `false` を返すのは、学習停止中で更新結果を使わず、経験によって変わる状態もない場合だけ。対象のある `running`、クリップを使う `constant`、動的な報酬スケール、報酬クリップのいずれかがあれば経験が要る。予定を進めるだけなら不要である。有効行のある次の更新まで学習率と weight decay の保存値、内的報酬の β を使う評価値と診断値が古くなり得る。その間に同期した Actor の写しを使う診断では、その更新後の再同期まで差が残り得る。これらや固定倍率の適用率を毎回使うなら更新を呼ぶ。
 
 ### 6.3 Munchausen RL
 
@@ -679,6 +685,8 @@ IQN専用lossはcurrent側Nをsum、target側Mをmeanし、Huber項を`kappa`で
 `nn_forward.[key]` は不変な opaque 設定カタログ。`actor.[key].nn_forward_key` と `learner.current.nn_forward_key` / `learner.target.nn_forward_key` は解決済み設定を参照し、欠落・未知参照を設定読み込み時に拒否する。Actorのskip側は `skip.nn_forward_mode=shared|dedicated`（既定shared）で選ぶ。dedicatedでskip有効なら `skip.nn_forward_key` の欠落を全Actorについて拒否し、書かれたキーの未知参照とモード値の列挙はskipの有効・無効やsharedによらず検証する。sharedで書かれたキーは使わず、skip有効時だけActorごとに一度WARNする。skip無効時は必須検査とWARNを行わない。項目内容は利用する具象部品の準備時に検証し、全具象部品の準備後に未読キーを拒否する。未参照項目は検証しない。Noisy OFFでも明示した既知値の型・列挙・値域を検証するが、利用しない実行方式の必須項目は要求しない。共通の `act_sample` は sample/call/batch、`mu_only` は評価用途。内容の具体型・解釈・検証はそれを利用する Body Linear と各 Head 内部に閉じ、Actor/Learner は解釈せず、初期化時は不透明な設定、実行時は呼び出し情報を渡す。
 
 TD・QR・IQN と Dueling の最終射影は `head.projection.noisy.enabled=false` / `head.projection.noisy.sigma0=0.5` で選択する。Actor は専用箱1個と行動選択時計、Learner はcurrent用1個・target用途のonline用1個・target用1個の箱と実更新のlearn_stepを使う。named seed は acting・学習・τ の既存 RNG から独立する。target 計算の設定・箱・時計は全 forward で保持する。Munchausen target方式では、skip無効時の `[2B]` 入力に `[0..B-1,0..B-1]`、有効時の `[3B]` 入力に `[0..B-1,0..B-1,0..B-1]` の NetworkForwardRowMapping をCPU側で検証・確定して一度転送する。これにより同一遷移のcurrent・n-step終端・window終端が同じ ε を使う。online_reuse の sample/sample または μ-only/μ-only 可否は各計算部品が検証する。
+
+Munchausen 有効かつ target のとき、Learner は学習と Replay 診断でそれぞれ直近の表だけを保持する。現在・次の 2 組に、TempoRL の学習だけ窓終端を足し、次・窓終端だけの中間表は作らない。診断は PER の学習バッチを含め常に 2 組である。転送先の種類と番号、遷移数、組数が一致すれば、行番号の再作成・範囲検査・複製・転送を省く。表は保存しない。無効・online・online_reuse の TempoRL 学習では次・窓終端の表を従来どおり渡す。
 
 Config DTO は設定値と nn_forward_key のみを持ち、カタログは ConfigData を保持する。Agent が選択済み搬送型を Resource として持ち、初期化時に用途別 NetworkForwardExecutor を準備する。Actor は専用実行オブジェクト、Learner は現在値／target 用を持つ。target用途のonline／targetは同じ設定・時計種別で独立したStateを持ち、network_forward.target_online／network_forward.targetのnamed seedを使う。probeのμ-only側は既定Forwardで、sample側だけが専用実行を持つ。CallInfo は別の文で生成し、時計を進める判断は Actor／Learner に残す。Learnerはcurrent実行器とtarget／診断の用途ペアを持ち、target captureは通常更新だけに渡す。ActionPolicyは実行器を参照で借用する。DQNの6射影Headは共通基底で準備・再利用検証・parameter列挙を行い、value→adv順と固有の計算を維持する。Double DQNとMunchausen onlineのsampleは箱の分離で乱数の割り当てが変わるが分布は同じである。 Noisy parameter のある Network では、Agent が構築時に sample/call/batch の probe 設定を準備し、Learner へ渡す。購読時に設定を作り直さない。
 

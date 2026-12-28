@@ -17,7 +17,7 @@ updated: 2026-12-28
 - 強制行動は`MakeActionOptions::forced_actions`でlaneごとに渡す。Actorは方策の選択を終えてから強制を反映し、返した行動をRunnerが実行する。TempoRLでは強制したstepを長さ1の判断として記録し、そのlaneは次のstepで判断し直す（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.2・§6.1）。
 - Agentは基盤の外で書ける拡張点で、`anet/agent.hpp`・`anet/rl.hpp`で`AgentFactory`・`Agent`・`Actor`を実装し、`RegisterAgentFactory`で登録する（出典: [ANETフレームワーク全体概要](../../../design/010_framework_overview.jp.md)、§4.3）。
 - `Actor::MakeAction`は呼び出しごとの選択を`MakeActionOptions`で受け（nn_traceの要求は既定で偽）、要求をActorやNotifierへ登録しない。Agentは、Runnerが系統の公開初期化関数を呼んで登録し、同じ関数を何度呼んでも登録は1回で、同じclass IDを直接登録すると例外になって先の登録が残る。DQNのprobe専用の乱数は、内側のLearnerがAgentの基のseedと用途ごとの名前から作って持つ（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.1・§2.3・§2.4）。
-- 登録済みAgentは`DefaultDQNAgent`・`RainbowAgent`（Runでは使わない）・`PPOAgent`・`MuZeroAgent`（試作）・`ImageClsAgent`である。Learnerは0件以上の更新結果を返し、1回の呼出しで何回更新するかとReplayBufferを使うかは具象実装が決め、更新が無ければ空の一覧を返す。`LearnEvent`を作るのは結果を受け取ったRunnerである（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.1・§2.4・§6.2・§8）。
+- 登録済みAgentは`DefaultDQNAgent`・`RainbowAgent`（Runでは使わない）・`PPOAgent`・`MuZeroAgent`（試作）・`ImageClsAgent`である。Learnerは0件以上の更新結果を返し、1回の呼出しで何回更新するかとReplayBufferを使うかは具象実装が決め、学習停止中の DefaultDQN は有効な行があれば評価用に 1 件返す。`LearnEvent`を作るのは結果を受け取ったRunnerである（出典: [Agentと学習](../../../design/110_agents_and_learning.jp.md)、§2.1・§2.4・§6.2・§8）。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
 - DefaultDQN の TempoRL（`skip.enabled`）の Actor は、スキップを続けている lane も含めて primary を毎 step 全 lane で forward し、判断する lane だけが選んだ行動と長さ j を採り、残りの j−1 回は同じ行動を返す。skip の forward も続けている lane を含めて 1 回行い、`single` を含むどの `skip.max_length_mode` でも行う（出典: [DQN系Agent](../../../design/200_dqn_agents.jp.md)、§2.1.8・§6.5）。
 - 方策ベース（方策を直接学ぶ）のAgentが使うcoreの共通部品（行動の分布`CategoricalDistribution`、advantageの推定`ComputeGae`、Headの合成`CompositeHeadFactory`、ためた経験の全体の読み出し`LaneTimeTensorStore::GetAll`）は、特定のAgentの名前を持たず、`anet-core-base`の公開ヘッダから使う。部品は計算だけを受け持ち、入力と同じdeviceで計算して値をCPUへ読み戻さず、設定キーを読まない。損失の式、rolloutをいつ更新に使うか、optimizer、設定の読み取りと値域の検証は使う側のAgentが持つ（出典: [方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md)、§1.1・§1.2）。
 - `CategoricalDistribution`は、行（laneやミニバッチの1件）ごとのlogits`[行, 行動数]`から作る離散行動の分布で、抽選（logitsと同じdeviceの生成器を渡す）、確率が最大の行動、log確率、entropy、全行動の確率とlog確率を返す。logitsはfloat32にしてから`log_softmax`で正規化し、確率0の行動のentropyの項は0と数える。logitsが勾配を持てばlog確率とentropyも勾配を持ち、勾配を切るのは使う側である。logitsの未定義・型・rank・行動数2未満は構築で、行動の未定義・型・形は`ComputeLogProb`で止まる（出典: [方策ベースの学習の共通部品](../../../design/115_on_policy_learning.jp.md)、§2.1・§2.2）。
@@ -123,6 +123,7 @@ updated: 2026-12-28
 - 2026-12-19: DQN の設定と組み立てで、初期優先度の指定を共通の PER 設定にそろえた（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§4・§6）。
 - 2026-12-20: 共有の DQN の Head に、完成した V と A を射影なしで合成する `DirectDuelingHead` を足し、Head の Factory が Body の公開名で入力の方式を決めて、組と形を構築時に検査するようにした（出典: [RFD0234](../../../memo/0234_dueling_body_outputs_10rfd.md)、§3 D1・D3・D6・§5）。
 - 2026-12-26: Q の推定から作る診断を `q_state_value` に改名し、外的報酬から学ぶ補助の Network に `state_value` を割り当てた（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§3 の D13・D14、[ADR 0113](../../../adr/0113-state-value-is-second-auxiliary-network-without-target.md)、本文）。
+- 2026-12-28: 複数の Agent を束ねる側が経験と観測キーを省ける条件を分けた。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
 
 ## 選ばなかった形
 
@@ -239,6 +240,7 @@ updated: 2026-12-28
 - Actor の指標と step の診断から無効な行の値を除く形 — 範囲外: 診断と表示の関心で、束ねる側が無いうちはどの値を直すか決められない。再開条件: 束ねる構成で子の Actor の指標か step の診断を読む需要が出たとき（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§1.3；[issue-20261213-a79831](../../../management/issues/issue-20261213-a79831.md)、課題）。
 - 旧 PER 設定を別名として読む形 — 不採用: 設定の置き場を読み手にそろえ、旧キーだけの変換処理を持たないため（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§3 D3・§4）。
 - skip と状態価値の Network を一括で扱う形 — 範囲外: 既存の skip 専用の処理も組み直す必要がある。再開条件: 3 つ目の補助が必要になったときか、DQN 系の Agent を統合するとき（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§8 の U5）。
+- 学習停止だけで経験を省く形 — 不採用。評価用の結果や経験による統計の更新を落とすおそれがある。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
 
 ## 変えるときの条件
 
@@ -296,6 +298,7 @@ updated: 2026-12-28
 - Perception の設定を渡さない Rainbow では、Actor と Learner は Env の観測の spec のまま組む（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D4・§6.6）。
 - β は最初に step 0 の値を使い、各更新末尾で評価した次回の値を抽選要求へ渡す。先読みを含む要求順序を保つ（出典: [DQN 系の設計](../../../design/200_dqn_agents.jp.md)、学習側のスケジュール）。
 - Q 由来の診断は改名前後で値を保つ。状態価値の学習で特徴への勾配を止めたときは、同じ seed・遷移列で Q の重み、optimizer の状態、優先度と抽選結果が変わらないことを確かめる（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§6 の A9・A20）。
+- 経験は配布ごとに結果の使い道を伝えて聞く。観測キーは構築後に答えが変わらず、行動決定と更新のどちらでも読まないキーを省ける。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
 
 ## 外の事例
 
@@ -398,6 +401,7 @@ updated: 2026-12-28
 - [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
 - [RFD0234](../../../memo/0234_dueling_body_outputs_10rfd.md) — RFD0234　Dueling Head で Body が出力した V・A を直接合成する
 - [RFD0235](../../../memo/0235_state_value_network_10rfd.md) — RFD0235　実際の報酬から学ぶ、Q から独立した状態価値 V を DefaultDQNAgent に足す
+- [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) — RFD0236　DQN の観測転送・行対応表と Learner ごとの経験作成
 
 ## 課題
 
@@ -410,7 +414,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261125-0e98cb](../../../management/issues/issue-20261125-0e98cb.md) | 対応中 | 3.0 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | UQE の τ の問い合わせと score の作り方が、行動選択の MakeUQEActionInfo と、skip・価値の分解のための関数に 2 回ずつ書かれ、探索の適用も 4 か所にある |
 | [issue-20261122-c1744a](../../../management/issues/issue-20261122-c1744a.md) | 対応中 | 2.6 | — | コード | RFD | 321_agent_core, 324_dqn | 学習基盤 | 機能改善 | [RFD0191](../../../memo/0191_rnd_raw_error_and_recent_learning_10rfd.md) | 残件有り | RND と補助学習の設定キーが段階とモードの関係を表しておらず、warm-up の 1 つの件数が 2 つの待ちを束ねていて、設計文書 212 から設定と動きを引きにくい |
 | [issue-20261125-5cef87](../../../management/issues/issue-20261125-5cef87.md) | 対応中 | 2.2 | — | コード | 監査 | 321_agent_core | 学習基盤 | リファクタリング | [RFD0212](../../../memo/0212_dqn_actor_learner_replay_refactors_10rfd.md) | 残件有り | 価値の分解の目標値（MakeDecomposedTargets）が、RFD0125 で 1 か所にした Munchausen の評価と hard target の行動選択を写し、分布ごとの違いを quantile_mode の分岐で書いている |
-| [issue-20261228-07db50](../../../management/issues/issue-20261228-07db50.md) | 調査中 | 0.8 | — | コード | その他 | 318_rl_core, 321_agent_core | 学習基盤 | 性能改善 | [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) | 未確認 | 複数の Agent を束ねる側で、経験を必要としない Learner 向けの経験作成を省略できるようにする |
 | [issue-20261227-3e0951](../../../management/issues/issue-20261227-3e0951.md) | 未着手 | 8.0 | — | 文書 | 監査 | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 用語集で学習入力から除くとする action_mask を、DQN は明示的に入力に指定できる |
 | [issue-20261227-10433f](../../../management/issues/issue-20261227-10433f.md) | 未着手 | 7.0 | — | コード | 監査 | 321_agent_core, 324_dqn | 学習基盤 | 不整合 | — | 未確認 | agent.txt の方策の説明が、Actor を選ぶ条件を RunMode としている |
 | [issue-20261227-8e1494](../../../management/issues/issue-20261227-8e1494.md) | 未着手 | 7.0 | — | 文書 | 監査 | 321_agent_core, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | ADR 0027 の評価設定に旧接頭辞 train と評価タグごとの clone_model が現役の決定として残る |
@@ -487,7 +490,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261108-227b05](../../../management/issues/issue-20261108-227b05.md) | 未着手 | 0.8 | [issue-20261103-736e39](../../../management/issues/issue-20261103-736e39.md) | コード | RFD | 324_dqn, 321_agent_core | アルゴリズム | 調査 | — | 残件有り | RNDのpredictorを周期的に初期化してbonusを続かせる案は、GridMazeとLunarLanderの試行で利得が無く、実装を戻した |
 | [issue-20261103-5a783c](../../../management/issues/issue-20261103-5a783c.md) | 未着手 | 0.6 | [issue-20261103-124da5](../../../management/issues/issue-20261103-124da5.md), [issue-20261103-75b8da](../../../management/issues/issue-20261103-75b8da.md) | コード | RFD | 321_agent_core, 322_env_individual | アルゴリズム | 機能追加 | [RFD0162](../../../memo/0162_decision_aligned_nstep_10rfd.md) | 残件有り | 次の判断まで遡る n-step（判断単位の可変長 n-step） |
 
-着手できる 76 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
+着手できる 75 / 待ち 4 / 保留 0 / 次版 0 / 解決 0
 - 関連する課題: [issue-20261107-949e8a](../../../management/issues/issue-20261107-949e8a.md) — AtariのRAMメトリクスに値の種類数とビットを数える畳み方が無く、Montezumaの訪れた部屋の数や持ち物を記録できない
 - 関連する課題: [issue-20261103-3e1cf6](../../../management/issues/issue-20261103-3e1cf6.md) — DropMerge の評価スコア（本家互換スコアほか複数の軸）
 <!-- issues:end -->

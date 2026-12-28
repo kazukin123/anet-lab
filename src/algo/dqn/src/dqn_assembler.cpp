@@ -374,7 +374,7 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
     bool emit_snapshot_metrics, ActorActionValueConfig action_value, ActorQHintConfig hint,
     std::optional<anet::ProfiledValueConfig<step_t>> sync_interval,
     std::optional<SkipActorResources> skip, bool accepts_inactive_rows,
-    const anet::TensorSpecMap& frame_specs)
+    const anet::TensorSpecMap& frame_specs, const std::vector<std::string>& optional_observation_keys)
 {
     auto source = config.network == "target" ? model.GetTargetNetwork() : model.GetOnlineNetwork();
     auto network = source;
@@ -395,7 +395,7 @@ std::shared_ptr<Actor> DqnComponentAssembler::CreateActor(
         std::move(hint), sync_interval, emit_snapshot_metrics, std::move(skip),
         frame_specs.empty() ? request.env_spec.state_spec.obs_spec : frame_specs, request.batch_env_spec.num_envs,
         MakeActionSeriesSpecs(request.env_spec.action_spec), accepts_inactive_rows, request.env_spec.action_spec,
-        request.actor_key, request.env_spec.state_spec.obs_spec);
+        request.actor_key, request.env_spec.state_spec.obs_spec, optional_observation_keys);
 }
 
 std::optional<float> DqnComponentAssembler::GetScalar(

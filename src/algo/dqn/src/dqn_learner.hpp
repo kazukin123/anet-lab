@@ -449,8 +449,18 @@ namespace anet::rl::dqn {
         std::shared_ptr<anet::nn::NetworkForwardExecutor> target; ///< 価値の評価とMunchausenのtarget方式
     };
 
+    /// 元の遷移順を繰り返す表だけを、用途ごとに直近の 1 枚まで保持する。
+    class MunchausenRowMapping {
+    public:
+        bool Matches(int64_t rows, int64_t total, torch::Device device) const;
+        anet::nn::NetworkForwardRowMapping Get(int64_t rows, bool has_window, torch::Device device);
+    private:
+        std::optional<anet::nn::NetworkForwardRowMapping> mapping_;
+    };
+
     struct TargetEvaluation {
         bool diagnostic = false;
+        bool has_window = false; ///< 次に加えて窓終端の組も評価する。
         anet::nn::NetworkForwardCallInfo info{{}};
         const TargetForwards* forwards = nullptr; ///< 選択された用途ペア。同期target計算中だけ参照する。
         anet::ForwardCapture* target_capture = nullptr; ///< 通常更新のtarget取得要求。診断ではnullptr。
@@ -522,6 +532,7 @@ namespace anet::rl::dqn {
             const LearnerForwardResources& forward_resources,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
+        bool NeedsExperience(bool uses_results) const override { return config_.enabled || uses_results; }
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences) override;
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& experiences, float beta);
     public:
@@ -671,6 +682,8 @@ namespace anet::rl::dqn {
         std::shared_ptr<anet::nn::NetworkForwardExecutor> skip_current_forward_;
         TargetForwards target_forwards_;
         TargetForwards diagnostic_forwards_;
+        MunchausenRowMapping learning_rows_;
+        MunchausenRowMapping diagnostic_rows_;
         std::shared_ptr<ActionPolicy> target_policy_;
         NetworkModel& model_;
         std::shared_ptr<anet::SpecForwarder> sample_perception_;

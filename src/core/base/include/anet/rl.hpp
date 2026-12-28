@@ -848,6 +848,11 @@ namespace anet::rl {
 
     class Learner {
     public:
+        /// 省略を検討する子に、配布ごとに経験を作る前に一度だけ聞く。結果を一部でも使うなら uses_results は true。
+        /// 問い合わせは副作用を持たず、配布中は答えを保つ。false なら子専用の経験作成と更新をともに省ける。
+        /// その後の行動・更新と保存内容を保つ。ただし有効行のある次の更新まで、予定で決まる学習率と
+        /// weight decay は保存値が異なり得る。予定に応じた診断も毎回必要なら常に更新する。
+        virtual bool NeedsExperience(bool uses_results) const { return true; }
         virtual BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences) = 0;
         virtual ~Learner() = default;
     };
@@ -895,6 +900,10 @@ namespace anet::rl {
     public:
         virtual std::shared_ptr<Actor> CreateActor(const ActorRequest& request) const = 0;
         virtual std::shared_ptr<Learner> CreateLearner() = 0;
+
+        /// 構築時の観測仕様にあるキーを Actor か Learner が読むか。答えは構築後に変わらない。
+        /// false のキーは行動決定と更新の観測から除いても結果と副作用を保つ。仕様外なら true。
+        virtual bool NeedsObservation(const std::string& key) const { return true; }
     public:
         virtual std::unique_ptr<AgentStepDiagnosticsProvider> CreateStepDiagnosticsProvider(const AgentStepDiagnosticsRequest& request) const
         {

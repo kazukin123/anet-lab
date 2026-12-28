@@ -2,6 +2,8 @@
 #include "anet/test/rfd0211_characterization.hpp"
 
 #include <algorithm>
+#include <c10/cuda/CUDAGuard.h>
+#include <ATen/cuda/CUDAContext.h>
 
 #include "anet/metrics_logger.hpp"
 #include "anet/nn_util.hpp"
@@ -5019,6 +5021,8 @@ TEST_CASE("Forward row mapping rejects invalid source declarations", "[nn][noisy
 {
     // CPU の宣言で判断できる誤りは、転送や射影まで潜伏させない。
     const auto invalid = GENERATE(-1, 2);
+    CHECK_THROWS(anet::nn::NetworkForwardRowMapping({}, 2, torch::kCPU));
+    CHECK_THROWS(anet::nn::NetworkForwardRowMapping(torch::empty({0}, torch::kInt64), 2, torch::kCPU));
     CHECK_THROWS(anet::nn::NetworkForwardRowMapping(
         torch::tensor({0, invalid}, torch::kInt64), 2, torch::Device(torch::kCPU)));
     CHECK_THROWS(anet::nn::NetworkForwardRowMapping(
@@ -5061,6 +5065,28 @@ TEST_CASE("Prepared projection owns same-named settings independently", "[nn][no
     CHECK(torch::equal(noisy, sample->Forward(input, context)));
 }
 
+TEST_CASE("Inspecting a CUDA row mapping protects the copy on its consumer stream", "[nn][row_mapping][rfd0236]")
+{
+    if (!torch::cuda::is_available()) SKIP("CUDA unavailable");
+    const torch::Device device(torch::kCUDA, 0);
+    const auto expected = torch::tensor({0, 1, 0, 1}, torch::kInt64);
+    std::optional<anet::nn::NetworkForwardRowMapping> mapping;
+    mapping.emplace(expected, 2, device);
+    const auto stream = at::cuda::getStreamFromPool(false, 0);
+    torch::Tensor copy;
+    // 行を選択せず、検査用の複製だけを発行して構築側で表を差し替える。
+    const auto count = CountProfileOperator([&] {
+        {
+            const at::cuda::CUDAStreamGuard guard(stream);
+            copy = mapping->GetIndices();
+        }
+        mapping.emplace(torch::zeros_like(expected), 2, device);
+    }, "aten::record_stream");
+    CHECK(count == 1);
+    stream.synchronize();
+    CHECK(torch::equal(copy.cpu(), expected));
+}
+
 TEST_CASE("Forward row mapping inspection cannot mutate held correspondence", "[nn][noisynet][row_mapping]")
 {
     // 検査用に取得した Tensor は独立した値であり、共有する対応を変更しない。
@@ -5069,6 +5095,9 @@ TEST_CASE("Forward row mapping inspection cannot mutate held correspondence", "[
     auto inspection = mapping.GetIndices();
     inspection.fill_(0);
     CHECK(torch::equal(mapping.GetIndices(), torch::tensor({0, 1, 0, 1}, torch::kInt64)));
+    CHECK(torch::equal(mapping.SelectRows(torch::tensor({5, 7})), torch::tensor({5, 7, 5, 7})));
+    CHECK_THROWS(mapping.SelectRows({}));
+    CHECK_THROWS(mapping.SelectRows(torch::tensor(5)));
 }
 
 

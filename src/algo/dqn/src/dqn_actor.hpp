@@ -344,7 +344,7 @@ namespace anet::rl::dqn {
             const anet::TensorSpecMap& frame_specs = {}, int num_lanes = 0,
             const anet::TensorSpecMap& action_specs = {}, bool accepts_inactive_rows = false,
             const ActionSpec& action_spec = {}, std::string actor_key = {},
-            const anet::TensorSpecMap& observation_specs = {});
+            const anet::TensorSpecMap& observation_specs = {}, std::vector<std::string> optional_observation_keys = {});
         std::shared_ptr<BatchActionInfo> MakeAction(const StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override;
         void Sync() override;
         bool AttachSyncFollower(std::weak_ptr<ActorSyncFollower> follower) override;
@@ -367,6 +367,7 @@ namespace anet::rl::dqn {
         std::shared_ptr<anet::SpecForwarder> perception_;
         anet::TensorSpecMap frame_specs_;
         anet::TensorSpecMap observation_specs_; ///< 初回に照合する、絞る前の Env 宣言
+        std::vector<std::string> optional_observation_keys_;
         bool accepts_inactive_rows_;
         ActionSpec action_spec_;
         std::string inactive_row_restriction_;

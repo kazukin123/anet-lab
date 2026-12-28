@@ -1,4 +1,4 @@
-<!-- translated-from: 110_agents_and_learning.jp.md blob:9ef556e1a886263283612bf8916ab6278adb054d date:2026-12-16 progress:done -->
+<!-- translated-from: 110_agents_and_learning.jp.md blob:c531173f9ec3d1fe9110d00e082c9144c1cf0bbf date:2026-12-28 progress:done -->
 # Agents and Learning
 
 > Primary perspective: function (shared Agent, Actor, and Learner contracts, with processing stages in chronological order)
@@ -46,6 +46,16 @@ Future designs and unimplemented proposals are not normative specifications.
 Actors and Learners written outside the framework must also either handle inactive rows or call `state.RequireAllRowsActive(caller_name)` at entry. PPO, MuZero, ImageCls, and Rainbow stop on an inactive row and report the first such lane. For DefaultDQN's restrictions, see [DQN Agents](200_dqn_agents.en.md).
 
 Code that combines multiple Agents keeps the lane count and order. In inactive rows, it sets observations and rewards to 0 and every flag and the legal-action mask to false. It accumulates each Agent's rewards until that Agent's next turn or termination, and attaches the information from when the action was selected and any required priority hint. It passes forced actions only to the Agent choosing the action, and keeps that Agent's legal actions in the next observation at truncation. Prefetch references Experiences after they are passed, so do not modify them. See [RFD0225 §6.9](../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) for details.
+
+#### Experience and observation keys per child
+
+A parent combining multiple Agents builds every child with the full observation specs. The two queries are independent, default to `true`, and have no side effects. Propagate any exceptions.
+
+- After construction, call `Agent::NeedsObservation(const std::string& key) const` for each declared key. The answer stays fixed. Keys read by the Actor or Learner are required. A key returning `false` may be omitted independently from action selection and the current and next observations in experience without affecting results or side effects. Undeclared names return `true`.
+- Once per intake across all lanes, call `Learner::NeedsExperience(bool uses_results) const` before preparing experience for each child eligible for skipping. Pass `true` if any update result is used, including counts for evaluation, notifications or step increments. Keep the answer valid throughout that intake. Children that always receive updates need no query.
+- On `true`, preserve row count, order, `active` and step counts when updating. Keep the results used in their original order. On `false`, skip extraction, assembly, copying and transfer specific to that child together with the update. Subsequent actions, random draws, updates and saved state remain unchanged. The only exceptions in saved state are scheduled learning rate and weight decay values until the next update with active rows.
+
+Keep shared experience and the parent's notification data even if every child declines. Never infer the answer from disabled learning or empty results. See [DefaultDQN requirements](200_dqn_agents.en.md). The single-Agent Runner always updates and supplies all keys, including for diagnostics and visualization. Add the argument to previous no-argument calls and overrides, and rebuild all dependents including external subclasses.
 
 ### 2.2 Actor Catalog and Creation
 

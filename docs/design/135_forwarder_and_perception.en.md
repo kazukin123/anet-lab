@@ -1,4 +1,4 @@
-<!-- translated-from: 135_forwarder_and_perception.jp.md blob:36b0d53e3f64347001d51d30f6eb29df1b218b12 date:2026-12-15 progress:done -->
+<!-- translated-from: 135_forwarder_and_perception.jp.md blob:1d0cc25b29c3283d9e61e17f72cfaa7415c52aad date:2026-12-28 progress:done -->
 # Forwarder and Perception
 
 > Primary focus: Forwarder construction and execution, observation flow in DefaultDQN, and ownership of history.
@@ -116,11 +116,13 @@ For training, it builds ReplayBuffer with the Frame specs and requested ranges. 
 
 ### 6.2 Action selection
 
-On the first call, the Actor checks the full observation against the Env specs before filtering. On every call it transfers only the Frame keys to its compute device. The Actor writes a full set of lanes to its series store, with observations on its compute device and start markers on the CPU. An Actor activated partway through an episode starts its history at the first observation it receives. It takes a bundle relative to the latest row. For a stack of four starting at A followed by B, that lane's bundles are `[A,A,A,A]` and `[A,A,A,B]`. The policy runs after the Forwarder processes the bundle.
+On the first call, the DefaultDQN Actor checks the supplied observations against the Env specs. It reports missing required keys by name and accepts the absence of keys that `NeedsObservation` marked as optional. It checks row count, shape and dtype for supplied keys. On every call it transfers only the Frame keys to its compute device. When using history, the Actor writes a full set of lanes to its series store, with observations on its compute device and start markers on the CPU. An Actor activated partway through an episode starts its history at the first observation it receives. It takes a bundle relative to the latest row. For a stack of four starting at A followed by B, that lane's bundles are `[A,A,A,A]` and `[A,A,A,B]`. The policy runs after the Forwarder processes the bundle.
 
 If the action column is requested, the new row initially records −1. After policy selection, skip and forced actions, the Actor writes the action index returned to the Env into that row. If action 2 executes on the first step, the next step's `prev_action` ends in 2.
 
 ### 6.3 Experience intake
+
+An intake `SpecForwarder` declares which values it reads with `ReadsInput(key)` and whether its input updates state with `UpdatesStateFromInput()`. Both default to `true`. Each stage considers only the keys that reach it. Pass-through, `SetSpec` and `DropKeys` read no values and update no state. For example, a key selected for normalization before being dropped is still required.
 
 The Agent passes current and next observations to `FrameWithStatsUpdate` to update statistics. ReplayBuffer stores Frames, actions, info and start markers. Keys removed by `DropKeys` are omitted from storage. With `active`, only active rows update statistics. Current and next observations sent to ReplayBuffer retain only Frame keys across all rows. This request collects no ranges.
 
@@ -133,6 +135,8 @@ At every reference point the previous action sequence ends one row earlier. A te
 ### 6.5 Visualization
 
 The Agent moves only the Frame keys of the observation to its compute device and uses `MakeStartSeries` to build a start-of-episode bundle. Every `PrevAction` position contains −1. The Network receives the Forwarder output for visualization. The Run's `dot/` directory contains `perception.structure.dot` and `perception.detail.dot`.
+
+DefaultDQN's evaluation function borrows its inputs for the duration of the call. Keep them alive and do not mutate them through any alias. The function retains the transfer sources so that CPU inputs can be reused immediately on normal return or after a recoverable exception. Reading outputs on the CPU still requires completion of the computation and the copy back.
 
 ## 7. Configuration, lifetime, errors, and performance
 
