@@ -395,6 +395,8 @@ DqnLearner --> ActionPolicy : target用
 
 ### 6.1 Actor生成と行動選択
 
+[子ごとの問い合わせ](110_agents_and_learning.jp.md)では、DefaultDQN は受入れで落とし、ほかの部品も読まない観測キーだけに `NeedsObservation(key) == false` と答える。落とす前に正規化が読むキーや、稼働中の RND に渡す元の観測一式は必要。初回は必須キーの欠落を名前付きで拒否する。過去の行を読む構成は無効行が混じると従来どおり拒否する。
+
 DefaultDQN は Perception に `action_mask` が残ると、構築時に [Env の契約](120_environments.jp.md) と Actor・Learner の系列を検査する。同名の系列は Env の同じキーに由来し、現在の行で終わる必要がある。`has_stack_axis` が真なら `[B,S,A]` の最後の行を使う。Rainbow は Env の `[B,A]` を使う。Q・skip・RND は明示的に入力に指定でき、未使用の mask に警告を出さない。`DropKeys` で除くと DQN の合法手の検査と制限が外れ、Replay にも `action_mask` を保存しない。評価 Runner の強制の検査と RND の入力は Env の観測に従う。
 
 Greedy・UQE・Thompson は各 score が最大の合法手を選び、同点は番号の小さい順とする。ε の探索は各 lane の合法手から一様に引く。Actor は CPU の観測に合法手がないと行動選択前に止まり、打ち切りで `done` が偽の次の観測は Agent が Replay に入れる前に同じ検査をする。学習時は合法手のない行の値を 0 とする。Double DQN の online 選択、QR・IQN の分位、価値分解、skip の窓の終点でも、その局面の合法手から行動を選び、元の値を取り出す。診断も [合法手だけで集計する](140_observability.jp.md)。
@@ -503,7 +505,9 @@ sequenceDiagram
 
 DefaultDQNは外側AgentでRewardをscaleし、ObservationNormalizerの統計を更新してから生Observationとscale済みRewardを内側へ渡す。Rainbowはこの前処理を持たず、同じinner Learner contractへ直接委譲する。
 
-`learner.enabled=false`は学習を完全に止めた評価専用Runのための設定である。`learner.enabled` の既定は `true`。学習直後の評価が必要なタグには `run.eval_schedule.[tag].warmup_count = 0` を書き、継承した offset が不要なら `offset = 0` も書く（既定は先頭の発火を 1 回抑止する）。`learner.enabled=false` では ReplayBufferを構築せず、Push、Sample、forward、backward、optimizer stepのいずれも呼ばない。Optimizerはcheckpointのpayload互換のため構築したままとする。全診断keyが未成立=NaNの`BatchUpdateResult`を1件返す。LEARNイベントは`update_results`が空だと発火せず、評価は`EpisodeEvalObserver::OnLearn`から駆動されるためである。この形で1 train stepが1 learn stepになり、`eval_schedule`の`interval`をそのままtrain step周期として使える。Reward scale、Perception の統計更新、ActionPolicy の schedule は引き続き動く。観測統計を更新しない構成は Normalize を省くか、`perception.block.[norm].mode=none` または `constant` を使う。`auto_load_file`を伴わない`learner.enabled=false`は初期重みの評価になるため、1度だけWARNする。
+`learner.enabled=false`は学習を完全に止めた評価専用Runのための設定である。`learner.enabled` の既定は `true`。学習直後の評価が必要なタグには `run.eval_schedule.[tag].warmup_count = 0` を書き、継承した offset が不要なら `offset = 0` も書く（既定は先頭の発火を 1 回抑止する）。`learner.enabled=false` では ReplayBufferを構築せず、Push、Sample、forward、backward、optimizer stepのいずれも呼ばない。Optimizerはcheckpointのpayload互換のため構築したままとする。有効な行があれば全診断keyが未成立=NaNの`BatchUpdateResult`を1件返す。LEARNイベントは`update_results`が空だと発火せず、評価は`EpisodeEvalObserver::OnLearn`から駆動されるためである。この形で1 train stepが1 learn stepになり、`eval_schedule`の`interval`をそのままtrain step周期として使える。Reward scale、Perception の統計更新、ActionPolicy の schedule は引き続き動く。観測統計を更新しない構成は Normalize を省くか、`perception.block.[norm].mode=none` またはクリップ無効の `constant` を使う。`auto_load_file`を伴わない`learner.enabled=false`は初期重みの評価になるため、1度だけWARNする。
+
+`NeedsExperience(uses_results)` が `false` を返すのは、学習停止中で更新結果を使わず、経験によって変わる状態もない場合だけ。対象のある `running`、クリップを使う `constant`、動的な報酬スケール、報酬クリップのいずれかがあれば経験が要る。予定を進めるだけなら不要である。有効行のある次の更新まで学習率と weight decay の保存値、内的報酬の β を使う評価値と診断値が古くなり得る。その間に同期した Actor の写しを使う診断では、その更新後の再同期まで差が残り得る。これらや固定倍率の適用率を毎回使うなら更新を呼ぶ。
 
 ### 6.3 Munchausen RL
 

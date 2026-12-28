@@ -72,6 +72,7 @@ updated: 2026-12-28
 - 2026-12-13: 報酬スケーラの `Scale` に省略できる有効な行の引数を足し、統計・lane ごとの割引和・clip 率を有効な行だけで進められるようにした（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23・§6.7）。
 - 2026-12-15: `DropKeys` が経験の受入れでもキーを落とし、Frame を Env の観測のキーの一部にする形を実装した。`DropKeys` で外すキーを Replay と Sample の束に積まず、Actor も device へ送らない（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.1・§4 D1・D5；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、本文）。
 - 2026-12-17: 置き場に、行ごとに行き先の lane を指定して、キーごとにまとめて足す口（`AppendRows`）を足し、1 行ずつ足す 単一行の追加 API を消す仕様を決めた。`TensorDict::CopyBatchItem` は、キー・形・型が写す先と違えば止める形にする。観測キーが数十個あると、lane の数 × キーの数だけ小さな tensor 操作を呼ぶのが遅いためである（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§1.1・§4 D1・D3・D20）。
+- 2026-12-28: 受入れで値を読むキーと、経験に応じて統計を更新する条件を区別した。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
 
 ## 選ばなかった形
 
@@ -116,7 +117,7 @@ updated: 2026-12-28
 - 統計を更新せずに Frame を作る依頼の種類（Forward の種類）を足す形 — 先送り（却下）: 部品ごとに分岐が要り、公開ヘッダが変わる。使う側が、受入れの Forwarder の出力のキーで観測を絞れば足りる。再開条件: 受入れで値を変える部品が要るようになったとき（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D5・§10 の 2；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、Considered Options）。
 - `DropKeys` に「Frame に残して Perception だけで落とす」モードを足す形 — 先送り（退けた）: 使う構成が無い。外すキーを Perception の側で読む部品の設定（`Series` の `input_key` など）は、Perception の構築で止める。部品が無いキーを黙って飛ばす形は、黙って何もしない設定を作るので採らない。再開条件: 外すキーの履歴だけを残す構成が要るようになったとき（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D19・§10 の 2）。
 - Frame の spec を、受入れの Forwarder の出力の spec そのものにする形 — 不採用（退けた）: `SetSpec` が受入れで `scale` の宣言を変えると、Perception の正規化が変わる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§4 D2・§10 の 2）。
-- 観測キーを外す場所を、Env の側、lane を振り分ける側、Network が bind しないキーを自動で外す形にする — 不採用（退けた）: Env の側はほかの Agent がそのキーを読み、振り分ける側は子ごとに spec を作り替える仕組みが要り、自動で外す形は暗黙の動きで並びの部品が読むキーも数えることになる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.3 NG2・§10 の 2；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、Considered Options）。
+- 観測キーを外す場所を、Env の側、lane を振り分ける側、Network が bind しないキーを自動で外す形にする — 不採用（退けた）: Env の側はほかの Agent がそのキーを読み、振り分ける側は子ごとに spec を作り替える仕組みが要り、自動で外す形は暗黙の動きで並びの部品が読むキーも数えることになる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§1.3 NG2・§10 の 2；[ADR 0110](../../../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md)、Considered Options）。 → 全キーで構築後、不要と答えたキーを受け渡しから外す形を [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) §5.3 で採用。
 - 有効な行だけを抜き出して報酬スケーラに渡す形 — 不採用: `return_std` が lane ごとの割引和を持ち、行の数が lane の数であることを求める（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23）。
 - 全 lane の行を受け取る `Append` に、有効な lane の印を足す形 — 不採用（退けた）: 内的報酬の rollout の端数の行は、足す行の番号と lane の番号が合わないので載らず、単一行の追加 API を消せない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D1・§10 の 2）。
 - まとめて足す口に、渡した行のうちどれを使うかの番号も渡す形 — 不採用（退けた）: 行を抜き出さずに済むが、抜き出しが要るのは一部の lane が無効なときと打ち切りの行だけで、無効な行を作る側はまだいない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§10 の 2）。
@@ -144,6 +145,7 @@ updated: 2026-12-28
 - 受入れの出力に Env の観測の全キーが残る構成（組み込みの部品で組むなら `DropKeys` を書かない構成）では、Frame の spec を Env の観測の spec と同じに保ち、出荷の 4 環境・同じ seed・決定的なバックエンドの Run で scalar と trace の全レコードの一致を確かめる（出典: [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md)、§8 A10）。
 - 報酬スケーラの有効な行の引数を省略したときは、今と同じ計算に保つ（出典: [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md)、§4 D23）。
 - 置き場への書き込みは、書いた lane だけの時刻を進め、後から足した列を省いた行はゼロにし、ERROR のときは行も時刻も変えない（出典: [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md)、§4 D8・§6.1・§6.6）。
+- 受入れの出力で落とすキーでも、それより前の正規化が値を取得することがある。並び順と各位置の入力仕様を見て、構築後の観測から省けるかを確かめる。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
 
 ## 外の事例
 
@@ -209,6 +211,7 @@ updated: 2026-12-28
 - [RFD0225](../../../memo/0225_active_rows_in_batch_state_and_default_dqn_10rfd.md) — RFD0225: BatchState に行ごとのフラグを足し、DefaultDQN を、手を決めない行の混ざった観測と経験に対応させる
 - [RFD0226](../../../memo/0226_dropkeys_drops_keys_from_frame_at_intake_10rfd.md) — RFD0226: DropKeys で外す観測キーを、経験の受入れで Frame から外し、Replay に積まない
 - [RFD0228](../../../memo/0228_batched_row_writes_for_many_observation_keys_10rfd.md) — RFD0228: 観測キーが多いときに遅い Replay の Push と Env の結果の書き込みを、キーごとにまとめて書く形に変える
+- [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) — RFD0236　DQN の観測転送・行対応表と Learner ごとの経験作成
 
 ## 課題
 

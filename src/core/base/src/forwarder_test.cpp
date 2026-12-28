@@ -67,6 +67,23 @@ namespace {
 
 }
 
+TEST_CASE("Undeclared Forwarder requirements keep inputs and state updates", "[forwarder][rfd0236]")
+{
+    struct ExtensionForwarder final : anet::SpecForwarder {
+        const anet::TensorSpecMap& GetInputSpecs() const override { return specs; }
+        const anet::TensorSpecMap& GetOutputSpecs() const override { return specs; }
+        anet::TensorDict Forward(const anet::TensorDict& input, anet::ForwardCapture*) override { return input; }
+
+        anet::TensorSpecMap specs{{kVector, {.shape = {3}}}};
+    };
+    const ExtensionForwarder extension;
+    CHECK(extension.ReadsInput(kVector));
+    CHECK(extension.UpdatesStateFromInput());
+    const auto pass = anet::MakePassThroughForwarder(extension.GetInputSpecs());
+    CHECK_FALSE(pass->ReadsInput(kVector));
+    CHECK_FALSE(pass->UpdatesStateFromInput());
+}
+
 TEST_CASE("Builder executes a registered module for a test-defined forward kind", "[forwarder]")
 {
     anet::RegisterForwarderModuleFactory(kIdentityType, std::make_shared<IdentityFactory>());

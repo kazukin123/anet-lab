@@ -1604,9 +1604,10 @@ Actor::Actor(std::shared_ptr<ActionPolicy> policy,
     bool emit_snapshot_metrics, std::optional<SkipActorResources> skip,
     const anet::TensorSpecMap& frame_specs, int num_lanes, const anet::TensorSpecMap& action_specs,
     bool accepts_inactive_rows, const ActionSpec& action_spec, std::string actor_key,
-    const anet::TensorSpecMap& observation_specs)
+    const anet::TensorSpecMap& observation_specs, std::vector<std::string> optional_observation_keys)
     : RandomHolder(seed), policy_(std::move(policy)), perception_(std::move(perception)), frame_specs_(frame_specs)
     , observation_specs_(observation_specs.empty() ? frame_specs : observation_specs)
+    , optional_observation_keys_(std::move(optional_observation_keys))
     , accepts_inactive_rows_(accepts_inactive_rows), action_spec_(action_spec)
     , device_(device), mutex_(std::move(mutex))
     , network_(std::move(network)), src_network_(std::move(src_network))
@@ -1773,18 +1774,19 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
     // action forwardより前にTrain Actor network snapshotを必要な場合だけ同期する。
     UpdateSnapshot(step);
 
-    // 履歴を使わずキーだけを外す構成でも、初回は元の観測を照合する。
+    // 履歴を使わない Perception も初回に必須キーを照合する。
     const bool filter = perception_ && frame_specs_.size() != observation_specs_.size();
-    const bool first_frame = history_ ? history_->GetLatestTime(0) < 0 : filter && forward_clock_ == 0;
+    const bool first_frame = history_ ? history_->GetLatestTime(0) < 0 : perception_ && forward_clock_ == 0;
     torch::Tensor starts;
-    if (history_ || first_frame) {
+    if (history_ || (filter && first_frame)) {
         starts = state.episode_start.contiguous();
         if (!starts.device().is_cpu() || starts.scalar_type() != torch::kBool || starts.dim() != 1) {
             ANET_SYSTEM_ERROR("Actor episode_start must be a one-dimensional CPU bool tensor.");
         }
     }
     if (first_frame) {
-        const auto lanes = starts.size(0);
+        // 履歴もキーの除外もない場合は、開始の印が CUDA 上でも行数だけで照合できる。
+        const auto lanes = state.episode_start.size(0);
         anet::TensorSpecMap observed;
         for (const auto& [key, value] : state.obs) {
             if (!value.defined() || value.dim() == 0 || value.size(0) != lanes) {
@@ -1793,7 +1795,16 @@ std::shared_ptr<anet::rl::BatchActionInfo> Actor::MakeAction(const StepCounts& s
             observed.emplace(key, anet::TensorSpec{
                 .shape = value.sizes().slice(1).vec(), .dtype = value.scalar_type()});
         }
-        anet::RequireSameSpecs(observation_specs_, observed, anet::SpecMatch::ShapeAndDtype, "Actor frame");
+        // 届いた任意キーは通常どおり照合する。必須キーの欠落は件数の差より先に名前で知らせる。
+        auto expected = observation_specs_;
+        for (const auto& key : optional_observation_keys_) {
+            if (!observed.contains(key)) expected.erase(key);
+        }
+        for (const auto& [key, spec] : expected) {
+            if (!observed.contains(key))
+                ANET_SYSTEM_ERROR("Actor frame key='" << key << "' is missing; expected a declared observation.");
+        }
+        anet::RequireSameSpecs(expected, observed, anet::SpecMatch::ShapeAndDtype, "Actor frame");
     }
 
     // Frame に残るキーだけを device へ移し、開始の印は CPU で読む。

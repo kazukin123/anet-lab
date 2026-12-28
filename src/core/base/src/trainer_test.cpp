@@ -953,24 +953,32 @@ TEST_CASE("A parent prepares experience only for children requesting this intake
         rl::BatchUpdateResultList results{std::make_shared<TestBatchUpdateResult>()};
     };
     struct SelectiveChild final : Child {
-        bool NeedsExperience() const override
+        bool NeedsExperience(bool uses_results) const override
         {
             ++queries;
             if (fail) throw std::runtime_error("child query failed");
-            return needed;
+            CHECK(uses_results == expects_results);
+            return needed || uses_results;
         }
 
+        bool expects_results = false;
         bool needed = true;
         bool fail = false;
         mutable int queries = 0;
     };
 
+    TestAgent agent(torch::kCPU);
+    CHECK(agent.NeedsObservation("observation"));
     Child regular;
+    CHECK(regular.NeedsExperience(false));
+    CHECK(regular.NeedsExperience(true));
+    SelectiveChild always;
+    always.fail = true;
     SelectiveChild accumulating;
     SelectiveChild optional;
     accumulating.empty_first = true;
     optional.needed = false;
-    std::vector<Child*> children{&regular, &accumulating, &optional};
+    std::vector<Child*> children{&regular, &accumulating, &optional, &always};
     SECTION("All needed") { optional.needed = true; }
     SECTION("None needed") {
         accumulating.needed = false;
@@ -979,11 +987,11 @@ TEST_CASE("A parent prepares experience only for children requesting this intake
     SECTION("Mixed and changing") {}
     SECTION("A query error is not permission to skip") {
         optional.fail = true;
-        CHECK_THROWS_AS(static_cast<const rl::Learner&>(optional).NeedsExperience(), std::runtime_error);
+        CHECK_THROWS_AS(static_cast<const rl::Learner&>(optional).NeedsExperience(false), std::runtime_error);
         return;
     }
 
-    // 各回の比較元は全員分の経験を作る。不要な子は副作用も結果もない。
+    // 各回の比較元は全員分の経験を作る。使わない結果は比較に含めない。
     const bool none = !accumulating.needed;
     for (int round = 0; round < 2; ++round) {
         const auto intake = static_cast<rl::step_t>(round + 1);
@@ -993,7 +1001,8 @@ TEST_CASE("A parent prepares experience only for children requesting this intake
         parent.state.active = torch::tensor({true, round == 0});
         const auto expected_reward = parent.reward.clone();
         const auto expected_active = parent.state.active.clone();
-        if (round == 1 && !none) optional.needed = true;
+        optional.expects_results = round == 1 && !none;
+        accumulating.expects_results = !none;
         rl::Notifier notifier;
         int notifications = 0;
         notifier.Attach<rl::FunctionTrainObserver>([&](const rl::TrainEvent& event) {
@@ -1012,23 +1021,24 @@ TEST_CASE("A parent prepares experience only for children requesting this intake
         int prepared = 0;
         int expected_count = 0;
         for (auto* child : children) {
-            const bool required = child != &optional ? !none : optional.needed;
+            const bool uses_results = child == &optional ? optional.expects_results : !none;
+            const bool required = uses_results || (child == &optional && optional.needed);
             const auto reference = prepare();
             if (required) {
                 ++expected_count;
-                if (child != &accumulating || round != 0)
+                if (uses_results && (child != &accumulating || round != 0))
                     expected.insert(expected.end(), child->results.begin(), child->results.end());
             }
 
             // 配布側は全 lane をまとめて 1 回問い合わせ、必要な子にだけ経験を用意する。
             const auto previous = child->received.size();
-            if (child->NeedsExperience()) {
+            if (child == &always || child->NeedsExperience(uses_results)) {
                 if (child == &accumulating) CHECK(accumulating.queries == round + 1);
                 if (child == &optional) CHECK(optional.queries == round + 1);
                 ++prepared;
                 const auto batch = prepare();
                 const auto results = child->UpdateFromBatch(step, batch);
-                actual.insert(actual.end(), results.begin(), results.end());
+                if (uses_results) actual.insert(actual.end(), results.begin(), results.end());
             }
             REQUIRE(child->received.size() == previous + required);
             if (!required) continue;
@@ -1037,6 +1047,7 @@ TEST_CASE("A parent prepares experience only for children requesting this intake
             CHECK(child->steps.back().train_step == step.train_step);
             CHECK(child->steps.back().exp_step == step.exp_step);
         }
+        CHECK(always.queries == 0);
         CHECK(prepared == expected_count);
         CHECK(accumulating.queries == round + 1);
         CHECK(optional.queries == round + 1);

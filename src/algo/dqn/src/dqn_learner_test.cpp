@@ -2106,11 +2106,13 @@ TEST_CASE("Learner stops polling replay buffer size after minibatch threshold is
         return counts;
     };
 
-    REQUIRE(learner.NeedsExperience());
+    REQUIRE(learner.NeedsExperience(true));
+    REQUIRE(learner.NeedsExperience(false));
     auto cold_result = learner.UpdateFromBatch(make_counts(0), MakeDeterminismExperience(0, 1));
     REQUIRE(cold_result.empty());
     CHECK(replay_buffer->push_count == 1);
-    CHECK(learner.NeedsExperience());
+    CHECK(learner.NeedsExperience(true));
+    CHECK(learner.NeedsExperience(false));
     REQUIRE(replay_buffer->size_count == 1);
     REQUIRE(replay_buffer->sample_count == 0);
 
@@ -2160,7 +2162,8 @@ TEST_CASE("Disabled learner leaves the replay buffer and the network untouched",
         rl::StepCounts counts;
         counts.train_step = step;
         counts.exp_step = step;
-        REQUIRE(learner.NeedsExperience());
+        REQUIRE(learner.NeedsExperience(true));
+        REQUIRE_FALSE(learner.NeedsExperience(false));
         auto results = learner.UpdateFromBatch(counts, rl::BatchExperience{});
         // 停止中も経験ステップに従って割引率が進む。
         const auto gamma = dqn::kLearnerScheduleMetricKeys[dqn::LearnerScheduleMetric::Gamma];

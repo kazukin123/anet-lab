@@ -55,6 +55,10 @@ namespace anet {
     public:
         virtual const TensorSpecMap& GetInputSpecs() const = 0;
         virtual const TensorSpecMap& GetOutputSpecs() const = 0;
+        /// 構築時に、その入力の値を読むか、入力に応じて状態を更新するかを別々に宣言する。
+        /// 不明な場合は入力も更新も省けない。
+        virtual bool ReadsInput(const std::string& key) const { return true; }
+        virtual bool UpdatesStateFromInput() const { return true; }
         virtual std::vector<SeriesRange> GetRequiredSeries() const { return {}; }
         /// Network と異なり、図に対応しない実装は空を返す。
         virtual std::unique_ptr<graphviz::GraphViz> MakeGraphViz(bool detail) const;

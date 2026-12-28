@@ -496,6 +496,7 @@ updated: 2026-12-20
 - [RFD0221](../../../memo/0221_atari_life_loss_penalty_10rfd.md) — Env の出来事ごとの報酬の設定を `reward` にそろえ、Atari で Life を失った step に報酬を足す RFD
 - [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md) — RFD0231: housekeeping に、使う側のリポジトリが自分の候補の行を足せる口を作る
 - [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md) — RFD0232　PER の重要度重みの正規化を選び、Q ネットの更新幅を測る
+- [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md) — RFD0236　DQN の観測転送・行対応表と Learner ごとの経験作成
 
 ## 課題
 

@@ -532,6 +532,7 @@ namespace anet::rl::dqn {
             const LearnerForwardResources& forward_resources,
             std::optional<anet::seed_t> target_seed = std::nullopt,
             std::shared_ptr<const anet::nn::NetworkForwardConfig> noisy_probe_config = nullptr);
+        bool NeedsExperience(bool uses_results) const override { return config_.enabled || uses_results; }
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& expriences) override;
         BatchUpdateResultList UpdateFromBatch(const StepCounts& step, const BatchExperience& experiences, float beta);
     public:

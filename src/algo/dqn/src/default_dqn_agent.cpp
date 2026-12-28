@@ -616,6 +616,8 @@ DefaultDQNAgent::DefaultDQNAgent(
         seed_maker.MakeNamedSeed(kPerceptionSeed));
     // 受入れが変えてよいのはキーの数だけ。SetSpec の宣言は Frame に引き継がない。
     frame_intake_ = perception_->BuildForwarder(MakeFrameWithStatsUpdateRequest(), observations);
+    // 経験ごとの問い合わせでは並びをたどらず、組み立てた受入れの判定を使う。
+    updates_intake_state_ = frame_intake_->UpdatesStateFromInput();
     const auto& output = frame_intake_->GetOutputSpecs();
     if (output.empty()) ANET_SYSTEM_ERROR("FrameWithStatsUpdate output must retain at least one key.");
     for (const auto& [key, spec] : output) {
@@ -627,6 +629,9 @@ DefaultDQNAgent::DefaultDQNAgent(
     for (const auto& [key, spec] : observations) {
         if (output.contains(key)) continue;
         frame_specs_.erase(key);
+        // 採点と学習が動く内的報酬は受入れ前の観測一式を使う。正規化は並びの順序に従う。
+        if (!intrinsic_->IsLearningEnabled() && !frame_intake_->ReadsInput(key))
+            optional_observation_keys_.push_back(key);
         excluded.push_back(key);
         bytes_per_row += spec.CalcFlattenDim() * c10::elementSize(spec.dtype);
     }
@@ -1098,7 +1103,8 @@ std::shared_ptr<anet::rl::Actor> DefaultDQNAgent::CreateActor(const ActorRequest
     return DqnComponentAssembler::CreateActor(cfg, config_.learner, request, *model_, mutex_, policy,
         *forward_configs_.at(cfg.nn_forward_key), std::move(perception),
         true, action_value, ActorQHintConfig{.extrinsic_bootstrap_mode = config_.learner.intrinsic.extrinsic_bootstrap_mode},
-        cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip), /*accepts_inactive_rows=*/true, frame_specs_);
+        cfg.clone_model ? cfg.sync_interval : std::nullopt, std::move(skip), /*accepts_inactive_rows=*/true,
+        frame_specs_, optional_observation_keys_);
 }
 
 namespace {
@@ -1371,6 +1377,18 @@ std::shared_ptr<anet::rl::Learner> DefaultDQNAgent::CreateLearner()
     return this->shared_from_this();
 }
 
+bool DefaultDQNAgent::NeedsObservation(const std::string& key) const
+{
+    return std::ranges::find(optional_observation_keys_, key) == optional_observation_keys_.end();
+}
+
+bool DefaultDQNAgent::NeedsExperience(bool uses_results) const
+{
+    // 学習停止時も入力統計と報酬スケール・クリップ率が経験から変わり得る。
+    return learner_->NeedsExperience(uses_results) || updates_intake_state_
+        || config_.reward_scaler.use_dynamic_scaling || config_.reward_scaler.use_clipping;
+}
+
 anet::rl::BatchUpdateResultList
 DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExperience& batch_exp)
 {
@@ -1437,17 +1455,18 @@ DefaultDQNAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::Batch
             scaled_rewards,
             batch_exp.next_state
         };
+        // 現在と次で省かれたキーが異なっても、届いた観測をそのまま受け入れる。
+        auto current_frame = frame_intake_->Forward(input.state.obs);
+        auto next_frame = frame_intake_->Forward(input.next_state.obs);
         if (active) {
-            // 有効な行だけで統計を更新し、保存する観測は全行のままキーを絞る。
-            frame_intake_->Forward(input.state.obs);
-            frame_intake_->Forward(input.next_state.obs);
+            // 統計は有効な行だけで更新した。保存する観測は全行のままキーを絞る。
             if (frame_specs_.size() != env_spec_.state_spec.obs_spec.size()) {
                 exp.state.obs = SelectFrameKeys(exp.state.obs, frame_specs_);
                 exp.next_state.obs = SelectFrameKeys(exp.next_state.obs, frame_specs_);
             }
         } else {
-            exp.state.obs = frame_intake_->Forward(exp.state.obs);
-            exp.next_state.obs = frame_intake_->Forward(exp.next_state.obs);
+            exp.state.obs = std::move(current_frame);
+            exp.next_state.obs = std::move(next_frame);
         }
 
         // Update実行
