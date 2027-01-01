@@ -440,7 +440,7 @@ void RunnerFrame::SetupToolBars()
     run_control_toolbar_->EnableTool(ID_EvalStep, false);
     run_control_toolbar_->Realize();
 
-    // step名はtoolbar上のlabel、値は選択・コピー可能な標準read-only text controlで表示する。
+    // 値の名前はtoolbar上のlabel、値は選択・コピー可能な標準read-only text controlで表示する。
     step_toolbar_ = new wxAuiToolBar(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, style);
     step_toolbar_->SetOverflowVisible(false);
     auto* exp_label = new wxStaticText(step_toolbar_, wxID_ANY, "exp");
@@ -452,13 +452,13 @@ void RunnerFrame::SetupToolBars()
     step_toolbar_->AddControl(exp_step_text_);
 
     step_toolbar_->AddSeparator();
-    auto* train_label = new wxStaticText(step_toolbar_, wxID_ANY, "train");
-    step_toolbar_->AddControl(train_label);
-    train_step_text_ = new wxTextCtrl(step_toolbar_, wxID_ANY, "-",
+    auto* episode_label = new wxStaticText(step_toolbar_, wxID_ANY, "episode");
+    step_toolbar_->AddControl(episode_label);
+    episode_count_text_ = new wxTextCtrl(step_toolbar_, wxID_ANY, "-",
         wxDefaultPosition, wxDefaultSize, wxTE_READONLY | wxTE_RIGHT);
-    train_step_text_->SetMinSize(wxSize(
-        train_step_text_->GetTextExtent("1,234,567,890").GetWidth() + 16, -1));
-    step_toolbar_->AddControl(train_step_text_);
+    episode_count_text_->SetMinSize(wxSize(
+        episode_count_text_->GetTextExtent("1,234,567,890").GetWidth() + 16, -1));
+    step_toolbar_->AddControl(episode_count_text_);
     step_toolbar_->Realize();
 
     // Run 成果物の操作は標準 art を使い、テーマ側の表現に合わせる。
@@ -669,13 +669,13 @@ void RunnerFrame::UpdateStepStatus()
     }
 
     wxString exp_step_text = "-";
-    wxString train_step_text = "-";
+    wxString episode_count_text = "-";
     wxString elapsed_text = "--:--:--";
     if (latest_train_status_) {
         exp_step_text = wxString::FromUTF8(
             anet::FormatWithCommas(latest_train_status_->counts.exp_step));
-        train_step_text = wxString::FromUTF8(
-            anet::FormatWithCommas(latest_train_status_->counts.train_step));
+        episode_count_text = wxString::FromUTF8(
+            anet::FormatWithCommas(latest_train_status_->counts.episode_count));
         elapsed_text = FormatElapsed(
             latest_train_status_->elapsed_hour, latest_train_status_->captured_at);
     }
@@ -684,8 +684,8 @@ void RunnerFrame::UpdateStepStatus()
     if (exp_step_text_ && exp_step_text_->GetValue() != exp_step_text) {
         exp_step_text_->ChangeValue(exp_step_text);
     }
-    if (train_step_text_ && train_step_text_->GetValue() != train_step_text) {
-        train_step_text_->ChangeValue(train_step_text);
+    if (episode_count_text_ && episode_count_text_->GetValue() != episode_count_text) {
+        episode_count_text_->ChangeValue(episode_count_text);
     }
     auto eval_text = FormatRate(rates.current.eval);
     auto exp_text = FormatRate(rates.current.exp);

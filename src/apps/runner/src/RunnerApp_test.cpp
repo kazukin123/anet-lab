@@ -15,6 +15,7 @@
 #include <torch/cuda.h>
 #include <wx/cmdline.h>
 #include <wx/evtloop.h>
+#include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 #include "anet/log.hpp"
@@ -721,6 +722,48 @@ TEST_CASE("Runner status counts live evaluation transitions across runners", "[.
         CHECK(*rate <= all_steps_per_second);
     }
     run.GetNotifier()->Detach(observer);
+}
+
+TEST_CASE("Runner step toolbar shows the total of training episodes", "[.][runner_step_toolbar]")
+{
+    StartupFixture app;
+    app.Start("agent.construction_delay_ms = 0\napp.save_agent_on_close = false\nrun.train.num_envs = 2\n");
+    REQUIRE(app.Wait([] { return wxGetApp().IsRunInitialized(); }));
+    REQUIRE(wxGetApp().IsTrainingPaused());
+
+    // 実画面の並び順で、見出しと値の欄を取り出す。
+    auto* toolbar = wxAuiManager::GetManager(app.frame)->GetPane("StepToolBar").window;
+    REQUIRE(toolbar);
+    std::vector<std::string> labels;
+    std::vector<wxTextCtrl*> values;
+    for (auto* child : toolbar->GetChildren()) {
+        if (const auto* label = dynamic_cast<wxStaticText*>(child)) labels.push_back(label->GetLabel().ToStdString());
+        if (auto* value = dynamic_cast<wxTextCtrl*>(child)) values.push_back(value);
+    }
+    CHECK(labels == std::vector<std::string>{"exp", "episode"});
+    REQUIRE(values.size() == 2);
+
+    // 評価のエピソードが終わっても、学習の通知が届くまでは両欄とも未取得のままにする。
+    constexpr int kMaxSteps = 1000;
+    auto& run = wxGetApp().GetRunManager();
+    auto eval = run.GetEvalRunner(RunnerFrame::kEvalPanelRunnerName);
+    for (int i = 0; i < kMaxSteps && eval->GetCounts().episode_count == 0; ++i) eval->DoStep();
+    REQUIRE(eval->GetCounts().episode_count > 0);
+    app.frame->UpdateWindowUI();
+    CHECK(values[0]->GetValue() == "-");
+    CHECK(values[1]->GetValue() == "-");
+
+    // 画面が写しを受け取った後の最初の通知が次の表示になり、通知はその step を数える前の値を持つ。
+    auto train = run.GetTrainRunner();
+    for (int i = 0; i < kMaxSteps && train->GetCounts().episode_count < 3; ++i) train->DoStep();
+    app.frame->UpdateWindowUI();
+    const auto counts = train->GetCounts();
+    train->DoStep();
+    app.frame->UpdateWindowUI();
+    REQUIRE(counts.episode_count >= 3);
+    REQUIRE(counts.train_step != counts.episode_count);
+    CHECK(values[0]->GetValue() == std::to_string(counts.exp_step));
+    CHECK(values[1]->GetValue() == std::to_string(counts.episode_count));
 }
 
 TEST_CASE("Paused training holds total experience while evaluation continues", "[.][paused_step_status]")

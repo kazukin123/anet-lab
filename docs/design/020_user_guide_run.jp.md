@@ -483,7 +483,7 @@ Runner画面はwxAUIのpaneで構成される。
 画面上端には対象別の4本のツールバーがあり、右の列の上まで窓の全幅に並ぶ。各バーはgripperをドラッグしてdock、float、再dockでき、`View > Reset Layout`で上端1行の既定位置へ戻る。floatさせたバーのwindow titleにはバー名(`Run Control`、`Steps`、`Run Operations`、`Panels`)が出る。
 
 - `Run制御`: Trainのpause/resumeと、separatorを挟んでEvalのpause/resume、Evalの1 step実行を提供する。走行中のtoolは押下表示になり、iconは次の操作を表す一時停止記号へ変わる。停止中は再生記号へ戻る。非表示のEvalをresumeするか1 step実行すると`Evaluation View`も表示する。右クリックによるresumeも同じ扱いで、keyboard経路(`Space` / `Ctrl`)だけが表示と独立している。
-- `Step表示`: Trainの`exp_step`と`train_step`を表示する。
+- `Step表示`: Trainの`exp_step`と総エピソード数を表示する。
 - `Run操作`: 任意pathへのcheckpoint保存とRun folder表示を提供する。
 - `Panel表示`: `Logs`、`Train View`、`Eval View`、`Actions`、`Trace`の表示を切り替える。対応する`View` menuとpaneの状態に同期する。
 
@@ -549,7 +549,10 @@ EvalPanelの共通既定は`app.eval_panel.eval_config_tag = eval_panel`で、`r
 
 `View > Eval View FPS`または`View > Eval Steps per Frame`で値を変えると、新しいFPSとstep数をINFOログへ`Evaluation speed changed fps=<F> step_per_frame=<S>`として出す。ステータスバーにEval再開時の`Evaluation resumed fps=<F> step_per_frame=<S>`が残っている間は、その表示も新しい値に置き換わる。ほかの表示が出ている間や一時停止中は、ステータスバーを変えない。`View > Train View FPS`で値を選ぶと、選んだFPSをINFOログへ`Train view FPS changed fps=<F>`として出す（`0 (Off)`は`fps=0`）。
 
-Step表示ツールバーは`exp`と`train`のstep数を別々のread-only text欄へ表示する。値は選択してコピーでき、exp/train間は標準separatorで区切られる。status bar右側は`eval <N> steps/s    exp <N> steps/s    train <N> steps/s`と経過時間を表示する。`eval`は全評価タグの定期評価とEvalPanelのLive再生・手動Stepで実際に進めた`exp_step`の合計速度である。`exp`は学習と評価を合わせた環境遷移の総速度、`train`は学習ステップの速度を示す。Traceの履歴再生は加算しない。速度は直近3秒の平均で、`eval`と`exp`は整数、`train`は小数点以下2桁で表示する。最初のステップまでは`-`。TrainをPauseすると、`eval`と`exp`は `現在値 (Pause時点の値)`、`train`は `(Pause時点の値)` を表示する。たとえば背景評価だけが毎秒3,200遷移で続くと、学習の遷移が3秒窓から抜けた後は `eval 3,200 (3,200) steps/s    exp 3,200 (16,000) steps/s    train (100.00) steps/s` となる。計測済みの現在値は3秒間進まなければ0になる。Pause時に未計測だった欄は括弧を省き、Resumeで全欄の括弧が外れる。最初のTrain snapshotが無い間は両step欄が`-`、経過時間が`--:--:--`になる。経過時間はpause中もwall-clockとして進む。
+Step表示ツールバーは、Trainのstep数を`exp`、総エピソード数を`episode`の、別々のread-only text欄へ表示する。`episode`はTrainの全laneで終わったエピソードの合計で、評価のエピソードは含まない。値は選択してコピーでき、exp/episode間は標準separatorで区切られる。status bar右側は`eval <N> steps/s    exp <N> steps/s    train <N> steps/s`と経過時間を表示する。`eval`は全評価タグの定期評価とEvalPanelのLive再生・手動Stepで実際に進めた`exp_step`の合計速度である。`exp`は学習と評価を合わせた環境遷移の総速度、`train`は学習ステップの速度を示す。Traceの履歴再生は加算しない。速度は直近3秒の平均で、`eval`と`exp`は整数、`train`は小数点以下2桁で表示する。最初のステップまでは`-`。TrainをPauseすると、`eval`と`exp`は `現在値 (Pause時点の値)`、`train`は `(Pause時点の値)` を表示する。たとえば背景評価だけが毎秒3,200遷移で続くと、学習の遷移が3秒窓から抜けた後は `eval 3,200 (3,200) steps/s    exp 3,200 (16,000) steps/s    train (100.00) steps/s` となる。計測済みの現在値は3秒間進まなければ0になる。Pause時に未計測だった欄は括弧を省き、Resumeで全欄の括弧が外れる。最初のTrain snapshotが無い間はツールバーの両欄が`-`、経過時間が`--:--:--`になる。経過時間はpause中もwall-clockとして進む。
+
+> [!NOTE]
+> `episode`は、Envがエピソードの終わりを返すたびに増える。`AtariEnv.episodic_life=true`では、ゲームが続いていてもLifeを失うたびに1増えるので、ゲームの回数とは一致しない。
 
 ### 6.4 停止、保存、checkpointからの引き継ぎ
 
