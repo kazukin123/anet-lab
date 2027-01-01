@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
   - "[[docs/wiki/concepts/methods/tau_sampling.md|τ配置とIQN比較]]"
   - "[[docs/wiki/concepts/methods/temporal_abstraction.md|行動の時間尺度]]"
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 # DQN系Agent
 
@@ -19,7 +19,7 @@ updated: 2026-12-27
 
 ## 元の材料
 
-[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:7391418438519ffe18d750228b99693286769a3f
+[DQN系Agent](../../../design/200_dqn_agents.jp.md) blob:56f6167c37bfe1c1beb21416f7a5e1fc559ead7b
 
 ## 要点
 
@@ -36,7 +36,7 @@ updated: 2026-12-27
 ### 2. DQN系の概要と基本概念
 
 - 非 spatial の ThompsonSampling 方策で QR を使う場合は、呼出しごと・laneごとにτを`[0,1]`から一様に1つ引き、同じτを全行動へ使う。`uqe.use_tail_mean=false`ではその分位、`true`ではその分位から上側の平均で比較する。
-- Double DQN、N-step、PER、勾配clip、AMPなどはLearner設定で組み合わせる。組合せは名称から仮定せず、Runの解決済み設定で確認する。
+- Double DQN、N-step、PER、勾配clip、AMPなどはLearner設定で組み合わせ、Runの解決済み設定で確認する。
 - DefaultDQN の Actor は観測と開始の印を系列ストアに書き、Forwarder から受け取った Perception を方策と補助情報に使う。Rainbow は観測を device へ移して方策へ渡す。
 - 無効な行は合法手マスクを全真にして全 lane で推論と探索を行い、呼び手が結果を捨てる。履歴を使う Perception、skip、エピソード中ノイズを保つ Actor、Rainbow、step 診断は無効な行で停止する。学習では有効な行だけを取り込み、更新回数の加算量に有効な行の割合を掛ける。
 - PER が有効で初期優先度が `actor_approx` なら、全 Actor が既存の出力から `float32[B,5]` のヒントを作る。列は実行した行動のスコア、Q 由来の V_q（通常は最大スコア、Munchausen 時は soft 価値）、実空間の Munchausen 項、内的 Q_sa、内的 V_q の順。combined では末尾 2 列が 0、分解時は先頭 3 列が外的 Head の値になる。
@@ -66,6 +66,7 @@ updated: 2026-12-27
 - `Sync()`はstepを受け取らないため、強制同期後に最初に呼ばれたactionの`train_step`をage 0の基準にする。shared Actorと`sync_interval.*`未宣言のActorは定期snapshotを持たない。
 - `learner.skip.sample_weight=uniform`が既定で、`kmax`では行ごとのskip lossへ`max_lengths / mean(max_lengths)`を掛ける。重みの和はBで、IS重みと積にする。TD値自体は変えない。PERは`|δQ| + learner.skip.priority_lambda * |δskip| + ε`で、係数の既定は0。同じIS重みを両lossへ掛ける。
 - 全行の SAIL 項は通常の外的 TD 損失を掛ける行で、target 網の基準行動の外的 Q と割引収益や実行した行動の価値との差をクリップし、α 倍して n-step 収益に足す。`learner.sail` は既定無効。`metrics.scalar.@sail` で 4 組の指標を読む。
+- 評価関数は、CPU から CUDA への観測の転送を、抜けるまでに一度だけ待つ。
 
 ### 7. DefaultDQNとRainbowの構成・設定
 
@@ -79,6 +80,9 @@ updated: 2026-12-27
 - Replay はエピソード終了時に残っている行へ、環境の外的報酬を定数の `learner.gamma` で割り引いた収益を書き込む。V の教師はこの収益に `learner.state_value.reward_scale` を掛けた値で、n-step、内的報酬、報酬スケーラ、SAIL 項の影響は受けない。探索や過去の方策は混ざる。終了前に上書きされた行には教師が付かない。
 - `learner.state_value.truncation_mode` の既定は打ち切りを除く `exclude`。好成績の局ほど上限に届く場合は低めに偏る。`terminal` は打ち切りの先の報酬を 0 とするため、正の報酬が続くと終わり際を過小評価する。真の終端ならどちらも教師に使う。
 - V の損失は Replay 本体で教師がある行の重み付き二乗誤差の和を、その行数で割る。上位記憶の行は含めない。V 専用の AdamW を使い、`learner.state_value.feature_gradient` は既定の `stop` で共有特徴への勾配を切り、`merge` で Q 側の損失に加える。
+- `NeedsObservation(key)` が `false` なのは、受入れで落とし、その前の正規化や稼働中の RND も読まないキーだけである。
+- `NeedsExperience(uses_results)` が `false` なのは、学習停止中で、結果を使わず、経験で変わる統計やクリップ率も無い場合だけである。停止中も、有効な行があれば診断が NaN の結果を 1 件返す。
+- Munchausen の target 方式では、行対応表を学習用と Replay 診断用に 1 枚ずつ使い回す。
 
 ### 8. lifetime・同期・保存読込
 
@@ -94,7 +98,6 @@ updated: 2026-12-27
 
 - step診断の`intrinsic.error`・`intrinsic.normalized_error`・`intrinsic.bonus`は群56の集約値とは別に、評価の遷移ごとの値を保持する。
 - DefaultDQNは`train_actor_snapshot_interval`と`train_actor_snapshot_age`をActionInfoから公開する。定期snapshotがないActorでは両値を`NaN`とし、同期したactionのageは0になる。
-- shared Actorは追加Networkを持たないがLearnerのunique lockと競合する。clone Actorは追加memoryと同期copyを使う代わりにforwardを分離する。
 - shared ActorのdeviceがAgent deviceと異なる場合は、cloneを有効にするか同じdeviceを指定する。
 - IQN の margin ratio は行動選択に使った分位点が 2 本以上のときだけ成立する。可視化用の full query は数えない。両 Agent とも `learner.quantile_huber_kappa` は分位学習の有無を問わず有限かつ正とする。
 - `35_agent_churn` の Q 由来指標を測る更新だけ、専用の乱数で 1 回抽選し、正規化を適用する。既定は 1,024 件。
@@ -105,7 +108,6 @@ updated: 2026-12-27
 
 - 価値分解・報酬スケーラは RFD0121、構築・内的報酬・診断の責務は RFD0128、TD・QR・IQN の更新と目標は RFD0125 の検証資材で、数値や従来構成との一致、性能を確認する。
 - skip の更新・重み・指標は RFD0103、TempoRL の窓・Actor・Learner は RFD0098 の検証資材で、checkpoint、Run、無効時の等価性を確かめる。
-- 責務を外側Agent、共通DQN component、ReplayBufferのどこへ置くかを明示する。
 - Actorカタログ項目ごとのPolicy、source Network、shared/clone、`Sync()`契約をtestする。
 
 ## 主要な概念

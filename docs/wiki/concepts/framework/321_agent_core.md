@@ -4,7 +4,7 @@ page_kind: フレームワーク
 aliases:
   - 321_agent_core
 description: Agent、Actor、Learnerの生成・行動・更新と、Agentが所有するResource、更新部品が所有するStateの境界を扱う。
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 # 321 Agent 共通基盤
 
@@ -124,6 +124,7 @@ updated: 2026-12-28
 - 2026-12-20: 共有の DQN の Head に、完成した V と A を射影なしで合成する `DirectDuelingHead` を足し、Head の Factory が Body の公開名で入力の方式を決めて、組と形を構築時に検査するようにした（出典: [RFD0234](../../../memo/0234_dueling_body_outputs_10rfd.md)、§3 D1・D3・D6・§5）。
 - 2026-12-26: Q の推定から作る診断を `q_state_value` に改名し、外的報酬から学ぶ補助の Network に `state_value` を割り当てた（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§3 の D13・D14、[ADR 0113](../../../adr/0113-state-value-is-second-auxiliary-network-without-target.md)、本文）。
 - 2026-12-28: 複数の Agent を束ねる側が経験と観測キーを省ける条件を分けた。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
+- 2026-12-28: Munchausen の target 方式で、DQN の Learner が検査済みの行対応表を学習用と Replay 診断用に分けて使い回すようにした（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§5.2）。
 
 ## 選ばなかった形
 
@@ -241,6 +242,8 @@ updated: 2026-12-28
 - 旧 PER 設定を別名として読む形 — 不採用: 設定の置き場を読み手にそろえ、旧キーだけの変換処理を持たないため（出典: [RFD0232](../../../memo/0232_per_is_weight_normalization_10rfd.md)、§3 D3・§4）。
 - skip と状態価値の Network を一括で扱う形 — 範囲外: 既存の skip 専用の処理も組み直す必要がある。再開条件: 3 つ目の補助が必要になったときか、DQN 系の Agent を統合するとき（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§8 の U5）。
 - 学習停止だけで経験を省く形 — 不採用。評価用の結果や経験による統計の更新を落とすおそれがある。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
+- 行対応表の中間表と最終表をどちらも保持する、または中間表を毎回作る — 不採用: 使わない表の準備が残る（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§9 の案 M2・M3）。
+- 学習と Replay 診断で、直近の表を 1 枚だけ共有する — 不採用: 件数の違う評価が交互に来ると、互いの表を追い出す（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.2・§9）。
 
 ## 変えるときの条件
 
@@ -299,6 +302,7 @@ updated: 2026-12-28
 - β は最初に step 0 の値を使い、各更新末尾で評価した次回の値を抽選要求へ渡す。先読みを含む要求順序を保つ（出典: [DQN 系の設計](../../../design/200_dqn_agents.jp.md)、学習側のスケジュール）。
 - Q 由来の診断は改名前後で値を保つ。状態価値の学習で特徴への勾配を止めたときは、同じ seed・遷移列で Q の重み、optimizer の状態、優先度と抽選結果が変わらないことを確かめる（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§6 の A9・A20）。
 - 経験は配布ごとに結果の使い道を伝えて聞く。観測キーは構築後に答えが変わらず、行動決定と更新のどちらでも読まないキーを省ける。（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§3.3・§3.4・§5.3）
+- 行対応表を使い回しても、評価値・乱数・サンプルごとのノイズ・時計・分位点・マスク・診断の出力は毎回求める。ノイズを共有する範囲は、同じ評価の中で表が結ぶ行に限る（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§5.2・§6 の A7）。
 
 ## 外の事例
 

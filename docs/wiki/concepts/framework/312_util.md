@@ -162,7 +162,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261201-b30f2f](../../../management/issues/issue-20261201-b30f2f.md) | 対応中 | 3.5 | — | コード | 監査 | 312_util, 110_runner_app | 開発 | 不具合 | [RFD0214](../../../memo/0214_core_tools_viewer_audit_fixes_10rfd.md) | 残件有り | Windows の非 ASCII workspace で標準出力の転送先ログだけがコードページに依存する |
-| [issue-20261227-5dca5f](../../../management/issues/issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 未確認 | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
+| [issue-20261227-5dca5f](../../../management/issues/issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 残件有り | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
 | [issue-20261227-1d0bd3](../../../management/issues/issue-20261227-1d0bd3.md) | 未着手 | 5.0 | — | コード | 監査 | 312_util | 開発 | リファクタリング | — | 未確認 | 診断マクロの条件を評価する回数と、例外に残す条件式・位置を直接確かめるテストが無い |
 | [issue-20261225-64a55b](../../../management/issues/issue-20261225-64a55b.md) | 未着手 | 4.5 | — | コード | 監査 | 312_util | 基盤 | リファクタリング | — | 残件有り | 同じ run.seed から用途別の seed を導く式の値を固定するテストが無く、式が変わって同じ seed の Run が別物になっても気づけない |
 | [issue-20261227-487968](../../../management/issues/issue-20261227-487968.md) | 未着手 | 4.3 | — | コード | 監査 | 312_util, 318_rl_core | 基盤 | 不具合 | — | 未確認 | fatal で出した例外の記録が通常の通知として扱われ、ログが情報レベルになり即時の書き出しから外れる |

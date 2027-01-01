@@ -266,7 +266,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
-| [issue-20261227-5dca5f](../../../management/issues/issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 未確認 | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
+| [issue-20261227-5dca5f](../../../management/issues/issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 残件有り | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
 | [issue-20261227-ea89d5](../../../management/issues/issue-20261227-ea89d5.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 160 は workspace を切り替えて最後の参照を返すと旧 Run の gzip が閉じるとしている |
 | [issue-20261227-54a020](../../../management/issues/issue-20261227-54a020.md) | 未着手 | 8.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 160 は metrics.jsonl への通常の追記でも SQLite キャッシュが別の世代になると説明している |
 | [issue-20261227-0c84bd](../../../management/issues/issue-20261227-0c84bd.md) | 未着手 | 7.0 | — | 文書 | 監査 | 120_metrics_viewer | UI | 不整合 | — | 未確認 | 設計 210 の maxPoints に、記録が 2 点だけでも上限の設定によって画面の要求が 400 になる条件が無い |

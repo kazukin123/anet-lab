@@ -28,7 +28,7 @@ aliases:
   - hook
   - compact_cue
 description: 開発・検証、分析ツール、探索harnessとCIの関係を引く
-updated: 2026-12-20
+updated: 2026-12-30
 ---
 # 開発プロセス・開発ツール・テスト基盤（311）
 
@@ -388,10 +388,14 @@ updated: 2026-12-20
 - [mocking.md](../../../../.agents/skills/tdd/mocking.md)
 - [refactoring.md](../../../../.agents/skills/tdd/refactoring.md)
 - [tests.md](../../../../.agents/skills/tdd/tests.md)
+- [README.md](../../../../.agents/user-hooks/README.md)
+- [session_title_cue.py](../../../../.agents/user-hooks/session_title_cue.py)
+- [settings.example.json](../../../../.agents/user-hooks/settings.example.json)
 - [anet-other-model.md](../../../../.claude/agents/anet-other-model.md)
 - [anet-review-agent.md](../../../../.claude/agents/anet-review-agent.md)
 - [settings.json](../../../../.claude/settings.json)
 - [anet-review-agent.toml](../../../../.codex/agents/anet-review-agent.toml)
+- [environment.toml](../../../../.codex/environments/environment.toml)
 - [hooks.json](../../../../.codex/hooks.json)
 - [push_review.py](../../../../.github/scripts/push_review.py)
 - [gemini_ai_review.yml](../../../../.github/workflows/gemini_ai_review.yml)
@@ -515,12 +519,13 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261103-23d185](../../../management/issues/issue-20261103-23d185.md) | 対応中 | 0.9 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0187](../../../memo/0187_issue_list_views_10rfd.md) | 残件有り | issue の一覧の見せ方（依存のツリー、スプレッドシート、見やすい表） |
 | [issue-20261205-6727bc](../../../management/issues/issue-20261205-6727bc.md) | 対応中 | 0.8 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能追加 | [RFD0219](../../../memo/0219_wiki_summary_list_page_10rfd.md) | 残件有り | wiki のサマリを一覧するページが無く、Obsidian を使わない読み手がサマリを題名で探せない |
-| [issue-20261227-5dca5f](../../../management/issues/issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 未確認 | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
-| [issue-20261227-dd6657](../../../management/issues/issue-20261227-dd6657.md) | 未着手 | 9.0 | — | 文書 | 監査 | 311_dev_tools | 開発 | 不整合 | — | 未確認 | 設計 160 の Optuna の図で、集計ファイルを保存する順番と試行を完了にする順番が逆になっている |
-| [issue-20261227-be7b5c](../../../management/issues/issue-20261227-be7b5c.md) | 未着手 | 8.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core, 311_dev_tools | 学習基盤 | 不整合 | — | 未確認 | 用語集の metrics 定義レコードで trace の項目と設定から定義を復元する条件が分からない |
+| [issue-20261227-5dca5f](../../../management/issues/issue-20261227-5dca5f.md) | 未着手 | 9.0 | — | 文書 | 監査 | 120_metrics_viewer, 312_util, 311_dev_tools | UI | 不整合 | — | 残件有り | 用語集が Metrics Viewer の起動時にもワークスペースのパスをそのまま指定できると読める |
+| [issue-20261227-dd6657](../../../management/issues/issue-20261227-dd6657.md) | 未着手 | 9.0 | — | 文書 | 監査 | 311_dev_tools | 開発 | 不整合 | — | 残件有り | 設計 160 の Optuna の図で、集計ファイルを保存する順番と試行を完了にする順番が逆になっている |
+| [issue-20261227-be7b5c](../../../management/issues/issue-20261227-be7b5c.md) | 未着手 | 8.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core, 311_dev_tools | 学習基盤 | 不整合 | — | 残件有り | 用語集の metrics 定義レコードで trace の項目と設定から定義を復元する条件が分からない |
 | [issue-20261225-020d4e](../../../management/issues/issue-20261225-020d4e.md) | 未着手 | 6.5 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | Optuna の DropMerge 探索が書く NN の設定を Agent が読まず、どの試行も同じ網で動く |
 | [issue-20261213-ab6180](../../../management/issues/issue-20261213-ab6180.md) | 未着手 | 6.0 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | 課題メモの部分ステージで桁の足りない ID が複数の課題に一致する |
-| [issue-20261227-f6c003](../../../management/issues/issue-20261227-f6c003.md) | 未着手 | 4.5 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | inspect_run の trace-csv が読み取りに失敗しても途中までの CSV で既存ファイルを置き換え、成功を返す |
+| [issue-20261230-3225f7](../../../management/issues/issue-20261230-3225f7.md) | 未着手 | 5.5 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | YAML ヘッダの「道具が管理するキー」が、書く側のキーとは別の手書きの集合で決まる |
+| [issue-20261227-f6c003](../../../management/issues/issue-20261227-f6c003.md) | 未着手 | 4.5 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | inspect_run の trace-csv が読み取りに失敗しても途中までの CSV で既存ファイルを置き換え、成功を返す |
 | [issue-20261202-580f5d](../../../management/issues/issue-20261202-580f5d.md) | 未着手 | 4.3 | — | コード | 実装 | 311_dev_tools, 316_config | 開発 | 不具合 | — | 残件有り | 既定キー監査が Metrics Viewer の Python 代入 4 行を設定として誤検出する |
 | [issue-20261225-c76634](../../../management/issues/issue-20261225-c76634.md) | 未着手 | 4.3 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | Optuna の道具の採点・seed の集約・重複の扱い・格子探索の再開を確かめるテストが無い |
 | [issue-20261123-6b991d](../../../management/issues/issue-20261123-6b991d.md) | 未着手 | 4.0 | — | 文書 | 監査 | 311_dev_tools, 321_agent_core | 開発 | 調査 | — | 残件有り | 状態が中身と合わない課題が 3 件ある（対応中なのに実装計画も最近の作業も無い 23d185・52ffba、RFD が着手しないと書くのに未着手の 6f6c73） |
@@ -529,14 +534,19 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261225-1f5c99](../../../management/issues/issue-20261225-1f5c99.md) | 未着手 | 4.0 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | Run の形で書き出す Python の道具が 2 つとも書き手を自前で持ち、評価の名前の改名が片方にしか入っていない |
 | [issue-20261225-66f329](../../../management/issues/issue-20261225-66f329.md) | 未着手 | 4.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | 定点統計の churn が改名をたどらず、移したファイルの変更回数を少なく数える |
 | [issue-20261213-5a25bc](../../../management/issues/issue-20261213-5a25bc.md) | 未着手 | 3.5 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | 部分ステージ後に同じ行を直すと統計の変更行数が二重に積み上がる |
-| [issue-20261227-306e50](../../../management/issues/issue-20261227-306e50.md) | 未着手 | 3.5 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | MLflow bridge が gzip の取り込み途中に末尾までの遅延をゼロと表示する |
+| [issue-20261227-306e50](../../../management/issues/issue-20261227-306e50.md) | 未着手 | 3.5 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | MLflow bridge が gzip の取り込み途中に末尾までの遅延をゼロと表示する |
+| [issue-20261230-13d0da](../../../management/issues/issue-20261230-13d0da.md) | 未着手 | 3.5 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | メトリクスの定義に項目を 1 つ足すと、inspect_run の中だけで 5〜6 か所を直すことになる |
+| [issue-20261230-930d2d](../../../management/issues/issue-20261230-930d2d.md) | 未着手 | 3.5 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | Optuna の後半の窓と要約の目的は domain の側で変えられるように見えるが、共通の側が名前と値を固定で持つ |
 | [issue-20261123-c455b5](../../../management/issues/issue-20261123-c455b5.md) | 未着手 | 3.3 | — | コード | 実装 | 311_dev_tools, 110_runner_app | 開発 | 不具合 | — | 残件有り | 既定のスイートの batchrun_fatal_error_handling_test が、前の Run の重みを読む段を持つキューを既定にした bat で、重みが無い段を失敗に数えて落ちる |
 | [issue-20261111-3986b7](../../../management/issues/issue-20261111-3986b7.md) | 未着手 | 3.0 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | テストを回す範囲・回数と、テストの控え・ログの置き場の決まりが無く、実装の時間と .scratch が膨らむ |
 | [issue-20261225-467068](../../../management/issues/issue-20261225-467068.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | MLflow bridge が、設定の控えの無い Run が 1 つあると、ほかの Run も取り込まずに止まる |
-| [issue-20261227-892818](../../../management/issues/issue-20261227-892818.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | Optuna の格子探索で Ctrl+C を押しても待機中の試行が続けて起動する |
-| [issue-20261227-f6b391](../../../management/issues/issue-20261227-f6b391.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | inspect_run の metrics で完全一致と glob を併用すると、原本にしかない tag が結果から抜ける |
+| [issue-20261227-892818](../../../management/issues/issue-20261227-892818.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | Optuna の格子探索で Ctrl+C を押しても待機中の試行が続けて起動する |
+| [issue-20261227-f6b391](../../../management/issues/issue-20261227-f6b391.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | inspect_run の metrics で完全一致と glob を併用すると、原本にしかない tag が結果から抜ける |
+| [issue-20261230-8d787e](../../../management/issues/issue-20261230-8d787e.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | 統計の設定キーの数え方が「現在」と「4 週前」で別々に書かれている |
 | [issue-20261226-cfa28e](../../../management/issues/issue-20261226-cfa28e.md) | 未着手 | 2.7 | — | コード | RFD | 311_dev_tools, 316_config | 開発 | 不整合 | — | 残件有り | 設定のエラー文を検査する道具（RFD0194）の期待の一覧が、今のコードと 66 組ずれていて、完全キーの抜けを見分けられない |
-| [issue-20261227-7018a0](../../../management/issues/issue-20261227-7018a0.md) | 未着手 | 2.7 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | inspect_run の各コマンドがキャッシュと原本の選択、読み取る範囲を個別に決めている |
+| [issue-20261227-7018a0](../../../management/issues/issue-20261227-7018a0.md) | 未着手 | 2.7 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | inspect_run の各コマンドがキャッシュと原本の選択、読み取る範囲を個別に決めている |
+| [issue-20261230-18bef4](../../../management/issues/issue-20261230-18bef4.md) | 未着手 | 2.7 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | 課題の状態の意味（本版か・着手中か・並びの区分）が、2 つの道具に文字列の並びで散っている |
+| [issue-20261230-e80790](../../../management/issues/issue-20261230-e80790.md) | 未着手 | 2.7 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | Optuna の run-study に引数を 1 つ足すと、手書きの列挙を 4 か所そろえる必要があり、すでに食い違っている |
 | [issue-20261201-bdf47c](../../../management/issues/issue-20261201-bdf47c.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 調査 | — | 残件有り | ブランチのマージで移動前の wiki へのリンクを探す範囲を絞れるか調べる |
 | [issue-20261202-44ff00](../../../management/issues/issue-20261202-44ff00.md) | 未着手 | 2.3 | — | コード | 実装 | 311_dev_tools, 324_dqn | 開発 | 不具合 | — | 残件無し | Replay の先読み中に、記憶の行の優先度更新を調べる DQN テストがまれに失敗する |
 | [issue-20261202-881930](../../../management/issues/issue-20261202-881930.md) | 未着手 | 2.3 | — | コード | 実装 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | 先行する非同期ログが core のログ件数テストに混ざる |
@@ -544,9 +554,11 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261213-9798ca](../../../management/issues/issue-20261213-9798ca.md) | 未着手 | 2.3 | — | コード | 実装 | 311_dev_tools, 324_dqn | 開発 | 調査 | — | 残件有り | DQN の actor_beta テストで外的報酬だけの行動と内的報酬を含む行動が全 64 行で一致し、検査が失敗することがある |
 | [issue-20261213-e51fdd](../../../management/issues/issue-20261213-e51fdd.md) | 未着手 | 2.3 | — | ハーネス | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | 定点統計で課題数と RFD の状態を別々に単票から読み直している |
 | [issue-20261225-c81372](../../../management/issues/issue-20261225-c81372.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 残件有り | Optuna の共通 runtime に、転送するだけのクラス、届かない代わりの処理、4 回書いた結果の保存が残る |
-| [issue-20261227-36da73](../../../management/issues/issue-20261227-36da73.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | Optuna の並列探索で同じ設定を同時に提案すると両方が重複扱いになる |
-| [issue-20261227-64f554](../../../management/issues/issue-20261227-64f554.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | Optuna の格子探索を強制終了した後、heartbeat が有効でも試行が RUNNING のまま残る |
-| [issue-20261227-c6d941](../../../management/issues/issue-20261227-c6d941.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | Optuna の格子探索を別の seed で再開すると、前回の実行待ちの試行が今回の件数を消費する |
+| [issue-20261227-36da73](../../../management/issues/issue-20261227-36da73.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | Optuna の並列探索で同じ設定を同時に提案すると両方が重複扱いになる |
+| [issue-20261227-64f554](../../../management/issues/issue-20261227-64f554.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | Optuna の格子探索を強制終了した後、heartbeat が有効でも試行が RUNNING のまま残る |
+| [issue-20261227-c6d941](../../../management/issues/issue-20261227-c6d941.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | Optuna の格子探索を別の seed で再開すると、前回の実行待ちの試行が今回の件数を消費する |
+| [issue-20261230-394a49](../../../management/issues/issue-20261230-394a49.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | LibTorch と wxWidgets の準備手順が 2 つの workflow に写してあり、同じキャッシュのキーを共有する |
+| [issue-20261230-9e9ee6](../../../management/issues/issue-20261230-9e9ee6.md) | 未着手 | 2.3 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | MLflow と TensorBoard の bridge が、メトリクスの原本を途中から読み継ぐ処理を別々に持つ |
 | [issue-20261103-5addea](../../../management/issues/issue-20261103-5addea.md) | 未着手 | 2.2 | — | コード | RFD | 311_dev_tools, 318_rl_core, 315_nn, 312_util, 317_metrics, 321_agent_core, 319_gui, 316_config, 322_env_individual, 324_dqn, 110_runner_app, 325_muzero, 313_profiling | 開発 | リファクタリング | [RFD0079](../../../memo/0079_cpp_internal_linkage_convention_10rfd.md) | 残件有り | RFD0079: .cpp の内部リンケージと namespace インデント規約 |
 | [issue-20261127-692b3e](../../../management/issues/issue-20261127-692b3e.md) | 未着手 | 2.0 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | RFD・ADR の採番が、ほかのワークツリーと main に無いブランチの番号を見ないので、並行の作業で同じ番号が重なる |
 | [issue-20261225-64ab5f](../../../management/issues/issue-20261225-64ab5f.md) | 未着手 | 2.0 | — | ハーネス | 監査 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | 定常整備の監査が起票する課題が解決する課題より多く、解決でない課題が 4 週で 196 件から 301 件へ増えた |
@@ -562,7 +574,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-52bda0](../../../management/issues/issue-20261103-52bda0.md) | 未着手 | 1.4 | — | コード | RFD | 318_rl_core, 321_agent_core, 120_metrics_viewer, 311_dev_tools | UI | 機能改善 | [RFD0096](../../../memo/0096_metrics_step_axis_interval_10rfd.md) | 残件有り | メトリクスの横軸と間隔を数える単位を分ける |
 | [issue-20261110-9d4e5a](../../../management/issues/issue-20261110-9d4e5a.md) | 未着手 | 1.4 | — | コード | その他 | 311_dev_tools | 開発 | 機能追加 | — | 残件有り | C++ の単純な書き方の問題を機械で検出する仕組み（lint・静的解析）が無い |
 | [issue-20261124-707776](../../../management/issues/issue-20261124-707776.md) | 未着手 | 1.4 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | リファクタリング | [RFD0199](../../../memo/0199_agents_md_split_by_situation_10rfd.md) | 残件有り | AGENTS.md の全文を毎回読み、ビルド・Run・コミットメッセージなど状況ごとの決まりまで読み込む |
-| [issue-20261227-3e65c0](../../../management/issues/issue-20261227-3e65c0.md) | 未着手 | 1.4 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 未確認 | workspace を移動して MLflow bridge を再起動すると、同じ Run を新規に登録し直す |
+| [issue-20261227-3e65c0](../../../management/issues/issue-20261227-3e65c0.md) | 未着手 | 1.4 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | workspace を移動して MLflow bridge を再起動すると、同じ Run を新規に登録し直す |
 | [issue-20261103-71bb9a](../../../management/issues/issue-20261103-71bb9a.md) | 未着手 | 1.2 | — | コード | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0157](../../../memo/0157_test_line_coverage_10rfd.md) | 残件有り | 行カバレッジ計測（OpenCppCoverage） |
 | [issue-20261103-7227bf](../../../management/issues/issue-20261103-7227bf.md) | 未着手 | 1.2 | — | コード | RFD | 311_dev_tools, 317_metrics | 開発 | 機能追加 | [RFD0153](../../../memo/0153_q_statistics_config_screening_10rfd.md) | 残件有り | Q 値統計による多環境ハイパラ健全性スクリーニング |
 | [issue-20261103-dbe666](../../../management/issues/issue-20261103-dbe666.md) | 未着手 | 1.2 | — | コード | RFD | 322_env_individual, 318_rl_core, 311_dev_tools | Env | 調査 | [RFD0163](../../../memo/0163_dropmerge_neet_diagnostics_10rfd.md) | 残件有り | DropMerge の NEET 診断（trace で足りるか確かめてから指標化） |
@@ -573,5 +585,5 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-b13ed2](../../../management/issues/issue-20261103-b13ed2.md) | 未着手 | 0.8 | — | コード | RFD | 311_dev_tools | 開発 | 機能改善 | [RFD0185](../../../memo/0185_release_packaging_cmake_10rfd.md) | 残件有り | リリース物の組み立てを CMake（install・CPack・ワークフロー preset）へ移し、手元でも同じコマンドで作れるようにする |
 | [issue-20261126-4c7b4e](../../../management/issues/issue-20261126-4c7b4e.md) | 対応中 | 1.6 | [issue-20261125-822a3e](../../../management/issues/issue-20261125-822a3e.md) | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | [RFD0203](../../../memo/0203_wiki_page_yaml_header_10rfd.md) | 残件有り | サマリのページに YAML ヘッダが無く、Obsidian で題名や材料の日付を列にした一覧を作れない |
 
-着手できる 66 / 待ち 1 / 保留 0 / 次版 0 / 解決 0
+着手できる 74 / 待ち 1 / 保留 0 / 次版 0 / 解決 0
 <!-- issues:end -->

@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/324_dqn.md|324 Agent個別実装 DQN系列]]"
   - "[[docs/wiki/concepts/framework/325_muzero.md|325 Agent個別実装 MuZero系列]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
-updated: 2026-12-16
+updated: 2026-12-30
 ---
 # Agentと学習
 
@@ -17,7 +17,7 @@ updated: 2026-12-16
 
 ## 元の材料
 
-[Agentと学習](../../../design/110_agents_and_learning.jp.md) blob:9ef556e1a886263283612bf8916ab6278adb054d
+[Agentと学習](../../../design/110_agents_and_learning.jp.md) blob:c531173f9ec3d1fe9110d00e082c9144c1cf0bbf
 
 ## 要点
 
@@ -67,6 +67,10 @@ updated: 2026-12-16
 - 行動選択の state ではその Agent が手を決める行を、経験の state では遷移がそろった行を指す。next_state の印は参照しない。
 - 基盤の外の Actor・Learner も、無効な行を扱うか、入口で `state.RequireAllRowsActive(呼び手の名前)` を呼んで止める。PPO・MuZero・ImageCls・Rainbow は無効な行で止まり、最初の lane を報告する。
 - 複数の Agent を束ねる側の責務を定めた。lane の数と順序を保ち、無効な行の観測と報酬を 0、各フラグと合法手マスクを偽にする。次の手番か終端までの報酬をまとめ、強制行動は手を決める側だけに渡す。打ち切りの次の観測にはその Agent の合法手を残し、渡した経験を書き換えない。
+- 複数の Agent を束ねる側が子ごとに聞ける問い合わせを 2 つ足した。どちらも既定は `true` で副作用を持たず、例外は伝播させる。
+- `Agent::NeedsObservation(key)` は構築後に答えが変わらない。`false` のキーは、行動用の観測と、経験の現在・次の観測から省ける。子は全キーの観測仕様で組み立てる。
+- `Learner::NeedsExperience(uses_results)` は、全 lane 分を配るたびに、子専用の経験を作る前に一度聞く。`false` なら経験の組み立てと更新を一緒に省け、保存内容の差は、有効行のある次の更新までの学習率と weight decay の予定値だけに限る。
+- 全員が不要でも、共有する経験と親の通知用の経験は保つ。単体の Runner は毎回更新し、全キーを渡す。
 
 ## 主要な概念
 

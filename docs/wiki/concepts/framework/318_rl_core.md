@@ -12,7 +12,7 @@ aliases:
   - BatchState::active
   - episode_discounted_returns
 description: ReplayBufferのExperience、N-step、PER、stack履歴、転送とprefetchの共通契約を引く。RunnerとObserverの実行・通知の所在もまとめる。
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 # 318 強化学習 共通基盤
 
@@ -243,6 +243,8 @@ updated: 2026-12-28
 - 環境の報酬を、遷移の型の新しい欄か Push の引数で Replay へ渡す形 — 不採用: DQN の都合が、すべての Agent が使う型と、Push を上書きする宣言に広がる（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§9.2；[ADR 0114](../../../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md)、本文）。
 - 環境の報酬を、報酬の成分を増やして運ぶ形 — 不採用: n-step の収益と初期優先度まで成分ごとに作られ、skip の窓の抽選と一緒に使えなくなる（出典: [ADR 0114](../../../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md)、本文）。
 - 診断の入力を `GetInfo()` や `GetAuxData()` に入れる形 — 不採用: 前者は Replay に保存され、両方とも Trace の書き出しに含まれる（出典: [RFD0235](../../../memo/0235_state_value_network_10rfd.md)、§5.4）。
+- 複数の子へ経験を振り分ける処理を、共通基盤に置く — 先送り（別の関心）: 今の Runner に子への配布は無い。再開条件: 配布の実装を共通にする必要が生じたとき（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§1 非ゴール・§4 の D6）。
+- 経験を渡さずに更新だけを呼ぶ専用の API — 先送り: 経験の作成と更新を一緒に省く形で足りる。再開条件: それを要する子が現れたとき（出典: [RFD0236](../../../memo/0236_dqn_learner_realtime_10rfd.md)、§1 非ゴール・§9 の案 E2）。
 
 ## 変えるときの条件
 
@@ -413,7 +415,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261103-955e50](../../../management/issues/issue-20261103-955e50.md) | 調査中 | 1.2 | — | コード | RFD | 318_rl_core, 317_metrics, 110_runner_app, 311_dev_tools, 120_metrics_viewer | UI | 機能追加 | [RFD0081](../../../memo/0081_evalpanel_episode_trace_10rfd.md) | 残件有り | EvalPanel のゲームを trace へ出す — dormant タグの trace を鏡写しインスタンスへ結び付け、trace 行の時刻で振り返る |
 | [issue-20261227-00cedc](../../../management/issues/issue-20261227-00cedc.md) | 未着手 | 9.0 | — | 文書 | 監査 | 318_rl_core, 324_dqn, 317_metrics | 学習基盤 | 不整合 | — | 未確認 | 用語集の learn step が、DQN の学習を止めても評価のために進む回数を含んでいない |
 | [issue-20261227-3e0951](../../../management/issues/issue-20261227-3e0951.md) | 未着手 | 8.0 | — | 文書 | 監査 | 321_agent_core, 324_dqn, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 用語集で学習入力から除くとする action_mask を、DQN は明示的に入力に指定できる |
-| [issue-20261227-be7b5c](../../../management/issues/issue-20261227-be7b5c.md) | 未着手 | 8.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core, 311_dev_tools | 学習基盤 | 不整合 | — | 未確認 | 用語集の metrics 定義レコードで trace の項目と設定から定義を復元する条件が分からない |
+| [issue-20261227-be7b5c](../../../management/issues/issue-20261227-be7b5c.md) | 未着手 | 8.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core, 311_dev_tools | 学習基盤 | 不整合 | — | 残件有り | 用語集の metrics 定義レコードで trace の項目と設定から定義を復元する条件が分からない |
 | [issue-20261227-01369d](../../../management/issues/issue-20261227-01369d.md) | 未着手 | 7.0 | — | 文書 | 監査 | 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 設計150に Replay の先読み中は抽選件数を固定する必要があることが書かれていない |
 | [issue-20261227-37268d](../../../management/issues/issue-20261227-37268d.md) | 未着手 | 7.0 | — | 文書 | 監査 | 317_metrics, 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 設計 140 の exp_step と learn_step の刻みが、端数のバッチや更新結果をまとめた通知に合わない |
 | [issue-20261227-57e189](../../../management/issues/issue-20261227-57e189.md) | 未着手 | 7.0 | — | 文書 | 監査 | 318_rl_core | 学習基盤 | 不整合 | — | 未確認 | 設計150は Replay の件数不足で停止すると書くが、Release の通常抽選は不足しても同じ行を繰り返し返せる |

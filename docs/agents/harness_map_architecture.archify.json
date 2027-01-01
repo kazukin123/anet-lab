@@ -10,7 +10,7 @@
     ],
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "000cc27b58e54f8e7b2709a6015376d9ddd69290"
+      "revision": "2e792317557706bd61f5859f8f292222c25f4f4b"
     },
     "legend": {
       "entries": {
@@ -134,7 +134,7 @@
         },
         {
           "path": "docs/design/200_dqn_agents.jp.md",
-          "line": 927,
+          "line": 935,
           "label": "DQN のテストと拡張"
         }
       ]

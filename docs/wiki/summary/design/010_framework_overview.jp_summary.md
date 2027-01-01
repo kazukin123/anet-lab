@@ -11,7 +11,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/317_metrics.md|317 可視化・メトリクス]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/apps/110_runner_app.md|RunnerApp（110）]]"
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 # ANET フレームワーク全体概要
 
@@ -19,7 +19,7 @@ updated: 2026-12-27
 
 ## 元の材料
 
-[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:6d2792bd513895ab5d48360a5b8ae8b3557eff5c
+[ANET フレームワーク全体概要](../../../design/010_framework_overview.jp.md) blob:d99c952e00c5337ccb5a466426a3c17cad46ac7b
 
 ## 要点
 
@@ -80,6 +80,7 @@ updated: 2026-12-27
 
 - 各 lane の Reset・Step が返す観測は BatchEnv の宣言とキー・形・型をそろえる。Replay の抽選には `ReplayPerConfig` を渡し、重要度重みの正規化は既定で通常 Replay の抽選ごとの最大値を使う。
 - 拡張点の表の NN module の行で、token のマスクの扱いを答える `GetTokenMaskHandling()` が `TokenMaskRule`（従来の扱いか、範囲を伴う `TokenMaskSlice`）を返すようになり、例に Slice が加わった（§4.3）。
+- 拡張点の表に、Agent の `Agent::NeedsObservation(key)` と Learner の `Learner::NeedsExperience(uses_results)`、Forwarder の部品の `SpecForwarder` の `ReadsInput`・`UpdatesStateFromInput` が加わった（§4.3）。
 
 ## 主要な概念
 

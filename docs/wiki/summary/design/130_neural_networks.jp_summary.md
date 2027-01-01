@@ -9,7 +9,7 @@ concepts:
   - "[[docs/wiki/concepts/framework/321_agent_core.md|321 Agent 共通基盤]]"
   - "[[docs/wiki/concepts/framework/326_ppo.md|326 Agent個別実装 PPO系列]]"
   - "[[docs/wiki/concepts/methods/noisynet.md|NoisyNetの観測]]"
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 # ニューラルネットワーク
 
@@ -17,7 +17,7 @@ updated: 2026-12-27
 
 ## 元の材料
 
-[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:a54b60a6a42506fb7f2d86601679e515a294b2d7
+[ニューラルネットワーク](../../../design/130_neural_networks.jp.md) blob:40b71661f190e60df41a58cac8e570460196284f
 
 ## 要点
 
@@ -93,6 +93,7 @@ updated: 2026-12-27
 - 連続範囲を切り出す `Slice` を足した（§4.1・§6.3）。`slice.dim`・`slice.start`・`slice.length` の 3 キーが必須で、軸は 0 始まり、負は末尾から数え、バッチ軸は選べない。長さが 0 や 1 でも軸を残し、勾配は元の位置でほかの経路と加算する。
 - Slice はマスクも切る。切る前にデータの先頭 2 軸とマスクの形を照合し、軸 1 なら同じ範囲に切り、特徴の軸ならマスクを保つ。Block でマスクを差し替えるときは、Branch 入り口の並びのマスクに、途中の `ClsAppend` と `Slice` を通った順に当てる。
 - 通常の DQN と QR-DQN で Body が `dueling_value`・`dueling_advantage` を公開すると、Dueling Head が FP32 で直接合成する。Network の同名の出力は元の型のままである（§6 末尾）。
+- 規則的な反復の行対応表は、元の行数・反復順と回数・転送先の種類と番号が一致すれば、検査済みの表を共有できる。任意の行番号を受け取る入口は各値の検査を続け、表はノイズや実行状態を持たない。
 
 ## 主要な概念
 
