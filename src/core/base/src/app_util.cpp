@@ -6,14 +6,23 @@
 #include <atomic>
 #include <array>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -27,9 +36,11 @@
 #else
 #include <unistd.h>
 #endif
+#include <wx/sound.h>
 #include "app_util_impl.hpp"
 #include "anet/diag.hpp"
 #include "anet/log.hpp"
+#include "anet/profile.hpp"
 
 namespace LOG = anet::log;
 
@@ -934,6 +945,329 @@ void StandardStreamLogger::Flush() const
 void StandardStreamLogger::Stop()
 {
     impl_->Stop();
+}
+
+
+// ======================================================
+// AppSound
+// ======================================================
+
+constexpr int kSoundSampleRate = 44100;
+constexpr int kSoundChannelCount = 1;
+constexpr int kSoundBytesPerSample = 2;
+
+// 人に聞こえ、44.1 kHz で折り返しの雑音にならない範囲。
+constexpr double kMinSoundFrequency = 20.0;
+constexpr double kMaxSoundFrequency = 20000.0;
+
+constexpr int kMaxSoundLengthMs = 10000;
+constexpr double kMaxSoundDecay = 100.0;
+constexpr int kSoundFadeInMs = 3;
+constexpr int kSoundFadeOutMs = 10;
+
+constexpr std::string_view kWavRiffId = "RIFF";
+constexpr std::string_view kWavWaveId = "WAVE";
+constexpr std::string_view kWavFormatId = "fmt ";
+constexpr std::string_view kWavDataId = "data";
+constexpr std::uint32_t kWavFormatSize = 16;
+constexpr std::uint32_t kWavFormatPcm = 1;
+
+static void ValidateSoundValue(const std::string& name, double value, double min, double max)
+{
+    // NaN も範囲外になるよう、範囲内であることの否定で判定する。
+    if (!(value >= min && value <= max)) {
+        ANET_SYSTEM_ERROR("AppSound definition is out of range. name=" << name
+            << " value=" << value << " expected=" << min << ".." << max);
+    }
+}
+
+static void ValidateSoundDefinition(std::span<const SoundTone> tones, double volume)
+{
+    ValidateSoundValue("volume", volume, 0.0, 1.0);
+    if (tones.empty()) {
+        ANET_SYSTEM_ERROR("AppSound requires at least one tone. tones.size=0");
+    }
+    for (size_t i = 0; i < tones.size(); ++i) {
+        // 時刻の上限は、桁あふれした和で判定しないよう、広い型で足してから比べる。
+        const auto& tone = tones[i];
+        const auto tone_name = "tones[" + std::to_string(i) + "]";
+        ValidateSoundValue(tone_name + ".frequency", tone.frequency, kMinSoundFrequency, kMaxSoundFrequency);
+        ValidateSoundValue(tone_name + ".duration_ms", tone.duration_ms, 1, kMaxSoundLengthMs);
+        ValidateSoundValue(tone_name + ".gain", tone.gain, 0.0, 1.0);
+        ValidateSoundValue(tone_name + ".offset_ms", tone.offset_ms, 0, kMaxSoundLengthMs);
+        ValidateSoundValue(tone_name + ".offset_ms + duration_ms",
+            static_cast<double>(tone.offset_ms) + tone.duration_ms, 1, kMaxSoundLengthMs);
+
+        // 倍音は、比を掛けた実際の周波数で、折り返しの雑音にならないことを確かめる。
+        if (tone.partials.empty()) {
+            ANET_SYSTEM_ERROR("AppSound requires at least one partial. name=" << tone_name << ".partials size=0");
+        }
+        for (size_t j = 0; j < tone.partials.size(); ++j) {
+            const auto& partial = tone.partials[j];
+            const auto partial_name = tone_name + ".partials[" + std::to_string(j) + "]";
+            ValidateSoundValue(partial_name + ".ratio * frequency",
+                partial.ratio * tone.frequency, kMinSoundFrequency, kMaxSoundFrequency);
+            if (!(partial.gain > 0.0 && partial.gain <= 1.0)) {
+                ANET_SYSTEM_ERROR("AppSound definition is out of range. name=" << partial_name
+                    << ".gain value=" << partial.gain << " expected=greater than 0 and at most 1");
+            }
+            ValidateSoundValue(partial_name + ".decay", partial.decay, 0.0, kMaxSoundDecay);
+        }
+    }
+}
+
+static size_t ToSoundSampleCount(int milliseconds)
+{
+    return static_cast<size_t>(milliseconds) * kSoundSampleRate / 1000;
+}
+
+static double ComputeSoundFade(size_t index, size_t count)
+{
+    // 音の両端を 0 まで滑らかにつなぎ、波形の段差によるクリックノイズを防ぐ。短い音では半分ずつに縮める。
+    const size_t fade_in = std::min(ToSoundSampleCount(kSoundFadeInMs), count / 2);
+    const size_t fade_out = std::min(ToSoundSampleCount(kSoundFadeOutMs), count / 2);
+    const size_t remaining = count - 1 - index;
+    double position = 1.0;
+    if (index < fade_in) {
+        position = static_cast<double>(index) / static_cast<double>(fade_in);
+    } else if (remaining < fade_out) {
+        position = static_cast<double>(remaining) / static_cast<double>(fade_out);
+    }
+    return 0.5 - 0.5 * std::cos(std::numbers::pi * position);
+}
+
+static void MixSoundTone(const SoundTone& tone, std::span<double> wave)
+{
+    const size_t begin = ToSoundSampleCount(tone.offset_ms);
+    const size_t count = ToSoundSampleCount(tone.offset_ms + tone.duration_ms) - begin;
+
+    // 音色を替えても音量が揃うよう、成分の割合を合計で割り、音の振幅を tone.gain 以下にする。
+    double total_gain = 0.0;
+    for (const auto& partial : tone.partials) {
+        total_gain += partial.gain;
+    }
+
+    // 成分ごとに、位相 0 から始まる正弦波へ減衰を掛けて重ねる。
+    for (const auto& partial : tone.partials) {
+        const double amplitude = tone.gain * partial.gain / total_gain;
+        const double phase_step =
+            2.0 * std::numbers::pi * tone.frequency * partial.ratio / kSoundSampleRate;
+        const double decay_step = partial.decay / static_cast<double>(count);
+        for (size_t i = 0; i < count; ++i) {
+            const auto time = static_cast<double>(i);
+            wave[begin + i] += amplitude * ComputeSoundFade(i, count)
+                * std::exp(-decay_step * time) * std::sin(phase_step * time);
+        }
+    }
+}
+
+static void AppendWavId(std::vector<std::uint8_t>& wav, std::string_view id)
+{
+    wav.insert(wav.end(), id.begin(), id.end());
+}
+
+static void AppendWavValue(std::vector<std::uint8_t>& wav, std::uint32_t value, int byte_count)
+{
+    // WAV の数値は、実行環境によらずリトルエンディアンで並べる。
+    for (int i = 0; i < byte_count; ++i) {
+        wav.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    }
+}
+
+std::vector<std::uint8_t> internal::MakeSoundWav(std::span<const SoundTone> tones, double volume)
+{
+    ANET_PROFILE_FUNC();
+
+    // 最後の音が鳴り終わる長さの無音を用意し、音ごとの波形を足し込む。
+    ValidateSoundDefinition(tones, volume);
+    int length_ms = 0;
+    for (const auto& tone : tones) {
+        length_ms = std::max(length_ms, tone.offset_ms + tone.duration_ms);
+    }
+    std::vector<double> wave(ToSoundSampleCount(length_ms), 0.0);
+    for (const auto& tone : tones) {
+        MixSoundTone(tone, wave);
+    }
+
+    // 重ねて 1.0 を超えた波形は、山を切り落とさずに全体を縮める。超えない波形の大きさは変えない。
+    double peak = 1.0;
+    for (const double sample : wave) {
+        peak = std::max(peak, std::abs(sample));
+    }
+    const double scale = std::numeric_limits<std::int16_t>::max() * volume / peak;
+
+    // RIFF のヘッダ、形式、標本の順に並べる。
+    const auto data_size = static_cast<std::uint32_t>(wave.size() * kSoundChannelCount * kSoundBytesPerSample);
+    const std::uint32_t riff_size = 4 + (8 + kWavFormatSize) + (8 + data_size);
+    std::vector<std::uint8_t> wav;
+    wav.reserve(8 + riff_size);
+    AppendWavId(wav, kWavRiffId);
+    AppendWavValue(wav, riff_size, 4);
+    AppendWavId(wav, kWavWaveId);
+    AppendWavId(wav, kWavFormatId);
+    AppendWavValue(wav, kWavFormatSize, 4);
+    AppendWavValue(wav, kWavFormatPcm, 2);
+    AppendWavValue(wav, kSoundChannelCount, 2);
+    AppendWavValue(wav, kSoundSampleRate, 4);
+    AppendWavValue(wav, kSoundSampleRate * kSoundChannelCount * kSoundBytesPerSample, 4);
+    AppendWavValue(wav, kSoundChannelCount * kSoundBytesPerSample, 2);
+    AppendWavValue(wav, 8 * kSoundBytesPerSample, 2);
+    AppendWavId(wav, kWavDataId);
+    AppendWavValue(wav, data_size, 4);
+    for (const double sample : wave) {
+        AppendWavValue(wav, static_cast<std::uint32_t>(std::lround(sample * scale)), kSoundBytesPerSample);
+    }
+    return wav;
+}
+
+internal::SoundPlayer::~SoundPlayer()
+{
+    // 再生中の音源を解放できるよう、再生スレッドが音を止めて終わるまで待つ。
+    {
+        std::lock_guard lock(mutex_);
+        closing_ = true;
+    }
+    wakeup_.notify_one();
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+void internal::SoundPlayer::Play(std::shared_ptr<const SoundClip> clip)
+{
+    {
+        // 再生スレッドは最初の要求で起こし、音を鳴らさない利用者にはスレッドを持たせない。
+        std::lock_guard lock(mutex_);
+        if (!worker_.joinable()) {
+            try {
+                worker_ = std::thread([this] { RunLoop(); });
+            } catch (const std::system_error& e) {
+                // 音が出ないことは学習と評価の値を変えないので、呼び出し元へ例外を返さない。
+                LOG::warn_once() << "Failed to start the AppSound playback thread. "
+                    << "The application continues without sound. error=" << e.what();
+                return;
+            }
+        }
+        pending_ = std::move(clip);
+    }
+    wakeup_.notify_one();
+}
+
+void internal::SoundPlayer::Cancel(const SoundClip& clip)
+{
+    {
+        std::lock_guard lock(mutex_);
+        if (pending_.get() == &clip) {
+            pending_.reset();
+        }
+        if (playing_.get() == &clip) {
+            stop_playing_ = true;
+        }
+    }
+    wakeup_.notify_one();
+}
+
+void internal::SoundPlayer::RunLoop()
+{
+    const ProfileThreadName thread_name("AppSound");
+    std::unique_lock lock(mutex_);
+    while (true) {
+        wakeup_.wait(lock, [this] { return closing_ || stop_playing_ || pending_ != nullptr; });
+
+        // 次に鳴らす音を playing_ へ移してからロックを放し、その間に届く Cancel も受け取れるようにする。
+        const bool closing = closing_;
+        auto previous = std::move(playing_);
+        auto next = closing ? nullptr : std::move(pending_);
+        playing_ = next;
+        stop_playing_ = false;
+        lock.unlock();
+
+        // OS の停止と開始は数十 ms 待たされることがあるので、Play の呼び出し元を待たせないロックの外で行う。
+        if (previous != nullptr) {
+            ANET_PROFILE_SCOPE(stop);
+            previous->Stop();
+            previous.reset();
+        }
+        if (next != nullptr) {
+            ANET_PROFILE_SCOPE(start);
+            if (!next->Start()) {
+                LOG::warn_once() << "Failed to play an AppSound. The application continues without the sound. "
+                    << "Check that an audio output device is available.";
+            }
+            next.reset();
+        }
+        if (closing) {
+            return;
+        }
+        lock.lock();
+    }
+}
+
+namespace {
+
+    /// wxSound による音源。Windows では、再生中に破棄すると、鳴っている波形のメモリが解放される。
+    class WxSoundClip final : public internal::SoundClip {
+    public:
+        explicit WxSoundClip(const std::vector<std::uint8_t>& wav)
+            : sound_(wav.size(), wav.data())
+        {
+        }
+
+        bool Start() const noexcept override { return sound_.Play(wxSOUND_ASYNC); }
+        void Stop() const noexcept override { wxSound::Stop(); }
+    private:
+        wxSound sound_;
+    };
+
+} // namespace
+
+static std::shared_ptr<internal::SoundPlayer> AcquireSoundPlayer()
+{
+    // OS の再生はプロセス全体で 1 音なので、全部の AppSound が 1 つの SoundPlayer を通す。
+    // 所有は AppSound の側だけに置き、最後の AppSound と一緒に再生スレッドも終わらせる。
+    static std::mutex mutex;
+    static std::weak_ptr<internal::SoundPlayer> shared_player;
+    std::lock_guard lock(mutex);
+    auto player = shared_player.lock();
+    if (player == nullptr) {
+        player = std::make_shared<internal::SoundPlayer>();
+        shared_player = player;
+    }
+    return player;
+}
+
+struct AppSound::Impl {
+    Impl(std::span<const SoundTone> tones, double volume)
+        : clip_(std::make_shared<WxSoundClip>(internal::MakeSoundWav(tones, volume)))
+        , player_(AcquireSoundPlayer())
+    {
+    }
+
+    ~Impl()
+    {
+        // 止め終わるまで音源を保持するのは SoundPlayer なので、ここでは待たない。
+        player_->Cancel(*clip_);
+    }
+
+    void Play() const
+    {
+        player_->Play(clip_);
+    }
+private:
+    const std::shared_ptr<const internal::SoundClip> clip_;
+    const std::shared_ptr<internal::SoundPlayer> player_;
+};
+
+AppSound::AppSound(std::span<const SoundTone> tones, double volume)
+    : impl_(std::make_unique<Impl>(tones, volume))
+{
+}
+
+AppSound::~AppSound() = default;
+
+void AppSound::Play() const
+{
+    impl_->Play();
 }
 
 } // namespace anet
