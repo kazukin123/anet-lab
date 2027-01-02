@@ -509,6 +509,7 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 <!-- issues:begin -->
 | ID | 状態 | WSJF | 待ち | 対象 | 工程 | 領域 | 分類 | 種類 | RFD | AIの判定 | 課題 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| [issue-20261111-3986b7](../../../management/issues/issue-20261111-3986b7.md) | 対応中 | 3.0 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | テストを回す範囲・回数と、テストの控え・ログの置き場の決まりが無く、実装の時間と .scratch が膨らむ |
 | [issue-20261218-454e5e](../../../management/issues/issue-20261218-454e5e.md) | 対応中 | 2.6 | — | ハーネス | RFD | 311_dev_tools | 開発 | 機能追加 | [RFD0231](../../../memo/0231_housekeeping_consumer_candidates_10rfd.md) | 残件有り | anet-lab の housekeeping に、anet-lab を使う側のリポジトリが、anet-lab を書き換えずに自分の候補の行を足せる口が無い |
 | [issue-20261125-a19ab8](../../../management/issues/issue-20261125-a19ab8.md) | 対応中 | 2.4 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | AI の応答が今の決まりと成果物に沿う案に寄り、根本策や既存から外れる別案を、本筋と分けて示す場所が無い |
 | [issue-20261119-25e4d0](../../../management/issues/issue-20261119-25e4d0.md) | 調査中 | 2.0 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | [RFD0198](../../../memo/0198_reread_after_compaction_10rfd.md) | 残件有り | 会話が要約されたあと、続ける工程の手順を読み直さずに進めてしまう（読み直しを促す仕掛けが無い） |
@@ -538,7 +539,6 @@ issueの道具（`wiki_support.py maps`）が作り直す。手で直さない�
 | [issue-20261230-13d0da](../../../management/issues/issue-20261230-13d0da.md) | 未着手 | 3.5 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | メトリクスの定義に項目を 1 つ足すと、inspect_run の中だけで 5〜6 か所を直すことになる |
 | [issue-20261230-930d2d](../../../management/issues/issue-20261230-930d2d.md) | 未着手 | 3.5 | — | コード | 監査 | 311_dev_tools | 開発 | リファクタリング | — | 未確認 | Optuna の後半の窓と要約の目的は domain の側で変えられるように見えるが、共通の側が名前と値を固定で持つ |
 | [issue-20261123-c455b5](../../../management/issues/issue-20261123-c455b5.md) | 未着手 | 3.3 | — | コード | 実装 | 311_dev_tools, 110_runner_app | 開発 | 不具合 | — | 残件有り | 既定のスイートの batchrun_fatal_error_handling_test が、前の Run の重みを読む段を持つキューを既定にした bat で、重みが無い段を失敗に数えて落ちる |
-| [issue-20261111-3986b7](../../../management/issues/issue-20261111-3986b7.md) | 未着手 | 3.0 | — | ハーネス | ハーネス保守 | 311_dev_tools | 開発 | 機能改善 | — | 残件有り | テストを回す範囲・回数と、テストの控え・ログの置き場の決まりが無く、実装の時間と .scratch が膨らむ |
 | [issue-20261225-467068](../../../management/issues/issue-20261225-467068.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | MLflow bridge が、設定の控えの無い Run が 1 つあると、ほかの Run も取り込まずに止まる |
 | [issue-20261227-892818](../../../management/issues/issue-20261227-892818.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | Optuna の格子探索で Ctrl+C を押しても待機中の試行が続けて起動する |
 | [issue-20261227-f6b391](../../../management/issues/issue-20261227-f6b391.md) | 未着手 | 3.0 | — | コード | 監査 | 311_dev_tools | 開発 | 不具合 | — | 残件有り | inspect_run の metrics で完全一致と glob を併用すると、原本にしかない tag が結果から抜ける |

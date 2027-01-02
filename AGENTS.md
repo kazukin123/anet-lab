@@ -671,6 +671,26 @@ out\test\Debug\anet-core-base-test.exe
 
 テスト実行ファイルは意図的に `out/test/<Config>` 配下へ出力します。
 CMake は libtorch と wxWidgets の DLL を、同じ構成のテストが共有するフォルダへまとめて配置します。
+ただし、`PATH` に libtorch や wxWidgets のフォルダを足してあると、configure のときに `PATH` で最初に見つかる同名の DLL と比べ、同じ中身のものは配置せずに `PATH` の物を使います。足していなければ、すべて配置します（CMake 変数 `ANET_RUNTIME_DLL_MODE` の既定値 `AUTO`。[開発環境構築ガイド](docs/design/040_development_environment.jp.md)の 4.3 節）。
+
+## 変更前の実行体を残すとき
+
+変更の前後を比べるために、変更前のテスト実行ファイルや Runner を `.scratch/` などへ残すときは、DLL の無い新しいフォルダへ、exe だけをコピーします。libtorch・CUDA・wxWidgets の DLL はコピーしません。
+DLL の一式は約 3 GB あり、残すたびにディスクを使うためです。検証のスクリプトで残すときも同じです。
+以前に残したフォルダへ上書きしないでください。exe の隣に DLL が残っていると、`PATH` の DLL より先に読み込まれます。
+
+DLL は、起動するときに `PATH` の先頭へ、その exe と同じ構成の libtorch、wxWidgets、ビルドの出力先の順に足して読ませます。
+ビルドの出力先は、zlib や SDL2 などの DLL を読ませるために足します。
+リポジトリルートから、次のように実行します。足した `PATH` は、変更後の exe や configure に影響しないように、終わったら元へ戻します。
+
+```powershell
+$oldPath = $env:PATH; try { $env:PATH = "$env:Torch_DIR_DEBUG\..\..\..\lib;$env:wxWidgets_DIR\..\..\vc_x64_dll;$PWD\out\test\Debug;$env:PATH"; .scratch\before\Debug\anet-core-base-test.exe } finally { $env:PATH = $oldPath }
+```
+
+- Release の exe では `Torch_DIR_RELEASE` と `out\test\Release` に、Runner では出力先を `apps\runner\bin` の同じ構成のフォルダに替えます。
+- libtorch の構成を取り違えないでください。起動はしますが、途中で `0xC0000005` で落ちることがあります。起動しただけで、動いたと判断しないでください。
+- libtorch を更新した後に、更新前の exe を動かすときは、その exe のビルドに使った版の `lib` を足します。
+- 検証のスクリプトでは、変更前の exe を起動するプロセスの環境変数だけに足します。
 
 # Run と実験
 

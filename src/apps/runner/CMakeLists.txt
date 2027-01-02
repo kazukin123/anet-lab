@@ -105,30 +105,9 @@ set_target_properties(AnetRLRunner PROPERTIES
 # ---------------------------------------------------------------------
 
 if (MSVC)
-  # --- Torchルート決定（上位Torch_DIRを利用） ---
-  get_filename_component(TORCH_ROOT "${Torch_DIR}/../../../" ABSOLUTE)
-  set(TORCH_DLL_DIR "${TORCH_ROOT}/lib")
-
-  message(STATUS "Torch root: ${TORCH_ROOT}")
-  message(STATUS "Torch DLL dir: ${TORCH_DLL_DIR}")
-
-  # --- DLL一覧を取得（構成切替関係なく同一libフォルダ使用） ---
-  file(GLOB TORCH_DLLS "${TORCH_DLL_DIR}/*.dll")
-
-  if(TORCH_DLLS)
-    add_custom_command(TARGET AnetRLRunner POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E echo "Copying libtorch DLLs from ${TORCH_DLL_DIR}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${TORCH_DLLS}
-                $<TARGET_FILE_DIR:AnetRLRunner>
-        COMMENT "Copying libtorch DLLs"
-    )
-  else()
-    message(WARNING "No DLLs found in ${TORCH_DLL_DIR}")
-  endif()
-
-  # --- wxWidgets DLLコピー ---
-  anet_copy_wx_dlls(AnetRLRunner)
+  # --- LibTorch と wxWidgets の DLL（PATH で足りる物は写さない。判定はルートの CMakeLists.txt） ---
+  anet_add_runtime_dlls_target(AnetRLRunner-runtime "$<TARGET_FILE_DIR:AnetRLRunner>")
+  add_dependencies(AnetRLRunner AnetRLRunner-runtime)
 
   # --- 汎用 runtime DLLコピー（third_party/runtime_dlls に置いた DLL を配備） ---
   # 実行時ロードされる DLL（SDL2.dll 等）の置き場。詳細は third_party/runtime_dlls/README.md。

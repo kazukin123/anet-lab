@@ -72,6 +72,16 @@ else()
     message(STATUS "Atari/ALE env disabled. ANET_ENABLE_ATARI=${ANET_ENABLE_ATARI}, ALE_ROOT=${ANET_ALE_ROOT}")
 endif()
 
+set(ANET_RUNTIME_DLL_MODE "AUTO" CACHE STRING
+    "LibTorch/wxWidgets runtime DLLs next to the executables (AUTO: only those PATH does not provide / COPY: all)")
+set_property(CACHE ANET_RUNTIME_DLL_MODE PROPERTY STRINGS AUTO COPY)
+string(TOUPPER "${ANET_RUNTIME_DLL_MODE}" ANET_RUNTIME_DLL_MODE)
+if(NOT ANET_RUNTIME_DLL_MODE STREQUAL "AUTO"
+    AND NOT ANET_RUNTIME_DLL_MODE STREQUAL "COPY")
+    message(FATAL_ERROR
+        "ANET_RUNTIME_DLL_MODE must be AUTO or COPY, but was '${ANET_RUNTIME_DLL_MODE}'.")
+endif()
+
 add_compile_definitions(
     $<$<CONFIG:Debug>:_DEBUG>
     $<$<CONFIG:Debug>:DEBUG>
@@ -180,47 +190,70 @@ find_package(wxWidgets CONFIG REQUIRED COMPONENTS core base gl aui)
 add_library(anet-wx INTERFACE)
 target_link_libraries(anet-wx INTERFACE wx::core wx::base wx::gl wx::aui)
 
-# wx の実行時 DLL を target の出力ディレクトリへ配備する（runner とテスト exe で共用）
-# 共有ライブラリ構成のときだけ配備する（静的構成ではDLLが無いため対象外）
-function(anet_copy_wx_dlls target)
+
+# ---------------------------------------------------------------------
+# 実行時 DLL
+# ---------------------------------------------------------------------
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/runtime_dlls.cmake")
+
+# exe が実行時に使う LibTorch と wx の DLL の一覧は、ここだけで作る。
+# 写すか PATH の物を使うかを DLL ごとに判定し、結果をビルド時の配備が読む一覧ファイルに書く。
+# exe の出力先はここに挙げる。出力先にある DLL は配備が消すことがあるので、PATH にあっても当てにしない。
+set(ANET_RUNTIME_DLL_OUTPUT_DIRS "${CMAKE_SOURCE_DIR}/out" "${CMAKE_SOURCE_DIR}/apps/runner/bin")
+if(MSVC)
+    get_filename_component(ANET_TORCH_ROOT "${Torch_DIR}/../../../" ABSOLUTE)
+    file(GLOB ANET_TORCH_DLLS "${ANET_TORCH_ROOT}/lib/*.dll")
+    if(NOT ANET_TORCH_DLLS)
+        message(WARNING "No DLLs found in ${ANET_TORCH_ROOT}/lib")
+    endif()
+    anet_split_runtime_dlls("LibTorch" "${ANET_TORCH_DLLS}" torch.dll
+        ANET_TORCH_DLLS_TO_COPY ANET_TORCH_DLLS_ON_PATH)
+
+    # wx は共有ライブラリ構成のときだけ配備する（静的構成ではDLLが無いため対象外）
+    set(ANET_WX_DLLS "")
     get_target_property(ANET_WX_CORE_TYPE wx::core TYPE)
     if(ANET_WX_CORE_TYPE STREQUAL "SHARED_LIBRARY")
-        add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    $<TARGET_FILE:wx::base>
-                    $<TARGET_FILE:wx::core>
-                    $<TARGET_FILE:wx::gl>
-                    $<TARGET_FILE:wx::aui>
-                    $<TARGET_FILE_DIR:${target}>
-            COMMENT "Copying wxWidgets DLLs"
-        )
+        foreach(component IN ITEMS base core gl aui)
+            anet_get_imported_dll(wx::${component} dll)
+            list(APPEND ANET_WX_DLLS "${dll}")
+        endforeach()
+        list(GET ANET_WX_DLLS 0 dll)
+        get_filename_component(marker "${dll}" NAME)
+        anet_split_runtime_dlls("wxWidgets" "${ANET_WX_DLLS}" "${marker}"
+            ANET_WX_DLLS_TO_COPY ANET_WX_DLLS_ON_PATH)
     endif()
-endfunction()
 
+    set(ANET_DLLS_TO_COPY ${ANET_TORCH_DLLS_TO_COPY} ${ANET_WX_DLLS_TO_COPY})
+    set(ANET_DLLS_ON_PATH ${ANET_TORCH_DLLS_ON_PATH} ${ANET_WX_DLLS_ON_PATH})
+    set(ANET_RUNTIME_DLL_LIST "${CMAKE_CURRENT_BINARY_DIR}/anet_runtime_dlls_$<CONFIG>.cmake")
+    file(GENERATE OUTPUT "${ANET_RUNTIME_DLL_LIST}" CONTENT
+"set(ANET_DLLS_TO_COPY [==[${ANET_DLLS_TO_COPY}]==])
+set(ANET_DLLS_ON_PATH [==[${ANET_DLLS_ON_PATH}]==])
+")
+    set(ANET_DEPLOY_RUNTIME_DLLS_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/deploy_runtime_dlls.cmake")
+endif()
+
+add_test(NAME anet-runtime-dlls-test
+    COMMAND ${CMAKE_COMMAND} "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/runtime_dlls_test.cmake")
+
+# destination へ実行時 DLL をそろえるターゲット name を作る。
+# 判定が変わったときと、使用中で消せなかった DLL が残っているときは、リンクが無くてもそろえ直す必要がある。
+# このため、リンクの後ではなく、ビルドのたびに動かす。中身を確かめた DLL は控えるので、変更が無ければすぐに終わる。
+function(anet_add_runtime_dlls_target name destination)
+    add_custom_target(${name}
+        COMMAND ${CMAKE_COMMAND} "-DDLL_LIST=${ANET_RUNTIME_DLL_LIST}"
+                "-DDESTINATION=${destination}"
+                "-DRECORD=${CMAKE_CURRENT_BINARY_DIR}/${name}_$<CONFIG>.txt"
+                -P "${ANET_DEPLOY_RUNTIME_DLLS_SCRIPT}"
+        COMMENT "Deploying runtime DLLs (${name})"
+        VERBATIM)
+endfunction()
 
 # テスト実行体が共有するフォルダへ、実行時 DLL を一度だけ配備する。
 set(ANET_TEST_RUNTIME_DIR "${CMAKE_SOURCE_DIR}/out/test/$<CONFIG>")
 if(MSVC)
-    get_filename_component(ANET_TORCH_ROOT "${Torch_DIR}/../../../" ABSOLUTE)
-    file(GLOB ANET_TEST_DLLS "${ANET_TORCH_ROOT}/lib/*.dll")
-
-    get_target_property(ANET_WX_CORE_TYPE wx::core TYPE)
-    if(ANET_WX_CORE_TYPE STREQUAL "SHARED_LIBRARY")
-        list(APPEND ANET_TEST_DLLS
-            $<TARGET_FILE:wx::base>
-            $<TARGET_FILE:wx::core>
-            $<TARGET_FILE:wx::gl>
-            $<TARGET_FILE:wx::aui>)
-    endif()
-
-    if(ANET_TEST_DLLS)
-        add_custom_target(anet-test-runtime
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${ANET_TEST_RUNTIME_DIR}"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    ${ANET_TEST_DLLS} "${ANET_TEST_RUNTIME_DIR}"
-            COMMENT "Copying shared test runtime DLLs"
-            VERBATIM)
-    endif()
+    anet_add_runtime_dlls_target(anet-test-runtime "${ANET_TEST_RUNTIME_DIR}")
 endif()
 
 function(anet_set_test_runtime target)

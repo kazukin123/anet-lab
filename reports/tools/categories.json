@@ -24,7 +24,7 @@
     ["memo", "^docs/memo/"],
     ["exp", "^docs/experiments/"],
     ["reports", "^reports/"],
-    ["build", "^(CMakeLists\\.txt$|CMakePresets\\.json$|.*/CMakeLists\\.txt$|\\.github/)"],
+    ["build", "^(CMakeLists\\.txt$|CMakePresets\\.json$|cmake/|.*/CMakeLists\\.txt$|\\.github/)"],
     ["other", ".*"]
   ],
   "categories": [
