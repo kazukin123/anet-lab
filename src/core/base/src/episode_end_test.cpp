@@ -102,13 +102,12 @@ public:
         if (key == "score" && !scores_.empty()) return scores_.at(lane < 0 ? 0 : static_cast<size_t>(lane));
         return BatchStepResult::GetScalar(key, lane);
     }
-
+public:
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     static uint32_t CountEpisodeEnds(const std::vector<bool>& done, const std::vector<bool>& truncated)
     {
@@ -118,7 +117,7 @@ private:
         }
         return count;
     }
-
+private:
     int num_envs_ = 0;
     std::vector<float> scores_;
 };
@@ -133,13 +132,11 @@ public:
         , num_envs_(static_cast<int>(num_envs))
     {
     }
-
     std::vector<rl::AuxData> GetAuxDataList(int env_index = -1) const override
     {
         if (env_index >= 0) return { rl::AuxData{} };
         return std::vector<rl::AuxData>(static_cast<size_t>(num_envs_));
     }
-
 private:
     int num_envs_ = 0;
 };
@@ -174,7 +171,7 @@ public:
     }
 
     torch::Tensor GetLastAction() const { return last_action_; }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         if (key == "mean.env_score") return env_score_;
@@ -182,7 +179,6 @@ public:
     }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     rl::EnvSpec env_spec_;
@@ -223,6 +219,7 @@ public:
             std::vector<bool>{ true, true },
             std::vector<bool>{ false, false }, shared_, scores_);
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "score" && shared_ && index == -1) return scores_[0];
@@ -238,7 +235,6 @@ public:
     {
         return std::nullopt;
     }
-
 private:
     bool shared_;
     int step_ = 0;
@@ -271,6 +267,7 @@ public:
             std::vector<bool>{true, true},
             std::vector<bool>{false, false}, false, std::vector<float>{1.0f, 2.0f});
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "score" && index >= 0) return static_cast<float>(index + 1);
@@ -285,9 +282,8 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     int GetStepCount() const { return step_count_.load(); }
-
 private:
     std::atomic<int> step_count_ = 0;
 };
@@ -299,27 +295,21 @@ public:
         , score_(score)
     {
     }
-
-    std::shared_ptr<rl::BatchActionInfo> WithAction(torch::Tensor action) const override
-    {
-        return std::make_shared<TestActionInfo>(std::move(action), info_, aux_, score_);
-    }
-
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "action_info_score") return score_;
         return BatchActionInfo::GetScalar(key, index);
     }
-
 private:
     float score_ = 0.0f;
 };
 
 class TestActor final : public rl::Actor {
 public:
-    explicit TestActor(int64_t num_envs, bool use_action_info_scalar = false, float action_info_score = 0.0f)
+    explicit TestActor(int64_t num_envs, int64_t num_actions, bool use_action_info_scalar = false, float action_info_score = 0.0f)
         : num_envs_(num_envs)
+        , num_actions_(num_actions)
         , use_action_info_scalar_(use_action_info_scalar)
         , action_info_score_(action_info_score)
     {
@@ -328,6 +318,7 @@ public:
     std::shared_ptr<rl::BatchActionInfo> MakeAction(const rl::StepCounts&, const rl::BatchState&, const anet::rl::MakeActionOptions& options = {}) const override
     {
         auto action = torch::zeros({ num_envs_ }, torch::kInt64);
+        if (options.forced_actions) action = options.forced_actions->Apply(action, num_actions_);
         if (use_action_info_scalar_) {
             return std::make_shared<TestActionInfo>(action, anet::TensorDict{}, rl::AuxData{}, action_info_score_);
         }
@@ -335,9 +326,9 @@ public:
     }
 
     void Sync() override {}
-
 private:
     int64_t num_envs_ = 1;
+    int64_t num_actions_;
     bool use_action_info_scalar_ = false;
     float action_info_score_ = 0.0f;
 };
@@ -362,7 +353,8 @@ public:
     std::shared_ptr<rl::Actor> CreateActor(const rl::ActorRequest& request) const override
     {
         const auto& batch_env_spec = request.batch_env_spec;
-        return std::make_shared<TestActor>(batch_env_spec.num_envs, use_action_info_scalar_, action_info_score_);
+        return std::make_shared<TestActor>(batch_env_spec.num_envs,
+            request.env_spec.action_spec.GetNumActions(), use_action_info_scalar_, action_info_score_);
     }
 
     std::shared_ptr<rl::Learner> CreateLearner() override
@@ -371,7 +363,7 @@ public:
     }
 
     torch::Device GetDevice() const override { return torch::Device(torch::kCPU); }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         if (key == "agent_score") return agent_score_;
@@ -379,7 +371,6 @@ public:
     }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t = -1) const override { return std::nullopt; }
-
 private:
     float agent_score_ = 0.0f;
     bool use_action_info_scalar_ = false;
@@ -399,7 +390,6 @@ public:
 
     rl::StepCounts DoStep(const anet::rl::MakeActionOptions& options = {}) override { return step_counts_; }
     void Shutdown() override {}
-
     bool FireEpisodeEnd(
         std::shared_ptr<const rl::BatchStepResult> result,
         const rl::StepCounts& event_counts)
@@ -414,12 +404,11 @@ public:
     {
         events.push_back(event);
     }
-
     std::string ToString() const override
     {
         return "CountingEpisodeEndObserver";
     }
-
+public:
     std::vector<rl::EpisodeEndEvent> events;
 };
 
@@ -428,7 +417,7 @@ public:
     void Open(const std::filesystem::path&, const std::string&) override {}
     void WriteJsonl(const anet::json& obj) override { records.push_back(obj); }
     void Flush() override {}
-
+public:
     std::vector<anet::json> records;
 };
 
@@ -552,12 +541,79 @@ TEST_CASE("EvalRunner forced action keeps derived action-info scalars", "[metric
 
     rl::StepCounts event_counts;
     // 行動の上書きと派生型のscalarが、環境と通知まで保持されることを確かめる。
-    runner->DoStep(1, event_counts);
+    runner->DoStep(event_counts, {.forced_actions = rl::ForcedActions::ByLane(0, 1)});
 
     REQUIRE(env->GetLastAction().defined());
     REQUIRE(torch::equal(env->GetLastAction(), torch::tensor({ 1 }, torch::TensorOptions().dtype(torch::kInt64))));
     REQUIRE(HasScalarRecord(*backend_raw, "action_info_score", 1, 12.5));
     anet::MetricsLogger::Reset();
+}
+
+TEST_CASE("EvalRunner emits the completed step with the caller's counts", "[episode_end][runner][rfd0210]")
+{
+    enum class Notification { END, TRAIN };
+    constexpr char kEval[] = "eval";
+    class StepRecorder final : public rl::TrainObserver, public rl::EpisodeEndObserver {
+    public:
+        void OnTrain(const rl::TrainEvent&) override { order.push_back(Notification::TRAIN); }
+        void OnEpisodeEnd(const rl::EpisodeEndEvent& event) override
+        {
+            order.push_back(Notification::END);
+            counts.push_back(event.counts);
+        }
+        std::string ToString() const override { return "StepRecorder"; }
+    public:
+        std::vector<Notification> order;
+        std::vector<rl::StepCounts> counts;
+    };
+    auto notifier = std::make_shared<rl::Notifier>();
+    auto recorder = std::make_shared<StepRecorder>();
+    notifier->Attach(std::static_pointer_cast<rl::EpisodeEndObserver>(recorder));
+    notifier->Attach(std::static_pointer_cast<rl::TrainObserver>(recorder));
+    auto agent = std::make_shared<TestAgent>();
+    auto env = std::make_shared<SessionRunnerEnv>();
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, notifier,
+        rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+            .device = agent->GetDevice(), .seed = 123, .actor_key = kEval}, kEval);
+    const bool external = GENERATE(false, true);
+    const rl::StepCounts supplied{.train_step = 42, .exp_step = 84, .update_step = 51, .learn_step = 62,
+        .episode_count = 73, .sim_step = 94};
+    const auto actual = external ? runner->DoStep(supplied) : runner->DoStep(rl::MakeActionOptions{});
+    const std::vector<Notification> expected_order{Notification::END, Notification::END, Notification::TRAIN};
+    const bool ordered = recorder->order == expected_order;
+    REQUIRE(ordered);
+    REQUIRE(recorder->counts.size() == 2);
+    for (const auto& counts : recorder->counts) {
+        const auto& expected = external ? supplied : actual;
+        CHECK(counts.train_step == expected.train_step);
+        CHECK(counts.exp_step == expected.exp_step);
+        CHECK(counts.update_step == expected.update_step);
+        CHECK(counts.learn_step == expected.learn_step);
+        CHECK(counts.episode_count == expected.episode_count);
+        CHECK(counts.sim_step == expected.sim_step);
+    }
+}
+
+TEST_CASE("EvalRunner reads completed returns for the requested lane and shared group", "[episode_end][eval_panel_end]")
+{
+    const bool shared = GENERATE(false, true);
+    auto env = std::make_shared<SessionRunnerEnv>(shared);
+    auto agent = std::make_shared<TestAgent>();
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, std::make_shared<rl::Notifier>(),
+        rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(),
+            .device = agent->GetDevice(), .seed = 123, .actor_key = "eval"});
+
+    // 各 lane の既知の報酬を独立に、共有時は 1 群の和として読む。
+    CHECK_FALSE(runner->GetCompletedEpisode(0).has_value());
+    runner->DoStep();
+    runner->DoStep();
+    const auto first = runner->GetCompletedEpisode(0);
+    const auto second = runner->GetCompletedEpisode(1);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(first->episode_steps == 1);
+    CHECK(first->episode_return == (shared ? 7.0f : 3.0f));
+    CHECK(second->episode_return == (shared ? 7.0f : 4.0f));
 }
 
 constexpr const char* kScheduleActorKey = "eval";
@@ -580,6 +636,7 @@ TEST_CASE("EpisodeEvalObserver suppresses the first scheduled evaluation by defa
     class SessionRecorder final : public rl::SessionEndObserver {
     public:
         std::vector<rl::step_t> learn_steps;
+    public:
         void OnSessionEnd(const rl::SessionEndEvent& event) override
         {
             learn_steps.push_back(event.counts.learn_step);
@@ -641,6 +698,7 @@ TEST_CASE("EpisodeEvalObserver shifts the sequence and counts observed firings w
     class FiringRecorder final : public rl::SessionEndObserver {
     public:
         std::vector<rl::step_t> steps;
+    public:
         void OnSessionEnd(const rl::SessionEndEvent& event) override { steps.push_back(event.counts.learn_step); }
         std::string ToString() const override { return "FiringRecorder"; }
     };
@@ -664,23 +722,28 @@ TEST_CASE("EpisodeEvalObserver shifts the sequence and counts observed firings w
     CHECK(recorder->steps == expected);
 }
 
-TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event", "[episode_end][eval_session][runner]")
+TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event", "[episode_end][eval_session][runner][rfd0210]")
 {
+    static constexpr char kEvalTag[] = "session_end_order";
+    const auto log_prefix = std::string("run.eval.[") + kEvalTag + "]: ";
     const bool background = GENERATE(false, true);
     anet::test::LogCaptureGuard logs(wxLOG_Info);
     auto notifier = std::make_shared<rl::Notifier>();
     auto agent = std::make_shared<TestAgent>();
     auto inner = std::make_shared<SessionRunnerEnv>();
     auto env = std::make_shared<rl::EvalSessionEnv>(inner, 3, std::vector<std::string>{ "mean.score" });
-    auto runner = std::make_shared<rl::EvalRunner>(env, agent, notifier, rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(), .device = agent->GetDevice(), .seed = 123, .actor_key = "eval"}, "eval1");
+    auto runner = std::make_shared<rl::EvalRunner>(env, agent, notifier, rl::ActorRequest{.batch_env_spec = env->GetBatchSpec(), .env_spec = env->GetSpec(), .device = agent->GetDevice(), .seed = 123, .actor_key = "eval"}, kEvalTag);
     auto observer = std::make_shared<CountingEpisodeEndObserver>();
     notifier->Attach(observer);
 
-    class SessionRecorder final : public rl::SessionEndObserver {
+    class SessionRecorder final : public rl::TrainObserver, public rl::SessionEndObserver {
     public:
         const CountingEpisodeEndObserver* episodes = nullptr;
         size_t episode_count_at_session = 0;
+        std::vector<size_t> adopted_before_train;
+        void OnTrain(const rl::TrainEvent&) override { adopted_before_train.push_back(episodes->events.size()); }
         std::vector<rl::SessionEndEvent> events;
+    public:
         void OnSessionEnd(const rl::SessionEndEvent& event) override
         {
             episode_count_at_session = episodes->events.size();
@@ -692,7 +755,8 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
     };
     auto sessions = std::make_shared<SessionRecorder>();
     sessions->episodes = observer.get();
-    notifier->Attach(sessions);
+    notifier->Attach(std::static_pointer_cast<rl::TrainObserver>(sessions));
+    notifier->Attach(std::static_pointer_cast<rl::SessionEndObserver>(sessions));
 
     rl::StepCounts event_counts;
     event_counts.train_step = 123;
@@ -716,6 +780,7 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
     CHECK(observer->events[2].env_index == 0);
     REQUIRE(sessions->events.size() == 2);
     CHECK(sessions->episode_count_at_session == 6);
+    CHECK(sessions->adopted_before_train == std::vector<size_t>{0, 2, 3, 5});
     CHECK(sessions->events[0].env == env);
     CHECK(sessions->events[0].counts.exp_step == 456);
     CHECK(sessions->events[0].counts.learn_step == 1);
@@ -734,7 +799,7 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
     CHECK(runner->GetScalar("min.episode_steps") == Catch::Approx(1.0f));
     CHECK(runner->GetScalar("std.episode_steps") == Catch::Approx(0.0f));
 
-    // worker 完了後に flush し、開始・終了の件数と train 側座標を突き合わせる。
+    // worker 完了後に flush し、この Runner の開始・終了の件数と train 側座標を突き合わせる。
     logs.Flush();
     int starts = 0;
     int ends = 0;
@@ -746,13 +811,13 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
     const auto& records = logs.Records();
     for (size_t i = 0; i < records.size(); ++i) {
         const auto& record = records[i];
-        if (record.message.find("run.eval.[eval1]: waiting for previous session") != std::string::npos) {
+        if (record.message.find(log_prefix + "waiting for previous session") != std::string::npos) {
             ++wait_begins;
             wait_begin_index = i;
             CHECK(record.level == wxLOG_Message);
             CHECK(record.message.find("learn_step=2 exp_step=789") != std::string::npos);
         }
-        if (record.message.find("run.eval.[eval1]: waited for previous session") != std::string::npos) {
+        if (record.message.find(log_prefix + "waited for previous session") != std::string::npos) {
             ++waits;
             waited_index = i;
             CHECK(record.level == wxLOG_Message);
@@ -761,7 +826,7 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
             REQUIRE(std::regex_search(record.message, match, std::regex(R"(elapsed=([0-9]+\.[0-9]{2})s)")));
             CHECK(std::stod(match[1].str()) >= 0.03);
         }
-        if (record.message.find("run.eval.[eval1]: session start") != std::string::npos) {
+        if (record.message.find(log_prefix + "session start") != std::string::npos) {
             ++starts;
             last_start_index = i;
             // 開始行は発火時点で出すので、background では前セッションの終了行を追い越す。
@@ -773,7 +838,7 @@ TEST_CASE("EvalRunner RunSession emits adopted episodes then one session event",
             CHECK(record.level == wxLOG_Info);
             CHECK(record.message.find(starts == 1 ? "learn_step=1 exp_step=456" : "learn_step=2 exp_step=789") != std::string::npos);
         }
-        if (record.message.find("run.eval.[eval1]: session end") != std::string::npos) {
+        if (record.message.find(log_prefix + "session end") != std::string::npos) {
             ++ends;
             CHECK(ends <= starts);
             CHECK(record.level == wxLOG_Info);
@@ -864,6 +929,7 @@ TEST_CASE("Notifier shutdown drains a scoped background evaluation", "[rfd0076][
     public:
         void OnSessionEnd(const rl::SessionEndEvent&) override { ++count; }
         std::string ToString() const override { return "SessionRecorder"; }
+    public:
         int count = 0;
     };
     auto sessions = std::make_shared<SessionRecorder>();
@@ -921,6 +987,7 @@ TEST_CASE("Notifier cancellation stops a background evaluation at the next Step 
     public:
         void OnSessionEnd(const rl::SessionEndEvent&) override { ++count; }
         std::string ToString() const override { return "SessionRecorder"; }
+    public:
         int count = 0;
     };
     auto sessions = std::make_shared<SessionRecorder>();
@@ -1032,6 +1099,7 @@ TEST_CASE("All scoped observer wrappers forward shutdown queries and calls", "[r
         }
         bool WillBlockOnShutdown() const override { return true; }
         std::string ToString() const override { return "MultiObserver"; }
+    public:
         int shutdown_count = 0;
     };
 
@@ -1214,6 +1282,8 @@ TEST_CASE("Background trace observer failure reaches the next learn callback", "
     counts.learn_step = 2;
     CHECK_THROWS_WITH(scheduler.OnLearn(rl::LearnEvent{ experience, nullptr, counts, agent, {} }),
         Catch::Matchers::ContainsSubstring("tag='broken' key='unknown_score' lane=0 target=env"));
+    // worker が出した例外ログをこのテストの出力先に届け、後続テストへの持ち越しを防ぐ。
+    wxLog::FlushActive();
 }
 
 TEST_CASE("Batch step end masks retain values across repeated reads", "[rfd0097_mask][episode_end]")

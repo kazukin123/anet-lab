@@ -10,7 +10,6 @@
 
 struct CartPoleEnvConfig : public anet::Config {
     int limit_step = 200;
-
     CartPoleEnvConfig(const anet::ConfigData& config_data = anet::EmptyConfigData, const std::string& config_prefix = "")
         : anet::Config(config_data, "CartPoleEnv", config_prefix) {
         ANET_READ_CONFIG(config_data, limit_step);
@@ -25,15 +24,15 @@ public:
         const std::string& name,
         const std::optional<anet::seed_t> seed = std::nullopt,
         anet::rl::RunMode run_mode = anet::rl::RunMode::Train);
-
     anet::rl::EnvSpec GetSpec() const override;
+public:
     std::shared_ptr<const anet::rl::SingleResetResult> Reset() override;
     std::shared_ptr<const anet::rl::SingleStepResult> Step(int64_t action) override;
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index = -1) const override { return std::nullopt; }
-
+public:
     float get_x() const { return x_; }
     float get_theta() const { return theta_; }
     float get_x_dot() const { return x_dot_; }

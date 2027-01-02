@@ -22,7 +22,28 @@
 #include "anet/trainer.hpp"
 #include "anet/test/util.hpp"
 
-TEST_CASE("GridMaze Step statistics survive automatic reset and later transitions", "[gridmaze][rfd0097_gridmaze]")
+TEST_CASE("GridMaze reads every event reward as a finite number", "[rfd0221]")
+{
+    const std::string event = GENERATE("goal", "hole", "wall", "step");
+    constexpr const char* kNan = "nan";
+    constexpr const char* kInfinity = "inf";
+    const std::string value = GENERATE_COPY(kNan, kInfinity, "-1", "0", "1");
+    const auto key = "GridMazeEnv.reward." + event;
+    anet::ConfigData data;
+    data.Set(key, value);
+    const anet::rl::env::GridMazeEnvFactory factory;
+    CAPTURE(key, value);
+    if (value == kNan || value == kInfinity) {
+        anet::test::LogCaptureGuard logs;
+        CHECK_THROWS_WITH(factory.ValidateConfig(data, anet::rl::RunMode::Train, ""),
+            Catch::Matchers::ContainsSubstring(key) && Catch::Matchers::ContainsSubstring(value));
+    } else {
+        CHECK_NOTHROW(factory.ValidateConfig(data, anet::rl::RunMode::Train, ""));
+        CHECK(data.GetUnreadKeys().empty());
+    }
+}
+
+TEST_CASE("GridMaze Step statistics survive automatic reset and later transitions", "[gridmaze][rfd0097_gridmaze][forwarder]")
 {
     const int outcome = GENERATE(0, 1, 2);
     const bool goal = outcome == 1;
@@ -41,6 +62,12 @@ TEST_CASE("GridMaze Step statistics survive automatic reset and later transition
     anet::rl::VectorizedDiscreteBatchEnv env(data,
         std::make_shared<anet::rl::env::GridMazeEnvFactory>(), "gridmaze-notification-reset", 1,
         torch::Device(torch::kCPU), 1);
+    const auto spec = env.GetSpec();
+    REQUIRE_FALSE(spec.state_spec.obs_spec.empty());
+    for (const auto& [key, observation] : spec.state_spec.obs_spec) {
+        CAPTURE(key);
+        CHECK(observation.scale == anet::ValueScale::Scaled);
+    }
     const auto reset = env.Reset();
     if (hole) {
         // 右は穴、下段は通路で、終端のテストにも解ける迷路を使う。

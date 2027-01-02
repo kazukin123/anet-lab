@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iostream>
+#include <iomanip>
 #include <format>
 #include <sstream>
 #include <thread>
@@ -20,6 +21,11 @@ namespace LOG = anet::log;
 
 wxDEFINE_EVENT(wxEVT_APP_EXECUTE_START, wxThreadEvent);
 
+
+// ======================================================
+// 動画のエンコード
+// ======================================================
+
 static constexpr char kSoftwareH264Codec[] = "libx264";
 static constexpr char kNvencH264Codec[] = "h264_nvenc";
 
@@ -27,8 +33,10 @@ namespace {
 
 constexpr size_t kMaxCapturedStderr = 4096;
 constexpr auto kFfmpegStartupCheckDelay = std::chrono::milliseconds(250);
+
 // wx の Windows pipe は非ブロッキングなので、大きい frame は小分けに書き込む。
 constexpr size_t kFfmpegWriteChunkBytes = 4 * 1024;
+
 constexpr int kFfmpegZeroWriteRetryLimit = 1000;
 constexpr auto kFfmpegZeroWriteRetryDelay = std::chrono::milliseconds(1);
 
@@ -125,6 +133,10 @@ namespace anet::detail {
 
 namespace {
 
+// ======================================================
+// JSONL の入出力
+// ======================================================
+
 std::optional<JsonlIoFailure> TakeJsonlIoFailureOnce(
     const std::ios& stream,
     const std::filesystem::path& path,
@@ -192,9 +204,9 @@ void LogJsonlIoFailure(const JsonlIoFailure& failure)
 } // namespace anet::detail
 
 
-//----------------------------------------------
+// ======================================================
 // JsonlBackend
-//----------------------------------------------
+// ======================================================
 
 void JsonlBackend::Open(const std::filesystem::path& runs_dir, const std::string& run_name)
 {
@@ -238,9 +250,9 @@ void JsonlBackend::Flush()
 }
 
 
-//----------------------------------------------
+// ======================================================
 // VideoLogger 実装
-//----------------------------------------------
+// ======================================================
 
 void anet::detail::VideoLoggerProcess::OnTerminate(int pid, int status)
 {
@@ -311,6 +323,11 @@ void anet::detail::VideoLoggerProcess::DrainStderrLocked()
         }
     }
 }
+
+
+// ======================================================
+// VideoLogger
+// ======================================================
 
 VideoLogger::VideoLogger(const std::string& path, int width, int height, detail::VideoCodecSelection& selection,
     const std::string& codec, int fps, const ConfigFullKeyTable& full_keys)
@@ -570,9 +587,9 @@ void VideoLogger::Close()
 }
 
 
-//----------------------------------------------
+// ======================================================
 // MetricsLogger
-//----------------------------------------------
+// ======================================================
 
 std::string MetricsLogger::GetCurrentTimeStr()
 {
@@ -587,6 +604,11 @@ std::string MetricsLogger::GetCurrentTimeStr()
     char buf[32];
     std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &tm);
     return buf;
+}
+
+std::string MetricsLogger::ConfigDumpFileName(const std::string& tag)
+{
+    return SanitizeFilename(tag) + ".txt";
 }
 
 std::string MetricsLogger::SanitizeFilename(const std::string& s)
@@ -654,6 +676,42 @@ void MetricsLogger::Log(const anet::Config& config)
     Log(tag, config);
 }
 
+constexpr std::string_view kJsonFileKind = "JSON";
+constexpr std::string_view kConfigFileKind = "config";
+constexpr std::string_view kDotFileKind = "DOT";
+
+static void WarnAuxiliaryFile(const std::filesystem::path& path, std::string_view kind,
+    const std::string& tag, const char* operation)
+{
+    const auto utf8 = path.u8string();
+    const std::string path_text(utf8.begin(), utf8.end());
+    LOG::warn_once(std::string(kind) + ":" + tag)
+        << "Metrics " << kind << " file write failed: operation=" << operation
+        << " tag=" << tag << " path=" << std::quoted(path_text) << "."
+        << (kind == kJsonFileKind ? " The record is still written to metrics.jsonl." : "")
+        << " The run continues.";
+}
+
+static void WriteAuxiliaryFile(const std::filesystem::path& path, std::string_view kind,
+    const std::string& tag, const std::string& text)
+{
+    ANET_PROFILE_FUNC();
+    // 個別ファイルの open・書き込み・flush をここで確認し、失敗後も呼び出し元はマスタへの記録を続ける。
+    std::ofstream stream(path);
+    if (!stream) {
+        WarnAuxiliaryFile(path, kind, tag, "open");
+        return;
+    }
+    stream << text;
+    anet::detail::CheckAuxiliaryWrite(stream, path, kind, tag);
+}
+
+void anet::detail::CheckAuxiliaryWrite(std::ostream& stream, const std::filesystem::path& path,
+    std::string_view kind, const std::string& tag)
+{
+    if (!stream.flush()) WarnAuxiliaryFile(path, kind, tag, "write");
+}
+
 void MetricsLogger::LogJsonInternal(const std::string& tag, const json& data)
 {
     json rounded = round_numbers(data);
@@ -667,8 +725,7 @@ void MetricsLogger::LogJsonInternal(const std::string& tag, const json& data)
     auto json_dir = run_dir_ / "json";
     std::filesystem::create_directories(json_dir);
     auto json_path = json_dir / (safe_tag + ".json");
-    std::ofstream ofs(json_path);
-    ofs << obj.dump(4) << std::endl;
+    WriteAuxiliaryFile(json_path, kJsonFileKind, tag, obj.dump(4) + "\n");
 
     obj["timestamp"] = GetCurrentTimeStr();
     backend_->WriteJsonl(obj);
@@ -686,14 +743,10 @@ void MetricsLogger::Log(const std::string& tag, const anet::Config& config)
     auto config_str = config.ToConfigString();
 
     // バラのファイルにダンプ
-    std::string safe_tag = SanitizeFilename(tag);
     auto config_dir = this->run_dir_ / "config";
     std::filesystem::create_directories(config_dir);
-    auto config_txt_path = config_dir / (safe_tag + ".txt");
-    {
-        std::ofstream ofs(config_txt_path, std::ios_base::out);
-        ofs << config_str;
-    }
+    auto config_txt_path = config_dir / ConfigDumpFileName(tag);
+    WriteAuxiliaryFile(config_txt_path, kConfigFileKind, tag, config_str);
 }
 
 void MetricsLogger::Log(const std::string& tag, const ConfigData& config_data)
@@ -703,14 +756,10 @@ void MetricsLogger::Log(const std::string& tag, const ConfigData& config_data)
     const auto config_str = config_data.ToPropertiesString();
 
     // Configと同じディレクトリにバラのファイルとしてダンプ
-    std::string safe_tag = SanitizeFilename(tag);
     auto config_dir = this->run_dir_ / "config";
     std::filesystem::create_directories(config_dir);
-    auto config_txt_path = config_dir / (safe_tag + ".txt");
-    {
-        std::ofstream ofs(config_txt_path, std::ios_base::out);
-        ofs << config_str;
-    }
+    auto config_txt_path = config_dir / ConfigDumpFileName(tag);
+    WriteAuxiliaryFile(config_txt_path, kConfigFileKind, tag, config_str);
 }
 
 void MetricsLogger::Log(const std::string& tag, const json& data)
@@ -735,8 +784,7 @@ void MetricsLogger::Log(const std::string& tag, anet::rl::step_t step, const jso
     std::filesystem::create_directories(json_dir);
     auto full_path = json_dir / (safe_tag + std::format("_{}.json", step));
 
-    std::ofstream ofs(full_path);  // ファイルを開く
-    ofs << obj.dump(4) << std::endl;     // インデント幅 4 で書出
+    WriteAuxiliaryFile(full_path, kJsonFileKind, tag, obj.dump(4) + "\n");
 
     obj["timestamp"] = GetCurrentTimeStr();
     backend_->WriteJsonl(obj);
@@ -851,8 +899,7 @@ void MetricsLogger::Log(const std::string& tag, const anet::graphviz::GraphViz& 
     std::filesystem::create_directories(dot_dir);
     auto full_path = dot_dir / (safe_tag + ".dot");
 
-    std::ofstream ofs(full_path);
-    ofs << viz.ToDotString() << std::endl;
+    WriteAuxiliaryFile(full_path, kDotFileKind, tag, viz.ToDotString() + "\n");
 }
 
 void MetricsLogger::Log(const std::string& tag, anet::rl::step_t step, const anet::graphviz::GraphViz& viz)
@@ -866,8 +913,7 @@ void MetricsLogger::Log(const std::string& tag, anet::rl::step_t step, const ane
     std::filesystem::create_directories(tag_dir);
     auto full_path = tag_dir / (safe_tag + std::format("_{:010}.dot", step));
 
-    std::ofstream ofs(full_path);
-    ofs << viz.ToDotString() << std::endl;
+    WriteAuxiliaryFile(full_path, kDotFileKind, tag, viz.ToDotString() + "\n");
 }
 
 

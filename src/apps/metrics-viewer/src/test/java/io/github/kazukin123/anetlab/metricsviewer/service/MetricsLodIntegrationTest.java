@@ -174,17 +174,39 @@ class MetricsLodIntegrationTest {
 		assertEquals(8,decodeDoubles(result.path("projection").path("steps").get(0).asText()).size());
 	}
 
+	@Test
+	void tiedExtremaPreferTheEarliestOrdinalInStorageAndAtPartialEdges() throws Exception {
+		awaitReady();
+		final var database = new io.github.kazukin123.anetlab.metricsviewer.infra.MetricsCacheDatabase();
+		try (var handle = database.openRead(RUNS_DIR.resolve("run-lod"));
+				var query = handle.connection().prepareStatement("""
+					SELECT l.min_step, l.max_step FROM scalars_lod l JOIN tags t ON t.id=l.tag_id
+					WHERE t.key='ties' AND l.level=2 AND l.bucket=0
+					"""); var row = query.executeQuery()) {
+			org.junit.jupiter.api.Assertions.assertTrue(row.next());
+			assertEquals(2, row.getLong(1));
+			assertEquals(4, row.getLong(2));
+		}
+		final JsonNode summary = query("ties", 1, 14, 3).path("projection").path("summary");
+		assertEquals(List.of(2.0), decodeDoubles(summary.path("minSteps").get(0).asText()));
+		assertEquals(List.of(4.0), decodeDoubles(summary.path("maxSteps").get(0).asText()));
+	}
+
 	private JsonNode query(long fromStep, long toStep, int maxPoints) throws Exception {
+		return query("loss", fromStep, toStep, maxPoints);
+	}
+
+	private JsonNode query(String tag, long fromStep, long toStep, int maxPoints) throws Exception {
 		final String request = """
 				{"series":[{
 				  "runId":"run-lod",
-				  "tagKey":"loss",
+				  "tagKey":"%s",
 				  "fromStep":%d,
 				  "toStep":%d,
 				  "maxPoints":%d,
 				  "stepBucketWidth":%d
 				}]}
-				""".formatted(fromStep, toStep, maxPoints, maxPoints == 3 ? 32 : 16);
+				""".formatted(tag, fromStep, toStep, maxPoints, maxPoints == 3 ? 32 : 16);
 		final String body = mockMvc.perform(post("/api/metrics.json")
 						.contentType("application/json")
 						.header("X-Query-Channel", UUID.randomUUID().toString())
@@ -235,6 +257,11 @@ class MetricsLodIntegrationTest {
 						.append(",\"value\":")
 						.append(value)
 						.append("}\n");
+			}
+			for (int step = 0; step < 16; step++) {
+				final int value = (step == 2 || step == 9) ? -1 : (step == 4 || step == 14) ? 1 : 0;
+				jsonl.append("{\"type\":\"scalar\",\"tag\":\"ties\",\"step\":").append(step)
+						.append(",\"value\":").append(value).append("}\n");
 			}
 			for(int i=0;i<8;i++) jsonl.append("{\"type\":\"scalar\",\"tag\":\"duplicate\",\"step\":2,\"value\":").append(i).append("}\n");
 			Files.writeString(runDir.resolve("metrics.jsonl"), jsonl, StandardCharsets.UTF_8);

@@ -13,8 +13,10 @@ using anet::ToFloat;
 
 // サイドエンジンと横風の矢印の縮尺 [px/N]。同じ縮尺にして、風がサイドエンジンの何割かを長さで比べられるようにする
 constexpr float kSideForceArrowScale = 3.0f;
+
 // 回転力の円弧の縮尺 [度/(N·m)]
 constexpr float kTorqueArcDegreesPerTorque = 60.0f;
+
 // 運動の矢印と円弧が示す先の時間 [s]。速度の矢印の先と角速度の円弧の角度は、いまの値のままこの時間だけ進んだ量
 constexpr float kMotionLookaheadSeconds = 0.5f;
 
@@ -72,9 +74,9 @@ static void DrawArcArrow(wxDC& dc, const wxPoint& c, float radius, float sweep)
 }
 
 
-// =============================================================
+// ======================================================
 // LunarLanderData
-// =============================================================
+// ======================================================
 
 LunarLanderData LunarLanderData::Create(anet::rl::TrainEvent event)
 {
@@ -107,9 +109,9 @@ LunarLanderData LunarLanderData::Create(anet::rl::TrainEvent event)
 }
 
 
-// =============================================================
+// ======================================================
 // LunarLanderCanvas
-// =============================================================
+// ======================================================
 
 LunarLanderPanel::LunarLanderPanel(wxWindow* parent)
     : anet::rl::gui::Panel(parent)
@@ -581,9 +583,9 @@ void LunarLanderPanel::OnPaint(wxPaintEvent& event)
 }
 
 
-// =============================================================
+// ======================================================
 // LunarLanderView
-// =============================================================
+// ======================================================
 
 LunarLanderView::LunarLanderView(wxWindow* parent)
     : ViewBaseType(parent)

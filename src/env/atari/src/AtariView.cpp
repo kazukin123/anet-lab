@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string_view>
 
 #include <wx/dcclient.h>
 
 #include "anet/profile.hpp"
+#include "AtariEnv.hpp"
 
 using namespace anet::rl::env;
 
@@ -76,7 +76,7 @@ void AtariPanel::ApplyData(const AtariViewData& data)
         "Score(raw): %.0f   Lives: %lld   Game step: %lld   Frame: %lld   Action: %s   Reward: %.1f",
         data_.game_score,
         static_cast<long long>(data_.lives),
-        static_cast<long long>(data_.game_len),
+        static_cast<long long>(data_.game_steps),
         static_cast<long long>(data_.game_frames),
         data_.action_name.c_str(),
         data_.reward);
@@ -221,6 +221,17 @@ AtariViewData AtariView::CreateViewData(const anet::rl::TrainEvent& event) const
     AtariViewData data;
     constexpr int64_t lane = 0;
 
+    // Run 中に変わらないラベルは最初の通知から一度だけ受け取る。
+    if (event.env) {
+        std::call_once(labels_once_, [&] {
+            auto spec = event.env->GetSpec();
+            action_labels_ = std::move(spec.action_spec.value_labels);
+            if (auto ram = spec.aux_spec.find(AtariEnv::kRamMetric); ram != spec.aux_spec.end()) {
+                ram_labels_ = std::move(ram->second.labels);
+            }
+        });
+    }
+
     if (event.step_result && event.step_result->next_state.obs.Contains(anet::rl::ObsKeys::kGrid)) {
         auto grid = event.step_result->next_state.obs.At(anet::rl::ObsKeys::kGrid)[lane]
             .detach().to(torch::kCPU);
@@ -234,13 +245,20 @@ AtariViewData AtariView::CreateViewData(const anet::rl::TrainEvent& event) const
             }
             data.game_score = GetAuxFloat(aux_list[0], "game_score", 0.0f);
             data.lives = GetAuxInt64(aux_list[0], "lives", 0);
-            data.game_len = GetAuxInt64(aux_list[0], "game_len", 0);
+            data.game_steps = GetAuxInt64(aux_list[0], AtariEnv::kGameSteps, 0);
             data.game_frames = GetAuxInt64(aux_list[0], "game_frames", 0);
-            // Env が公開した番号付き RAM 定義だけを拾い、表示順はラベルのキー順に揃える。
-            for (const auto& [key, value] : aux_list[0]) {
-                constexpr std::string_view prefix = "ram_metric.";
-                if (key.starts_with(prefix)) {
-                    data.ram_metrics.emplace(key.substr(prefix.size()), value.item<int64_t>());
+            // 補助データの表示可能な要素を、仕様と同じ番号順で読む。
+            if (const auto ram = aux_list[0].find(AtariEnv::kRamMetric);
+                ram != aux_list[0].end() && ram->second.defined()) {
+                ANET_CHECK_MSG(ram->second.numel() == static_cast<int64_t>(ram_labels_.size()),
+                    "AtariView: " << AtariEnv::kRamMetric << " has " << ram->second.numel()
+                    << " elements, expected " << ram_labels_.size() << " labels.");
+                ANET_CHECK_MSG(ram->second.device().is_cpu(),
+                    "AtariView: " << AtariEnv::kRamMetric << " is on " << ram->second.device() << ", expected CPU.");
+                const auto tensor = ram->second.contiguous();
+                const auto* values = tensor.data_ptr<float>();
+                for (size_t i = 0; i < ram_labels_.size(); ++i) {
+                    if (!std::isnan(values[i])) data.ram_metrics.emplace_back(ram_labels_[i], values[i]);
                 }
             }
         }
@@ -253,9 +271,8 @@ AtariViewData AtariView::CreateViewData(const anet::rl::TrainEvent& event) const
         const auto actions = event.action_info->GetAction(torch::kCPU);
         if (actions.defined() && actions.numel() > lane) {
             const auto action = actions[lane].item<int64_t>();
-            const auto labels = event.env->GetSpec().action_spec.value_labels;
-            if (0 <= action && action < static_cast<int64_t>(labels.size())) {
-                data.action_name = labels[static_cast<size_t>(action)];
+            if (0 <= action && action < static_cast<int64_t>(action_labels_.size())) {
+                data.action_name = action_labels_[static_cast<size_t>(action)];
             }
         }
     }

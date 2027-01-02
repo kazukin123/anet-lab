@@ -11,8 +11,9 @@ namespace anet {
 
     // ----- trim -----
     inline std::string TrimCopy(const std::string & s) {
-        auto begin = std::find_if_not(s.begin(), s.end(), ::isspace);
-        auto end = std::find_if_not(s.rbegin(), s.rend(), ::isspace).base();
+        const auto is_space = [](unsigned char byte) { return std::isspace(byte) != 0; };
+        auto begin = std::find_if_not(s.begin(), s.end(), is_space);
+        auto end = std::find_if_not(s.rbegin(), s.rend(), is_space).base();
         if (begin >= end) return "";
         return std::string(begin, end);
     }
@@ -36,6 +37,14 @@ namespace anet {
     }
 
     std::vector<std::string> Split(const std::string& s, const std::vector<std::string>& delimiters,bool trim);
+
+    /// `>` と空白で並びを読み、丸括弧で囲んだ部分は一つの名前に保つ。
+    std::vector<std::string> SplitPipelineString(const std::string& text);
+
+
+    // ======================================================
+    // 接頭辞と接尾辞
+    // ======================================================
 
     inline bool StartsWith(const std::string& str, const std::string& prefix)
     {
@@ -74,8 +83,19 @@ namespace anet {
         return str; // 先頭にない場合はそのまま
     }
 
+
+    // ======================================================
+    // 文字列の抽出と置換
+    // ======================================================
+
     std::string ExtractBetween(const std::string& src, const char* prefix, const char* suffix);
     std::string ReplaceAll(std::string str, const std::string& from, const std::string& to);
+
+
+    // ======================================================
+    // 文字列の書式と変換
+    // ======================================================
+
     std::string FormatWithCommas(uint64_t value);
 
     inline std::string ToLower(const std::string& str)

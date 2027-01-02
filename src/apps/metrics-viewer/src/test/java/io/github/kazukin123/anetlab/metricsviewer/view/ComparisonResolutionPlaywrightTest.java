@@ -23,6 +23,50 @@ class ComparisonResolutionPlaywrightTest extends MetricsViewerPlaywrightTestSupp
 	}
 
 	@Test
+	void capacityEvictsTheOldestDistantWindowAndKeepsNearby() {
+		page.navigate(baseUrl);
+		assertEquals(java.util.List.of("recent", "near"), page.evaluate("""
+				() => {
+					const cache = new DataCache();
+					for (const tagKey of ['near','old','recent']) {
+						cache.windows.set(cache._key('run', tagKey), {runId:'run', tagKey,
+							projection:{values:new Uint8Array(23 * 1024 * 1024)}});
+					}
+					cache.retainWindows(new Set(['run']), new Set(['near','old','recent']), new Set(['near']));
+					return Array.from(cache.windows.values(), w => w.tagKey);
+				}
+				"""));
+	}
+
+	@Test
+	void exhaustedPrefetchBudgetDefersTheOutdatedDistantWindowUntilReload() {
+		page.navigate(baseUrl);
+		waitForGraph(page);
+		page.evaluate("""
+				async () => {
+					await app.requestVisibleData({force:true});
+					const cache = app.cache;
+					const nearby = app._nearbyTags();
+					const far = Array.from(cache.windows.values()).find(w => !nearby.has(w.tagKey));
+					if (!far) throw Error('Fixture has no distant window');
+					window.testFar = {runId:far.runId, tagKey:far.tagKey};
+					cache.windows.set(cache._key(far.runId, far.tagKey), {...far, tagStatus:'outdated-fixture'});
+					const original = cache.windowBytes;
+					cache.windowBytes = () => Math.floor((64 * 1024 * 1024 - 100) / cache.windows.size);
+					try { await app.requestVisibleData({refresh:true}); }
+					finally { cache.windowBytes = original; }
+				}
+				""");
+		final String farStatus = "app.cache.getWindow(testFar.runId, testFar.tagKey).tagStatus";
+		assertEquals("outdated-fixture", page.evaluate(farStatus));
+		assertNull(page.evaluate("app.pendingRefreshScope"));
+		page.evaluate("async () => { await app.requestVisibleData(); }");
+		assertEquals("outdated-fixture", page.evaluate(farStatus));
+		page.click("#btn-reload");
+		page.waitForFunction(farStatus + " !== 'outdated-fixture'");
+	}
+
+	@Test
 	void fourRunsKeepCommonStepResolutionThroughSelectionZoomPanAndScrolling() {
 		page.navigate(baseUrl);
 		page.waitForFunction("typeof app !== 'undefined' && ['normal','error'].includes(app.mode)");

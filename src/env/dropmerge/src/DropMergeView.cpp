@@ -30,9 +30,9 @@ wxString GetTerminationReasonLabel(TerminationReason reason)
 } // 無名名前空間
 
 
-// =============================================================
+// ======================================================
 // DropMergeData
-// =============================================================
+// ======================================================
 
 DropMergeData DropMergeData::Create(anet::rl::TrainEvent event)
 {
@@ -58,9 +58,10 @@ DropMergeData DropMergeData::Create(anet::rl::TrainEvent event)
     return snapshot;
 }
 
-// =============================================================
+
+// ======================================================
 // DropMergePanel
-// =============================================================
+// ======================================================
 
 DropMergePanel::DropMergePanel(wxWindow* parent)
     : anet::rl::gui::Panel(parent, wxID_ANY, wxDefaultPosition)
@@ -119,9 +120,10 @@ wxColour DropMergePanel::GetFruitColor(int rank) const
     }
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
 // Coordinate System
-// -------------------------------------------------------------
+// ======================================================
 
 wxPoint DropMergePanel::WorldToScreen(float wx, float wy) const
 {
@@ -168,9 +170,10 @@ int DropMergePanel::WorldScale(float size) const
     return (int)(size * scale);
 }
 
-// -------------------------------------------------------------
+
+// ======================================================
 // Drawing
-// -------------------------------------------------------------
+// ======================================================
 
 void DropMergePanel::DrawBackground(wxDC& dc)
 {
@@ -677,9 +680,10 @@ void DropMergePanel::OnPaint(wxPaintEvent& event)
     //ANET_LOG_DEBUG("END");
 }
 
-// =============================================================
+
+// ======================================================
 // DropMergeView
-// =============================================================
+// ======================================================
 
 DropMergeView::DropMergeView(wxWindow* parent)
     : ViewBaseType(parent)

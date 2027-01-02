@@ -1,4 +1,4 @@
-<!-- translated-from: 030_user_guide_analysis.jp.md blob:83909d78a5e5a8450059cc33a4912a6ad843c48d date:2026-11-23 progress:done -->
+<!-- translated-from: 030_user_guide_analysis.jp.md blob:bf898ae512c492ebd4ea16b73272fe0503bd37d2 date:2026-12-16 progress:done -->
 # Run Analysis User Guide
 
 > Primary perspective: workflow (artifact inspection, visualization, comparison, and interpretation)
@@ -85,10 +85,10 @@ When launched without a workspace argument, the launcher pauses after displaying
 | `Graphs` / `Config` | Switches between graphs and the configuration table. Opening Config shows the selected Runs as columns. The graph controls at the upper right are used in Graphs |
 | `Filter keys` / `Diff Only` | Finds rows by configuration key, or shows only the rows whose values or key presence differ between Runs. Both can be used at the same time. The search box and buttons stay visible when you scroll the table horizontally |
 | Hover over, click, or right-click a graph's tag name (tap on a touchscreen) | Shows per-Run statistics and `All runs`. Read the whole-period statistics under `All`. While the horizontal axis shows only part of the whole period, read the statistics for the visible range under `Viewing (start-end)`. `Copy Name` copies the tag name |
-| `Reload` | Rereads the Run list, tags, graph data, and the configuration table's settings |
+| `Reload` | Rereads the Run list, tags, graph data, and the configuration table's settings. Double-clicking (double-tapping on a touchscreen) the side panel's blank space or a heading does the same |
 | `Auto Reload` | Refreshes metadata every 30 seconds and updates only graphs currently displaying the latest data |
 | `Height` | Use the upper-right slider to set the height of all graphs from 150 to 800 px in 50 px increments. The graphs redraw when you release the slider. Screens up to 900 px wide and screenshot mode use the saved height and hide the slider |
-| `LOD: MinMax / Mean / Band` | Global LOD display mode immediately before Scroll Lock at the upper right. Changing it does not refetch data |
+| `LOD: MinMax / Mean / Band` | Selects the aggregated display for all graphs. `MinMax` connects each interval's minimum, maximum, and last values in order of occurrence. `Mean` connects interval means. `Band` overlays the mean line on a band from minimum to maximum. Changing it requires no refetch |
 | Graph `Log` | Toggles signed-log display supporting positive, negative, and zero values |
 | Graph `p0–` / `–p100` | Narrows the Y-axis lower and upper limits to percentiles of the finite values currently displayed for each Run. Each press cycles the lower limit through `p0–` → `p1–` → `p5–` → `p0–` and the upper limit through `–p100` → `–p99` → `–p95` → `–p100`, and the two are chosen separately (for example, `p5–` with `–p100` trims only the bottom). `p0–` and `–p100` mean no limit |
 | `Scroll Lock` | Suppresses graph interaction and uses drag/swipe for vertical scrolling |
@@ -173,7 +173,7 @@ Do not conclude that one configuration is faster or better from a single long Ru
 
 For IQN exploration, use the `resolution` command in §6.7 to check that `metrics.scalar.@iqn_search_p0` was selected. In the resolved `config/config_data.txt`, check the tau placement modes and counts (`K/N/M`) for the Policy and Learner. Before choosing a configuration, assess DropMerge Double Suika counts and achievement rates, rewards, PER health, and throughput separately over the same `exp_step` window alongside the diagnostics.
 
-- `iqn_policy_margin_mc_ratio` normalizes the gap between the top two UQE actions by the finite risk-quantile sample scale. With `random`, interpret it as Monte Carlo mean stability; with `fixed` or `stratified`, as a proxy for integration resolution rather than random variation between forwards.
+- `iqn_policy_margin_mc_ratio` normalizes the gap between the top two UQE actions by the finite risk-quantile sample scale. With `random`, interpret it as Monte Carlo mean stability; with `fixed` or `stratified`, as a proxy for integration resolution rather than random variation between forwards. Point UQE produces no points for this metric.
 - Read `iqn_current_mc_scale` and `iqn_target_mc_scale` separately for `N` and `M`. `iqn_priority_mc_ratio` measures the size of the current mean-TD priority signal relative to the finite-tau scales on both sides.
 - `iqn_first_pair_abs_td` and `iqn_first_cancellation_ratio` cover only rows receiving their first Learner priority update. When `per_sample_initial_count=0`, `iqn_first_*` is `NaN`; do not interpret this as improvement or deterioration to zero.
 - With TBO enabled, Learner diagnostics are in h-space, matching current priorities, rather than real space. Do not directly compare absolute values between TBO-enabled and disabled Runs.
@@ -286,6 +286,9 @@ Compare overhead between modes using `forward_target`, `forward_munchausen_onlin
 
 ### 4.10 Reading Attention Entropy
 
+> [!NOTE]
+> Let n be the number of active tokens in each sample. The entropy of the distribution, excluding empty keys, is divided by ln n. Samples with n below 2 and queries at empty positions are excluded, and the remaining queries are averaged with equal weight across heads and samples. If none remain, the value is NaN. Without a mask, n is the sequence length.
+
 `48_agent_attention/01_entropy_layer0` through `04_entropy_layer3` average each layer's attention-distribution entropy over heads, queries, and samples, normalized to 0–1. A value of 1 means uniform attention, and 0 means concentration on one token. This is not an average across layers.
 
 In DropMerge or Atari, append `run.@attention` to the Run chain to record four layers on the `learn_step` axis at interval 503. Measurements use a dedicated sample passed through the online network in eval mode before the update, rather than the training forward itself. Values are unavailable when not measured, when samples are insufficient, or when sequence length is less than 2. The default endpoint is `learner.final_feature_branch_key`.
@@ -316,7 +319,7 @@ Append `metrics.scalar.@value_decomposition` to the existing metrics selection c
 
 Do not replace unavailable values from empty sessions, combined mode, or before learning with zero.
 
-The ten loss/gradient/Q rows use learn_step; four training-Actor rows use train_step; evaluation-session values use training exp_step. Check axes even within the same tag group. See the [Run Execution User Guide](020_user_guide_run.en.md#65-inspecting-transitions-with-evaluation-trace) for per-Head Evaluation Trace columns.
+`01`, `02`, `07`, `08` and `11` through `14` have EMA tags ending in `_ema`. Each uses the original axis. Loss, gradients and Q use learn_step, the four training Actor metrics use train_step, and eval session values use training exp_step. Check axes even within a tag group before comparing values. For per-Head Evaluation Trace columns, see the [Run User Guide](020_user_guide_run.en.md#65-inspecting-transitions-with-evaluation-trace).
 
 ## 5. Analyzing Optuna Results
 

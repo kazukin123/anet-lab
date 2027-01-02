@@ -21,9 +21,10 @@ namespace anet {
         return std::find(container.begin(), container.end(), value) != container.end();
     }
 
-    // ============================================================
+
+    // ======================================================
     // Scalar aggregation
-    // ============================================================
+    // ======================================================
 
     enum class ScalarAggregation {
         MEAN,
@@ -45,7 +46,6 @@ namespace anet {
         void Reset();
         void Add(std::optional<float> sample);
         std::optional<float> Get(ScalarAggregation aggregation) const;
-
     private:
         bool poisoned_ = false;
         size_t count_ = 0;
@@ -55,9 +55,10 @@ namespace anet {
         float max_ = 0.0f;
     };
 
-    // ============================================================
+
+    // ======================================================
     // EmaFilter
-    // ============================================================
+    // ======================================================
 
     /**
      * @brief Exponential Moving Average filter.
@@ -67,7 +68,6 @@ namespace anet {
     class EmaFilter {
         static_assert(std::is_arithmetic<T>::value,
             "EmaFilter<T> requires arithmetic type T.");
-
     public:
         /**
          * @brief コンストラクタ（浮動小数点型は decay = 0.01、整数型は 1）
@@ -199,7 +199,6 @@ namespace anet {
          * @brief 値が統計的に有効か（初回更新済みか）を返す。
          */
         bool IsInitialized() const { return init_; }
-
     private:
         /**
          * @brief decay_ を使った EMA 更新本体。
@@ -248,7 +247,7 @@ namespace anet {
                     << " expected=finite value in (0, 1]");
             }
         }
-
+    private:
         T decay_;        ///< α：新しい値に寄せる割合
         bool init_ = false; ///< 初回更新済みか
         T value_{};      ///< ゼロ初期化から蓄積したEMA内部値
@@ -258,9 +257,9 @@ namespace anet {
     };
 
 
-    // ============================================================
+    // ======================================================
     // IntervalGate
-    // ============================================================
+    // ======================================================
 
     /**
      * @brief 飛び飛びの step カウンタに対する発火間隔ゲート。
@@ -279,7 +278,6 @@ namespace anet {
                 ANET_SYSTEM_ERROR("IntervalGate interval is invalid: interval=0 expected=1 or greater");
             }
         }
-
         /**
          * @brief バケットを跨いだ最初の呼び出しで true を返す。
          * @param step 非減少の step カウンタ値
@@ -302,7 +300,6 @@ namespace anet {
 
             return false;
         }
-
         /**
          * @brief 未発火状態へ戻す。次回の ShouldFire は必ず発火する。
          */
@@ -310,7 +307,6 @@ namespace anet {
             fired_ = false;
             last_bucket_ = 0;
         }
-
     private:
         uint64_t interval_;         ///< 発火間隔
         bool fired_ = false;        ///< 初回発火済みか
@@ -318,9 +314,9 @@ namespace anet {
     };
 
 
-    // ============================================================
+    // ======================================================
     // OrderedMap Iterator
-    // ============================================================
+    // ======================================================
 
     template<typename K, typename V>
     class OrderedMap;
@@ -330,7 +326,7 @@ namespace anet {
     {
     public:
         using value_type = std::pair<const K&, const V&>;
-
+    public:
         OrderedMapIterator(const OrderedMap<K, V>* owner, size_t pos)
             : owner_(owner), pos_(pos)
         {
@@ -362,16 +358,16 @@ namespace anet {
             const V& val = owner_->Raw().at(key);
             return { key, val };
         }
-
     private:
         const OrderedMap<K, V>* owner_;
         size_t pos_;
     };
 
 
-    // ============================================================
+    // ======================================================
     // OrderedMap
-    // ============================================================
+    // ======================================================
+
     template<typename K, typename V>
     class OrderedMap
     {
@@ -482,7 +478,6 @@ namespace anet {
         // ------------------------------------------
         const std::vector<K>& Order() const { return order_; }
         const std::unordered_map<K, V>& Raw() const { return kv_; }
-
     private:
         std::unordered_map<K, V> kv_;  // 高速検索
         std::vector<K> order_;        // 定義順保持

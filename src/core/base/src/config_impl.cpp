@@ -28,7 +28,6 @@ public:
             default_keys_.erase(key);
         }
     }
-
     ConfigResolverResult Resolve()
     {
         ANET_PROFILE_SCOPE(resolve);
@@ -77,26 +76,24 @@ public:
             },
         };
     }
-
 private:
     static constexpr const char* kSelectionSuffix = ".$";
     static constexpr const char* kNamedTrunkSelectionKey = "run.$";
     static constexpr const char* kNamedTrunkOwner = "run";
     static constexpr int kMaxSelectionDepth = 10;
-
+private:
     struct Declaration {
         std::string key;
         std::string owner;
         std::vector<std::string> terms;
         bool active = false;
     };
-
     struct Edge {
         size_t declaration;
         std::string source;
         std::string term;
     };
-
+private:
     bool IsSourceRegion(const Declaration& declaration, const std::string& prefix) const
     {
         return std::any_of(declaration.terms.begin(), declaration.terms.end(), [&](const auto& term) {
@@ -560,7 +557,7 @@ private:
             effective_map_.Set(source_key, expanded);
         }
     }
-
+private:
     ConfigData::MapType working_map_;
     ConfigData::MapType input_map_;
     ConfigData::MapType cli_overrides_;
@@ -578,6 +575,11 @@ private:
     json references_ = json::array();
     json overrides_ = json::array();
 };
+
+
+// ======================================================
+// 設定値の解決
+// ======================================================
 
 ConfigResolverResult ConfigResolver::Resolve(
     const ConfigData::MapType& source_map,

@@ -42,6 +42,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> ImageClsActor::MakeAction(
     const anet::rl::StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options) const
 {
     ANET_PROFILE_FUNC();
+    state.RequireAllRowsActive("ImageClsActor::MakeAction");
     torch::NoGradGuard no_grad;
 
     // 推論準備
@@ -54,7 +55,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> ImageClsActor::MakeAction(
     // Forward
     ANET_PROFILE_SCOPE_NEXT(obs_to_device);
     auto obs = state.obs.To(device_);
-    std::optional<anet::nn::NetworkForwardCapture> capture;
+    std::optional<anet::ForwardCapture> capture;
     if (options.nn_trace) capture.emplace(std::vector<std::string>{std::string(anet::nn::kNnTracePrefix)});
     ANET_PROFILE_SCOPE_NEXT(forward);
     anet::TensorDict outputs;
@@ -90,6 +91,7 @@ std::shared_ptr<anet::rl::BatchActionInfo> ImageClsActor::MakeAction(
 
     // BatchActionInfo(action, info, aux) の形式で返却
     ANET_PROFILE_SCOPE_NEXT(build_action_info);
+    if (options.forced_actions) action = options.forced_actions->Apply(action, logits.size(1));
     auto action_info = std::make_shared<anet::rl::BatchActionInfo>(action, info);
     action_info->GetAuxData() = std::move(trace_aux);
     return action_info;
@@ -323,6 +325,7 @@ anet::rl::BatchUpdateResultList ImageClsLearner::UpdateFromBatch(
     const anet::rl::BatchExperience& experiences)
 {
     ANET_PROFILE_FUNC();
+    experiences.state.RequireAllRowsActive("ImageClsLearner::UpdateFromBatch");
 
     // バッチデータの取得と前処理
     // 環境からByte型(0-255)で送られてくる画像を Float32(0.0-1.0) に正規化
@@ -340,7 +343,7 @@ anet::rl::BatchUpdateResultList ImageClsLearner::UpdateFromBatch(
     torch::Tensor plasticity_weight_norms;
     MixResult mix;
     double current_learning_rate = learning_rate_->Value();
-    anet::nn::NetworkForwardCapture plasticity_capture({ config_.final_feature_branch_key });
+    anet::ForwardCapture plasticity_capture({ config_.final_feature_branch_key });
     const auto plasticity_request = MakePlasticityRequest(step.learn_step);
     const bool measure_plasticity = plasticity_request.Any();
     const bool measure_plasticity_weight_norm = plasticity_weight_norm_enabled_
@@ -631,10 +634,6 @@ ImageClsAgent::ImageClsAgent(
         LOG::info() << "ImageClsAgent auto-load file=" << config_.auto_load_file;
         LoadNetwork(config_.auto_load_file);
     }
-
-    // ログ記録
-    anet::MetricsLogger::Instance()->Log(config);
-    LOG::info() << "ImageClsAgent initialized. config=" << config_.ToString();
 }
 
 int64_t ImageClsAgent::Save(anet::OutputArchive& archive) const
@@ -757,11 +756,6 @@ std::optional<float> ImageClsAgent::GetScalar(const std::string& key, int64_t in
 
     return std::nullopt;
 }
-
-
-// ======================================================
-// Factory
-// ======================================================
 
 std::shared_ptr<anet::rl::Agent> anet::rl::img_cls::ImageClsAgentFactory::CreateAgent(
     const anet::rl::EnvSpec& env_spec,

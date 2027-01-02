@@ -19,14 +19,14 @@ namespace anet::rl::muzero_proto {
 
     /// Learnerに渡すためのMuZero専用バッチデータ
     struct MuZeroExperienceSamples {
+        MuZeroExperienceSamples To(torch::Device device) const;
+
         anet::TensorDict obs;          ///< (B, state_dim...) 起点の観測
         torch::Tensor actions;         ///< (B, K) 未来Kステップの行動
         torch::Tensor target_rewards;  ///< (B, K) 未来Kステップの即時報酬
         torch::Tensor target_values;   ///< (B, K+1) 起点+未来Kステップの価値(N-Step計算済)
         torch::Tensor target_policies; ///< (B, K+1, num_actions) 起点+未来Kステップの方策
         torch::Tensor masks;           ///< (B, K+1) エピソード終端を超えた場合のパディングマスク(1=有効, 0=無効)
-
-        MuZeroExperienceSamples To(torch::Device device) const;
     };
 
     /// Actorから受け取った直後の1ステップの生データ
@@ -66,15 +66,24 @@ namespace anet::rl::muzero_proto {
         std::deque<MuZeroStepRecord> buffer_;
     };
 
+
+    // ======================================================
+    // MuZeroReplayBuilder
+    // ======================================================
+
     class MuZeroReplayBuilder {
     public:
         explicit MuZeroReplayBuilder(int n_step);
-
         /// Queueの状態を見て、可能なら確定済みRecordを生成する
         std::vector<MuZeroReplayRecord> ProcessQueue(MuZeroExperienceQueue& queue, float gamma);
     private:
         const int n_step_;
     };
+
+
+    // ======================================================
+    // MuZeroReplayStorage
+    // ======================================================
 
     class MuZeroReplayStorage {
     public:
@@ -88,7 +97,6 @@ namespace anet::rl::muzero_proto {
         const MuZeroReplayRecord& GetRecord(int64_t env_index, int64_t t) const;
 
         int64_t GetTotalSize() const { return total_size_; }
-
     private:
         const int64_t capacity_per_env_;
         const int64_t num_envs_;
@@ -98,10 +106,14 @@ namespace anet::rl::muzero_proto {
         std::vector<std::deque<MuZeroReplayRecord>> env_buffers_;
     };
 
+
+    // ======================================================
+    // MuZeroUniformSampler
+    // ======================================================
+
     class MuZeroUniformSampler : public anet::RandomHolder {
     public:
         MuZeroUniformSampler(int unroll_steps, std::optional<anet::seed_t> seed = std::nullopt);
-
         MuZeroExperienceSamples Sample(const MuZeroReplayStorage& storage, int64_t batch_size);
     private:
         const int unroll_steps_;

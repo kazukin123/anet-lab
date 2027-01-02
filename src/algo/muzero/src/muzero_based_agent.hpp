@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <limits>
+#include <vector>
 #include <torch/torch.h>
 #include "anet/nn.hpp"
 #include "anet/tensor_util.hpp"
@@ -111,6 +112,7 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
         std::vector<std::shared_ptr<Edge>> edges; ///< 可能な行動へのエッジリスト
 
         Node();
+
         bool IsExpanded() const { return !edges.empty(); }
     };
 
@@ -139,7 +141,6 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
     class MCTSEngine : public anet::RandomHolder {
     public:
         MCTSEngine(const MCTSConfig& config, std::shared_ptr<MuZeroNetworkModel> model, const anet::rl::ActionSpec& action_spec, std::optional<seed_t> seed);
-
         /// ルートノードの初期推論結果を受け取り、探索木を構築して返す
         std::shared_ptr<MCTSTree> Search(
             const torch::Tensor& initial_hidden_state,
@@ -147,9 +148,9 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
     private:
         void ExpandNode(std::shared_ptr<Node> node, const torch::Tensor& policy_logits);
         void AddExplorationNoise(std::shared_ptr<Node> node);
+    private:
         int64_t SelectAction(std::shared_ptr<Node> node, const MinMaxStats& min_max_stats);
         void Backpropagate(const std::vector<std::shared_ptr<Edge>>& search_path, float value, MinMaxStats& min_max_stats);
-
         float CalculateUCBScore(std::shared_ptr<Node> parent, std::shared_ptr<Edge> edge, const MinMaxStats& min_max_stats);
     private:
         const MCTSConfig config_;
@@ -161,6 +162,15 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
     // ======================================================
     // MuZeroActor
     // ======================================================
+
+    /// 根の各行動に割り当てた確率と、この分布から選んだ行動。
+    struct VisitPolicy {
+        std::vector<float> probabilities;
+        int64_t action;
+    };
+
+    /// 探索木の根の訪問回数から学習用の方策と行動を選ぶ。uniform_sample は探索時の1標本。
+    VisitPolicy SelectVisitPolicy(const std::vector<std::shared_ptr<Edge>>& edges, float temperature, float uniform_sample);
 
     /// 環境とインタラクトし、MCTSを駆動して行動を決定するエージェント
     class MuZeroActor : public anet::rl::Actor, public anet::RandomHolder {
@@ -174,6 +184,7 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
         std::shared_ptr<anet::rl::BatchActionInfo> MakeAction(const anet::rl::StepCounts& step, const anet::rl::BatchState& state, const anet::rl::MakeActionOptions& options = {}) const override;
 
         void Sync() override;
+    public:
         std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
         { return key == "tau" ? std::optional<float>(latest_tau_) : std::nullopt; }
     private:
@@ -221,12 +232,10 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
             // 全く知らないキーの場合のみ nullopt を返す
             return std::nullopt;
         }
-
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index) const override
         {
             return std::nullopt;
         }
-
         std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string& key, int64_t index) const override
         {
             return std::nullopt;
@@ -240,11 +249,9 @@ namespace anet::rl::muzero_proto {  // MuZero試作版
             const LearnerConfig& config,
             std::shared_ptr<std::shared_mutex> mutex,
             std::shared_ptr<MuZeroNetworkModel> model, std::shared_ptr<MuZeroReplayBuffer> replay_buffer, torch::Device device, float gamma);
-
         /// Runnerから最新の経験を受け取り、RBにPushした上で学習を回す
         anet::rl::BatchUpdateResultList UpdateFromBatch(
             const anet::rl::StepCounts& step, const anet::rl::BatchExperience& experiences) override;
-
     private:
         const LearnerConfig config_;
         const float gamma_;

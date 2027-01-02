@@ -36,9 +36,11 @@ wxImage CreateOwnedImage(int width, int height, const char* target)
 
 } // namespace
 
-// ============================================================
+
+// ======================================================
 // Util: 値 → Jet RGB
-// ============================================================
+// ======================================================
+
 static void ValueToRGB_Jet(float norm, unsigned char& r, unsigned char& g, unsigned char& b)
 {
 	//ProfileRange r("ValueToRGB_Jet");
@@ -63,9 +65,11 @@ static inline float safe_log1p_abs(float v) {
 	return std::log1p(std::fabs(v));
 }
 
-// ============================================================
+
+// ======================================================
 // HeatMap
-// ============================================================
+// ======================================================
+
 HeatMap::HeatMap(int width, int height, float x_min, float x_max, float y_min, float y_max,
 	size_t max_points, uint32_t flags)
 	: width_(width),
@@ -379,9 +383,11 @@ wxImage HeatMap::RenderRaw() const
 	return img;
 }
 
-// ============================================================
+
+// ======================================================
 // TimeHeatMap（Unlimitedモードもサブピクセル補間を適用）
-// ============================================================
+// ======================================================
+
 TimeHeatMap::TimeHeatMap(int width_frames, int height_bins, float in_min, float in_max,
 	uint32_t flags, size_t max_points, TimeFrameMode mode)
 	: HeatMap(width_frames, height_bins, 0.0f, float(width_frames - 1),
@@ -556,9 +562,11 @@ wxImage TimeHeatMap::RenderRaw() const
 	return img;
 }
 
-// ============================================================
+
+// ======================================================
 // Histgram
-// ============================================================
+// ======================================================
+
 Histgram::Histgram(int bins, float min_val, float max_val, int width, int height)
 	: bins_(bins),
 	width_(width),
@@ -803,9 +811,11 @@ wxImage TimeHistogram::RenderRaw() const
 	return img;
 }
 
-// ============================================================
+
+// ======================================================
 // SweepedHeatMap
-// ============================================================
+// ======================================================
+
 SweepedHeatMap::SweepedHeatMap(int width, int height, float x_min, float x_max,
 	float y_min, float y_max)
 	: width_(width),

@@ -1,4 +1,4 @@
-<!-- translated-from: 212_rnd_lifelong_novelty.jp.md blob:9e4a1c9925db528beb06adf7dd2fc8ea829fdb67 date:2026-11-23 progress:done -->
+<!-- translated-from: 212_rnd_lifelong_novelty.jp.md blob:b20468b953a03cc44a91ac5d51b79bba97d958cb date:2026-12-16 progress:done -->
 # Novelty Estimation and Intrinsic Reward with RND
 
 RND trains a predictor to reproduce the output of a fixed Network. It gives intrinsic reward to observations with large prediction error, providing a cue for exploring rarely experienced states even before the environment yields any points. This document covers RND in DefaultDQNAgent.
@@ -33,7 +33,7 @@ The scopes below are written after `DefaultDQNAgent.intrinsic.`.
 | Predictor | `rnd.predictor` | — | `warmup_steps` and the predictor's `net.*` |
 | Auxiliary learning | `learn` | `mode = intake\|rollout` | Ratio and batch for intake; length, epochs, ratio, batch, and timing for rollout |
 
-`observation` selects the raw observation from `next_state` or `state`. Configure the target structure with `rnd.target.net.*`, both Heads with `rnd.head.*`, and the predictor optimizer with `rnd.learning_rate`, `rnd.weight_decay`, and `rnd.adam_eps`. Reward composition is determined by `beta`, `use_done_mask`, `reward_scaler.*`, `value_mode`, and `value.head.*`.
+`observation = next_state` uses the raw observation right after the action for scoring and auxiliary learning, and `state` uses the one right before the action. Configure the target structure with `rnd.target.net.*`, both Heads with `rnd.head.*`, and the predictor optimizer with `rnd.learning_rate`, `rnd.weight_decay`, and `rnd.adam_eps`. Reward composition is determined by `beta`, `use_done_mask`, `reward_scaler.*`, `value_mode`, and `value.head.*`.
 
 ## 3. Observations, Errors, and Multipliers
 
@@ -76,12 +76,14 @@ Once the standardization warm-up ends, errors are entered into the statistics ev
 
 ## 5. Predictor Auxiliary Learning
 
-`intake` draws from the received lanes. With lane count $N$, ratio $r$, and $k$ observations per step, each intake adds $Nr/k$ to credit. While whole credit remains and unused groups remain in the current intake, it draws $k$ observations at a time without duplication. When learning is enabled, $k$ must not exceed the lane count.
+If `BatchState::active` is undefined in an Experience's state, all rows are active. Estimator scoring, termination handling, the scaler, bonus diagnostics, and auxiliary learning use only active rows.
 
-`rollout` accumulates raw observations for all lanes over $L$ intakes. Each step learns from $k$ observations. The step count $S = N L r / k$ must be a positive integer divisible by the specified number of epochs $E$. Each epoch shuffles all $NL$ observations and takes $S/E$ groups from the front. An observation is drawn at most once per epoch and can be drawn again in a different epoch. Sampling uses the auxiliary-learning named seed `intrinsic.learn`.
+`intake` draws from the $M$ active rows of the current intake. With ratio $r$ and $k$ observations per step, it adds $Mr/k$ to credit. While whole credit remains, it draws $k$ observations at a time without duplication. Keep `DefaultDQNAgent.intrinsic.learn.intake.batch_size` at or below the number of active rows in every intake. If $M < k$, credit carries over without learning even when it is 1 or more, and each Agent emits a WARN only the first time this occurs. If all rows are inactive, nothing happens.
 
-- With `use_spread = false`, all $S$ steps run at once on the $L$-th intake.
-- With `use_spread = true`, learning proceeds while the next rollout accumulates. By the end of its $i$-th intake, $\lfloor iS/L \rfloor$ steps on the previous rollout have been completed. The first rollout only accumulates.
+`rollout` accumulates $NL$ active observations in arrival order, where $N$ is the lane count and $L$ is the length. Rows past the boundary go to the start of the next rollout. Each step learns from $k$ observations. The step count $S = N L r / k$ must be a positive integer divisible by the specified number of epochs $E$. Each epoch shuffles all $NL$ observations and takes $S/E$ groups from the front. An observation is drawn at most once per epoch and can be drawn again in a different epoch. Sampling uses the auxiliary-learning named seed `intrinsic.learn`.
+
+- With `use_spread = false`, all $S$ steps run at once when $NL$ observations have accumulated.
+- With `use_spread = true`, learning proceeds while the next rollout accumulates. By the time it has accumulated $i$ observations, $\lfloor iS/(NL) \rfloor$ steps on the previous rollout have been completed. The first rollout only accumulates.
 
 `LaneTimeTensorStore` preserves the observation type and device and reads the required tensors by lane and time. Learning uses all $k$ observations normalized with the observation statistics at that time. A step for which `Learn` returns false because of a warm-up is consumed, and the success count `intrinsic.learn_count` is not incremented. In Runs with learning disabled, scoring, accumulation, and auxiliary learning are suspended.
 
@@ -127,34 +129,40 @@ DefaultDQNAgent.learner.intrinsic.terminal_mode = non_episodic
 
 ## 7. Configuration List
 
-The prefix is the same as in §2. Values for inactive modes are also read and validated for type and range. They are not used for learning or scoring, and no notification is issued. When learning is enabled, the combination with lanes is checked for the selected auxiliary-learning mode.
+Prefixes are the same as in §2. Values for inactive modes are also read and checked for type and range. They have no effect on training or scoring and produce no notifications. When training is enabled, compatibility with the lanes is checked for the selected auxiliary learning mode. See [RND defaults](../../src/core/base/src/intrinsic_rnd.hpp) and [configuration loading and validation](../../src/core/base/src/intrinsic_rnd.cpp).
 
 | Key | Type and range | Default | What changes |
 | --- | --- | --- | --- |
-| `rnd.statistics.mode` | whiten / variance_feedback | whiten | Observation statistics and the feedback formula |
-| `rnd.statistics.whiten.obs_norm.*` | Observation-normalization settings; clip_range finite and positive | clip_range 5 | whiten observation normalization |
+| `rnd.learning_rate` | Finite and positive | 1e-4 | Predictor AdamW learning rate |
+| `rnd.weight_decay` | Finite and nonnegative | 0 | AdamW weight decay |
+| `rnd.adam_eps` | Finite and positive | 1e-8 | Value added to the AdamW denominator |
+| `rnd.head.output_dim` | Integer ≥ 1 | 128 | Output vector dimension of target and predictor |
+| `rnd.head.init.*` | [Weight initialization settings](../../src/core/base/include/anet/nn.hpp) | `mode = xavier`, `manual_gain = 0` | Initialization of both Heads |
+| `rnd.target.net`, `rnd.predictor.net` | Network configuration | Each Body requires an output specification | Defines the fixed target and trainable predictor separately |
+| `rnd.statistics.mode` | whiten / variance_feedback | whiten | `whiten` normalizes observations with the statistics from before scoring and selects error handling with `rnd.error_norm.mode`. `variance_feedback` updates the statistics in lane order and computes the multiplier with a dedicated variance-based formula |
+| `rnd.statistics.whiten.obs_norm.*` | Observation normalization settings. `clip_range` must be finite and positive | `use_centering = true`, `use_robust_update = false`, `post_process_type = 0`, `clip_range = 5` | Defaults differ from [shared observation normalization](135_forwarder_and_perception.en.md#71-configuration-keys). Subtracts the mean, retains outliers and skips the post-normalization transform |
 | `rnd.statistics.variance_feedback.obs_norm.clip_range` | Finite and positive | 5 | Upper bound of normalized observations in feedback |
-| `rnd.statistics.variance_feedback.use_clipping` | Boolean | false | Multiplier clip in feedback |
+| `rnd.statistics.variance_feedback.use_clipping` | Boolean | false | `true` keeps the multiplier within the range from 1 to `multiplier_max`. `false` uses the computed multiplier as is |
 | `rnd.statistics.variance_feedback.multiplier_max` | Finite and greater than 1 | 5 | Upper bound of the feedback multiplier |
-| `rnd.error_norm.mode` | standardize / none | standardize | Error formula in whiten |
-| `rnd.error_norm.standardize.use_centering` | Boolean | true | Whether to subtract the error mean |
-| `rnd.error_norm.standardize.average_mode` | cumulative / ema | cumulative | How error statistics are computed |
+| `rnd.error_norm.mode` | standardize / none | standardize | Used with `whiten`. `standardize` divides the prediction error by the standard deviation, subtracting the mean first when centering is enabled. `none` uses the raw prediction error. Both add 1 to the result to form the multiplier |
+| `rnd.error_norm.standardize.use_centering` | Boolean | true | `true` subtracts the mean from the error and divides by the standard deviation. `false` only divides by the standard deviation |
+| `rnd.error_norm.standardize.average_mode` | cumulative / ema | cumulative | `cumulative` counts all samples equally. `ema` gives older observations smaller weights |
 | `rnd.error_norm.standardize.ema_steps` | Integer ≥ 1 | 1,000,000 | EMA weight |
 | `rnd.error_norm.standardize.warmup_steps` | Integer ≥ 0 | 12,800 | Observations to wait before aggregating errors |
-| `rnd.error_norm.standardize.use_clipping` | Boolean | true | Multiplier clip in standardize |
+| `rnd.error_norm.standardize.use_clipping` | Boolean | true | `true` keeps the multiplier within the range from 1 to `multiplier_max`. `false` uses the computed multiplier as is |
 | `rnd.error_norm.standardize.multiplier_max` | Finite and greater than 1 | 5 | Upper bound of the standardize multiplier |
 | `rnd.error_norm.none.warmup_steps` | Integer ≥ 0 | 12,800 | Observations during which the scaler is prepared and reward is 0 |
-| `rnd.error_norm.none.use_clipping` | Boolean | false | Multiplier clip in none |
+| `rnd.error_norm.none.use_clipping` | Boolean | false | `true` keeps the multiplier within the range from 1 to `multiplier_max`. `false` uses the computed multiplier as is |
 | `rnd.error_norm.none.multiplier_max` | Finite and greater than 1 | 5 | Upper bound of the none multiplier |
 | `rnd.predictor.warmup_steps` | Integer ≥ 0 | 0 | Observations to wait before updating the predictor |
-| `learn.mode` | intake / rollout | intake | How auxiliary-learning data is collected |
+| `learn.mode` | intake / rollout | intake | `intake` learns by drawing from the lanes received this time. `rollout` accumulates observations from all lanes over multiple intakes and learns with per-epoch shuffling |
 | `learn.intake.ratio` | Finite, $0 < r \le 1$ | 0.25 | Learning observations per experience |
 | `learn.intake.batch_size` | Integer ≥ 1 | 32 | Observations per intake learning step |
 | `learn.rollout.length` | Integer ≥ 1 | 128 | Intakes to accumulate |
 | `learn.rollout.epochs` | Integer ≥ 1 | 4 | Rollout shuffle count |
 | `learn.rollout.ratio` | Finite, $0 < r \le E$ | 1.0 | Learning observations per experience |
 | `learn.rollout.batch_size` | Integer ≥ 1 | 1,024 | Observations per rollout learning step |
-| `learn.rollout.use_spread` | Boolean | false | Run all at once, or spread over the next rollout |
+| `learn.rollout.use_spread` | Boolean | false | `false` learns all at once when the rollout is full. `true` spreads the updates for the previous rollout while collecting the next one |
 
 ## 8. Network Structure Diagrams
 
@@ -178,8 +186,8 @@ Runs with RND enabled record the following files in `dot/` at the same time as t
 | Observation / next observation | Information the Agent receives, such as an image or position. A next observation is obtained after executing an action. It need not expose the entire internal environment state. |
 | Agent / policy | An Agent combines action selection and learning. A policy is a rule for selecting actions from observations. |
 | Extrinsic reward | Scores or success/failure evaluations supplied by the environment, representing the task ultimately to be achieved. |
-| Intrinsic reward / bonus | Evaluation computed by the Agent to encourage exploration and added to training reward. Nonnegative with the default clipping; can also be negative with clipping disabled. |
-| Training reward | Reward passed to the learner. Here it is scaled extrinsic reward plus the bonus. |
+| Intrinsic reward and bonus | The [Coordinator](../../src/algo/dqn/src/default_dqn_agent.cpp) passes `mask(α − 1)` through the intrinsic reward scaler to obtain the intrinsic reward. The bonus is β times that value. Only when using next observations with `use_done_mask = true` does it zero the scaler input for done lanes. |
+| Training reward | `combined` adds the bonus to the scaled extrinsic reward. `decomposed` stacks the extrinsic and unweighted intrinsic rewards as separate components and applies β when [combining values](214_value_decomposition.en.md). |
 | Exploration / exploitation | Exploration investigates unknown outcomes; exploitation chooses actions already known to be good. |
 | Episode | One continuous trial from environment start to end. It may also be truncated, for example by a time limit. |
 | Q value / DQN | A Q value estimates future reward after choosing an action in a state. DQN (Deep Q-Network) learns this estimate with a neural network. |
@@ -199,7 +207,7 @@ Runs with RND enabled record the following files in `dot/` at the same time as t
 | Loss / auxiliary learning | Loss is the quantity minimized by learning. Auxiliary learning here reduces predictor error separately from the main action-value learning. |
 | Mean / variance / standard deviation | The mean describes the center. Variance is the mean of squared deviations from the mean, and standard deviation is its square root. The same difference is relatively larger when the usual spread is smaller. whiten divides by the standard deviation and variance_feedback by the variance, so their multipliers differ. |
 | Observation normalization | Aligning input scales. The current default subtracts each component's mean and divides using its standard deviation. |
-| Clip / multiplier α | Clipping limits values to lower and upper bounds. Multiplier α is a score with baseline 1: the default clipping keeps it in `[1, L]`, while with clipping disabled it remains `1+z`. |
+| Clipping and multiplier α | Clipping in the [multiplier calculation](../../src/core/base/src/intrinsic_rnd.cpp) bounds the result to `[1, L]`. Without clipping, `none` yields `1 + e` of at least 1 because error e is nonnegative. Centered `standardize` and `variance_feedback` can give `1 + z` below 1. |
 | β / L | β controls bonus strength. L is the upper bound of multiplier α. |
 | Warm-up | A period of waiting from the start until a specified count. What waits is determined by the stage and the selected mode (§4). |
 | NGU | Never Give Up: a method combining episodic and lifelong novelty and learning policies with different exploration strengths. |
@@ -210,7 +218,7 @@ Runs with RND enabled record the following files in `dot/` at the same time as t
 | --- | --- |
 | Actor | The component selecting actions from observations. It does not call RND directly here. |
 | Facade | The outer interface coordinating internal components. Here `DefaultDQNAgent::UpdateFromBatch` is the entry point and delegates intrinsic reward to `IntrinsicRewardCoordinator`. |
-| `IntrinsicRewardCoordinator` | Private nested DefaultDQN component owning the estimator, beta schedule/latest value, credit, lane-selection RNG, successful learning count, and diagnostics; handles scoring, auxiliary learning, persistence, and Trace. |
+| `IntrinsicRewardCoordinator` | Private nested class of DefaultDQN. Holds the [estimator, intrinsic reward scaler `reward_scaler_` and rollout batch assembler `rollout_`](../../src/algo/dqn/src/default_dqn_agent.cpp), the β schedule and latest value, credit, lane sampling RNG, cumulative update count and diagnostics. Handles scoring, auxiliary learning, persistence and Trace. |
 | DQN Learner | The inner learner for Q values. It uses rewards composed by the facade. |
 | ReplayBuffer | Stores experience for later learning. Experience includes observations, actions, rewards, and next observations. |
 | Batch / lane | A batch is a set of observations processed together; a lane is one environment position within it. B is the lane count. |
@@ -226,7 +234,7 @@ Runs with RND enabled record the following files in `dot/` at the same time as t
 | CPU / GPU / CUDA / FP32 | CPUs perform general computation; GPUs process many operations in parallel. CUDA is the NVIDIA GPU execution platform; FP32 is 32-bit floating point. |
 | libtorch | PyTorch's C++ library. ANET uses it for tensor computation, Network training, and persistence. PyTorch provides these machine-learning operations. |
 | GridMaze / LunarLander / Atari / Kung-Fu Master | GridMaze is a grid maze; LunarLander is a landing-control environment. Atari denotes the console and its games; Kung-Fu Master is the game used in this validation. |
-| Checkpoint | Saved models and learning state for resuming training, beyond weights alone. |
+| Checkpoint | Saved models and learning state, beyond weights alone, for transfer to a new Run. |
 | NaN / nullopt | NaN represents a value that is currently unavailable. `nullopt` means the requested metric itself is not provided. |
 | Run / metrics | A Run is one experiment execution; metrics are measurements recorded during it. |
 | ProfiledValue / exp_step | ProfiledValue specifies a constant or time-varying setting. `exp_step` counts experience collected for learning and is used here to evaluate β. |
@@ -271,14 +279,14 @@ Here, lifelong novelty refers to **learning history over the lifetime of one est
 
 Episodic novelty can instead treat a location as not yet visited when a new trial begins. This difference matters when familiar passages must be crossed to reach unexplored regions.
 
-NGU multiplies episodic reward by a lifelong-novelty factor. ANET does not currently implement that complete method. It borrows the multiplier form but adds `β × (α − 1)` to enable standalone RND comparisons. [NGU paper, §2, Equation (1)](https://arxiv.org/pdf/2002.06038)
+NGU multiplies episodic reward by a lifelong novelty factor. To compare RND in isolation, ANET [converts the difference between that multiplier and 1 into intrinsic reward](../../src/algo/dqn/src/default_dqn_agent.cpp). See the [original NGU paper, §2, Eq. (1)](https://arxiv.org/pdf/2002.06038).
 
 | Aspect | Current ANET choice |
 | --- | --- |
 | Core RND mechanism | Error between a fixed teacher and a trainable predictor |
 | Making error scale manageable | Default uses the historical mean and standard deviation; `variance_feedback` is selectable for comparison with Taiga et al. |
-| Multiplier | The default with clipping follows NGU's `[1, L]`; with clipping disabled it returns `1+z` unchanged |
-| Training-reward composition | Add `β × (α − 1)` to scaled extrinsic reward |
+| Multiplier | With [clipping](../../src/core/base/src/intrinsic_rnd.cpp) the range is `[1, L]`. Even without clipping, `1 + e` in `none` is at least 1. Centered `standardize` and `variance_feedback` can fall below 1 |
+| Training reward composition | Pass `mask(α − 1)` through the intrinsic reward scaler. `combined` adds β times the result to scaled extrinsic reward. [`decomposed`](214_value_decomposition.en.md) stores it alongside extrinsic reward without applying β |
 | Episodic visit memory / a family of policies with different exploration strengths | Not included in this implementation |
 
 ### 9.3 RND Network
@@ -316,15 +324,15 @@ Atari's three convolutional layers have output channels, kernel, and stride of (
 
 ### 9.4 Reading Metrics Together
 
-The following maps `GetScalar` keys to configured recording destinations. Prefix keys with `intrinsic.` and destinations with `56_agent_in/`.
+The following table maps `GetScalar` keys to configured destinations. Prefix the keys with `intrinsic.` and the destinations with `56_agent_in/` unless otherwise noted. Atari also registers EMA destinations with suffix `_ema` for `01` through `04` and `15`.
 
 | Key | Destination | Measurement |
 | --- | --- | --- |
-| `bonus_mean` | `01_bonus_mean` | Batch mean of bonuses actually added; done is masked only for next_state with use_done_mask=true |
+| `bonus_mean` | `01_bonus_mean` | Batch mean of the [bonus](../../src/algo/dqn/src/default_dqn_agent.cpp), β times the scaled `mask(α − 1)`. In `combined` this is added to extrinsic reward. In [`decomposed`](214_value_decomposition.en.md) it is a diagnostic equal to β times the separately stored intrinsic reward |
 | `bonus_max` | `02_bonus_max` | Maximum of that bonus |
-| `bonus_share` | `03_bonus_share` | Absolute bonus sum divided by absolute scaled-extrinsic plus absolute bonus sums |
-| `bonus_min` | `04_bonus_min` | Minimum bonus actually added, possibly negative with clipping disabled |
-| `bonus_pos_ratio` | `05_bonus_pos_ratio` | Fraction of lanes receiving a positive bonus |
+| `bonus_share` | `03_bonus_share` | [Sum of absolute bonuses](../../src/algo/dqn/src/default_dqn_agent.cpp) divided by the sum of absolute scaled extrinsic rewards and absolute bonuses. Both numerator and denominator use bonuses after applying β |
+| `bonus_min` | `04_bonus_min` | Minimum bonus. Without clipping, `1 + e` in `none` is at least 1, so subtracting 1 cannot give a negative value. Centered `standardize` and `variance_feedback` can yield negative bonuses without clipping |
+| `bonus_pos_ratio` | `05_bonus_pos_ratio` | Fraction of lanes with a positive bonus |
 | `error_mean` | `11_error_mean` | Error mean used for the next batch: cumulative or EMA in whiten, NaN while empty |
 | `error_std` | `12_error_std` | Corresponding error standard deviation, NaN while empty |
 | `error_step` | `13_error_step` | Current error mean over all lanes |
@@ -333,6 +341,9 @@ The following maps `GetScalar` keys to configured recording destinations. Prefix
 | `clip_ratio` | `21_clip_ratio` | Fraction of lanes whose current α equals L, before done masking; 0 with clipping disabled |
 | `predictor_loss` | `31_predictor_loss` | Pre-update mean error of the latest successful auxiliary-learning step; NaN before learning |
 | `learn_count` | `32_learn_count` | Cumulative steps the optimizer actually advanced; does not increase during the predictor warm-up |
+| `reward_scaler.scale` | [`77_agent_value/06_reward_scale`](../../apps/runner/config/metrics_scalar.txt) | Current intrinsic reward scale. Available even during a training pause if RND is enabled |
+
+During standardization or predictor warmup, the multiplier is 1 and the scaler input is 0. Only error mode `none` warmup [zeros the intrinsic reward after scaling](../../src/algo/dqn/src/default_dqn_agent.cpp). If both warmups overlap, the input is also 0.
 
 `bonus_share` uses the following ratio, not a mean of individual lane ratios:
 
@@ -349,7 +360,9 @@ Example interpretations:
 - Persistently high `clip_ratio` means many observations receive the same capped multiplier. Check current errors, cumulative statistics, and input normalization together.
 - `error_mean` / `error_std` are post-scoring statistics. Whiten's α uses the values before the update, while variance_feedback uses the updated mean and `err_v`. Even for the latter, the published std is the square root of the variance, so do not use the logged std directly as the divisor.
 
-Known keys return `NaN` when RND is disabled or suspended because the learner is disabled. Only unknown keys return `nullopt`. When enabled, `learn_count` starts at 0, and intakes without learning retain the latest loss. Scores before first scoring and losses before learning are NaN. This intentional unavailability differs from abnormally nonfinite computed errors, which stop processing when detected during scoring or learning. With N at least batch size and no intake-cap constraint, the post-warm-up incremental ratio of `learn_count / exp_step` is `learn.intake.ratio / learn.intake.batch_size`.
+With RND disabled, recognized keys return `NaN`. When the Learner is paused, recognized keys return `NaN` except for [`intrinsic.reward_scaler.scale`, read before the pause check](../../src/algo/dqn/src/default_dqn_agent.cpp). Only unknown keys yield `nullopt`. When enabled, `learn_count` starts at 0 and the latest loss persists across intakes without training. Scores before the first evaluation and losses before training are NaN. These intentionally unavailable values are distinct from abnormal nonfinite errors, which stop scoring or auxiliary learning. If N is at least the batch size and the intake limit does not bind, the ratio of increments `learn_count / exp_step` after warmup is `learn.intake.ratio / learn.intake.batch_size`.
+
+The plasticity metrics under `34_agent_plasticity` measure the DQN online Network branch selected by `learner.final_feature_branch_key`. The RND target and predictor are outside this measurement.
 
 ### 9.5 Computation Placement and Cost
 
@@ -363,7 +376,7 @@ variance_feedback updates observation statistics on CPU in lane order, then forw
 
 Scoring and auxiliary learning occur per batch independently of Q-learning step counts, so increasing the Q-update interval need not reduce RND cost proportionally. Profiling separates sampling, normalization, input transfer, target/predictor forward, error transfer, statistics, backward, and optimizer step. Within scoring statistics, separate zones cover observation-statistics updates, subsequent target-output statistics, and diagnostic reads. Observation normalization separates statistics updates (batch aggregation, transfer, and cumulative merging) from normalization (refreshing statistics, division, postprocessing, and clipping). The scoring caller separates scoring, bonus computation, and diagnostic reads.
 
-With `learner.enabled=false`, scoring and auxiliary learning pause with one INFO per Run. If intrinsic reward is enabled, components still exist for persistence. Aggregate diagnostics use a value-transfer mechanism. With a cloned Actor, Evaluation Trace copies the estimator and beta under the existing periodic synchronization lock, without adding another periodic lock wait. Opening the pane without a snapshot adds one synchronization and can wait for one training intake. An Actor sharing its network waits at each scoring step. This is a developer-approved exception to the UI-thread training-lock rule. If Actor synchronization is moved to training-side snapshot publication, move the estimator and beta with it.
+With `learner.enabled=false`, scoring and auxiliary learning pause and one INFO message is logged per Run. Enabled components are still constructed to handle saved state. Aggregate diagnostics use a dedicated value-transfer mechanism. For an Evaluation Trace Actor with a snapshot, the estimator and β are copied under the periodic synchronization lock without additional lock waits. However, [Trace scoring](../../src/algo/dqn/src/default_dqn_agent.cpp) reads the training-side intrinsic reward scaler even for this Actor. Opening the pane without an existing snapshot triggers one synchronization and waits for one training intake to finish. An Actor without a snapshot waits each step. This is a developer-approved exception to the rule against training locks on the UI thread. If Actor synchronization moves to publishing snapshots from the training side, the estimator and β must move with it.
 
 ### 9.6 Validation Records
 
@@ -383,7 +396,7 @@ Validation of the 2026-11-07 changes that added the public-implementation form a
 | --- | --- |
 | Debug build and related tests | Full build; 50 tests / 4,371 assertions passed. CNN CPU tests used OMP_NUM_THREADS=1 |
 | Fixed teacher and predictor | Confirmed unchanged target weights/outputs and predictor learning after 100 updates on identical input |
-| Statistics, inputs, and save/resume | Confirmed three hand-calculated variance_feedback steps with N=1, sequential updates with N=2, preservation of categorical IDs (alone and mixed with continuous values; int64/uint8/float), scoring and learning with state, negative-bonus ratios, CPU/CUDA inputs for both modes, and continued saving plus rejection of mode mismatches |
+| Statistics, inputs, and checkpoint save/restore | Confirmed three hand-calculated variance_feedback steps with N=1, sequential updates with N=2, preservation of categorical IDs (alone and mixed with continuous values; int64/uint8/float), scoring and learning with state, negative-bonus ratios, CPU/CUDA inputs for both modes, and checkpoint restoration plus rejection of mode mismatches |
 | Shipped configuration | Parameter counts of both Atari Networks, the approximately 33.2 MB checkpoint increase, Conv1d/2d dimensions, and the eight Taiga keys matched |
 | Run configuration resolution | Full-key comparison with a saved Montezuma baseline Run. The only differences from rainbow to taiga were 18 RND-setting keys and 13 diagnostic keys. Confirmed noop_max=0, the Nature structure, and the absence of Munchausen metrics |
 | Disabled-mode equivalence | 105,682 points and metric definitions matched the previous implementation across GridMaze, LunarLander, Atari, and DropMerge |
@@ -402,11 +415,11 @@ Motivation to revisit familiar paths, episodic novelty, and families of policies
 
 run.@rnd_taiga is not a complete reproduction of Taiga et al. either. Q uses IQN rather than C51, the CNN uses VALID rather than SAME padding, and Q embeddings, initialization, PER, the units used to count statistics, and the ALE version also differ. During auxiliary learning, inputs are renormalized with the updated statistics. The list of remaining differences is in the [23impl table](../memo/0116_rnd_lifelong_novelty_23impl.md#%E6%9C%AC%E5%AE%B6%E3%81%A8%E3%81%AE%E6%AE%8B%E3%82%8B%E5%B7%AE).
 
-### 9.7 Saving and Resuming
+### 9.7 Saving and Checkpoint Restoration
 
 RND saves the target, predictor, optimizer, observation and error statistics, target-output statistics, and scored-observation count. whiten EMA uses `RndNoveltyEstimator-4`; whiten cumulative, none, and variance_feedback use `RndNoveltyEstimator-3`. The format identifier and statistics mode are checked on load.
 
-The error formula and warm-ups follow the settings at resume. A checkpoint saved with cumulative standardization can be read with none. Rollout observations and the position within learning are not saved, so on resume accumulation restarts from an empty store. Unconsumed auxiliary-learning credit, sampling RNG state, success count, and intrinsic reward scaler state are restored. The learning rate, weight decay, and Adam epsilon from the settings at resume are applied.
+The error formula and warm-ups follow the settings in the new Run. A checkpoint saved with cumulative standardization can be read with none. Rollout observations and the position within learning are not saved, so the new Run accumulates observations from an empty store. Unconsumed auxiliary-learning credit, sampling RNG state, success count, and intrinsic reward scaler state are restored. The learning rate, weight decay, and Adam epsilon from the settings in the new Run are applied.
 
 Agent checkpoints containing RND use the `;intrinsic` identifier, and loading checks that the reader's RND enablement matches. See [Value decomposition](214_value_decomposition.en.md) for the scaler and value-decomposition formats.
 
@@ -414,9 +427,9 @@ Agent checkpoints containing RND use the `;intrinsic` identifier, and loading ch
 
 ### 9.8 Values in Evaluation Trace
 
-DefaultDQN run.@rnd outputs 235 rnd_bonus, 600 rnd_err, and 610 rnd_norm. The columns correspond to the intrinsic reward, the error e, and the pre-clip multiplier minus 1. With none, rnd_norm holds e. During the corresponding warm-ups, rnd_bonus is 0. Lanes with nonfinite errors are treated as unavailable.
+DefaultDQN's run.@rnd emits 235 rnd_bonus, 600 rnd_err and 610 rnd_norm. They represent the [bonus after applying β](../../src/algo/dqn/src/default_dqn_agent.cpp), error e and the pre-clip multiplier minus 1, respectively. In none mode, rnd_norm holds e. During the applicable warmup rnd_bonus is 0. Lanes with nonfinite errors are treated as unavailable.
 
-Trace scores with the observation statistics and count of the estimator snapshot and reads the current statistics of the intrinsic reward scaler. It updates neither the statistics nor the counts. β uses the value at the Actor synchronization. Actors without a snapshot, such as evaluation-only Actors, read the training-side values. Changing the selected row does not rescore past rows. Measurement conditions and results are recorded in the [RFD0127 validation assets](../../src/core/base/testdata/rfd0127/README.md).
+For [Trace scoring](../../src/algo/dqn/src/default_dqn_agent.cpp), an Actor with a snapshot uses the estimator and β from synchronization. The snapshot excludes the intrinsic reward scaler. `ScaleWithoutUpdate` reads current training statistics without a read lock. Without a snapshot, scoring takes a read lock each step and also uses the training estimator and β. Neither path updates observation statistics, counts or scaler statistics. Changing the displayed row does not rescore previous rows. See [RFD0127 validation assets](../../src/core/base/testdata/rfd0127/README.md) for measurement conditions and results.
 
 Dropout and DropPath consume shared randomness, so configurations containing them are outside the learning-invariance guarantee even with a cloned Actor. BatchNorm updates stay in a snapshot, but alter training statistics when the Actor does not clone; that case is also outside the guarantee. These layers are neither detected nor warned about. Shipped RND networks contain none of them.
 

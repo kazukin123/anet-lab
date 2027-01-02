@@ -2,126 +2,499 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "AI ハーネスの動線",
+    "title": "AI ハーネスの動線マップ",
     "quality_profile": "showcase",
-    "viewBox": [1300, 830],
+    "viewBox": [
+      1310,
+      606
+    ],
     "repository": {
       "url": "https://github.com/kazukin123/anet-lab",
-      "revision": "0f4fd0f9718bddfd0e8f0ea5a9248920b0da209b"
+      "revision": "2e792317557706bd61f5859f8f292222c25f4f4b"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "入口・ガイド"
+        },
+        "backend": {
+          "label": "設計と手順"
+        },
+        "security": {
+          "label": "規約"
+        },
+        "database": {
+          "label": "根拠と資材"
+        },
+        "messagebus": {
+          "label": "CI"
+        },
+        "external": {
+          "label": "個別の指示"
+        }
+      }
     }
   },
   "components": [
     {
-      "id": "entry_rules", "type": "frontend", "label": "入口", "sublabel": "CLAUDE.md / AGENTS.md",
-      "pos": [50, 300], "size": [180, 72],
-      "sources": [{ "path": "CLAUDE.md", "line": 4 }, { "path": "AGENTS.md", "line": 61, "label": "作業ごとに読むもの" }]
+      "id": "start",
+      "type": "frontend",
+      "label": "入口",
+      "sublabel": "CLAUDE.md → AGENTS.md",
+      "pos": [
+        50,
+        181
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "CLAUDE.md",
+          "line": 4
+        },
+        {
+          "path": "AGENTS.md",
+          "line": 45,
+          "label": "作業ごとに読むもの"
+        }
+      ]
     },
     {
-      "id": "domain_rules", "type": "security", "label": "規約", "sublabel": "品質確認観点・プロセス契約",
-      "pos": [300, 300], "size": [180, 72],
-      "sources": [{ "path": "docs/quality/impl.md" }, { "path": "docs/quality/rfd.md" }, { "path": "docs/process/registry.md" }]
+      "id": "rules",
+      "type": "security",
+      "label": "作業別の規約",
+      "sublabel": "レビュー観点と契約",
+      "pos": [
+        300,
+        181
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "docs/quality/impl.md"
+        },
+        {
+          "path": "docs/quality/rfd.md"
+        },
+        {
+          "path": "docs/process/registry.md"
+        }
+      ]
     },
     {
-      "id": "design_docs", "type": "backend", "label": "領域の設計文書", "sublabel": "docs/design 1xx・2xx",
-      "pos": [550, 300], "size": [180, 72],
-      "sources": [{ "path": "docs/design/README.jp.md", "line": 27 }, { "path": "AGENTS.md", "line": 437 }, { "path": "docs/design/011_source_layout.jp.md", "label": "ソース配置とライブラリの境界" }]
+      "id": "area",
+      "type": "backend",
+      "label": "領域の設計文書",
+      "sublabel": "docs/design 1xx・2xx",
+      "pos": [
+        550,
+        181
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "AGENTS.md",
+          "line": 155
+        },
+        {
+          "path": "docs/design/README.jp.md",
+          "line": 60
+        },
+        {
+          "path": "docs/design/011_source_layout.jp.md",
+          "line": 36
+        }
+      ]
     },
     {
-      "id": "test_chapters", "type": "backend", "label": "テスト章", "sublabel": "テストと拡張時の確認事項",
-      "pos": [800, 300], "size": [180, 72],
-      "sources": [{ "path": "AGENTS.md", "line": 311 }, { "path": "docs/design/100_runtime_and_configuration.jp.md", "line": 385 }]
+      "id": "checklist",
+      "type": "backend",
+      "label": "テスト章",
+      "sublabel": "対象と確認事項",
+      "pos": [
+        800,
+        181
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "AGENTS.md",
+          "line": 602
+        },
+        {
+          "path": "docs/design/200_dqn_agents.jp.md",
+          "line": 935,
+          "label": "DQN のテストと拡張"
+        }
+      ]
     },
     {
-      "id": "test_materials", "type": "database", "label": "検証資材", "sublabel": "testdata README",
-      "pos": [1050, 300], "size": [180, 72],
-      "sources": [{ "path": "src/core/base/testdata/rfd0072/README.md" }, { "path": "AGENTS.md", "line": 311 }]
+      "id": "assets",
+      "type": "database",
+      "label": "検証資材",
+      "sublabel": "testdata の README",
+      "pos": [
+        1050,
+        181
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "src/core/base/testdata/rfd0072/README.md"
+        },
+        {
+          "path": "src/core/base/testdata/rfd0125/README.md"
+        },
+        {
+          "path": "AGENTS.md",
+          "line": 602
+        }
+      ]
     },
     {
-      "id": "project_skills", "type": "backend", "label": "skill", "sublabel": "実体コピー 2 系統",
-      "pos": [300, 90], "size": [180, 72],
-      "sources": [{ "path": ".agents/skills/README.md", "line": 3 }, { "path": ".claude/skills/README.md", "line": 3 }]
+      "id": "skills",
+      "type": "backend",
+      "label": "作業別の skill",
+      "sublabel": "実体コピー 2 系統",
+      "pos": [
+        300,
+        56
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": ".agents/skills/README.md",
+          "line": 3
+        },
+        {
+          "path": ".claude/skills/README.md",
+          "line": 3
+        },
+        {
+          "path": ".agents/skills/anet-housekeeping/SKILL.md",
+          "line": 44
+        }
+      ]
     },
     {
-      "id": "rfd_sources", "type": "database", "label": "課題と RFD", "sublabel": "docs/management・docs/memo",
-      "pos": [550, 90], "size": [180, 72],
-      "sources": [{ "path": "docs/memo/README.md", "line": 5 }, { "path": "docs/management/issues/README.md", "line": 3 }, { "path": ".agents/skills/anet-create-rfd/SKILL.md" }]
+      "id": "request",
+      "type": "database",
+      "label": "課題と RFD",
+      "sublabel": "状態と実装の指示",
+      "pos": [
+        550,
+        56
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "docs/memo/README.md",
+          "line": 5
+        },
+        {
+          "path": "docs/management/issues/README.md"
+        },
+        {
+          "path": ".agents/skills/anet-create-rfd/SKILL.md"
+        }
+      ]
     },
     {
-      "id": "wiki_summary", "type": "database", "label": "wiki", "sublabel": "トピック別まとめ",
-      "pos": [800, 90], "size": [180, 72],
-      "sources": [{ "path": "AGENTS.md", "line": 135 }, { "path": "docs/wiki/README.md" }]
+      "id": "knowledge",
+      "type": "database",
+      "label": "wiki と出典",
+      "sublabel": "トピック別まとめ",
+      "pos": [
+        800,
+        56
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "AGENTS.md",
+          "line": 507
+        },
+        {
+          "path": "docs/wiki/index.md"
+        },
+        {
+          "path": "docs/wiki/README.md"
+        }
+      ]
     },
     {
-      "id": "user_guides", "type": "frontend", "label": "ユーザーガイド", "sublabel": "0xx の Run 起動と分析",
-      "pos": [300, 510], "size": [180, 72],
-      "sources": [{ "path": "AGENTS.md", "line": 72 }, { "path": "AGENTS.md", "line": 664 }]
+      "id": "run_guides",
+      "type": "frontend",
+      "label": "Run のガイド",
+      "sublabel": "020 起動・030 分析",
+      "pos": [
+        300,
+        306
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "AGENTS.md",
+          "line": 57
+        },
+        {
+          "path": "AGENTS.md",
+          "line": 749
+        }
+      ]
     },
     {
-      "id": "terms_decisions", "type": "database", "label": "用語と判断理由", "sublabel": "CONTEXT.md / ADR",
-      "pos": [550, 510], "size": [180, 72],
-      "sources": [{ "path": "AGENTS.md", "line": 102 }, { "path": "AGENTS.md", "line": 140 }, { "path": "CONTEXT.md" }]
+      "id": "choices",
+      "type": "database",
+      "label": "用語と設計判断",
+      "sublabel": "CONTEXT.md・ADR",
+      "pos": [
+        550,
+        306
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": "AGENTS.md",
+          "line": 474
+        },
+        {
+          "path": "AGENTS.md",
+          "line": 524
+        },
+        {
+          "path": "CONTEXT.md"
+        }
+      ]
     },
     {
-      "id": "ci_workflows", "type": "messagebus", "label": "CI", "sublabel": "build・test・Pages",
-      "pos": [800, 510], "size": [180, 72],
-      "sources": [{ "path": ".github/workflows/windows-ci.yml" }, { "path": ".github/workflows/pages.yml" }]
+      "id": "ci",
+      "type": "messagebus",
+      "label": "CI",
+      "sublabel": "ビルド・テスト・公開",
+      "pos": [
+        800,
+        306
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": ".github/workflows/windows-ci.yml",
+          "line": 3
+        },
+        {
+          "path": ".github/workflows/pages.yml",
+          "line": 10
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "line": 3
+        }
+      ]
     },
     {
-      "id": "user_layer", "type": "external", "label": "ユーザー環境", "sublabel": "個別指示・skill・memory",
-      "pos": [50, 710], "size": [180, 72],
-      "sources": [{ "path": ".agents/skills/README.md", "line": 3 }, { "path": "CLAUDE.md" }]
+      "id": "personal",
+      "type": "external",
+      "label": "ユーザー環境",
+      "sublabel": "個別指示・skill・memory",
+      "pos": [
+        50,
+        451
+      ],
+      "size": [
+        190,
+        76
+      ],
+      "sources": [
+        {
+          "path": ".agents/skills/README.md",
+          "line": 3
+        },
+        {
+          "path": "CLAUDE.md",
+          "line": 4
+        }
+      ]
     }
   ],
   "boundaries": [
     {
       "kind": "region",
-      "label": "リポジトリ内・両エージェントが読む",
-      "wraps": ["entry_rules", "domain_rules", "design_docs", "test_chapters", "test_materials", "project_skills", "rfd_sources", "wiki_summary", "user_guides", "terms_decisions", "ci_workflows"],
-      "pad": 25
+      "label": "リポジトリ内　両エージェントで共有",
+      "wraps": [
+        "start",
+        "rules",
+        "area",
+        "checklist",
+        "assets",
+        "skills",
+        "request",
+        "knowledge",
+        "run_guides",
+        "choices",
+        "ci"
+      ],
+      "pad": 26
     },
     {
       "kind": "security-group",
-      "label": "ユーザー環境・エージェントごと",
-      "wraps": ["user_layer"],
-      "pad": 18
+      "label": "個別の読み込み",
+      "wraps": [
+        "personal"
+      ],
+      "pad": 20
     }
   ],
   "connections": [
-    { "from": "entry_rules", "to": "domain_rules" },
-    { "from": "domain_rules", "to": "design_docs" },
-    { "from": "design_docs", "to": "test_chapters" },
-    { "from": "test_chapters", "to": "test_materials" },
-    { "from": "project_skills", "to": "domain_rules", "label": "手順", "labelDy": 80 },
-    { "from": "rfd_sources", "to": "design_docs", "label": "実装へ", "labelDy": 80 },
-    { "from": "wiki_summary", "to": "rfd_sources", "label": "読む" },
-    { "from": "domain_rules", "to": "user_guides", "label": "Run の起動・分析", "labelDy": 80 },
-    { "from": "terms_decisions", "to": "design_docs", "label": "照合" },
-    { "from": "test_chapters", "to": "ci_workflows", "label": "実行確認", "labelDy": 80 },
-    { "from": "entry_rules", "to": "user_layer", "label": "個別の読み込み", "labelDy": 80 }
+    {
+      "id": "start-to-rules",
+      "from": "start",
+      "to": "rules",
+      "variant": "emphasis"
+    },
+    {
+      "id": "rules-to-area",
+      "from": "rules",
+      "to": "area",
+      "variant": "emphasis"
+    },
+    {
+      "id": "area-to-checklist",
+      "from": "area",
+      "to": "checklist",
+      "variant": "emphasis"
+    },
+    {
+      "id": "checklist-to-assets",
+      "from": "checklist",
+      "to": "assets",
+      "variant": "emphasis"
+    },
+    {
+      "id": "skills-to-rules",
+      "from": "skills",
+      "to": "rules",
+      "label": "手順",
+      "variant": "default",
+      "labelAt": [
+        395,
+        146
+      ]
+    },
+    {
+      "id": "request-to-area",
+      "from": "request",
+      "to": "area",
+      "label": "実装",
+      "variant": "default",
+      "labelAt": [
+        645,
+        146
+      ]
+    },
+    {
+      "id": "knowledge-to-request",
+      "from": "knowledge",
+      "to": "request",
+      "label": "調査",
+      "variant": "default"
+    },
+    {
+      "id": "rules-to-run_guides",
+      "from": "rules",
+      "to": "run_guides",
+      "label": "実行・分析",
+      "variant": "default",
+      "labelAt": [
+        395,
+        271
+      ]
+    },
+    {
+      "id": "choices-to-area",
+      "from": "choices",
+      "to": "area",
+      "label": "照合",
+      "variant": "default"
+    },
+    {
+      "id": "checklist-to-ci",
+      "from": "checklist",
+      "to": "ci",
+      "label": "対象を確認",
+      "variant": "default",
+      "labelAt": [
+        895,
+        271
+      ]
+    },
+    {
+      "id": "start-to-personal",
+      "from": "start",
+      "to": "personal",
+      "label": "個別指示",
+      "variant": "default",
+      "labelAt": [
+        145,
+        271
+      ]
+    }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "主経路",
+      "title": "変更箇所から検証へ",
       "items": [
-        "入口の「作業ごとに読むもの」から品質確認観点の節へ進み、領域の設計文書を読む。",
-        "検証は設計文書のテスト章から src/core/base/testdata の README へたどる。"
+        "表 2 で読む条件を、表 1 で原文を確かめる。",
+        "検証資材 47 本のうち 38 本はテスト章から辿れる。"
       ]
     },
     {
       "dot": "emerald",
-      "title": "仕事と指示と機械化点",
+      "title": "機械化の候補",
       "items": [
-        "状態と順序は課題が持ち、RFD は指示文書として docs/memo の直下に置く。",
-        "機械化点: skill の実体コピーの同期検査、CI のパス条件化、改名の後の旧い名前の検索。"
+        "skill の実体コピーを比較し、同期漏れを拾う。",
+        "CI は変更パスによる条件を確認する。Pages には既に条件がある。"
       ]
     },
     {
-      "dot": "slate",
+      "dot": "violet",
       "title": "ユーザー環境",
       "items": [
-        "同名 skill の shadow は両エージェントで起こりうる。",
-        "global の CLAUDE.md と memory の層は Claude Code だけが持つ。"
+        "同名 skill の shadow は両方で起こりうる。",
+        "global CLAUDE.md とプロジェクト別の memory は Claude Code が読む。"
       ]
     }
   ]

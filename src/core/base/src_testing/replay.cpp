@@ -10,11 +10,14 @@ namespace {
     public:
         float raw = std::numeric_limits<float>::quiet_NaN();
         rl::ReplayPrioritySource source = rl::ReplayPrioritySource::NONE;
+    public:
         void InvalidateSlot(int64_t) override { raw = std::numeric_limits<float>::quiet_NaN(); }
         void SetRawInitialPriority(int64_t, float value, rl::ReplayPrioritySource from) override { raw = value; source = from; }
         void SetMaxInitialPriority(int64_t) override { source = rl::ReplayPrioritySource::MAX_INITIAL; }
         rl::ReplayPriorityUpdateResult ApplyLearnerPriorities(const std::vector<int64_t>&, const std::vector<float>&) override { return {}; }
+    public:
         std::optional<float> GetScalar(const std::string&) const override { return std::nullopt; }
+    public:
         std::optional<torch::Tensor> GetPriorityTensor(int64_t) const override { return torch::tensor(raw); }
         torch::Tensor GatherPriorityRows(const torch::Tensor&) const override { return torch::tensor({raw}); }
     };

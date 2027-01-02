@@ -8,6 +8,10 @@
 
 namespace anet {
 
+    // ======================================================
+    // 乱数シード
+    // ======================================================
+
     using seed_t = uint64_t;
 
     inline uint64_t splitmix64(uint64_t x)
@@ -29,21 +33,27 @@ namespace anet {
         return x;
     }
 
+
+    // ======================================================
+    // RandomGenerator
+    // ======================================================
+
     class RandomGenerator {
     public:
         RandomGenerator(std::optional<seed_t> seed = std::nullopt);
-
+        RandomGenerator(const RandomGenerator&) = delete;
         seed_t AutoSeed();
+    public:
         void SetSeed(seed_t seed);
         seed_t GetSeed() const { return seed_; }
-
+    public:
         seed_t RandUint64();
         size_t RandIndex(size_t max);
         float Uniform01();
         float Uniform(float low, float high);
         int RandInt(int low, int high);
         float Gamma(float alpha, float beta = 1.0f);    ///< ガンマ分布からのサンプリング (Dirichletノイズ用)
-
+    public:
         inline torch::Generator GetTorchGenerator(torch::Device device)
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -62,11 +72,9 @@ namespace anet {
             // 初回のみコールドパス（cpp側）に投げて生成させる
             return CreateTorchGenerator(device, key);
         }
-
+    public:
         /// デフォルトインスタンスを取得
         static std::shared_ptr<RandomGenerator> Default();
-
-        RandomGenerator(const RandomGenerator&) = delete;
         RandomGenerator& operator=(const RandomGenerator&) = delete;
     private:
         torch::Generator CreateTorchGenerator(torch::Device device, uint32_t key);
@@ -77,10 +85,14 @@ namespace anet {
         std::unordered_map<uint32_t, torch::Generator> torch_gens_;
     };
 
+
+    // ======================================================
+    // シードの管理と派生
+    // ======================================================
+
     class MasterSeedManager {
     public:
         explicit MasterSeedManager(std::optional<seed_t> master_seed = std::nullopt);
-
         seed_t GetMasterSeed() const;
         seed_t GetGroupSeed(const char* group_name, std::optional<seed_t> override = std::nullopt) const;
     private:
@@ -98,10 +110,16 @@ namespace anet {
         seed_t GetGroupSeed() const;
 
         seed_t MakeNamedSeed(const char* name, std::optional<seed_t> override = std::nullopt) const;
+
         seed_t MakeIndexedSeed(size_t index) const;
     private:
         seed_t base_seed_;
     };
+
+
+    // ======================================================
+    // RandomHolder
+    // ======================================================
 
     class RandomHolder {
     public:

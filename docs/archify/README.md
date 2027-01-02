@@ -1,58 +1,80 @@
 # anet-lab Archify Atlas
 
-現行 checkout を根拠に、anet-lab の全体像から実行時詳細までを 5 枚の Archify マップで表した索引です。
-5 図は同じ canonical term（Run、RunManager、TrainRunner、RunnerThread、Agent、Actor、Learner、BatchEnv、
-NetworkModel、ReplayBuffer、Notifier、Observer、MetricsLogger、Run フォルダ、Metricsマスタ、Metrics Viewer）を使います。
+実験を準備するときは 2 枚目、学習と記録のタイミングを確かめるときは 3 枚目、終了を待つ理由を調べるときは 5 枚目から読める。全体の構成は 1 枚目から順に追う。
 
 ## 推奨閲覧順
 
-`表示` は GitHub Pages 上のレンダリング結果、`html` と `json` はリポジトリ内の実ファイルです。
-
 | 順序 | 図 | 何が分かるか | 表示 | ファイル |
 |---:|---|---|---|---|
-| 1 | システム構成 | 主要コンポーネント、主経路、thread・device・ファイルの境界、外部依存 | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_00_system_architecture.html) | [html](anet_lab_00_system_architecture.html) / [json](anet_lab_00_system_architecture.archify.json) |
-| 2 | Run 実行ワークフロー | workspace 選択から構築、反復、評価、終了、成果物の分析まで | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_10_run_workflow.html) | [html](anet_lab_10_run_workflow.html) / [json](anet_lab_10_run_workflow.archify.json) |
-| 3 | 学習ステップの呼び出し順序 | 1 step の行動、Env の Step、学習の更新、通知の順序 | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_20_training_step_sequence.html) | [html](anet_lab_20_training_step_sequence.html) / [json](anet_lab_20_training_step_sequence.archify.json) |
-| 4 | 実験データの流れ | 設定、State、Experience、minibatch、Event、metrics、設定の写し、成果物の流れ | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_30_experiment_dataflow.html) | [html](anet_lab_30_experiment_dataflow.html) / [json](anet_lab_30_experiment_dataflow.archify.json) |
-| 5 | runtime の状態遷移 | 設定の解決、構築、実行、一時停止、終了処理、失敗の遷移 | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_40_runtime_lifecycle.html) | [html](anet_lab_40_runtime_lifecycle.html) / [json](anet_lab_40_runtime_lifecycle.archify.json) |
+| 1 | システム構成 | 画面、学習スレッド、Agent、環境、記録を読む別プロセスの境界 | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_00_system_architecture.html) | [HTML](anet_lab_00_system_architecture.html) / [JSON](anet_lab_00_system_architecture.archify.json) |
+| 2 | Run の手順 | Workspace を選び、実行・休止・評価を経て結果を比較するまで | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_10_run_workflow.html) | [HTML](anet_lab_10_run_workflow.html) / [JSON](anet_lab_10_run_workflow.archify.json) |
+| 3 | 学習ステップ | Serial での行動、終了通知、Replay の抽選、更新、記録の順序 | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_20_training_step_sequence.html) | [HTML](anet_lab_20_training_step_sequence.html) / [JSON](anet_lab_20_training_step_sequence.archify.json) |
+| 4 | 実験データ | 観測から学習するデータと、Run に残すデータの違い | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_30_experiment_dataflow.html) | [HTML](anet_lab_30_experiment_dataflow.html) / [JSON](anet_lab_30_experiment_dataflow.archify.json) |
+| 5 | 実行と終了 | Pause が止める処理、終了時の待ち合わせ、例外の行き先 | [表示](https://kazukin123.github.io/anet-lab/docs/archify/anet_lab_40_runtime_lifecycle.html) | [HTML](anet_lab_40_runtime_lifecycle.html) / [JSON](anet_lab_40_runtime_lifecycle.archify.json) |
 
 ## 生成根拠の Git revision
 
-`0f4fd0f9718bddfd0e8f0ea5a9248920b0da209b` の作業ツリーを根拠としています。`src/`、`apps/runner/config/`、ビルド定義に未コミットの変更はありません。
-前回（`ad6ce58f`）からの変更のうち、図に効くものを反映しました。Metrics Viewer の Run 比較（設定表・範囲統計・タブ）、Run フォルダへの設定の写しと Viewer の cache、Notifier の並行な登録と解除、内的報酬と価値の分解、設定の誤りを完全キーで示す fail-fast、DQN のファイル名の短縮です。
+`000cc27b58e54f8e7b2709a6015376d9ddd69290` を基準に、作業ツリーにある実装・配布設定・ビルド定義を照合した。表示リンクは GitHub Pages 用。ローカルでは HTML を開く。図とカードの本文は日本語で、`meta.locale` は省略した。固定の Viewer UI と HTML の言語指定は英語。
 
-## Evidence gap
+## 図を読むときの手掛かり
 
-- 学習シーケンスは `SerialTrainRunner` と `DefaultDQNAgent` の代表経路です。`PipelineTrainRunner` は差分だけをカードで示し、Rainbow、MuZero、ImageCls の内部は同じ深さで追っていません。
-- RND の内的報酬と、外的・内的の 2 Head による価値の分解（`decomposed`）は、`DefaultDQNAgent::UpdateFromBatch` の報酬の渡し方だけをカードで示しています。RND の predictor の学習、rollout の補助学習、Head ごとの勾配の扱いは追っていません。
-- Metrics Viewer の Run 比較は、REST の入口（`config.json`・`range-stats.json`）と読み手（`RunConfigService`・`RangeStatsQuery`）を確かめました。ブラウザ側の描画（`metrics-viewer.js`）と、タグセットの保存（`metricsviewer.tag-sets-file`）は図に入れていません。
-- 重みの初期化（fan_in に応じた分散の指定）とテストのタグの改名は、図の粒度に現れないため描いていません。
-- libtorch、wxWidgets、Box2D、Tracy、Catch2、ALE、Spring Boot、sqlite-jdbc は CMake と `pom.xml` の宣言から確かめました。C++ の build と test、実 Run、Metrics Viewer の起動は行っていません。
-- Optuna harness、metrics の圧縮、GUI パネル個々の描画、EvalPanel（鏡写しインスタンス）の駆動は図の範囲外です。
-- TensorBoard・MLflow bridge と `inspect_run.py` は、読むファイル（`metrics.jsonl`、`metrics.jsonl.gz`、`metrics_cache.db`）だけを確かめました。外部サービスへの送信は確かめていません。
-- 例外で main loop を抜けたあとの終了順は、`OnExceptionInMainLoop` が false を返したときの wxWidgets の既定動作に依存します。wxWidgets 本体は読んでいません。
+### 1. 構成と所有者
 
-## 主なコード根拠
+中央の矢印は起動から記録まで、上下の矢印は行動と学習の受け渡しを表す。Actor が決めた行動を受け取って `BatchEnv::Step` を呼ぶのは TrainRunner。DefaultDQN では Agent が NetworkModel を所有し、Actor は設定に従ってモデルを共有するか、自分用の写しを使う。[行動選択と Step](../../src/core/base/src/trainer.cpp#L609)、[Actor の生成](../../src/algo/dqn/src/default_dqn_agent.cpp#L1002)、[所有者の判断](../ownership_guideline.md#L88)を参照。
 
-- 起動と終了: [RunnerApp.cpp](../../src/apps/runner/src/RunnerApp.cpp) の `OnInit`・`CompleteRunInitialization`・`OnRun`・`OnExit`、[RunnerFrame.cpp](../../src/apps/runner/src/RunnerFrame.cpp) の `OnClose`。
-- workspace と設定: [app_util.cpp](../../src/core/base/src/app_util.cpp) の `GetDataRootDir`・`WorkspaceService::Resolve`・`CreateWorkspaceConfigManager`。
-- 構築と反復: [trainer.cpp](../../src/core/base/src/trainer.cpp) の `RunManager::RunManager`・`SerialTrainRunner::DoStep`・`PipelineTrainRunner::DoStep`・`RunnerThread::ProcessStep`、[thread.cpp](../../src/core/base/src/thread.cpp) の `ThreadBase::ThreadMain`。
-- Agent の系統: [dqn.cpp](../../src/algo/dqn/src/dqn.cpp) の `InitDqn`、[default_dqn_agent.cpp](../../src/algo/dqn/src/default_dqn_agent.cpp) の `CreateActor`・`UpdateFromBatch`、[dqn_actor.cpp](../../src/algo/dqn/src/dqn_actor.cpp) の `Actor::MakeAction`、[dqn_learner.cpp](../../src/algo/dqn/src/dqn_learner.cpp) の `Learner::UpdateFromBatch`・`SetupReplayBuffer`。
-- 評価と通知: [rl.hpp](../../src/core/base/include/anet/rl.hpp) の `Notifier`（登録・解除・通知を同時に呼べる契約）、[observers.cpp](../../src/core/base/src/observers.cpp) の `EpisodeEvalObserver::OnLearn`・`Shutdown`、[rl.cpp](../../src/core/base/src/rl.cpp) の `Notifier::Shutdown`。
-- Metrics の書き手: [metrics_logger.hpp](../../src/core/base/include/anet/metrics_logger.hpp) の `LogScalar`・`LogTrace`、[metrics_logger.cpp](../../src/core/base/src/metrics_logger.cpp) の `Log(tag, ConfigData)`（`config/<tag>.txt`）。読み手: [MetricsIngestor.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/MetricsIngestor.java)、[RunConfigService.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RunConfigService.java)、[RangeStatsQuery.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RangeStatsQuery.java)、[metrics_source.py](../../apps/tools/metrics_source.py)。cache の置き場所: [MetricsCacheDatabase.java](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/infra/MetricsCacheDatabase.java)、扱い: [ADR0015](../adr/0015-metrics-cache-disposable-derivative.md)。
+- Runner は C++20・libtorch・wxWidgets を使う。`AnetRLRunner` は共通基盤 `anet-core-base` と各 Agent・Env をリンクし、Atari は有効な構成で加わる。[外部依存](../../CMakeLists.txt#L172)と[リンク対象](../../src/apps/runner/CMakeLists.txt#L47)を参照。
+- Metrics Viewer は Java 17・Spring Boot の別プロセス。Python の分析ツールとも、Run フォルダのファイルを通じて記録を共有する。[Viewer のビルド定義](../../src/apps/metrics-viewer/pom.xml#L24)と[Python の入力選択](../../apps/tools/metrics_source.py#L13)を参照。
+
+### 2. Workspace から実行へ
+
+`--workspace`、`--select-workspace`、`--config` のうち 2 つ以上を指定すると起動時に停止する。Workspace では共通設定に `app.runs_dir` と個別設定を重ね、Run の選択と CLI の適用後にも出力先が変わっていないか調べる。`--config` の直接指定では Workspace を経由しない。[入力源の選択](../../src/core/base/src/app_util.cpp#L261)、[設定の重ね合わせ](../../src/core/base/src/app_util.cpp#L540)、[CLI と参照解決](../../src/core/base/src/config_impl.cpp#L36)を参照。
+
+[RunManager](../../src/core/base/src/trainer.cpp#L1063) が学習用の Env、Agent、TrainRunner を組み、評価とメトリクスの購読を設定する。[配布設定](../../apps/runner/config/common.txt#L4) の `run.train.runner_type` は `pipeline`、[キーがないときの初期値](../../src/core/base/src/trainer.cpp#L852)は `serial`。評価タグを宣言しただけでは定期評価は始まらない。
+
+### 3. 学習ステップ
+
+[SerialTrainRunner::DoStep](../../src/core/base/src/trainer.cpp#L564) で更新できる 1 回を描いた。最初だけ Reset し、以後は前の `continue_state` を使う。終端のある Step ではグループごとに `EpisodeEndEvent` を送り、経験には `next_state` を使う。両者の違いは[離散環境の終端処理](../../src/core/base/src/env.cpp#L803)で確認できる。
+
+1. [Actor](../../src/algo/dqn/src/dqn_actor.cpp#L1799) は使うキーを選び、必要な履歴から Perception を作る。行動選択の入力と Replay 用に保存する Frame の関係は [ADR 0107](../adr/0107-series-ranges-are-declared-by-forwarder-parts-and-answered-by-the-built-forwarder.md) と [ADR 0110](../adr/0110-dropkeys-removes-keys-from-the-stored-frame-and-defaultdqn-narrows-observations-by-intake-output-keys.md) にある。
+2. [DefaultDQNAgent](../../src/algo/dqn/src/default_dqn_agent.cpp#L1312) が Learner の呼び出しを受ける。有効な行が 1 行もなければここで空の結果を返す。学習が有効で対象の行があれば、内部の [Learner](../../src/algo/dqn/src/dqn_learner.cpp#L1976) が経験を Push し、蓄積量と更新の条件を満たす回だけ Sample する。抽選から更新までを 1 ステップ中に複数回繰り返すこともある。
+3. [通知とカウンター](../../src/core/base/src/trainer.cpp#L650)の処理では、結果リストが空でなければ `LearnEvent` を 1 件、続いて毎回 `TrainEvent` を送る。カウンターを進めるのは通知後。最後の `LogScalar` は、[Notifier](../../src/core/base/src/rl.cpp#L1279) から呼ばれた [Observer](../../src/core/base/src/observers.cpp#L1197) が値を記録する例である。
+
+[Pipeline](../../src/core/base/src/trainer.cpp#L739) は前の処理の完了を待ち、通知してから今回の行動を決める。前回の経験の学習と今回の Env の Step が重なる。
+
+例えば、2 回目の `DoStep` では [1 回目の経験を学習に渡し](../../src/core/base/src/trainer.cpp#L771)、[保持する経験とカウンターを 2 回目の値に置き換える](../../src/core/base/src/trainer.cpp#L793)。[3 回目の冒頭](../../src/core/base/src/trainer.cpp#L739)で送る `TrainEvent` には、1 回目の経験に対する学習結果と 2 回目の経験・カウンターが一緒に入る。結果が空でないときは、その直前の `LearnEvent` でも同じ組み合わせになる。
+
+[PPO](../../src/algo/ppo/src/ppo_learner.cpp#L380) は rollout がそろってから更新し、[評価セッション](../../src/core/base/src/trainer.cpp#L381)は学習を行わない。
+
+### 4. 学習用データと Run の記録
+
+- 左の 2 列は経験の流れ。Actor から下へ進み、ReplayBuffer から Learner へ上がる。[Replay の保持先](../../src/algo/dqn/src/dqn_learner.cpp#L1104)は CPU で、[抽選後に学習用の device へ転送する](../../src/algo/dqn/src/dqn_learner.cpp#L2011)。先読みが有効なら [Replay 側で転送](../../src/core/base/src/replay_buffer_impl.cpp#L2572)し、[転送済みのバッチを受け取る](../../src/core/base/src/replay_buffer_impl.cpp#L2703)。Replay の先読みと [Pipeline の並行実行](../../src/core/base/src/trainer.cpp#L739)は別の設定である。
+- [独立した状態価値 V](../../apps/runner/config/agent.txt#L418) は既定で無効。有効なら [環境の報酬の列](../../src/algo/dqn/src/default_dqn_agent.cpp#L1369)を足し、[エピソード終了時に割引収益を書き戻す](../../src/core/base/src/replay_buffer_impl.cpp#L1702)。打ち切りだけで終わった場合は既定で除外する。通常の Replay から抽選した行のうち、教師のある行で [V の損失](../../src/algo/dqn/src/dqn_learner.cpp#L3164)を計算する。V は専用の optimizer を使い、既定では Q の特徴に勾配を返さない。Dueling の V とは用途が異なる。[ADR 0113](../adr/0113-state-value-is-second-auxiliary-network-without-target.md) と [ADR 0114](../adr/0114-replay-discounted-return-columns-are-named-and-may-use-return-only-rewards.md) を参照。
+- [MetricsLogger](../../src/core/base/include/anet/metrics_logger.hpp#L202) は `scalar` にタグ、ステップ、値を、`trace` にタグ、ステップ、レーン、データを記録する。[動画](../../src/core/base/src/metrics_logger.cpp#L846)は MKV にフレームを書き、タグごとのパスを `video` として残す。設定によっては PNG も書く。[Viewer の設定表](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/RunConfigService.java#L32)は `config/config_data.txt` を読む。
+- [Viewer](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/infra/MetricsSource.java#L19) と [分析ツール](../../apps/tools/metrics_source.py#L13)は `metrics.jsonl` を優先し、無ければ `metrics.jsonl.gz` を読む。[ADR 0015](../adr/0015-metrics-cache-disposable-derivative.md) のとおり、`metrics_cache.db` は正本から作り直せる。[inspect_run.py](../../apps/tools/inspect_run.py#L655) は鮮度などの条件を満たすキャッシュを使える。数値の転送先には [TensorBoard](../../apps/tools/tb_bridge.py#L92) と [MLflow](../../apps/tools/mlflow_bridge.py#L202) がある。
+
+### 5. 実行と終了
+
+状態図はアプリケーションの処理も含む。[RunnerStatus](../../src/core/base/include/anet/rl.hpp#L1416) の列挙値は `NOT_INITIALIZED`、`RUNNING`、`COMPLETED` の 3 つ。[RunManager](../../src/core/base/src/trainer.cpp#L1090) は構築成功で `RUNNING` になり、指定ステップ数に達すると [TrainRunner が STOP で COMPLETED に移る](../../src/core/base/src/trainer.cpp#L137)。ウィンドウを閉じるだけでこの値になるとは限らない。
+
+- [構築スレッドの終了を待って結果を受け取る](../../src/apps/runner/src/RunnerApp.cpp#L479)。[構築中に閉じる要求を受けた場合](../../src/apps/runner/src/RunnerApp.cpp#L499)は結果を受け取ってから閉じる。終了要求も例外もなく構築に失敗した場合は、画面に `Run initialization failed` が残る。
+- [Pause](../../src/core/base/src/thread.cpp#L43) は次の処理を始めないためのフラグ。実行中の処理がすべて終わるまで待つ操作ではない。[定期評価](../../src/core/base/src/observers.cpp#L667)は学習の通知に応じて起動する。バックグラウンドなら次の同じタグの評価を投入する前に前回の完了を待つ。
+- [通常の Close](../../src/apps/runner/src/RunnerFrame.cpp#L1829) では学習スレッドを停止して待つ。バックグラウンドの評価を待つ必要があり、終了を取り消せる場合に `Keep running` を選ぶと、スレッドを起動し直す。直前に休止していた場合は休止したままにする。閉じる場合は設定に従って保存し、[バックグラウンドの評価を回収](../../src/core/base/src/observers.cpp#L586)してログを閉じる。待ち時間を過ぎても協調停止を要求してから結果を待つため、期限は強制終了時刻にはならない。
+- [Pipeline の最後の結果](../../src/core/base/src/trainer.cpp#L695)は終了時にも回収する。学習や評価の worker で起きた例外は結果の取得時に届く。[学習スレッドの例外](../../src/apps/runner/src/RunnerApp.cpp#L620)はメインスレッドに渡して再送出し、[致命的な失敗](../../src/apps/runner/src/RunnerApp.cpp#L938)として報告する。例外経路では通常の Close と同じ保存順を保証できない。
 
 ## doc/code drift
 
-図は実装に合わせ、原文は変更していません。
+| 箇所 | 資料の記載 | 実装で確認した動作 |
+|---|---|---|
+| 学習回数 | [用語表](../design/010_framework_overview.jp.md#L83)は `learn_step` を学習更新数としている。 | Serial は [結果リストの件数](../../src/core/base/src/trainer.cpp#L672)を加える。[学習無効の DQN](../../src/algo/dqn/src/dqn_learner.cpp#L1976) でも有効な行があれば、評価を動かすために 1 件返す。更新回数と必ずしも一致しない。 |
+| Pipeline | [担当表](../design/100_runtime_and_configuration.jp.md#L103) と [設定表](../design/100_runtime_and_configuration.jp.md#L337)には、行動選択と学習も重なると読める記述がある。 | [同じ文書の詳細](../design/100_runtime_and_configuration.jp.md#L323)と [DoStep](../../src/core/base/src/trainer.cpp#L766) では、今回の行動を決めてから前回の経験を学習に渡す。 |
+| 手動保存 | [設計 160](../design/160_applications_and_tools.jp.md#L421) は UI で休止しないとしている。 | [Save Checkpoint](../../src/apps/runner/src/RunnerFrame.cpp#L1742) は [設計 020](../design/020_user_guide_run.jp.md#L567) のとおりダイアログの前に休止する。キャンセルしても自動で再開しない。 |
+| 終了 | [Close の順序](../design/160_applications_and_tools.jp.md#L408)には評価の回収を待つ処理が抜けている。 | [Keep running は終了を取り消す](../../src/apps/runner/src/RunnerFrame.cpp#L1848)。終了を続ける場合は[バックグラウンド評価の回収](../../src/apps/runner/src/RunnerFrame.cpp#L1866)、[TrainRunner の終了](../../src/apps/runner/src/RunnerApp.cpp#L869)を経て [MetricsLogger を解放する](../../src/apps/runner/src/RunnerApp.cpp#L899)。 |
+| Viewer の取り込み | [設計 160](../design/160_applications_and_tools.jp.md#L426) では旧 Workspace の最後の利用が終わると gzip を閉じ、サイズや更新時刻が変わるとキャッシュを破棄する。 | [取り込み用のセッション](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/WorkspaceManager.java#L84)は共有し、[最後の読み手が利用を終えた時点](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/service/WorkspaceManager.java#L439)では閉じない。[読み込み済みの位置や内容を照合](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/infra/MetricsCacheDatabase.java#L269)し、通常の追記で世代は変えない。 |
+| 評価の trace | [ADR 0047](../adr/0047-mirror-eval-instance-subscribes-dormant-trace-and-trace-rows-carry-timestamp.md#L17) は未稼働の鏡写し評価への購読と行ごとの時刻を定めた。 | [定期設定のない評価](../../src/core/base/src/trainer.cpp#L983)は購読を見送り、[trace の書き手](../../src/core/base/include/anet/metrics_logger.hpp#L213)に時刻はない。[設計 140](../design/140_observability.jp.md#L553) も時刻を未実装としている。 |
+| Viewer のポート | [起動ログ](../../src/apps/metrics-viewer/src/main/java/io/github/kazukin123/anetlab/metricsviewer/MetricsViewerApplication.java#L26)には既定値 8080 と出る。 | [配布設定](../../src/apps/metrics-viewer/src/main/resources/application.properties#L4) は 8082。実際の接続には起動時の上書きも考慮する。 |
 
-- [全体概要](../design/010_framework_overview.jp.md) §4.1 の本文と §6.11 は基盤を `anet-core` と呼びます。CMake の target は `anet-core-base`（テスト用の口は `anet-core-testing`）で、Agent の系統と Env は `anet-algo-*`・`anet-env-*` に分かれています。
-- 同 §4.2 のコードマップは、`apps/runner/` に画面パネル、`apps/metrics-viewer/` に Java/Spring 製 Metrics Viewer があると書きます。ソースは `src/apps/runner/src` と `src/apps/metrics-viewer` にあり、`apps/` には実行体・設定・jar・launcher が残ります（[ソース配置](../design/011_source_layout.jp.md)と[アプリケーションとツール](../design/160_applications_and_tools.jp.md) §1.3 はこの配置です）。
-- 同 §4.2 と §5.2 の Env の一覧に Atari がありません。`src/env/atari` は実在し、`ANET_ENABLE_ATARI` と `ALE_ROOT` で build に入ります（[環境](../design/120_environments.jp.md)には記載があります）。
-- 同 §5.3 は Metrics Viewer を「scalar メトリクスの比較」とだけ書きます。現行の Viewer は Config タブで Run 間の設定の差を表にし、tag の範囲の統計も出します（[Metrics Viewer](../design/210_metrics_viewer.jp.md)には記載があります）。
-- 同 §6.7.1 は起動時の登録を「具象 Env を repository へ登録」とだけ書きます。実装は `InitDqn`・`InitMuZero`・`InitImageCls` で Agent の系統も登録し、`RunManager` を背景の構築 thread で作ります。
+## Evidence gap
 
-## 言語について
-
-説明文は日本語で、型名、関数名、設定キー、ファイル名は原表記です。
-日本語は Viewer UI の対応 locale ではないため `meta.locale` を省略しています。
-固定 Viewer UI と `<html lang>` は英語です。
+- 図は Runner と DefaultDQN を中心にした代表経路。全 Agent・全 Env に共通する実行順や、すべての観測の履歴長を定めるものではない。[ADR 0109](../adr/0109-per-row-active-flag-lives-in-batchstate-and-the-receiving-agent-decides-how-to-handle-inactive-rows.md) のとおり、無効な行の扱いは受け取る Agent によって変わる。
+- Pipeline で通知される経験と学習結果のずれが、各メトリクスの記録や評価に与える影響は測っていない。
+- 調査したのはリポジトリの実装と設定。実際の GPU 利用、処理時間、エンコーダの利用可否、外部ツールへの転送結果、例外時の出力ファイルの完全性は確認していない。

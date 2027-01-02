@@ -78,7 +78,7 @@ def config(target,case):
     if case in ('lunarlander','actorapprox'):
         chain='run.@cpu>run.@rfd0094'
         overrides+=['agent.device=cpu','env.device=cpu','run.eval_device=cpu']
-    if case=='actorapprox': overrides += ['DefaultDQNAgent.learner.use_per=true','DefaultDQNAgent.learner.per_initial_priority_mode=actor_approx']
+    if case=='actorapprox': overrides += ['DefaultDQNAgent.learner.per.enabled=true','DefaultDQNAgent.learner.per.initial_priority.mode=actor_approx']
     lines += ['run.@rfd0094 : '+line for line in overrides]+['run.$='+chain]
     path=target/'config'/f'{case}.txt';content='\n'.join(lines)+'\n'
     if path.exists():

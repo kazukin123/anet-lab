@@ -8,9 +8,10 @@
 using namespace anet;
 namespace LOG = anet::log;
 
-//----------------------------------------------
+
+// ======================================================
 // ThreadBase
-//----------------------------------------------
+// ======================================================
 
 ThreadBase::ThreadBase(const std::string& name)
     : name_(name)
@@ -69,9 +70,9 @@ void ThreadBase::ThreadMain()
 }
 
 
-//----------------------------------------------
+// ======================================================
 // ThreadPool
-//----------------------------------------------
+// ======================================================
 
 void ThreadPool::ParallelFor(size_t work_count, IndexedTaskFunction fn)
 {
@@ -114,9 +115,9 @@ void ThreadPool::ParallelFor(size_t work_count, IndexedTaskFunction fn)
 }
 
 
-//----------------------------------------------
+// ======================================================
 // PinnedThreadPool
-//----------------------------------------------
+// ======================================================
 
 PinnedThreadPool::PinnedThreadPool(int worker_count, const std::string& name)
     : name_(name)

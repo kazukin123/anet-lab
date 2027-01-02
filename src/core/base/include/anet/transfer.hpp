@@ -29,6 +29,11 @@ namespace anet::transfer {
             samples.ForEachTensor([](torch::Tensor&) {});
         };
 
+
+    // ======================================================
+    // EventRecycler
+    // ======================================================
+
     /**
      * @brief CUDAEvent と payload lifetime をまとめて回収・再利用する補助クラス。
      *
@@ -131,13 +136,12 @@ namespace anet::transfer {
             std::lock_guard<std::mutex> lock(mutex_);
             return free_.size();
         }
-
     private:
         struct Pending {
             at::cuda::CUDAEvent event;
             Payload payload;
         };
-
+    private:
         void ReclaimCompletedLocked()
         {
             while (!pending_.empty() && pending_.front().event.query()) {
@@ -145,11 +149,16 @@ namespace anet::transfer {
                 pending_.pop_front();
             }
         }
-
+    private:
         mutable std::mutex mutex_;
         std::vector<at::cuda::CUDAEvent> free_;
         std::deque<Pending> pending_;
     };
+
+
+    // ======================================================
+    // DeviceTransfer
+    // ======================================================
 
     /**
      * @brief sample オブジェクトを learner device へ転送した結果と、その完了 event を保持する。
@@ -164,15 +173,15 @@ namespace anet::transfer {
      */
     template <TransferableSamples Samples>
     struct DeviceTransfer {
+        /// @brief 空の transfer を作成する。後で move 代入される一時値用。
+        DeviceTransfer() = default;
+
         /// @brief 転送後の sample。CUDA path では copy stream 上で作られる。
         Samples device_samples;
         /// @brief 非同期転送完了まで転送元 CPU/pinned tensor の lifetime を保持する。
         Samples retained_source;
         /// @brief CUDA path の転送完了 event。CPU path では `std::nullopt`。
         std::optional<at::cuda::CUDAEvent> ready_event;
-
-        /// @brief 空の transfer を作成する。後で move 代入される一時値用。
-        DeviceTransfer() = default;
 
         /**
          * @brief sample を通常の `To(device)` で即時転送する。
@@ -220,7 +229,6 @@ namespace anet::transfer {
         DeviceTransfer(const DeviceTransfer&) = delete;
         /// @brief event と retained source の二重所有を避けるためコピー代入不可。
         DeviceTransfer& operator=(const DeviceTransfer&) = delete;
-
     private:
         void PinRetainedSource()
         {
@@ -259,6 +267,11 @@ namespace anet::transfer {
         });
     }
 
+
+    // ======================================================
+    // HostReadback
+    // ======================================================
+
     /**
      * @brief 単一 tensor の D2H readback を enqueue し、CPU materialize を遅延する。
      *
@@ -271,6 +284,9 @@ namespace anet::transfer {
      * `retained_source` を done event 完了まで保持する。
      */
     struct HostReadback {
+        /// @brief 空の readback を作成する。後で move 代入される一時値用。
+        HostReadback() = default;
+
         /// @brief CPU 側で読む結果 tensor。CUDA path では pinned CPU tensor。
         torch::Tensor pinned_result;
         /// @brief D2H copy 完了まで GPU source tensor の lifetime を保持する。
@@ -279,9 +295,6 @@ namespace anet::transfer {
         std::optional<at::cuda::CUDAEvent> source_ready_event;
         /// @brief copy stream 上の D2H copy 完了 event。
         std::optional<at::cuda::CUDAEvent> ready_event;
-
-        /// @brief 空の readback を作成する。後で move 代入される一時値用。
-        HostReadback() = default;
 
         /**
          * @brief CPU tensor を即時 readback 結果として保持する。

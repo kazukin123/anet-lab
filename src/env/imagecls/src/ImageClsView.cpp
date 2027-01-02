@@ -69,9 +69,9 @@ namespace {
 } // namespace
 
 
-// ----------------------------------------------------
+// ======================================================
 // ImageClsPanel
-// ----------------------------------------------------
+// ======================================================
 
 ImageClsPanel::ImageClsPanel(wxWindow* parent)
     : anet::rl::gui::Panel(parent)
@@ -225,9 +225,9 @@ void ImageClsPanel::OnPaint(wxPaintEvent& event)
 }
 
 
-// ----------------------------------------------------
+// ======================================================
 // ImageClsView
-// ----------------------------------------------------
+// ======================================================
 
 ImageClsView::ImageClsView(wxWindow* parent) : ViewBaseType(parent)
 {
@@ -339,9 +339,10 @@ ImageClsData ImageClsView::CreateViewData(const anet::rl::TrainEvent& event) con
     return d;
 }
 
-// ----------------------------------------------------
+
+// ======================================================
 // ImageClsViewCreator
-// ----------------------------------------------------
+// ======================================================
 
 std::shared_ptr<anet::rl::gui::View> ImageClsViewCreator::CreateView(
     wxWindow* parent, const anet::ConfigData& config_data, std::shared_ptr<anet::rl::Notifier> notifier) const

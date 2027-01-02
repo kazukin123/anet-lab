@@ -8,6 +8,7 @@ const RANGE_STATS_DEBOUNCE_MS = 200;
 const DETAIL_CACHE_BYTES = 64 * 1024 * 1024;
 const PREVIEW_BINS = 64;
 const RUN_SOLO_INTERVAL_MS = 350;
+const SIDE_PANEL_RELOAD_INTERVAL_MS = 350;
 const GRAPH_SCROLL_LOCK_DRAG_THRESHOLD_PX = 1;
 const HOVER_SCROLL_DELAY_MS = 300;
 const RUN_INFO_SHOW_DELAY_MS = 300;
@@ -2959,7 +2960,25 @@ class UIController {
 		};
 		mainArea.addEventListener("click", graphDblClickReloadHandler);
 		mainArea.__mvGraphDblClickReloadHandler = graphDblClickReloadHandler;
+		this.bindSidePanelReload();
 		this.bindGraphScrollLockDrag(mainArea);
+	}
+
+	// 左パネルの余白と見出しを続けて2回押すとReloadする。マウスとタッチを同じに扱うため、clickの間隔で数える。
+	bindSidePanelReload() {
+		let lastClickAt = -Infinity;
+		document.getElementById("side-panel").addEventListener("click", event => {
+			// 自分の操作を持つ部品とRun行・tag行は除く。行は押すと一覧ごと作り直されて親から外れるので、行だけで見分ける。
+			if (event.target.closest("button,input,select,label[for],.run-row,li")) {
+				lastClickAt = -Infinity;
+				return;
+			}
+			// 3回目を次の1回目として数え、続けて押してもReloadを重ねない。
+			const now = performance.now();
+			const reload = now - lastClickAt <= SIDE_PANEL_RELOAD_INTERVAL_MS;
+			lastClickAt = reload ? -Infinity : now;
+			if (reload) this.app.onReload();
+		});
 	}
 
 	// Scroll Lock 中、グラフ上のマウスの drag を縦 scroll へ回す。
@@ -3059,7 +3078,8 @@ class MetricsViewerClientApp {
 		this.updateFailures = { metadata: null, metrics: null };
 		this.currentWorkspace = null;
 		this.workspaces = [];
-		this.workspaceListRevision = 0;
+		this.workspaceRefresh = null;
+		this.workspacePostPending = false;
 		this.workspaceSwitchRevision = 0;
 		this.missingWorkspaceNotified = null;
 	}
@@ -3074,7 +3094,7 @@ class MetricsViewerClientApp {
 		this._syncAutoRecolorUi();
 		this.setMode(Mode.META_LOADING);
 		try {
-			await this._initializeWorkspace();
+			if (!await this._refreshWorkspaceList()) return;
 			try { await this.refreshTagSets(); }
 			catch (error) { Toast.show(error.message); }
 			await this.refreshMetadata({ requestData: false });
@@ -3087,16 +3107,6 @@ class MetricsViewerClientApp {
 				Toast.show(`System error: ${error.message}`);
 			}
 		}
-	}
-
-	async _initializeWorkspace() {
-		const payload = await this.fetcher.fetchWorkspaces();
-		const workspaces = Array.isArray(payload?.workspaces) ? payload.workspaces : [];
-		const serverCurrent = typeof payload?.current === "string" ? payload.current : null;
-		const saved = localStorage.getItem(STORAGE_KEY_WORKSPACE);
-		const restored = saved && workspaces.includes(saved) ? saved : serverCurrent;
-		if (restored && restored !== serverCurrent) await this.fetcher.switchWorkspace(restored);
-		this._applyWorkspaceList(workspaces, restored);
 	}
 
 	_applyWorkspaceList(workspaces, current) {
@@ -3117,22 +3127,57 @@ class MetricsViewerClientApp {
 	}
 
 	async _refreshWorkspaceList() {
-		const revision = ++this.workspaceListRevision;
+		// フォーカスとReloadが重なっても、同じ一覧と復元結果を待ってRun取得を続ける。
+		if (this.workspaceRefresh) return this.workspaceRefresh;
+		// 手動切替のPOST中は、切替側が一覧とRunを取り直すので両方とも見送る。
+		if (this.workspacePostPending) return false;
+		const refresh = this._syncWorkspace(this.workspaceSwitchRevision);
+		this.workspaceRefresh = refresh;
+		try {
+			return await refresh;
+		} finally {
+			if (this.workspaceRefresh === refresh) this.workspaceRefresh = null;
+		}
+	}
+
+	async _syncWorkspace(switchRevision) {
 		const payload = await this.fetcher.fetchWorkspaces();
-		if (revision !== this.workspaceListRevision) return false;
+		if (switchRevision !== this.workspaceSwitchRevision) return false;
 		const workspaces = Array.isArray(payload?.workspaces) ? payload.workspaces : [];
-		const current = typeof payload?.current === "string" ? payload.current : null;
+		const serverCurrent = typeof payload?.current === "string" ? payload.current : null;
+		// 保存先が未設定か削除済みのときだけ、サーバーの選択で初期化する。
+		const saved = localStorage.getItem(STORAGE_KEY_WORKSPACE);
+		const current = saved && workspaces.includes(saved) ? saved : serverCurrent;
+		// 別の端末で切り替わった場合も、Runを取得する前に保存先へ戻す。
+		if (current && current !== serverCurrent) {
+			this.workspacePostPending = true;
+			this.ui.setWorkspaceBusy(true);
+			try {
+				await this.fetcher.switchWorkspace(current);
+			} finally {
+				this.workspacePostPending = false;
+				this.ui.setWorkspaceBusy(false);
+			}
+		}
+		// 別タブでの保存や削除で表示先が変わると、旧Runの応答や選択を引き継げない。
+		if (this.currentWorkspace && current !== this.currentWorkspace) {
+			this.fetcher.abortAll();
+			this.metadataRevision++;
+			this._bumpQueryRevision();
+			this._resetWorkspaceState();
+		}
 		this._applyWorkspaceList(workspaces, current);
 		return true;
 	}
 
 	async onWorkspaceChanged(name) {
-		if (!name || name === this.currentWorkspace) return;
+		if (this.workspacePostPending || !name || name === this.currentWorkspace) return;
+		this.workspacePostPending = true;
 		const switchRevision = ++this.workspaceSwitchRevision;
 		const previous = this.currentWorkspace;
 		this.ui.setWorkspaceBusy(true);
 		this.fetcher.abortAll();
-		this.workspaceListRevision++;
+		this.workspaceRefresh = null;
 		this.metadataRevision++;
 		this._bumpQueryRevision();
 		let switchError = null;
@@ -3157,6 +3202,7 @@ class MetricsViewerClientApp {
 			}
 		} finally {
 			if (switchRevision === this.workspaceSwitchRevision) {
+				this.workspacePostPending = false;
 				this.ui.setWorkspaceBusy(false);
 			}
 		}
@@ -3200,8 +3246,12 @@ class MetricsViewerClientApp {
 
 	async onWorkspaceSelectorFocused() {
 		try {
-			await this._refreshWorkspaceList();
+			const previous = this.currentWorkspace;
+			if (await this._refreshWorkspaceList() && previous !== this.currentWorkspace) {
+				await this.refreshMetadata();
+			}
 		} catch (error) {
+			if (isCancelledRequestError(error)) return;
 			this._handleQueryError(error);
 			Toast.show("Workspace list refresh failed.");
 		}
@@ -4082,10 +4132,9 @@ class MetricsViewerClientApp {
 		if (this.autoReloadEnabled) {
 			this.autoReloadTimer = setInterval(async () => {
 				try {
-					await Promise.all([
-						this._refreshWorkspaceList(),
-						this.refreshMetadata({ requestData: false })
-					]);
+					// 手動切替と重なった周期は、切替側が新しいRunを取得する。
+					if (!await this._refreshWorkspaceList()) return;
+					await this.refreshMetadata({ requestData: false });
 					await this.requestVisibleData({ refresh: true, followOnly: true });
 				} catch (error) {
 					this._handleQueryError(error);
@@ -4099,10 +4148,9 @@ class MetricsViewerClientApp {
 
 	async onReload() {
 		try {
-			await Promise.all([
-				this._refreshWorkspaceList(),
-				this.refreshMetadata({ requestData: false })
-			]);
+			// 手動切替が優先されたときは、切替前のRunを再取得しない。
+			if (!await this._refreshWorkspaceList()) return;
+			await this.refreshMetadata({ requestData: false });
 			// metadataが取れたら初期化は済んでいる。初期化の失敗のあとや、初期化の取得が打ち切られたあとでも通常へ戻す。
 			if (this.mode !== Mode.NORMAL) this.setMode(Mode.NORMAL);
 			// 取得後にtagが変わったgraphだけを取り直す。変化が無ければmetrics.jsonは送らない。

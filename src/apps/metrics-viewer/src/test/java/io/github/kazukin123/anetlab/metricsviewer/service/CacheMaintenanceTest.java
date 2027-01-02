@@ -8,6 +8,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,11 +51,12 @@ class CacheMaintenanceTest {
 
 	@Test
 	void selectedAppendDuringBackgroundBlockIsDetectedBeforeNextPrioritySlot() throws Exception {
-		final Path selected = raw("selected", "live", "{}\n");
+		final Path selected = rawWithCache("selected", "live", "{}\n");
 		final Path firstBackground = raw("background-a", "r", "{}\n");
 		final Path secondBackground = raw("background-b", "r", "{}\n");
 		final List<Path> order = new ArrayList<>();
 		final java.util.concurrent.atomic.AtomicBoolean appended = new java.util.concurrent.atomic.AtomicBoolean();
+		final AtomicLong clock = new AtomicLong();
 		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
 		org.mockito.Mockito.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(),
 				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
@@ -62,14 +64,16 @@ class CacheMaintenanceTest {
 					order.add(run);
 					if (run.equals(selected))
 						return new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.READY, false);
-					// cycle途中の追記は、残りの背景blockを待たず次の優先slotへ戻す。
-					if (appended.compareAndSet(false, true))
+					// 間隔を空け終えたあとのcycle途中の追記は、残りの背景blockを待たず次の優先slotへ戻す。
+					if (appended.compareAndSet(false, true)) {
+						clock.set(5_000_000_000L);
 						Files.writeString(selected.resolve("metrics.jsonl"), "{}\n", StandardOpenOption.APPEND);
+					}
 					return new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.CONVERTING, true);
 				});
 		final IngestScheduler scheduler = new IngestScheduler(
 				() -> List.of(selected, firstBackground, secondBackground), ingestor, new GzipInputSessions(),
-				new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+				new RunWarningRegistry(), clock::get, 10_000_000_000L);
 		try {
 			scheduler.replacePriorityPaths(Set.of(selected));
 			scheduler.runNextBlock();
@@ -401,7 +405,8 @@ class CacheMaintenanceTest {
 
 	@Test
 	void readyPriorityRunObservesAppendBeforeTheNextFullScan() throws Exception {
-		final Path priority = raw("a", "priority", "{}\n"), background = raw("b", "background", "{}\n");
+		final Path priority = rawWithCache("a", "priority", "{}\n"), background = raw("b", "background", "{}\n");
+		final AtomicLong clock = new AtomicLong();
 		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
 		org.mockito.Mockito
 				.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
@@ -410,16 +415,400 @@ class CacheMaintenanceTest {
 						? new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.READY, false)
 						: new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.CONVERTING, true));
 		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(priority, background), ingestor,
-				new GzipInputSessions(), new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+				new GzipInputSessions(), new RunWarningRegistry(), clock::get, 10_000_000_000L);
 		scheduler.replacePriorityPaths(Set.of(priority));
 		for (int i = 0; i < 8; i++)
 			scheduler.runNextBlock();
 		Files.writeString(priority.resolve("metrics.jsonl"), "{}\n{}\n");
+		clock.set(5_000_000_000L);
 		for (int i = 0; i < 4; i++)
 			scheduler.runNextBlock();
 		org.mockito.Mockito.verify(ingestor, org.mockito.Mockito.times(2)).ingestBlock(
 				org.mockito.ArgumentMatchers.eq("priority"), org.mockito.ArgumentMatchers.eq(priority),
 				org.mockito.ArgumentMatchers.any());
+	}
+
+	@Test
+	void growingBackgroundRunWaitsForTheNextFullScanAfterCatchingUp() throws Exception {
+		final Path run = rawWithCache("growing-background", "live", "{}\n");
+		final AtomicLong clock = new AtomicLong();
+		final MetricsIngestor ingestor = ingestorOfGrowingRun(run);
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, new GzipInputSessions(),
+				new RunWarningRegistry(), clock::get, 10_000_000_000L);
+		try {
+			// block中に伸び続けても、追いついたRunだけならwriterをidle待ちへ戻す。
+			for (int i = 0; i < 8; i++)
+				assertFalse(scheduler.runNextBlock());
+			verifyIngestCount(ingestor, 1);
+			clock.set(9_999_999_999L);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 1);
+			clock.set(10_000_000_000L);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 2);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void growingPriorityRunIsFollowedEveryFiveSecondsAfterCatchingUp() throws Exception {
+		final Path run = rawWithCache("growing-priority", "live", "{}\n");
+		final AtomicLong clock = new AtomicLong();
+		final MetricsIngestor ingestor = ingestorOfGrowingRun(run);
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, new GzipInputSessions(),
+				new RunWarningRegistry(), clock::get, 10_000_000_000L);
+		try {
+			scheduler.replacePriorityPaths(Set.of(run));
+			for (int i = 0; i < 8; i++)
+				assertFalse(scheduler.runNextBlock());
+			verifyIngestCount(ingestor, 1);
+			clock.set(4_999_999_999L);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 1);
+			// 全体検査の周期を待たずに、選択Runだけが先に追記を拾う。
+			clock.set(5_000_000_000L);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 2);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void lastAppendDuringABlockIsIngestedAfterTheRunStopsGrowing() throws Exception {
+		final Path run = raw("last-append", "live", "{\"type\":\"scalar\",\"tag\":\"s\",\"step\":0,\"value\":0}\n");
+		final AtomicLong clock = new AtomicLong();
+		final MetricsCacheDatabase database = new MetricsCacheDatabase();
+		final GzipInputSessions sessions = new GzipInputSessions();
+		final MetricsIngestor ingestor = org.mockito.Mockito
+				.spy(new MetricsIngestor(database, sessions, new LodIngestWriter(), new RunWarningRegistry()));
+		final java.util.concurrent.atomic.AtomicBoolean appended = new java.util.concurrent.atomic.AtomicBoolean();
+		org.mockito.Mockito.doAnswer(call -> {
+			// source属性の取得後に届いた最後の行は、このblockでは読まれない。
+			if (appended.compareAndSet(false, true))
+				Files.writeString(run.resolve("metrics.jsonl"),
+						"{\"type\":\"scalar\",\"tag\":\"s\",\"step\":1,\"value\":1}\n", StandardOpenOption.APPEND);
+			return call.callRealMethod();
+		}).when(ingestor).ingestBlock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any());
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, sessions,
+				new RunWarningRegistry(), clock::get, 10_000_000_000L);
+		try {
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			assertEquals(1, scalarCount(database, run));
+			// 以後の追記が無くても、次の全体検査で残りの1行を取り込む。
+			clock.set(10_000_000_000L);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			assertEquals(2, scalarCount(database, run));
+			// 末尾まで確定したあとは、検査の周期が来ても再び取り込まない。
+			clock.set(30_000_000_000L);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 2);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void truncatedMasterAndDeletedCacheAreNotDeferredAsAppends() throws Exception {
+		final Path run = raw("not-append", "live", "{\"type\":\"scalar\",\"tag\":\"s\",\"step\":0,\"value\":0}\n"
+				+ "{\"type\":\"scalar\",\"tag\":\"s\",\"step\":1,\"value\":1}\n");
+		final MetricsCacheDatabase database = new MetricsCacheDatabase();
+		final GzipInputSessions sessions = new GzipInputSessions();
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run),
+				new MetricsIngestor(database, sessions, new LodIngestWriter(), new RunWarningRegistry()), sessions,
+				new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+		try {
+			scheduler.replacePriorityPaths(Set.of(run));
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			assertEquals(2, scalarCount(database, run));
+			// 時計を進めないまま、cacheの削除とマスタの切り詰めを順に起こす。
+			deleteCache(run);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			assertEquals(2, scalarCount(database, run));
+			Files.writeString(run.resolve("metrics.jsonl"), "{\"type\":\"scalar\",\"tag\":\"s\",\"step\":5,\"value\":5}\n");
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			assertEquals(1, scalarCount(database, run));
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void cacheDeletedWhileTheMasterGrowsDuringABlockIsRebuiltWithoutWaiting() throws Exception {
+		final String line = "{\"type\":\"scalar\",\"tag\":\"s\",\"step\":%d,\"value\":1}\n";
+		final Path run = raw("deleted-during-block", "live", line.formatted(0));
+		final MetricsCacheDatabase database = new MetricsCacheDatabase();
+		new MetricsIngestor(database).ingestBlock("live", run, MetricsSource.select(run).orElseThrow());
+		Files.writeString(run.resolve("metrics.jsonl"), line.formatted(1), StandardOpenOption.APPEND);
+		final GzipInputSessions sessions = new GzipInputSessions();
+		final MetricsIngestor ingestor = org.mockito.Mockito
+				.spy(new MetricsIngestor(database, sessions, new LodIngestWriter(), new RunWarningRegistry()));
+		final java.util.concurrent.atomic.AtomicBoolean deleted = new java.util.concurrent.atomic.AtomicBoolean();
+		org.mockito.Mockito.doAnswer(call -> {
+			final Object outcome = call.callRealMethod();
+			// commitのあと、schedulerが結果を観測する前に、追記と既存cacheの削除が重なる。
+			if (deleted.compareAndSet(false, true)) {
+				Files.writeString(run.resolve("metrics.jsonl"), line.formatted(2), StandardOpenOption.APPEND);
+				deleteCache(run);
+			}
+			return outcome;
+		}).when(ingestor).ingestBlock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any());
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, sessions,
+				new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+		try {
+			scheduler.replacePriorityPaths(Set.of(run));
+			for (int i = 0; i < 8; i++)
+				scheduler.runNextBlock();
+			assertTrue(deleted.get());
+			assertEquals(3, scalarCount(database, run));
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void cacheReplacedWhileTheMasterGrowsDuringABlockIsInspectedWithoutWaiting() throws Exception {
+		final Path run = rawWithCache("replaced-during-block", "live", "{}\n");
+		final Path cache = run.resolve("metrics_cache.db");
+		final java.util.concurrent.atomic.AtomicBoolean replaced = new java.util.concurrent.atomic.AtomicBoolean();
+		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
+		org.mockito.Mockito.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+					// blockのたびに追記が届き、1回目だけ既存cacheの入れ替えが重なる。
+					Files.writeString(run.resolve("metrics.jsonl"), "{}\n", StandardOpenOption.APPEND);
+					if (replaced.compareAndSet(false, true)) {
+						final var creation = Files
+								.readAttributes(cache, java.nio.file.attribute.BasicFileAttributes.class).creationTime();
+						Files.setAttribute(cache, "basic:creationTime",
+								java.nio.file.attribute.FileTime.fromMillis(creation.toMillis() + 2000));
+					}
+					return new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.READY, false);
+				});
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, new GzipInputSessions(),
+				new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+		try {
+			scheduler.replacePriorityPaths(Set.of(run));
+			for (int i = 0; i < 8; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 2);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void masterTruncatedWhileAnAppendIsDeferredIsInspectedWithoutWaiting() throws Exception {
+		final Path run = rawWithCache("truncated-while-deferred", "live", "{}\n");
+		final Path master = run.resolve("metrics.jsonl");
+		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
+		org.mockito.Mockito
+				.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+						org.mockito.ArgumentMatchers.any()))
+				.thenReturn(new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.READY, false));
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, new GzipInputSessions(),
+				new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+		try {
+			scheduler.replacePriorityPaths(Set.of(run));
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			Files.writeString(master, "{}\n{}\n{}\n");
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 1);
+			// 取り込み済みの位置より長くても、溜めている間に見た長さから縮めば追記ではない。
+			Files.writeString(master, "{}\n{}\n");
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 2);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void deferredAppendDoesNotReportTheResolvedInspectionReason(CapturedOutput output) throws Exception {
+		final String line = "{\"type\":\"scalar\",\"tag\":\"s\",\"step\":%d,\"value\":1}\n";
+		final Path run = raw("deferred-summary", "live", line.formatted(0));
+		final GzipInputSessions sessions = new GzipInputSessions();
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run),
+				new MetricsIngestor(new MetricsCacheDatabase(), sessions, new LodIngestWriter(), new RunWarningRegistry()),
+				sessions, new RunWarningRegistry(), () -> 0L, 0L);
+		try {
+			scheduler.runNextBlock();
+			assertTrue(lastSummary(output).contains("reasons={cache_missing=1}"));
+			// cacheを作り終えたあとに溜めた追記を、作る前の理由で数えない。
+			Files.writeString(run.resolve("metrics.jsonl"), line.formatted(1), StandardOpenOption.APPEND);
+			for (int i = 0; i < 7; i++)
+				scheduler.runNextBlock();
+			assertTrue(lastSummary(output).contains("pending=1 failed=0 reasons={validation_required=1}"));
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void cacheOnlyChangeIsInspectedWithoutWaitingForTheAppendInterval() throws Exception {
+		final Path run = rawWithCache("cache-only", "ready", "{}\n");
+		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
+		org.mockito.Mockito
+				.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+						org.mockito.ArgumentMatchers.any()))
+				.thenReturn(new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.READY, false));
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, new GzipInputSessions(),
+				new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+		try {
+			scheduler.replacePriorityPaths(Set.of(run));
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 1);
+			// マスタが同じなら、WALだけの変化も、cache本体だけの変化も追記として溜めない。
+			Files.writeString(run.resolve("metrics_cache.db-wal"), "wal");
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 2);
+			Files.writeString(run.resolve("metrics_cache.db"), "changed", StandardOpenOption.APPEND);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 3);
+			// 追記を溜めている間は、画面の読み取りでも起きるcacheとWALの変化で待ちを解かない。
+			Files.writeString(run.resolve("metrics.jsonl"), "{}\n", StandardOpenOption.APPEND);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			Files.writeString(run.resolve("metrics_cache.db"), "checkpoint", StandardOpenOption.APPEND);
+			Files.delete(run.resolve("metrics_cache.db-wal"));
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 3);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	void appendToAnErrorRunIsNotDeferred() throws Exception {
+		final Path run = rawWithCache("error-append", "bad", "{}\n");
+		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
+		org.mockito.Mockito
+				.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+						org.mockito.ArgumentMatchers.any()))
+				.thenReturn(new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.ERROR, false));
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, new GzipInputSessions(),
+				new RunWarningRegistry(), () -> 0L, 10_000_000_000L);
+		try {
+			scheduler.replacePriorityPaths(Set.of(run));
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 1);
+			// 途中の不正で止まったRunは末尾に達していないので、属性の変化をすぐ検査する。
+			Files.writeString(run.resolve("metrics.jsonl"), "{}\n", StandardOpenOption.APPEND);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			verifyIngestCount(ingestor, 2);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void deferredAppendIsCountedAsPendingOnlyWhileItExists(CapturedOutput output) throws Exception {
+		final Path run = rawWithCache("deferred-summary", "live", "{}\n");
+		final Path master = run.resolve("metrics.jsonl");
+		final var modified = Files.getLastModifiedTime(master);
+		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
+		org.mockito.Mockito
+				.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+						org.mockito.ArgumentMatchers.any()))
+				.thenReturn(new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.READY, false));
+		// 検査の周期だけを0にし、追記の間隔は過ぎない時計で集計の変化を見る。
+		final IngestScheduler scheduler = new IngestScheduler(() -> List.of(run), ingestor, new GzipInputSessions(),
+				new RunWarningRegistry(), () -> 0L, 0L);
+		try {
+			for (int i = 0; i < 8; i++)
+				scheduler.runNextBlock();
+			assertTrue(lastSummary(output).contains("pending=0"));
+			Files.writeString(master, "{}\n", StandardOpenOption.APPEND);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			assertTrue(lastSummary(output).contains("pending=1"));
+			// 追記が取り消されて観測済みの属性へ戻ったら、未処理の数え方も戻す。
+			Files.writeString(master, "{}\n");
+			Files.setLastModifiedTime(master, modified);
+			for (int i = 0; i < 4; i++)
+				scheduler.runNextBlock();
+			assertTrue(lastSummary(output).contains("pending=0"));
+			verifyIngestCount(ingestor, 1);
+		}
+		finally {
+			scheduler.close();
+		}
+	}
+
+	private static String lastSummary(CapturedOutput output) {
+		final String text = output.getAll();
+		return text.substring(text.lastIndexOf("Metrics workspace inspected: workspace=deferred-summary"));
+	}
+
+	private static void deleteCache(Path run) throws Exception {
+		for (final String name : List.of("metrics_cache.db", "metrics_cache.db-wal", "metrics_cache.db-shm"))
+			Files.deleteIfExists(run.resolve(name));
+	}
+
+	/** blockのたびにMetricsマスタが伸び、毎回そのblockの開始時点の末尾まで追いつくRunを模す。 */
+	private static MetricsIngestor ingestorOfGrowingRun(Path run) throws Exception {
+		final MetricsIngestor ingestor = org.mockito.Mockito.mock(MetricsIngestor.class);
+		org.mockito.Mockito.when(ingestor.ingestBlock(org.mockito.ArgumentMatchers.anyString(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+					Files.writeString(run.resolve("metrics.jsonl"), "{}\n", StandardOpenOption.APPEND);
+					return new MetricsIngestor.IngestOutcome(true, MetricsCacheDatabase.IngestState.READY, false);
+				});
+		return ingestor;
+	}
+
+	private static void verifyIngestCount(MetricsIngestor ingestor, int count) throws Exception {
+		org.mockito.Mockito.verify(ingestor, org.mockito.Mockito.times(count)).ingestBlock(
+				org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any());
+	}
+
+	private static long scalarCount(MetricsCacheDatabase database, Path run) throws Exception {
+		try (final var handle = database.openRead(run);
+				final var statement = handle.connection().createStatement();
+				final var rows = statement.executeQuery("SELECT COUNT(*) FROM scalars")) {
+			assertTrue(rows.next());
+			return rows.getLong(1);
+		}
+	}
+
+	/** 取り込みをmockするテストで、追いついたRunが持つcacheファイルだけを置く。 */
+	private Path rawWithCache(String workspace, String id, String text) throws Exception {
+		final Path run = raw(workspace, id, text);
+		Files.writeString(run.resolve("metrics_cache.db"), "cache");
+		return run;
 	}
 
 	private Path raw(String workspace, String id, String text) throws Exception {

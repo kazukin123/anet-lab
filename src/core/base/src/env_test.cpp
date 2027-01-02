@@ -4,10 +4,20 @@
 #include "anet/rl.hpp"
 #include "anet/test/util.hpp"
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
+
+#include <ATen/record_function.h>
+#include <c10/util/ThreadLocalDebugInfo.h>
+
+#include "anet/replay_buffer.hpp"
 
 namespace {
 
@@ -17,6 +27,11 @@ static_assert(std::is_abstract_v<rl::SingleDiscreteEnv>);
 static_assert(std::is_abstract_v<rl::BatchEnv>);
 static_assert(std::is_base_of_v<rl::SingleDiscreteEnv, rl::SingleDiscreteEnvBase>);
 static_assert(std::is_base_of_v<rl::BatchEnv, rl::BatchEnvBase>);
+
+
+// ======================================================
+// 環境名と Factory
+// ======================================================
 
 rl::EnvSpec MakeNameTestEnvSpec()
 {
@@ -33,6 +48,418 @@ rl::EnvSpec MakeNameTestEnvSpec()
     return spec;
 }
 
+} // namespace
+
+constexpr char kProbeName[] = "probe";
+constexpr char kCopyKey[] = "a";
+constexpr char kExtraObservation[] = "unexpected_observation";
+constexpr char kExpectedObservation[] = "expected shape=[2] dtype=Float";
+constexpr char kTimingName[] = "timing";
+constexpr char kWorkersName[] = "workers";
+constexpr char kSerialName[] = "serial";
+constexpr char kCountInfo[] = "first";
+constexpr char kRowObservationPrefix[] = "obs";
+constexpr char kRowClass[] = "RowWriteEnv";
+constexpr char kProbeClass[] = "ObservationProbeEnv";
+
+static rl::EnvSpec MakeRowWriteSpec(int keys)
+{
+    auto spec = MakeNameTestEnvSpec();
+    auto& observations = spec.state_spec.obs_spec;
+    auto entry = observations.at(rl::ObsKeys::kVector);
+    observations.clear();
+    if (keys == 1) {
+        entry.type = anet::SpaceType::Grid;
+        entry.shape = {84, 84};
+    }
+    else entry.shape = {32};
+    entry.dtype = keys == 1 ? torch::kUInt8 : torch::kInt16;
+    for (int i = 0; i < keys; ++i) observations.emplace(std::string(kRowObservationPrefix) + std::to_string(i), entry);
+    return spec;
+}
+
+static anet::TensorDict MakeRowWriteObservations(const rl::EnvSpec& spec, int lanes)
+{
+    anet::TensorDict obs;
+    for (const auto& [key, entry] : spec.state_spec.obs_spec) {
+        auto shape = entry.shape;
+        if (lanes) shape.insert(shape.begin(), lanes);
+        obs.Set(key, torch::ones(shape, entry.dtype));
+    }
+    return obs;
+}
+
+// 通知はスレッドごとに登録し、測定対象の呼び出しだけを数える。
+namespace {
+    struct WorkerOperations {
+        std::atomic<int> started{0};
+        std::atomic<int64_t> count{0};
+    };
+
+    struct RowOperationState final : c10::DebugInfoBase {
+        int64_t operations = 0;
+        std::shared_ptr<WorkerOperations> workers;
+    };
+
+    class RowOperationCounter {
+    public:
+        explicit RowOperationCounter(std::shared_ptr<WorkerOperations> workers = {})
+            : state_(std::make_shared<RowOperationState>()), guard_(c10::DebugInfoKind::TEST_INFO, state_)
+        {
+            state_->workers = std::move(workers);
+            handle_ = at::addThreadLocalCallback(at::RecordFunctionCallback(
+                [](const at::RecordFunction&) -> std::unique_ptr<at::ObserverContext> {
+                    auto* state = static_cast<RowOperationState*>(c10::ThreadLocalDebugInfo::get(c10::DebugInfoKind::TEST_INFO));
+                    ++state->operations;
+                    if (state->workers) state->workers->count.fetch_add(1, std::memory_order_relaxed);
+                    return nullptr;
+                }));
+            (void)torch::ones({1});
+            if (!Take()) {
+                at::removeCallback(handle_);
+                throw std::runtime_error("Missing tensor operation callback");
+            }
+            if (state_->workers) ++state_->workers->started;
+        }
+        ~RowOperationCounter() { at::removeCallback(handle_); }
+        int64_t Take() { return std::exchange(state_->operations, 0); }
+    private:
+        std::shared_ptr<RowOperationState> state_;
+        c10::DebugInfoGuard guard_;
+        at::CallbackHandle handle_;
+    };
+
+    class RowPriorityEstimator final : public rl::InitialPriorityEstimator {
+    public:
+        bool ValidateHint(std::span<const float> hint) const override { return hint.size() == 1; }
+        std::optional<float> Estimate(const rl::InitialPriorityEstimateInput& input) const override
+        {
+            return input.start_hint.front();
+        }
+    };
+} // namespace
+
+TEST_CASE("Replay Push operation counts are independent of lane count", "[rfd0228][op_count]")
+{
+    const auto keys = GENERATE(1, 42);
+    const auto components = GENERATE(1, 2);
+    const bool per = GENERATE(false, true);
+    const auto count = [&](int lanes) {
+        rl::ReplayBufferConfig config;
+        config.capacity = lanes * 16;
+        config.n_step = 3;
+        config.reward_component_count = components;
+        config.needs_return_recompute.assign(components, false);
+        config.sampler_type = per ? rl::ReplaySamplerType::PRIORITIZED : rl::ReplaySamplerType::UNIFORM;
+        if (per) config.per.initial_priority.mode = rl::ReplayInitialPriorityMode::ACTOR_APPROX;
+        const auto spec = MakeRowWriteSpec(keys);
+        auto replay = rl::CreateReplayBuffer(config, spec, lanes, torch::kCPU, false, 123,
+            per ? std::make_unique<RowPriorityEstimator>() : nullptr);
+        const auto flags = torch::zeros({lanes}, torch::kBool);
+        const auto half = torch::arange(lanes).remainder(2).eq(0);
+        rl::BatchState state(MakeRowWriteObservations(spec, lanes), flags, flags, flags);
+        auto actions = std::make_shared<rl::BatchActionInfo>(torch::zeros({lanes}, torch::kLong),
+            anet::TensorDict{{kCountInfo, torch::ones({lanes})}}, rl::AuxData(),
+            per ? std::optional(rl::ReplayInitialPriorityHint(torch::ones({lanes, 1}))) : std::nullopt);
+        rl::BatchExperience batch(state, actions,
+            components == 1 ? torch::ones({lanes}) : torch::ones({lanes, components}), state);
+        const std::vector<float> gammas(components, 0.99f);
+        for (int i = 0; i < 4; ++i) {
+            batch.state.episode_start = i ? flags : torch::ones_like(flags);
+            replay->Push(batch, gammas);
+        }
+        std::array<int64_t, 4> counts{};
+        RowOperationCounter counter;
+        for (int i = 0; i < 4; ++i) {
+            batch.state.active = i == 1 ? half : torch::Tensor();
+            batch.next_state.truncated = i == 2 ? half : flags;
+            batch.state.episode_start = i == 3 ? half : flags;
+            replay->Push(batch, gammas);
+            counts[i] = counter.Take();
+        }
+        return counts;
+    };
+    const auto small = count(8);
+    const auto large = count(64);
+    CAPTURE(keys, components, per);
+    CHECK(small == large);
+}
+
+namespace {
+    class RowWriteEnv final : public rl::SingleDiscreteEnvBase {
+    public:
+        RowWriteEnv(const std::string& name, int keys, bool done, std::shared_ptr<WorkerOperations> workers)
+            : SingleDiscreteEnvBase(name), spec_(MakeRowWriteSpec(keys)), workers_(workers)
+        {
+            auto obs = MakeRowWriteObservations(spec_, 0);
+            reset_ = std::make_shared<rl::SingleResetResult>(rl::SingleState{.obs = obs, .episode_start = true});
+            step_ = std::make_shared<rl::SingleStepResult>(1.f, rl::SingleState{.obs = obs, .done = done});
+        }
+
+        rl::EnvSpec GetSpec() const override { return spec_; }
+        std::shared_ptr<const rl::SingleResetResult> Reset() override { return reset_; }
+        std::shared_ptr<const rl::SingleStepResult> Step(int64_t) override
+        {
+            if (workers_) {
+                // 専用プールの worker ごとに最初の Step からスレッド終了まで登録する。
+                thread_local const RowOperationCounter counter(workers_);
+            }
+            return step_;
+        }
+    public:
+        std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
+        std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
+        std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t) const override { return std::nullopt; }
+    private:
+        rl::EnvSpec spec_;
+        std::shared_ptr<WorkerOperations> workers_;
+        std::shared_ptr<rl::SingleResetResult> reset_;
+        std::shared_ptr<rl::SingleStepResult> step_;
+    };
+
+    class RowWriteFactory final : public rl::SingleDiscreteEnvFactory {
+    public:
+        explicit RowWriteFactory(int keys, bool mixed = false, bool count = false)
+            : keys_(keys), mixed_(mixed), count_(count) {}
+        std::string GetTargetEnvClassId() const override { return kRowClass; }
+        std::shared_ptr<rl::SingleDiscreteEnv> CreateSingleEnv(const anet::ConfigData&, const torch::Device&,
+            const std::string& name, std::optional<anet::seed_t>, rl::RunMode, const std::string&) override
+        {
+            return std::make_shared<RowWriteEnv>(name, keys_, mixed_ && lane_++ % 2 == 0, count_ ? workers : nullptr);
+        }
+    public:
+        std::shared_ptr<WorkerOperations> workers = std::make_shared<WorkerOperations>();
+    private:
+        int keys_;
+        bool mixed_;
+        bool count_;
+        int lane_ = 0;
+    };
+} // namespace
+
+TEST_CASE("CPU row write median latency", "[.][rfd0228-timing]")
+{
+    const bool push = GENERATE(false, true);
+    const int lanes = GENERATE(128, 1024);
+    const int keys = lanes == 128 ? 1 : (push ? 42 : 47);
+    const auto measure = [&](auto operation) {
+        using Clock = std::chrono::steady_clock;
+        std::array<double, 200> times{};
+        for (int i = 0; i < 20; ++i) operation();
+        for (auto& elapsed : times) {
+            const auto start = Clock::now();
+            operation();
+            elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        }
+        std::sort(times.begin(), times.end());
+        std::printf("RFD0228 %s lanes=%d keys=%d median_ms=%.9f\n",
+            push ? "Push" : "Step", lanes, keys, (times[99] + times[100]) / 2);
+    };
+    auto actions = std::make_shared<rl::BatchActionInfo>(torch::zeros({lanes}, torch::kLong));
+    if (push) {
+        const auto spec = MakeRowWriteSpec(keys);
+        rl::ReplayBufferConfig config;
+        config.capacity = lanes * 8;
+        config.n_step = 3;
+        config.sampler_type = rl::ReplaySamplerType::UNIFORM;
+        auto replay = rl::CreateReplayBuffer(config, spec, lanes, torch::kCPU, false, 123, nullptr);
+        auto flags = torch::zeros({lanes}, torch::kBool);
+        rl::BatchState state(MakeRowWriteObservations(spec, lanes), flags, flags, flags);
+        rl::BatchExperience batch(state, actions, torch::ones({lanes}), state);
+        const std::array<float, 1> gammas{0.99f};
+        batch.state.episode_start = torch::ones_like(flags);
+        replay->Push(batch, gammas);
+        batch.state.episode_start = flags;
+        measure([&] { replay->Push(batch, gammas); });
+        REQUIRE(replay->Size() > 0);
+    } else {
+        rl::ThreadPoolDiscreteEnv env(anet::EmptyConfigData, std::make_shared<RowWriteFactory>(keys),
+            kTimingName, lanes, torch::Device(torch::kCPU), std::make_shared<anet::PinnedThreadPool>(14, kTimingName), 1);
+        REQUIRE(env.Reset());
+        measure([&] { env.Step(actions); });
+    }
+}
+
+// lane 1 だけが指定した時機に異なる観測を返す。ほかの lane は同じ宣言を守る。
+namespace {
+    class ObservationProbeEnv final : public rl::SingleDiscreteEnvBase {
+    public:
+        ObservationProbeEnv(const std::string& name, int lane, int fault, int phase, torch::Device device)
+            : SingleDiscreteEnvBase(name), lane_(lane), fault_(lane == 1 ? fault : -1), phase_(phase), device_(device) {}
+
+        rl::EnvSpec GetSpec() const override
+        {
+            auto spec = MakeNameTestEnvSpec();
+            spec.state_spec.obs_spec.at(rl::ObsKeys::kVector).shape = {fault_ == 8 ? 3 : 2};
+            return spec;
+        }
+        std::shared_ptr<const rl::SingleResetResult> Reset() override
+        {
+            return std::make_shared<rl::SingleResetResult>(MakeState(resets_++ ? 2 : 0));
+        }
+        std::shared_ptr<const rl::SingleStepResult> Step(int64_t) override
+        {
+            return std::make_shared<rl::SingleStepResult>(lane_ + 0.5f, MakeState(1));
+        }
+    public:
+        std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
+        std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
+        std::optional<std::vector<torch::Tensor>> GetTensorVector(const std::string&, int64_t) const override { return std::nullopt; }
+    private:
+        rl::SingleState MakeState(int phase) const
+        {
+            const int fault = phase == phase_ ? fault_ : -1;
+            const int width = fault == 4 ? 1 : (fault == 5 || fault == 7 || fault == 8 ? 3 : 2);
+            auto value = torch::full({width}, 10 * phase + lane_,
+                torch::TensorOptions().device(device_).dtype(fault == 6 || fault == 7 ? torch::kFloat64 : torch::kFloat32));
+            anet::TensorDict obs;
+            if (fault != 0 && fault != 2) obs.Set(rl::ObsKeys::kVector, fault == 3 ? value.to_sparse() : value);
+            if (fault == 1 || fault == 2) obs.Set(kExtraObservation, value);
+            return {.obs = obs, .done = phase == 1 && lane_ == 1, .truncated = phase == 1 && lane_ == 2,
+                .episode_start = phase != 1};
+        }
+    private:
+        int lane_;
+        int fault_;
+        int phase_;
+        torch::Device device_;
+        int resets_ = 0;
+    };
+
+    class ObservationProbeFactory final : public rl::SingleDiscreteEnvFactory {
+    public:
+        ObservationProbeFactory(int fault, int phase) : fault_(fault), phase_(phase) {}
+        std::string GetTargetEnvClassId() const override { return kProbeClass; }
+        std::shared_ptr<rl::SingleDiscreteEnv> CreateSingleEnv(const anet::ConfigData&, const torch::Device& device,
+            const std::string& name, std::optional<anet::seed_t>, rl::RunMode, const std::string&) override
+        {
+            return std::make_shared<ObservationProbeEnv>(name, lane_++, fault_, phase_, device);
+        }
+    private:
+        int fault_;
+        int phase_;
+        int lane_ = 0;
+    };
+} // namespace
+
+static std::shared_ptr<rl::BatchEnv> MakeObservationBatch(bool threaded, int fault, int phase, torch::Device device)
+{
+    auto factory = std::make_shared<ObservationProbeFactory>(fault, phase);
+    if (threaded)
+        return std::make_shared<rl::ThreadPoolDiscreteEnv>(anet::EmptyConfigData, factory,
+            kProbeName, 3, device, std::make_shared<anet::PinnedThreadPool>(2, kProbeName), 1);
+    return std::make_shared<rl::VectorizedDiscreteBatchEnv>(anet::EmptyConfigData, factory, kProbeName, 3, device, 1);
+}
+
+TEST_CASE("Batch actions require a lane axis", "[rfd0228][env]")
+{
+    const bool threaded = GENERATE(false, true);
+    auto env = MakeObservationBatch(threaded, -1, 0, torch::kCPU);
+    env->Reset();
+    auto action = std::make_shared<rl::BatchActionInfo>(torch::zeros({1, 3}, torch::kLong));
+    CHECK_THROWS(env->Step(action));
+}
+
+TEST_CASE("Batch observation errors identify lane and declared shape", "[rfd0228][env]")
+{
+    const bool threaded = GENERATE(false, true);
+    const int fault = GENERATE(0, 1, 2, 3, 4, 5, 6, 7, 8);
+    const int phase = fault == 8 ? 0 : GENERATE(0, 1, 2);
+    CAPTURE(threaded, fault, phase);
+    auto env = MakeObservationBatch(threaded, fault, phase, torch::kCPU);
+    if (phase) env->Reset();
+    try {
+        if (phase) env->Step(std::make_shared<rl::BatchActionInfo>(torch::zeros({3}, torch::kLong)));
+        else env->Reset();
+    } catch (const std::exception& error) {
+        const std::string message = error.what();
+        INFO(message);
+        CHECK(message.find(env->GetEnvName(1)) != std::string::npos);
+        CHECK(message.find("BatchEnv") != std::string::npos);
+        if (fault != 1) CHECK(message.find(rl::ObsKeys::kVector) != std::string::npos);
+        if (fault == 1 || fault == 2) CHECK(message.find(kExtraObservation) != std::string::npos);
+        if (fault >= 3) CHECK(message.find(kExpectedObservation) != std::string::npos);
+        if (fault == 3) CHECK(message.find("sparse") != std::string::npos);
+        if (fault >= 4) {
+            const std::string width = fault == 4 ? "1" : (fault == 6 ? "2" : "3");
+            const auto type = fault == 6 || fault == 7 ? "Double" : "Float";
+            CHECK(message.find("actual shape=[" + width + "] dtype=" + type) != std::string::npos);
+        }
+        return;
+    }
+    FAIL("Expected invalid observation to stop the batch");
+}
+
+TEST_CASE("Batch Step tensor operations do not scale with lanes", "[rfd0228][op_count]")
+{
+    const bool threaded = GENERATE(false, true);
+    const int keys = GENERATE(1, 47);
+    const auto measure = [&](int lanes) {
+        auto factory = std::make_shared<RowWriteFactory>(keys, true, threaded);
+        std::shared_ptr<rl::BatchEnv> env;
+        if (threaded)
+            env = std::make_shared<rl::ThreadPoolDiscreteEnv>(anet::EmptyConfigData, factory, kWorkersName,
+                lanes, torch::kCPU, std::make_shared<anet::PinnedThreadPool>(2, kWorkersName), 1);
+        else
+            env = std::make_shared<rl::VectorizedDiscreteBatchEnv>(anet::EmptyConfigData, factory, kSerialName,
+                lanes, torch::kCPU, 1);
+        const auto actions = std::make_shared<rl::BatchActionInfo>(torch::zeros({lanes}, torch::kLong));
+        env->Reset();
+        RowOperationCounter caller;
+        env->Step(actions);
+        caller.Take();
+        if (threaded) REQUIRE(factory->workers->started.load() == 2);
+        factory->workers->count = 0;
+        for (int i = 0; i < 10; ++i) env->Step(actions);
+        return std::pair{caller.Take(), factory->workers->count.load()};
+    };
+    const auto small = measure(8);
+    const auto large = measure(64);
+    CAPTURE(threaded, keys);
+    CHECK(small.first == large.first);
+    CHECK(small.second == large.second);
+}
+
+TEST_CASE("Valid observations and flags reach both batch states", "[rfd0228][env]")
+{
+    const bool threaded = GENERATE(false, true);
+    const bool cuda = GENERATE(false, true);
+    if (cuda && !torch::cuda::is_available()) SKIP("CUDA unavailable");
+    const torch::Device device(cuda ? torch::kCUDA : torch::kCPU);
+    auto env = MakeObservationBatch(threaded, -1, 0, device);
+    const auto check = [&](const rl::BatchState& state, int lane, int phase) {
+        CHECK(state.obs.At(rl::ObsKeys::kVector)[lane].eq(10 * phase + lane).all().item<bool>());
+        CHECK(state.done[lane].item<bool>() == (phase == 1 && lane == 1));
+        CHECK(state.truncated[lane].item<bool>() == (phase == 1 && lane == 2));
+        CHECK(state.episode_start[lane].item<bool>() == (phase != 1));
+    };
+    const auto reset = env->Reset();
+    for (int lane = 0; lane < 3; ++lane) check(reset->state, lane, 0);
+    const auto step = env->Step(std::make_shared<rl::BatchActionInfo>(torch::zeros({3}, torch::kLong)));
+    for (int lane = 0; lane < 3; ++lane) {
+        check(step->next_state, lane, 1);
+        check(step->continue_state, lane, lane ? 2 : 1);
+        CHECK(step->reward[lane].item<float>() == lane + 0.5f);
+    }
+}
+
+TEST_CASE("Observation copy describes undefined rows and supports cross-device copy", "[rfd0228][env]")
+{
+    anet::TensorDict dest{{kCopyKey, torch::zeros({2, 2})}};
+    CHECK_THROWS_WITH(dest.CopyBatchItem(1, {{kCopyKey, torch::Tensor()}}, kProbeName),
+        Catch::Matchers::ContainsSubstring(kProbeName) && Catch::Matchers::ContainsSubstring("key=a")
+        && Catch::Matchers::ContainsSubstring(kExpectedObservation)
+        && Catch::Matchers::ContainsSubstring("undefined"));
+    if (torch::cuda::is_available()) {
+        auto gpu = dest.To(torch::kCUDA);
+        gpu.CopyBatchItem(1, {{kCopyKey, torch::ones({2})}}, kProbeName);
+        CHECK(gpu.At(kCopyKey).cpu().equal(torch::tensor({{0.f, 0.f}, {1.f, 1.f}})));
+    }
+}
+
+namespace {
+
+
 class NameTestSingleEnv final : public rl::SingleDiscreteEnvBase {
 public:
     explicit NameTestSingleEnv(
@@ -46,6 +473,7 @@ public:
     rl::EnvSpec GetSpec() const override { return MakeNameTestEnvSpec(); }
     std::shared_ptr<const rl::SingleResetResult> Reset() override { return nullptr; }
     std::shared_ptr<const rl::SingleStepResult> Step(int64_t) override { return nullptr; }
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -53,7 +481,7 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     void LogInfo(const std::string& body) { log.info() << body; }
     void LogInfoFromConst(const std::string& body) const { log.info() << body; }
 };
@@ -61,7 +489,7 @@ public:
 class NameTestEnvConfig final : public anet::Config {
 public:
     int limit_step = 0;
-
+public:
     NameTestEnvConfig(const anet::ConfigData& config_data, const std::string& config_prefix)
         : Config(config_data, "NameTestSingleEnv", config_prefix)
     {
@@ -79,10 +507,8 @@ public:
         const NameTestEnvConfig config(config_data, config_prefix);
         return std::make_shared<NameTestSingleEnv>(name, run_mode, config.GetScopedConfigData());
     }
-
     std::string GetTargetEnvClassId() const override { return "NameTestSingleEnv"; }
     const std::vector<std::string>& GetNames() const { return names_; }
-
 private:
     std::vector<std::string> names_;
 };
@@ -106,7 +532,7 @@ public:
     {
         return nullptr;
     }
-
+public:
     std::optional<float> GetScalar(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<torch::Tensor> GetTensor(const std::string&, int64_t) const override { return std::nullopt; }
     std::optional<std::vector<torch::Tensor>> GetTensorVector(
@@ -114,9 +540,8 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     void LogInfo(const std::string& body) { log.info() << body; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
 };
@@ -130,9 +555,13 @@ public:
     {
         return std::make_shared<NameTestBatchEnv>(name, num_envs, run_mode);
     }
-
     std::string GetTargetEnvClassId() const override { return "NameTestNativeBatchEnv"; }
 };
+
+
+// ======================================================
+// エピソードの集計
+// ======================================================
 
 rl::BatchState MakeEpisodeState(
     const std::vector<bool>& done,
@@ -144,6 +573,11 @@ rl::PlainBatchStepResult MakeEpisodeStep(
     const std::vector<bool>& truncated,
     const std::vector<bool>& continue_episode_start,
     uint32_t n_episode_end);
+
+
+// ======================================================
+// 評価セッション
+// ======================================================
 
 struct SessionStep {
     std::vector<float> rewards;
@@ -202,6 +636,7 @@ public:
             Result(const rl::PlainBatchStepResult& source, std::vector<float> scores)
                 : BatchStepResult(source.reward, source.next_state, source.continue_state,
                     source.n_transitions, source.n_episode_end), scores_(std::move(scores)) {}
+        public:
             std::optional<float> GetScalar(const std::string& key, int64_t lane) const override
             {
                 if (key == "raw") return 42.0f + static_cast<float>(lane);
@@ -211,6 +646,7 @@ public:
                 for (float score : scores_) sum += score;
                 return sum / static_cast<float>(scores_.size());
             }
+        public:
             std::vector<rl::AuxData> GetAuxDataList(int lane = -1) const override
             { return std::vector<rl::AuxData>(lane < 0 ? static_cast<size_t>(reward.size(0)) : 1); }
         private:
@@ -222,7 +658,7 @@ public:
         current_scores_.assign(step.scores.size(), -1000.0f);
         return result;
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override
     {
         if (key == "score") {
@@ -246,9 +682,8 @@ public:
     {
         return std::nullopt;
     }
-
+public:
     int GetResetCount() const { return reset_count_; }
-
 private:
     rl::BatchEnvSpec batch_spec_;
     std::vector<SessionStep> steps_;
@@ -300,6 +735,11 @@ rl::PlainBatchStepResult MakeEpisodeStep(
     };
 }
 
+
+// ======================================================
+// リセットの検査
+// ======================================================
+
 // Single Envの操作失敗と、自動Resetをまたぐ結果所有を公開APIで確かめる。
 class ResetProbeEnv final : public rl::SingleDiscreteEnvBase,
     public std::enable_shared_from_this<ResetProbeEnv> {
@@ -307,6 +747,7 @@ public:
     ResetProbeEnv(const std::string& name, int lane, int mode, std::string failure)
         : SingleDiscreteEnvBase(name), lane_(lane), mode_(mode), failure_(std::move(failure)) {}
     rl::EnvSpec GetSpec() const override { return MakeNameTestEnvSpec(); }
+public:
     class ResetResult final : public rl::SingleResetResult {
     public:
         ResetResult(rl::SingleState state, int lane, bool fail_aux)
@@ -326,6 +767,7 @@ public:
             : SingleEnvResult({{"counter", torch::tensor(counter)}, {"lane", torch::tensor(lane)}}),
               SingleStepResult(1.0f, std::move(state)) {}
     };
+public:
     std::shared_ptr<const rl::SingleResetResult> Reset() override
     {
         if (failure_ == "peer") std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -347,6 +789,7 @@ public:
         ++completed_steps_;
         return result;
     }
+public:
     std::optional<float> GetScalar(const std::string& key, int64_t = -1) const override
     {
         if (key == "counter") return static_cast<float>(counter_);
@@ -362,6 +805,7 @@ private:
         return { .obs = anet::TensorDict{{rl::ObsKeys::kVector, torch::tensor({static_cast<float>(counter_)})}},
             .done = done, .truncated = truncated, .episode_start = start };
     }
+private:
     int lane_;
     int mode_;
     int counter_ = 0;
@@ -390,6 +834,60 @@ private:
 };
 
 } // namespace
+
+TEST_CASE("TensorSpec serializes scale and stack axis", "[forwarder]")
+{
+    const anet::TensorSpec spec{ .shape = { 3 } };
+    const auto json = spec.ToJson();
+    REQUIRE(json.contains(anet::TensorSpec::kScaleField));
+    CHECK(json.at(anet::TensorSpec::kScaleField) == "Scaled");
+    REQUIRE(json.contains(anet::TensorSpec::kStackAxisField));
+    CHECK(json.at(anet::TensorSpec::kStackAxisField) == false);
+
+    const anet::TensorSpec stacked_spec{
+        .shape = { 4, 3 },
+        .scale = anet::ValueScale::Unscaled,
+        .has_stack_axis = true,
+    };
+    const auto stacked_json = stacked_spec.ToJson();
+    CHECK(stacked_json.at(anet::TensorSpec::kScaleField) == "Unscaled");
+    CHECK(stacked_json.at(anet::TensorSpec::kStackAxisField) == true);
+}
+
+TEST_CASE("StateSpec rejects integral or discrete unscaled observations", "[forwarder]")
+{
+    rl::StateSpec state;
+    auto& spec = state.obs_spec[rl::ObsKeys::kVector];
+    spec.shape = { 2 };
+    spec.scale = anet::ValueScale::Unscaled;
+    CHECK_NOTHROW(state.AssertSanity());
+
+    SECTION("Integral dtype") {
+        spec.dtype = torch::kInt64;
+        CHECK_THROWS_WITH(state.AssertSanity(), Catch::Matchers::ContainsSubstring("Unscaled"));
+    }
+    SECTION("Discrete key") {
+        spec.num_classes = 2;
+        CHECK_THROWS_WITH(state.AssertSanity(), Catch::Matchers::ContainsSubstring("Unscaled"));
+    }
+}
+
+TEST_CASE("BatchEnvSpec maps lanes and episode groups", "[env][rfd0210]")
+{
+    const int lanes = GENERATE(1, 4);
+    const auto scope = GENERATE(rl::EpisodeScope::PER_LANE, rl::EpisodeScope::SHARED);
+    const rl::BatchEnvSpec spec{ .num_envs = lanes, .num_threads = 1, .episode_scope = scope };
+    const bool shared = scope == rl::EpisodeScope::SHARED;
+    const int groups = shared ? 1 : lanes;
+    REQUIRE(spec.GroupCount() == groups);
+    for (int lane = 0; lane < lanes; ++lane) {
+        CHECK(spec.GroupOfLane(lane) == (shared ? 0 : lane));
+    }
+    for (int group = 0; group < groups; ++group) {
+        CHECK(spec.LaneOfGroup(group) == group);
+        CHECK(spec.EnvIndexOfGroup(group) == (shared ? -1 : group));
+    }
+}
 
 TEST_CASE("BatchEnvSpec serializes episode scope", "[env][episode_scope]")
 {
@@ -775,6 +1273,23 @@ TEST_CASE("EnvSpec checks state and action contracts while ignoring reference in
     auto incompatible_action = compatible;
     incompatible_action.action_spec.value_labels = { "left", "right" };
     CHECK_THROWS(expected.CheckSameStateActionSpec(incompatible_action));
+}
+
+TEST_CASE("EnvSpec serializes auxiliary declarations apart from state and action", "[env][spec][rfd0220]")
+{
+    constexpr char kAuxSpecField[] = "aux_spec";
+    constexpr char kSampleKey[] = "sample";
+    const auto expected = MakeNameTestEnvSpec();
+    const auto empty = expected.ToJson().at(kAuxSpecField);
+    CHECK(empty.is_object());
+    CHECK(empty.empty());
+
+    auto declared = expected;
+    declared.aux_spec.emplace(kSampleKey, anet::TensorSpec{.shape = {2}, .labels = {"a", "b"}});
+    const auto serialized = declared.ToJson().at(kAuxSpecField).at(kSampleKey);
+    CHECK(serialized.at("shape") == anet::json::array({2}));
+    CHECK(serialized.at("labels") == anet::json::array({"a", "b"}));
+    CHECK_NOTHROW(expected.CheckSameStateActionSpec(declared));
 }
 
 TEST_CASE("EnvRepository dispatches a per-class native batch factory variant", "[env][factory_variant]")

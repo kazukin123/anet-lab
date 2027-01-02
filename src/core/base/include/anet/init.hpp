@@ -11,6 +11,13 @@
 namespace anet::rl {
 
     namespace detail {
+
+        // ======================================================
+        // 部品の登録
+        // ======================================================
+
+        void InitForwarderModules();
+
         /// 初期化関数のローカル static に失敗を保存し、部分的な登録を再試行しない。
         template <typename Registration>
         std::exception_ptr CaptureRegistrationFailure(Registration&& register_factories) noexcept
@@ -23,6 +30,11 @@ namespace anet::rl {
             }
         }
     } // namespace detail
+
+
+	// ======================================================
+	// 実行バックエンドの初期化
+	// ======================================================
 
 	struct BackendConfig : public anet::Config {
         bool use_tf32_cublas = true;

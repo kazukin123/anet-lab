@@ -20,7 +20,7 @@ using namespace anet;
 
 
 torch::Tensor anet::ComputeAttentionEntropy(const torch::Tensor& input, const torch::Tensor& qk_weight,
-    const torch::Tensor& qk_bias, int64_t num_heads)
+    const torch::Tensor& qk_bias, int64_t num_heads, const torch::Tensor& token_mask)
 {
     ANET_PROFILE_FUNC();
 
@@ -46,7 +46,22 @@ torch::Tensor anet::ComputeAttentionEntropy(const torch::Tensor& input, const to
     const auto key = qk[1].reshape({ batch, tokens, num_heads, head_dim }).transpose(1, 2);
 
     // log_softmaxから確率と対数を作り、ゼロ確率のlogでNaNを作らない。
-    const auto log_probability = torch::log_softmax(torch::matmul(query, key.transpose(-2, -1)) / std::sqrt(double(head_dim)), -1);
+    const auto scores = torch::matmul(query, key.transpose(-2, -1)) / std::sqrt(double(head_dim));
+    if (token_mask.defined()) {
+        if (token_mask.scalar_type() != torch::kBool || token_mask.sizes() != torch::IntArrayRef({batch, tokens})) {
+            ANET_SYSTEM_ERROR("Attention entropy expected bool mask [" << batch << ", " << tokens
+                << "], got " << token_mask.scalar_type() << " " << token_mask.sizes());
+        }
+        // 全空行でも有限の対数を保つ。有効数が 2 未満の行は分子・分母の両方から外す。
+        const auto count = token_mask.sum(1, true);
+        const auto excluded = token_mask.logical_not().unsqueeze(1).unsqueeze(1);
+        const auto logp = torch::log_softmax(scores.masked_fill(excluded, std::numeric_limits<float>::lowest()), -1);
+        const auto entropy = -(logp.exp() * logp).sum(-1) / count.clamp_min(2).to(torch::kFloat32).log().unsqueeze(1);
+        const auto valid = token_mask.logical_and(count.ge(2)).unsqueeze(1);
+        // 分母が 0 なら診断値は NaN。device 上で完結させる。
+        return entropy.masked_fill(valid.logical_not(), 0).sum() / (valid.sum() * num_heads);
+    }
+    const auto log_probability = torch::log_softmax(scores, -1);
     return -(log_probability.exp() * log_probability).sum(-1).mean() / std::log(double(tokens));
 }
 

@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__ccd_session_mgmt__set_session_title",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/<ユーザー名>/.claude/hooks/session_title_cue.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/<ユーザー名>/.claude/hooks/session_title_cue.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"C:/Users/<ユーザー名>/.claude/hooks/session_title_cue.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

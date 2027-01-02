@@ -35,7 +35,6 @@ protected:
         }
         ss_ << "\n";
     }
-
 private:
     std::stringstream& ss_;
 };
@@ -79,6 +78,7 @@ namespace anet::alloc_failure {
 
     // 失敗の記録。bad_alloc を捕まえた側(showFatalError)から読むためプロセス全体で保持する。
     std::atomic<size_t> last_request_bytes{ 0 };
+
     std::atomic<uint64_t> failure_count{ 0 };
 
 #ifdef _MSC_VER

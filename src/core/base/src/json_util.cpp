@@ -13,7 +13,7 @@ json anet::round_numbers(const json& j, int precision)
         double scale = std::pow(10.0, precision);
         return std::round(val * scale) / scale;
     } else if (j.is_object()) {
-        json res;
+        json res = json::object();
         for (auto& [k, v] : j.items()) res[k] = round_numbers(v, precision);
         return res;
     } else if (j.is_array()) {

@@ -14,6 +14,10 @@
 
 namespace anet {
 
+    // ======================================================
+    // ThreadBase
+    // ======================================================
+
     class ThreadBase {
     public:
         explicit ThreadBase(const std::string& name);
@@ -22,15 +26,14 @@ namespace anet {
         // コピー不可
         ThreadBase(const ThreadBase&) = delete;
         ThreadBase& operator=(const ThreadBase&) = delete;
-
+    public:
         void Start();
         void Stop();
         void Pause() { paused_.store(true); }
         void Resume() { paused_.store(false); }
-
+    public:
         bool IsRunning() const { return running_.load(); }
         bool IsPaused() const { return paused_.load(); }
-
     protected:
         /// 1ステップ分の処理。trueで継続、falseでスレッド終了
         virtual bool ProcessStep() = 0;
@@ -39,7 +42,6 @@ namespace anet {
         virtual void OnStart() {}
         virtual void OnStop() {}
         virtual void OnException() {}
-
     private:
         void ThreadMain();
     private:
@@ -50,11 +52,15 @@ namespace anet {
     };
 
 
+    // ======================================================
+    // ThreadPool
+    // ======================================================
+
     class ThreadPool {
     public:
         using TaskFunction = std::function<void()>;
         using IndexedTaskFunction = std::function<void(size_t)>;
-
+    public:
         virtual void Enqueue(int worker_id, TaskFunction fn) = 0;
         virtual void WaitAll() = 0;
         virtual int GetWorkerCount() const = 0;
@@ -67,6 +73,11 @@ namespace anet {
         virtual ~ThreadPool() = default;
     };
 
+
+    // ======================================================
+    // PinnedThreadPool
+    // ======================================================
+
     class PinnedThreadPool final : public ThreadPool {
     public:
         explicit PinnedThreadPool(int worker_count, const std::string& name = "PinnedThreadPool");
@@ -74,6 +85,7 @@ namespace anet {
 
         int GetWorkerCount() const override { return worker_count_; }
         void Enqueue(int worker_id, TaskFunction fn) override;
+    public:
         void WaitAll() override;
         void Stop();
     public:

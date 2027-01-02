@@ -1,4 +1,4 @@
-<!-- translated-from: 011_source_layout.jp.md blob:1407913cee3d27e3e307a2627ea53495dd1d7701 date:2026-11-23 progress:done -->
+<!-- translated-from: 011_source_layout.jp.md blob:23705bdd4784baea2ede4115f01bf4d0930b25b5 date:2026-12-13 progress:done -->
 # Source Layout and Library Boundaries
 
 ## Libraries and Applications
@@ -6,12 +6,33 @@
 | Location | Responsibilities and dependencies |
 |---|---|
 | `src/core/base/` | Contracts and shared implementations for Agent, Env, NN, ReplayBuffer, and Observer. Its direct dependencies are external libraries |
-| `src/algo/{dqn,muzero,imagecls}/` | Agent implementations by Agent family. They use the public headers of the base library and expose an initialization function for each family |
+| `src/env/` | Implementations and initialization functions for each environment. They use the public headers of the base library |
 | `src/env/` | Implementations and initialization functions for each environment. They use the public headers of the base library |
 | `src/apps/runner/` | Build inputs for Runner. Runner calls the base library, each Agent family, and the public initialization functions of the Envs |
 | `src/apps/metrics-viewer/` | Metrics Viewer sources and Maven build inputs |
 
 The contracts of the public headers placed in `include/anet/` are listed in the [extension point table](010_framework_overview.en.md#43-extension-points). Each library's `src/` holds its implementation and internal headers.
+
+## Adding Envs and Agents from an external build
+
+A build that includes anet-lab with `add_subdirectory` can add its own Envs and Agents to Runner by setting these three variables before including the project.
+
+| Variable | Value |
+|---|---|
+| `ANET_RUNNER_EXTRA_LIBS` | List of libraries (targets) to link into Runner |
+| `ANET_RUNNER_EXTRA_INIT_HEADER` | Header declaring the registration function. Use a name reachable through the public include paths of those libraries |
+| `ANET_RUNNER_EXTRA_INIT` | Name of the registration function. It takes no arguments and may be namespace-qualified |
+
+Runner calls this function once after the public initialization functions for the framework, each Agent family and the Envs. Set all three variables together. Setting only some of them causes CMake configuration to fail.
+
+```cmake
+set(ANET_RUNNER_EXTRA_LIBS my-modules)
+set(ANET_RUNNER_EXTRA_INIT_HEADER "my/modules.hpp")
+set(ANET_RUNNER_EXTRA_INIT my::InitModules)
+add_subdirectory(anet-lab)
+```
+
+In this build, Runner is written to `apps/runner/bin/<configuration>/` in the top-level project. Runner reads configuration from `apps/runner/config/` and data from `data/` in that project.
 
 ## Tests
 

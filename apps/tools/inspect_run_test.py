@@ -1563,10 +1563,10 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
 
     def sample_rows(self) -> list:
         return [
-            (self.EVAL1, 100, 0, {"game_score": 4.0, "game_len": 1200.0, "hns": -5.5}),
-            (self.EVAL2, 100, 0, {"game_score": 1.0, "game_len": 900.0, "hns": -8.25}),
-            (self.EVAL1, 100, 1, {"game_score": 0.0, "game_len": 1100.0, "hns": -9.0}),
-            (self.EVAL1, 200, -1, {"game_score": 7.0, "game_len": 1500.0, "hns": 2.5}),
+            (self.EVAL1, 100, 0, {"game_score": 4.0, "game_steps": 1200.0, "hns": -5.5}),
+            (self.EVAL2, 100, 0, {"game_score": 1.0, "game_steps": 900.0, "hns": -8.25}),
+            (self.EVAL1, 100, 1, {"game_score": 0.0, "game_steps": 1100.0, "hns": -9.0}),
+            (self.EVAL1, 200, -1, {"game_score": 7.0, "game_steps": 1500.0, "hns": 2.5}),
         ]
 
     def make_trace_run(self, repo: Path, run_name: str = "run_t", workspace: str = "ws1",
@@ -1574,7 +1574,7 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
                        cached: bool = False):
         run_dir = self.make_run(repo, workspace, run_name)
         rows = self.sample_rows() if rows is None else rows
-        keys = ["game_score", "game_len", "hns"]
+        keys = ["game_score", "game_steps", "hns"]
         trace_defs = self.defs_for(keys, keys) if trace_defs is None else trace_defs
         master = self.write_trace_master(run_dir, rows, trace_defs)
         if cached:
@@ -1601,7 +1601,7 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
             self.assertEqual(err, "")
             lines = self.csv_lines(out)
             # 見出しは defs の keys 順。ディスク上の data はアルファベット順なので一致しない。
-            self.assertEqual(lines[0], "row_no,run,tag,step,lane,game_score,game_len,hns")
+            self.assertEqual(lines[0], "row_no,run,tag,step,lane,game_score,game_steps,hns")
             self.assertEqual(len(lines), 5)
             self.assertEqual(lines[1], "1,run_t,51_eval1/episode,100,0,4.0,1200.0,-5.5")
             self.assertEqual(lines[2], "2,run_t,52_eval2/episode,100,0,1.0,900.0,-8.25")
@@ -1642,18 +1642,18 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp)
             rows = [
-                (self.EVAL1, 10, 0, {"game_score": 1.0, "game_len": 2.0}),
+                (self.EVAL1, 10, 0, {"game_score": 1.0, "game_steps": 2.0}),
                 (self.EVAL2, 10, 0, {"game_score": 3.0, "drop_rate": 0.25}),
             ]
             defs = {
-                self.EVAL1: self.trace_def(["game_score", "game_len"]),
+                self.EVAL1: self.trace_def(["game_score", "game_steps"]),
                 self.EVAL2: self.trace_def(["game_score", "drop_rate"], eval_name="eval2"),
             }
             run = self.make_trace_run(repo, rows=rows, trace_defs=defs)
             code, out, err = self.run_cli(repo, ["trace-csv", str(run)])
             self.assertEqual(code, 0)
             lines = self.csv_lines(out)
-            self.assertEqual(lines[0], "row_no,run,tag,step,lane,game_score,game_len,drop_rate")
+            self.assertEqual(lines[0], "row_no,run,tag,step,lane,game_score,game_steps,drop_rate")
             self.assertEqual(lines[1], "1,run_t,51_eval1/episode,10,0,1.0,2.0,")
             self.assertEqual(lines[2], "2,run_t,52_eval2/episode,10,0,3.0,,0.25")
 
@@ -1661,8 +1661,8 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp)
             rows = [(self.EVAL1, 10, 0,
-                     {"game_score": None, "game_len": 1234, "hns": -5.902778148651123})]
-            defs = self.defs_for(["game_score", "game_len", "hns"])
+                     {"game_score": None, "game_steps": 1234, "hns": -5.902778148651123})]
+            defs = self.defs_for(["game_score", "game_steps", "hns"])
             run = self.make_trace_run(repo, rows=rows, trace_defs=defs)
             code, out, err = self.run_cli(repo, ["trace-csv", str(run)])
             self.assertEqual(code, 0)
@@ -1692,7 +1692,7 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
             self.assertIn("trace definitions record is absent", err)
             lines = self.csv_lines(out)
             # 宣言順が無いので観測キーのソート順へ落とす。
-            self.assertEqual(lines[0], "row_no,run,tag,step,lane,game_len,game_score,hns")
+            self.assertEqual(lines[0], "row_no,run,tag,step,lane,game_score,game_steps,hns")
             self.assertEqual(len(lines), 5)
 
     def test_output_writes_a_single_file_and_output_dir_splits_per_tag(self):
@@ -1715,7 +1715,7 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
             self.assertEqual(sorted(path.name for path in split.iterdir()),
                              ["51_eval1_episode.csv", "52_eval2_episode.csv"])
             eval1 = self.csv_lines((split / "51_eval1_episode.csv").read_text(encoding="utf-8"))
-            self.assertEqual(eval1[0], "row_no,run,tag,step,lane,game_score,game_len,hns")
+            self.assertEqual(eval1[0], "row_no,run,tag,step,lane,game_score,game_steps,hns")
             self.assertEqual(len(eval1), 4)
             # 分割しても row_no は各ファイルで 1 から数え直し、途切れない。
             self.assertEqual([line.split(",")[0] for line in eval1[1:]], ["1", "2", "3"])
@@ -1759,7 +1759,7 @@ class TraceCsvSubcommandTest(CacheFixtureMixin):
             code, out, err = self.run_cli(repo, ["trace-csv", str(run)])
             self.assertEqual(code, 0)
             self.assertEqual(self.csv_lines(out),
-                             ["row_no,run,tag,step,lane,game_score,game_len,hns"])
+                             ["row_no,run,tag,step,lane,game_score,game_steps,hns"])
             self.assertIn("no trace row was found", err)
 
     def test_run_without_the_trace_channel_exits_one(self):

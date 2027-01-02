@@ -1,7 +1,7 @@
-<!-- translated-from: 200_dqn_agents.jp.md blob:cf3f3a33562628e8c140bee166c6fa0d48c6dd2d date:2026-11-23 progress:done -->
+<!-- translated-from: 200_dqn_agents.jp.md blob:56f6167c37bfe1c1beb21416f7a5e1fc559ead7b date:2026-12-28 progress:done -->
 # DQN Agents
 
-> Primary perspective: concrete functionality (DefaultDQN and Rainbow, with action selection, learning, and synchronization in chronological order)
+> This guide covers DefaultDQN and Rainbow by feature and describes action selection, learning, and synchronization in chronological order.
 
 ## 1. Introduction
 
@@ -18,7 +18,7 @@ It separates shared Agent contracts from DQN-specific implementations and identi
 
 ### 1.3 Scope
 
-This document covers current `DefaultDQNAgent`, `RainbowAgent`, and their composed internal `anet::rl::dqn` components.
+This document covers the current `DefaultDQNAgent` and `RainbowAgent` and the internal `anet::rl::dqn` components they use.
 See [Agents and Learning](110_agents_and_learning.en.md) for shared Agent contracts, [ReplayBuffer](150_replay_buffer.en.md) for shared ReplayBuffer internals, and [Neural Networks](130_neural_networks.en.md) for Network modules.
 
 ## 2. DQN Overview and Basic Concepts
@@ -37,7 +37,7 @@ This section first outlines learning and exploration methods; [Section 2.2](#22-
 | Double DQN | Separate bootstrap action selection from value evaluation to reduce maximization bias | `learner.use_double_dqn` in both Agents | [Double DQN (2015/09)][paper-double-dqn] |
 | Dueling Network | Represent Q through separate state value V and action advantage A | Selectable in both Agents' Heads | [Dueling (2015/11)][paper-dueling] |
 | N-step return | Combine rewards over multiple steps and bootstrap from a later state | `learner.use_n_step` and `learner.n_step` in both Agents | [Rainbow (2017/10), Multi-step learning][paper-rainbow] |
-| Prioritized Experience Replay (PER) | Change sampling frequency by priority and correct sampling bias with importance weights | `learner.use_per` in both Agents; shared ReplayBuffer stores and samples experience | [PER (2015/11)][paper-per] |
+| Prioritized Experience Replay (PER) | Change sampling frequency by priority and correct sampling bias with importance weights | `learner.per.enabled` in both Agents; shared ReplayBuffer stores and samples experience | [PER (2015/11)][paper-per] |
 | NoisyNet | Explore by varying Network outputs through learnable noisy weights | DefaultDQN Head projections and NN execution settings ([Section 7.3](#73-defaultdqn-noisy-execution-settings)) | [NoisyNet (2017/06)][paper-noisy] |
 | Rainbow | Combine six DQN extensions | `RainbowAgent` remains to check shared component responsibilities and is not used for Runs; differences from the paper are in [Section 2.1.3](#213-rainbow-components) | [Rainbow (2017/10)][paper-rainbow] |
 | QR-DQN | Represent a return distribution by learning returns at fixed quantile levels | `QRLearner` in both Agents | [QR-DQN (2017/10)][paper-qr] |
@@ -47,7 +47,7 @@ This section first outlines learning and exploration methods; [Section 2.2](#22-
 | Munchausen RL | Add a log-policy term to reward and combine it with a soft value update | DefaultDQN TD/QR/IQN ([Section 6.3](#63-munchausen-rl)) | [Munchausen (2020/07)][paper-munchausen] |
 | TempoRL | Learn how long to repeat an action as well as which action to take | DefaultDQN skip policy ([Section 6.5](#65-defaultdqn-skip-policy)) | [TempoRL (2021/06)][paper-temporl] |
 | Random Network Distillation (RND) and intrinsic reward | Use prediction error for a fixed random Network as a novelty signal added to reward | DefaultDQN `intrinsic.enabled` ([Section 2.1.9](#219-rnd-and-intrinsic-reward)) | [RND (2018/10)][paper-rnd], [explanation in 212](212_rnd_lifelong_novelty.en.md) |
-| Transformed Bellman Operator (TBO) | Compress Q values and Bellman targets with invertible h to make their scale easier to handle | DefaultDQN `learner.use_tbo` ([Section 2.1.10](#2110-tbo-compressing-q-values-and-targets)) | [TBO (2018/05), Section 3.2][paper-tbo] |
+| Transformed Bellman Operator (TBO) | Compress Q values and Bellman targets with invertible h to keep the value scale manageable | DefaultDQN `learner.use_tbo` ([Section 2.1.10](#2110-tbo-compressing-q-values-and-targets)) | [TBO (2018/05), Section 3.2][paper-tbo] |
 | Optimistic target | Choose a bootstrap policy using scores from the upper return distribution, not only its mean | DefaultDQN `target_policy` and `use_optimistic_target` ([Section 2.1.11](#2111-optimistic-target)) | [Configuration and policy resolution](../../src/algo/dqn/src/default_dqn_agent.hpp), [target computation](../../src/algo/dqn/src/dqn_learner.cpp) |
 | Spatial exploration (derived from Ape-X) | Assign different exploration strengths to concurrently running lanes | Per-lane ε in both Agents' Actors; UQE τ in DefaultDQN ([Section 2.1.12](#2112-spatial-exploration-per-lane-exploration-strength)) | [Ape-X (2018/03), Section 3.1][paper-apex], [SpatialLadderSchedule / ActionPolicy](../../src/algo/dqn/src/dqn_actor.cpp) |
 
@@ -132,7 +132,7 @@ Standard Thompson Sampling represents model uncertainty given observed experienc
 
 Here, `ThompsonSampling` names a policy using quantiles of the learned return distribution, not a method maintaining a Bayesian model posterior. Non-spatial behavior differs between QR and IQN as follows. [Implementation: ThompsonSamplingActionPolicy / MakeUQEActionInfo](../../src/algo/dqn/src/dqn_actor.cpp)
 
-- **QR**: Draw one uniform τ from `[0,1]` per call and lane, using it for all actions. Compare that quantile when `uqe.use_tail_mean=false`, or the mean above it when `true`.
+- **QR** draws one uniform τ from `[0,1]` per call and lane and uses it for all actions. With `uqe.use_tail_mean=false`, compare the values at that quantile. With `true`, compare the means over that quantile and all higher quantiles.
 - **IQN**: Place multiple taus across `[0,1]` according to `tau_rule` and compare mean outputs per action. Random placement gives a sample mean; a single tau compares one quantile. Fixed placement uses no randomness for tau generation.
 
 With spatial exploration enabled, both pass each lane's τ to the UQE computation as a lower bound or point quantile. Epsilon randomization also applies separately. [Implementation: ThompsonSamplingActionPolicy / MakeUQEActionInfo](../../src/algo/dqn/src/dqn_actor.cpp) Distinguish outcome variability represented by a return distribution from model uncertainty in standard Thompson Sampling. [IQN (2018/06), Section 2.1][paper-iqn] [Thompson Sampling (2017/07), Chapter 4][paper-thompson]
@@ -145,7 +145,7 @@ The paper explains the update through implicit KL regularization and an increase
 
 #### 2.1.8 TempoRL and the Skip Policy
 
-TempoRL learns action a and skip length j separately. Skip values are learned from discounted rewards over the interval and action values at its end. [TempoRL (2021/06), Sections 3.1–3.3][paper-temporl]
+TempoRL learns action a and skip length j separately. Skip Q is learned from discounted rewards over the interval and action values at its end. [TempoRL (2021/06), Sections 3.1–3.3][paper-temporl]
 
 ```mermaid
 flowchart LR
@@ -171,7 +171,7 @@ flowchart LR
     X["スケール済み外的報酬"] --> R
 ```
 
-UQE changes action-selection scores; RND changes training rewards. See [212 Novelty Estimation and Intrinsic Reward with RND](212_rnd_lifelong_novelty.en.md) for formulas, scoring/auxiliary-learning order, configuration, metrics, and checkpoint restoration.
+UQE changes action-selection scores. RND changes training rewards. See [212 Novelty Estimation and Intrinsic Reward with RND](212_rnd_lifelong_novelty.en.md) for formulas, scoring/auxiliary-learning order, configuration, metrics, and checkpoint saving and restoration.
 
 #### 2.1.10 TBO: Compressing Q Values and Targets
 
@@ -216,13 +216,13 @@ Ape-X's Atari experiments keep ε fixed during training. [Ape-X (2018/03), Secti
 
 ### 2.2 Implementation Layers
 
-`DefaultDQNAgent` and `RainbowAgent` both implement `AgentBase` and the shared `rl::Learner`. `CreateLearner()` returns the outer Agent itself, which manages shared mutexes and pre/post-processing before delegating updates to an inner `dqn::Learner`. Both Agents call `DqnComponentAssembler`, supplying Head initialization and projection on each call. When RND is enabled, the target and predictor structure diagrams are recorded at the same time as the primary one. DefaultDQN construction is split into `SelectHeadFactory`, `MakeNetworkInputSpec`, `RecordNetworkStructure`, and `InitializeLearner`.
+`DefaultDQNAgent` and `RainbowAgent` both implement `AgentBase` and the shared `rl::Learner`. `CreateLearner()` returns the outer Agent itself, which manages shared mutexes and pre/post-processing before delegating updates to an inner `dqn::Learner`. Both Agents call `DqnComponentAssembler`, supplying Head initialization and projection on each call. When RND is enabled, the target and predictor structure diagrams are recorded at the same time as the primary one. DefaultDQN creates the intake, visualization, and Actor Perception paths and checks their output specs, then selects the Head with `SelectHeadFactory`. It uses the visualization Perception output specs as Network inputs, adding `taus` for IQN. It creates the Learner with `InitializeLearner` and records the structure diagram with `RecordNetworkStructure`. See [Network input specs](#24-actionpolicy-and-dqnactioninfo) and [Perception construction and spec checks](135_forwarder_and_perception.en.md#61-construction).
 
-The shared DQN parts are divided into five roles: learning, action, Network, assembly, and shared computation. Both concrete Agents compose these components; neither inherits the inner `dqn::Learner`.
+The five shared DQN roles are learning, action selection, the Network, assembly, and shared computation. Both concrete Agents combine these components. Neither `DefaultDQNAgent` nor `RainbowAgent` inherits from the internal `dqn::Learner`.
 
 ### 2.3 Online and Target Networks
 
-`dqn::NetworkModel` holds online and target Networks. Actor selects actions using the source chosen by its catalog item's `network` setting. Learner computes current values with online and bootstrap values with target. Target updates follow learning according to `soft_update_tau` or `hard_update_interval`.
+`dqn::NetworkModel` holds online and target Networks. The Actor selects actions using either the online or the target Network as specified by the `network` setting in its catalog entry. Learner computes current values with online and bootstrap values with target. Target updates follow learning according to `soft_update_tau` or `hard_update_interval`.
 
 Heads and Learners combine as follows:
 
@@ -239,19 +239,33 @@ Learner settings combine Double DQN, N-step, PER, gradient clipping, AMP, and mo
 
 `ActionPolicy` performs Network forward and Action selection, combining Actions, Q values, quantiles, and related data into `DQNActionInfo`. Shared implementations include epsilon-greedy, UQE, and Thompson Sampling. In DefaultDQN and Rainbow, each call to `CreateActor` creates a policy from the catalog entry’s `policy` settings. That Actor owns the policy. The Agent owns the policy for learning targets, which the Learner references.
 
-For DefaultDQN IQN, each Policy generates taus according to `tau_rule` (`num_taus` and `random|fixed|stratified|systematic|antithetic`), injecting them into a shallow Observation copy before forward. `stratified` independently samples one point per equal-width stratum; `systematic` uses equally spaced points sharing one phase per row; `antithetic` generates pairs mirrored around the range midpoint, with one final independent point for odd counts. `fixed` deterministically uses interval midpoints without consuming RNG. The policy defaults to random×32 in code. Target policy initialization resets it to fixed×32. For evaluation, `actor.@eval_base` in the shipped `agent.txt` selects fixed×32. UQE evaluates the time-varying tau and uses the resulting value as its lower bound: `uqe.use_tail_mean=true` scores actions by the mean from that bound to 1; `false` fixes all points at the bound and uses `Zτ`. Non-spatial Thompson uses `[0,1]`; spatial Thompson uses per-lane lower bounds. Tau placement mode and the time-varying value `uqe.tau` are separate settings. Thompson's `uqe_tau` metric is always NaN.
+For DefaultDQN IQN, each Policy generates taus according to `tau_rule` (`num_taus` and `random|fixed|stratified|systematic|antithetic`), injecting them into a shallow Observation copy before forward. `random` draws each point independently and uniformly from the whole range. `stratified` independently samples one point per equal-width stratum; `systematic` uses equally spaced points sharing one phase per row; `antithetic` generates pairs mirrored around the range midpoint, with one final independent point for odd counts. `fixed` deterministically uses interval midpoints without consuming RNG. The policy defaults to random×32 in code. Target policy initialization resets it to fixed×32. For evaluation, `actor.@eval_base` in the shipped `agent.txt` selects fixed×32. UQE evaluates the time-varying tau and uses the resulting value as its lower bound: `uqe.use_tail_mean=true` scores actions by the mean from that bound to 1; `false` fixes all points at the bound and uses `Zτ`. Non-spatial Thompson uses `[0,1]`; spatial Thompson uses per-lane lower bounds. Tau placement mode and the time-varying value `uqe.tau` are separate settings. Thompson's `uqe_tau` metric is always NaN.
 
 IQN+UQE supports optional `full_distribution_query`, disabled by default. When enabled, risk taus and full `[0,1]` taus are concatenated for one forward. `q_values`/`uqe_values`/`q_quantiles` represent risk outputs; `full_q_values`/`full_q_quantiles` represent full outputs. The Head's mean `q` over the combined set is not used. Point-UQE risk queries collapse to one equivalent α. Non-IQN modes retain the enabled setting dormant and ignore it, so changing quantile mode requires no simultaneous change. With IQN enabled, choosing a non-UQE Policy while full queries remain enabled is a configuration error.
 
-Depending on configuration, Actor uses `DictFrameStacker` for frame stacking and device transfer (device transfer only without a stacker), then normalizes Observations, invokes Policy, and adds auxiliary information. Policy depends only on Network and RNG for Action selection, never on Learner.
+The DefaultDQN Actor moves observations to its device and writes them with start markers to its series store. It builds a bundle at the latest row and passes it through the action-selection Forwarder. The policy and auxiliary information use the resulting Perception. If the action column is requested, it writes the action index after skip and forced actions to the latest row. The Rainbow Actor moves observations to its device and passes them to the policy.
 
-For `DefaultDQNAgent` frame stacks with `stucker.use_stacker=true` and `stucker.stack_count=S>1`, stacked Observation input specs are constructed as `[S, *original_shape]` rather than multiplying EnvSpec feature dimensions. This aligns dummy-forward, Actor, and Replay-sample axes. Specs outside `stucker.stack_keys` remain unchanged; `stucker.stack_count==1` adds no Network-spec stack axis. This transformation is DefaultDQN-specific and does not change EnvSpec, ObservationNormalizer, ReplayBuffer, `NetworkBuilder`, or `RainbowAgent` contracts. See [Neural Networks](130_neural_networks.en.md#22-frame-stack-input-axis-contract) for module shape transformations and discrete-Grid one-hot boundaries.
+DefaultDQN supplies the visualization Perception output specs to the Network and checks the action-selection and Sample outputs against them at construction. Observations requested by range have shape `[S, *frame_shape]` even when `perception.block.[stack].count` is 1. Storage uses the Env's single-frame specs. See [Forwarder and Perception](135_forwarder_and_perception.en.md#61-construction).
+
+Under the shared lock, the function returned by `GetTensorDictFunction` inspects every selected key. For a CUDA destination with at least one CPU input and all defined inputs on the CPU or destination, it requests nonblocking CPU transfers on the current stream, records an event after the copies, then submits inference. It waits once for that event before returning. Other inputs, including those on another CUDA index, follow the usual `TensorDict::To` path. A partial transfer or failure to verify the event requires waiting for that stream. Failure to establish completion is fatal.
 
 ProfiledValue root constants use a bare value such as `epsilon = 0.05`; `type` defaults to `constant`. With a nonconstant effective type, the bare value is retained in `value` but is not used for evaluation or typed dumps. A bare value alone cannot switch the type to constant: specify both `epsilon.type = constant` and the intended bare value. Phase constants use `phase.[name].value`.
 
 Time-varying values are ProfiledValues at `epsilon`, `uqe.epsilon`, and `uqe.tau`. Select spatial exploration with `spatial.enabled`; set lane endpoints with `spatial.scale=linear|log`, `spatial.epsilon.first/last`, `spatial.uqe.epsilon.first/last`, and `spatial.uqe.tau.first/last`. Endpoints are also ProfiledValues. `SpatialLadderSchedule` evaluates them and constructs the ladder, reusing Tensors for constant endpoints. Existing lane assignment is retained; a single lane uses first.
 
 Log ladders linearly rescale the sequence generated from `max(endpoint, 1e-4)` to the requested endpoints. If clamped endpoints are equal, they use linear interpolation between the requested endpoints. If both are at least the floor, the existing generation path is retained. DropMerge and LunarLander last=0 remain exactly zero, with intermediate lanes also changing from the old sequence. `epsilon`, `uqe_epsilon`, and `uqe_tau` return the active lane mean; each also exposes `_lane_min` and `_lane_max`. Recognized metrics unused by the policy return NaN.
+
+#### Specifying Active Rows
+
+DefaultDQN replaces the legal-action mask with all true only in rows where `BatchState::active` is false, and runs inference and exploration for all lanes. The caller discards the actions and accompanying information of inactive rows. Forced actions that target inactive rows are rejected. An Actor that uses any of the following stops when it receives an inactive row, before updating its history or policy.
+
+- Perception that references past rows (such as FrameStack with two or more frames, or previous actions; a single frame is allowed)
+- `DefaultDQNAgent.skip.enabled=true`
+- The combination of `noisy.mode=sample` and `noisy.hold=episode` for action selection
+
+The Rainbow Actor and Learner and the step diagnostics of DQN Agents also stop on inactive rows.
+
+DefaultDQN learning uses only active rows to check legal actions at truncation and to update the statistics of current and next observations, the reward scaler's statistics and clip rate, intrinsic rewards, and Replay. Discounted sums of inactive lanes are retained. The increment to the number of updates is multiplied by the number of active rows divided by the lane count. If all rows are inactive, the update result is empty and neither statistics nor diagnostics advance. If the field is undefined or all rows are active, the existing increment is used. Warm-ups and similar settings follow the step counts passed by the caller.
 
 ### 2.5 DQN and ReplayBuffer
 
@@ -265,33 +279,36 @@ When PER is enabled and the initial priority mode is `actor_approx`, every Actor
 | 1 | `max_a` action score when OFF; soft state value with Munchausen ON (h-space with TBO) |
 | 2 | Munchausen bonus in real space; 0 when OFF |
 | 3 | Intrinsic-Head Q_sa; 0 in combined mode |
-| 4 | Intrinsic-Head V_s; 0 in combined mode |
+| 4 | V_q of the intrinsic Head. The value is 0 in combined mode. |
 
 Shared ReplayBuffer transports opaque rows; only DQN's `InitialPriorityEstimator` validates and decodes `K = 5`. After N-step finalization, it adds the starting hint's bonus once to finalized returns and estimates pre-Learner raw priority using the bootstrap hint's state value and discount. True terminals retain the bonus and omit only bootstrap. With TBO, state values are converted back to real space for composition, then the completed target is transformed to h-space.
 
-Ordinary Q/QR hints use existing mean Q. IQN+UQE hints use the same risk-biased action score as action selection: upper-tail mean with `uqe.use_tail_mean=true`, or `Zτ` otherwise. Full queries do not substitute the full-distribution mean into Actor Q hints. Munchausen ON adds no forward; it approximates by softening the existing scores. `WithAction` regathers action Q and bonus from aux while retaining state value. `ActorQHintConfig` contains shared `MunchausenConfig` as `munchausen`, plus TBO settings. `munchausen.enabled` controls only Munchausen computation; `emit_actor_q_hint` controls hint output as a whole. Shared `log_policy_mode` is Learner-only and ignored by Actor. Rainbow uses the same five-column transport with Munchausen OFF.
+Ordinary Q and QR use the existing mean Q for hints. IQN with UQE uses the same risk-biased action score as action selection. `uqe.use_tail_mean=true` uses the upper-tail mean and `false` uses `Zτ`. Even with full queries, the Actor Q hint does not use the full-distribution mean. Munchausen approximates the soft value from this score without another forward pass. Even for forced actions, the Actor finalizes the action before writing its Q and bonus into the hint. `ActorActionValueConfig` holds the shared `MunchausenConfig`, TBO, discount, value decomposition and β settings. `ActorQHintConfig` controls hint output and the policy for extrinsic bootstrapping under decomposition. `munchausen.enabled` controls the Munchausen calculation and `ActorQHintConfig::enabled` controls hint emission. Only the Learner uses the shared `log_policy_mode`. Rainbow disables Munchausen and emits the same five columns when PER uses `actor_approx` initial priorities. With `action_mask`, state and soft values use only legal actions. Recomputation after forcing uses the same mask in the action's aux data.
 
-Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `munchausen.entropy_tau`, and `model.soft_update_tau` are evaluated from `exp_step` at the start of `UpdateFromBatch`, including during warmup. They update lr in all optimizer groups and decay in ordinary groups; σ groups retain fixed `noisy_weight_decay`. Soft updates receive the current τ. Only `per_beta` starts with its step-0 value and is evaluated at the end of each update for the next sampling request. Sampling-request order, including prefetch, is unchanged.
+Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `munchausen.entropy_tau`, and `model.soft_update_tau` are evaluated from `exp_step` at the start of `UpdateFromBatch`, including during warmup. They update lr in all optimizer groups and decay in ordinary groups; σ groups retain fixed `noisy_weight_decay`. Soft updates receive the current τ. Only `per.beta` starts with its step-0 value and is evaluated at the end of each update for the next sampling request. Sampling-request order, including prefetch, is unchanged.
 
-`MunchausenConfig` declares time-varying values; `MunchausenValues` holds evaluated values. Actor also evaluates γ, α, and entropy_tau at its own `exp_step`, retaining them in `DQNActionInfo`; `To` and `WithAction` carry them forward. The result of `WithAction` retains the supplied action on its original device. Only the action used to recompute the hint moves to the Q values’ device. Step diagnostics obtain them through existing `GetScalar` calls to compute current hints, returns, and bootstrap discounts. Scheduled γ also retains reward sequences pending completion and matches the γ at bootstrapping.
+`MunchausenConfig` declares time-varying values; `MunchausenValues` holds evaluated values. Actor also evaluates γ, α, and entropy_tau at its own `exp_step`, retaining them in `DQNActionInfo`; `To` carries them forward. Forced actions are applied on the same device as the policy output. Step diagnostics obtain these values through existing `GetScalar` calls to compute current hints, returns, and bootstrap discounts. Scheduled γ also retains reward sequences pending completion and matches the γ at bootstrapping.
 
 `$agent` exposes `learning_rate`, `weight_decay`, `soft_update_tau`, `gamma`, `munchausen_alpha`, and `munchausen_entropy_tau`. Checkpoint optimizer-option comparison/override, RewardScaler initialization, and initial-horizon logging use step-0 values. ProfiledValue bounds validate endpoints. Soft updates with spectral normalization allow a constant 1, while all scheduled endpoints must remain in [0,0.1].
+
+The internal `dqn::Learner` sets `needs_return_recompute` for each component when it constructs the shared ReplayBuffer, based on whether that component's discount is constant or scheduled. At sampling time, it reconstructs returns from the stored per-step rewards for scheduled components. Constant components use the returns stored at Push.
+
+For QR and IQN, the priority written back to PER is computed from the absolute difference between the mean of the current quantiles and the mean of the target quantiles, plus `per.eps`. This calculation does not average the absolute errors of individual quantile pairs.
 
 ## 3. Component Definitions
 
 | Component | Definition |
 |---|---|
 | `DefaultDQNAgent` | Configurable DQN Agent combining scalers, the target policy, Train Actor snapshots, and more |
-| `IntrinsicRewardCoordinator` | Private nested DefaultDQN component combining intrinsic scoring, beta, auxiliary learning, diagnostics, persistence, and Evaluation Trace scoring/snapshots |
-| `RainbowAgent` | Second Agent used to check responsibility boundaries in shared DQN components; not used for Runs |
+| `IntrinsicRewardCoordinator` | Private component nested in DefaultDQN. It handles intrinsic reward scoring, β, auxiliary learning, diagnostics, saving and loading, and scoring and snapshots for Evaluation Trace. |
+| `RainbowAgent` | A second Agent for checking the division of responsibilities among shared DQN components. It is unused in Runs. |
 | `DqnComponentAssembler` | Shares Head, Policy, Actor, and Learner construction and value routing without accepting concrete Agent config types |
 | `DiagnosticDemandTable` | Holds subscription parsing, intervals, gates, and requests for one fixed-metric group |
-| `RuntimeVars` | Mutable DQN-learning State such as `learn_step` and PER beta |
 | `NetworkModel` | Resource combining online/target Networks, target updates, and save/load |
 | `DQNActionInfo` | ActionInfo carrying Actions, Q auxiliaries, Replay initial-priority hints, evaluated γ/Munchausen values, and snapshot diagnostics |
 | `SpatialLadderSchedule` | Owns time-varying endpoints and spacing, retaining lane Tensors and statistics |
 | `ActionPolicy` | Base component selecting Actions from Network outputs |
-| `dqn::Actor` | Actor implementation combining the frame stacker, normalization, Policy, Network, RNG, and synchronization State |
+| `dqn::Actor` | Actor implementation combining the series store, Forwarder, Policy, Network, RNG and synchronization state |
 | `dqn::Learner` | Internal Learner combining the single-batch update flow, scalar Q computation, ReplayBuffer, optimizer, update credit, target synchronization, and PER updates |
 | `TDLearner` | Concrete type selected for ordinary Q. It prepares the ReplayBuffer and optimizer and defines no overrides. Its base, `dqn::Learner`, handles targets, errors, forward passes, and TBO transforms |
 | `QuantileLearnerBase` / `QRLearner` / `IQNLearner` | Compute target quantiles and method-specific quantile Huber losses |
@@ -308,9 +325,9 @@ Learning-side `learning_rate`, `weight_decay`, `gamma`, `munchausen.alpha`, `mun
 | Rainbow | [rainbow_agent.hpp](../../src/algo/dqn/src/rainbow_agent.hpp), [rainbow_agent.cpp](../../src/algo/dqn/src/rainbow_agent.cpp) |
 | ReplayBuffer | [replay_buffer.hpp](../../src/core/base/include/anet/replay_buffer.hpp), [replay_buffer_impl.hpp](../../src/core/base/src/replay_buffer_impl.hpp), [replay_buffer_impl.cpp](../../src/core/base/src/replay_buffer_impl.cpp) |
 | Intrinsic reward | [intrinsic.hpp](../../src/core/base/include/anet/intrinsic.hpp), [intrinsic.cpp](../../src/core/base/src/intrinsic.cpp), [intrinsic_rnd.hpp](../../src/core/base/src/intrinsic_rnd.hpp), [intrinsic_rnd.cpp](../../src/core/base/src/intrinsic_rnd.cpp). See [Intrinsic Reward](212_rnd_lifelong_novelty.en.md) |
-| Frame stack | [stacker.hpp](../../src/core/base/include/anet/stacker.hpp), [stacker.cpp](../../src/core/base/src/stacker.cpp) |
+| Series storage and retrieval | [tensor_store.hpp](../../src/core/base/include/anet/tensor_store.hpp), [tensor_store.cpp](../../src/core/base/src/tensor_store.cpp) |
 | Runner configuration examples | [apps/runner/config](../../apps/runner/config) |
-| DQN test | `dqn_*_test.cpp` for each DQN role and concrete Agent, [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp), [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) (exploration ladder), [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp), and [stacker_test.cpp](../../src/core/base/src/stacker_test.cpp) |
+| DQN tests | `dqn_*_test.cpp` for individual DQN roles and concrete Agents, [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp), [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) (exploration ladder), [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp) and [tensor_store_test.cpp](../../src/core/base/src/tensor_store_test.cpp) |
 
 
 ## 5. Static Structure
@@ -328,11 +345,13 @@ class LifelongNoveltyEstimator
 class DqnComponentAssembler
 class NetworkHeadFactory
 class DiagnosticDemandTable
-class RuntimeVars
 class DqnNetworkModel
 class ActionPolicy
 class DqnActor
-class DqnLearner
+class DqnLearner {
+    step_t learn_step_
+    float current_per_beta_
+}
 class TDLearner
 class QuantileLearnerBase
 class QRLearner
@@ -353,8 +372,6 @@ DqnComponentAssembler ..> DqnLearner : 生成
 DqnLearner *-- DiagnosticDemandTable
 DefaultDQNAgent *-- IntrinsicRewardCoordinator
 IntrinsicRewardCoordinator *-- LifelongNoveltyEstimator
-DefaultDQNAgent *-- RuntimeVars
-RainbowAgent *-- RuntimeVars
 DefaultDQNAgent *-- DqnNetworkModel
 RainbowAgent *-- DqnNetworkModel
 DefaultDQNAgent *-- ActionPolicy : target用
@@ -380,28 +397,39 @@ DqnLearner --> ActionPolicy : target用
 
 ### 6.1 Actor Creation and Action Selection
 
+For [per-child queries](110_agents_and_learning.en.md), DefaultDQN returns `NeedsObservation(key) == false` only for observation keys dropped at intake and read by no other component. Keys read by normalization before removal and the full original observations passed to active RND remain required. The first call rejects missing required keys by name. Configurations that read past rows still reject inactive rows.
+
+If Perception retains `action_mask`, DefaultDQN checks the [Env contract](120_environments.en.md) and the Actor and Learner series at construction. A series of that name must originate from the same Env key and end at the current row. If `has_stack_axis` is true, it uses the final row of `[B,S,A]`. Rainbow uses the Env's `[B,A]`. Q, skip and RND can explicitly bind the mask as input. An unused mask produces no warning. Removing it with `DropKeys` disables DQN legality checks and restrictions and excludes `action_mask` from replay storage. Evaluation Runner checks for forced actions and RND inputs follow the Env observation.
+
+Greedy, UQE and Thompson select the legal action with the highest respective score, breaking ties by lowest index. ε exploration samples uniformly from legal actions per lane. The Actor stops before selection if a CPU observation has no legal actions. At truncation the Agent also checks the next observation with `done` false before inserting it into Replay. During training a row without legal actions has value 0. Double DQN online selection, QR and IQN quantiles, value decomposition and skip window endpoints all select among actions legal in the corresponding state and gather the original values. Diagnostics also [aggregate legal actions only](140_observability.en.md).
+
 ```mermaid
 sequenceDiagram
     participant R as Runner
     participant G as DQN Agent
     participant A as DQN Actor
-    participant S as DictFrameStacker
+    participant S as 行動選択用Forwarder
     participant P as ActionPolicy
     participant N as Actor Network
 
     R->>G: CreateActor(actor_request)
     G->>G: カタログ項目のpolicyからPolicyを作り、source Networkを選ぶ
+    opt DefaultDQN
+        G->>G: 単フレームと行動のspecからForwarderを作成
+    end
     opt modelを複製
         G->>N: sourceからcloneを作成
     end
     G-->>R: DQN Actor
     R->>A: MakeAction(step_counts, batch_state)
     A->>A: DefaultDQN Train snapshotを判定
-    opt stucker.use_stacker
-        A->>S: Stack(obs, episode_start)
-        S-->>A: stack済みObservation
+    alt DefaultDQN
+        A->>A: 観測をdevice転送し、系列を使う場合は開始の印とともに保存して束を取得
+        A->>S: Forward(観測の束)
+        S-->>A: Network入力
+    else Rainbow
+        A->>A: 観測をdevice転送
     end
-    A->>A: device転送（stacker無し）と正規化
     A->>P: SelectAction(observation, Network, RNG)
     opt DefaultDQN IQN
         P->>P: tausを生成して入力copyへ注入
@@ -412,6 +440,9 @@ sequenceDiagram
     opt PER有効かつ初期優先度がactor_approx
         A->>A: Q hintをfloat32 Bx5でpack
     end
+    opt 行動の系列を使う場合
+        A->>A: 強制行動とスキップを反映した行動を同じ時刻に記録
+    end
     A-->>R: DQNActionInfo
 ```
 
@@ -421,9 +452,9 @@ Actors using shared Networks invoke Policy under a shared lock to avoid conflict
 
 See [212 Novelty Estimation and Intrinsic Reward with RND](212_rnd_lifelong_novelty.en.md) for basic concepts, formulas and processing order, and configuration and metric examples.
 
-`EstimateWithoutUpdate` computes visualization values without moving training scoring. DefaultDQN step diagnostics delegate scoring and snapshots to `IntrinsicRewardCoordinator` and score when requested columns contain an `intrinsic.` key or decomposed initial-priority diagnostics require scoring. With a cloned Actor, diagnostics own an estimator/beta snapshot; `ActorSyncFollower` receives the copy boundary under the same read lock as the network. With an Actor sharing its network, diagnostics lock and read training state at each step. Training intake and Trace use the same bonus formula in the Coordinator's `CalculateBonus`.
+`EstimateWithoutUpdate` computes visualization values without updating the training-side scoring state. DefaultDQN step diagnostics delegate scoring and snapshots to `IntrinsicRewardCoordinator` and score when requested columns contain an `intrinsic.` key or decomposed initial-priority diagnostics require scoring. With a cloned Actor, diagnostics own an estimator/beta snapshot; `ActorSyncFollower` receives the copy boundary under the same read lock as the network. With an Actor sharing its network, diagnostics lock and read training state at each step. Training intake and Trace use the same bonus formula in the Coordinator's `CalculateBonus`.
 
-With `intrinsic.enabled=true`, DefaultDQN constructs a private `IntrinsicRewardCoordinator`. Under the facade's existing write lock, it scales external rewards and calls the Coordinator's `AdvanceBeta` to evaluate beta at the current exp step whether learning is enabled or disabled. When learning is enabled, `ScoreBonus` scores observations, publishes diagnostics, and returns the bonus after terminal handling, intrinsic scaling, and beta weighting. The Agent adds it to rewards in one line, then calls the Coordinator's `Learn` for auxiliary learning. `intrinsic.observation=next_state` (default) scores and learns next observations, masking done bonuses only when intrinsic.use_done_mask=true (default), while retaining truncated bonuses. `state` scores and learns the raw observation at action time without masking done lanes. False retains terminal bonuses; state ignores this setting and warns once for a nondefault false value. This input is separate from the Actor's frame stack. With intrinsic.value_mode=combined (default), the bonus is folded into rewards. Decomposed mode applies the intrinsic scaler after done handling and sends separate extrinsic/intrinsic components to Replay without beta weighting. Action selection combines the two Heads using beta. With `learner.enabled=false`, it reports one INFO per Run and suspends intrinsic scoring and training.
+With `intrinsic.enabled=true`, DefaultDQN constructs a private `IntrinsicRewardCoordinator`. Under the facade's existing write lock, DefaultDQN scales the extrinsic reward and calls the coordinator's `AdvanceBeta` to evaluate β at the current exp step, even when learning is disabled. When learning is enabled, `ScoreBonus` scores observations, publishes diagnostics, and returns the bonus after terminal handling, intrinsic reward scaling, and multiplication by β. The Agent adds it to the reward in one line. The coordinator's `Learn` then performs auxiliary learning. With `intrinsic.observation=next_state` (default), scoring and learning use the next observation. With `intrinsic.use_done_mask=true` (default), only the bonus for done lanes is zeroed. The bonus for truncated lanes is included. With false, the bonus for terminal observations is also included. The `state` mode scores and learns from the raw observation at action selection without masking done lanes. It ignores use_done_mask and logs one WARN at construction only for the nondefault value false. This input is separate from the Actor's frame-stacked input. With `intrinsic.value_mode=combined` (default), the bonus is folded into the reward. In `decomposed` mode, the intrinsic reward scaler runs after done handling. Replay receives separate extrinsic and intrinsic components without β weighting. Action selection combines the two Heads using β. With `learner.enabled=false`, DefaultDQN logs one INFO per Run and suspends scoring and auxiliary learning.
 
 RND builds its fixed target and predictor from target.net and predictor.net, projecting both to the same head.output_dim. Whiten reads the observation and error statistics from before scoring and updates them after scoring. Either a standardized or a raw error formula can be selected. During raw-error warm-up, that value updates the intrinsic scaler, after which the reward is set to zero. variance_feedback updates the recurrent observation and error statistics in lane order. See the [RND design](212_rnd_lifelong_novelty.en.md) for each mode's formulas, clipping, and warm-up counts.
 
@@ -450,7 +481,10 @@ sequenceDiagram
         else 更新可能
             loop update creditが1以上
                 L->>B: Sample(minibatch, beta)
-                B-->>L: ExperienceSamples
+                B-->>L: ExperienceSamples（現在と次の観測の束）
+                opt DefaultDQN
+                    L->>L: Sample 用 Forwarder で束から Perception を作成
+                end
                 opt IQNLearner
                     L->>L: current/target用tausを独立生成
                 end
@@ -473,9 +507,15 @@ sequenceDiagram
 
 DefaultDQN scales Rewards and updates ObservationNormalizer statistics in the outer Agent, then passes raw Observations and scaled Rewards inward. Rainbow has no such preprocessing and delegates directly to the same inner Learner contract.
 
-`learner.enabled=false` is for evaluation-only Runs with learning completely stopped. `learner.enabled` defaults to `true`. For tags requiring an immediate evaluation, set `run.eval_schedule.[tag].warmup_count = 0` and reset inherited offset to 0 when unwanted (the default suppresses the first firing). With `learner.enabled=false`, no ReplayBuffer is constructed, and Push, Sample, forward, backward, and optimizer step are never called. Optimizer remains constructed for checkpoint payload compatibility. **Rather than an empty list, it returns one `BatchUpdateResult` whose diagnostic keys are all unavailable (`NaN`).** LEARN events do not fire for empty `update_results`, and evaluation is driven only by `EpisodeEvalObserver::OnLearn`. This makes one train step equal one learn step, allowing `eval_schedule` `interval` to serve directly as train-step periods. Outer-Agent preprocessing (Reward scaling, ObservationNormalizer statistics, ActionPolicy schedules, and beta evaluation when RND is enabled) still operates; freeze statistics through `obs_norm` and `reward_scaler` settings if needed. `learner.enabled=false` without `auto_load_file` evaluates initial weights, so it warns once rather than causing construction failure.
+`learner.enabled=false` is for evaluation-only Runs with learning completely stopped. `learner.enabled` defaults to `true`. For tags requiring evaluation immediately after learning, set `run.eval_schedule.[tag].warmup_count = 0` and also `offset = 0` when the inherited offset is unwanted (the default suppresses the first firing). With `learner.enabled=false`, no ReplayBuffer is constructed, and Push, Sample, forward, backward, and optimizer step are never called. The optimizer is still constructed for checkpoint payload compatibility. With active rows, the Learner returns one `BatchUpdateResult` whose diagnostic keys are all unavailable (`NaN`). This is because LEARN events do not fire for empty `update_results`, and evaluation is driven by `EpisodeEvalObserver::OnLearn`. This makes one train step equal one learn step, allowing `eval_schedule` `interval` to serve directly as a train-step period. Reward scaling, Perception statistics updates, and ActionPolicy schedules still operate. Configurations that do not update observation statistics omit Normalize or use `perception.block.[norm].mode=none` or `constant` with clipping disabled. `learner.enabled=false` without `auto_load_file` evaluates initial weights, so it logs one WARN.
+
+`NeedsExperience(uses_results)` returns `false` only when learning is disabled, update results are unused and experience changes no state. Experience is required for eligible keys with `running` or clipped `constant` normalization, dynamic reward scaling or reward clipping. Advancing schedules alone does not require experience. Saved learning rate and weight decay values, evaluations and diagnostics using the intrinsic reward coefficient β may lag until the next update with active rows. Diagnostics using a snapshot taken in the meantime may differ until the Actor syncs again after that update. Always update if these values or the fixed multiplier's clipping rate are needed on every intake.
 
 ### 6.3 Munchausen RL
+
+With `action_mask`, the current bonus and next soft value are normalized over each state's legal actions. Illegal actions have zero probability and zero-probability terms contribute zero.
+
+When the SAIL term applies to all rows and the lower clipping limit is negative, the two penalties add up. The Learner logs a warning once per Run. See [Section 6.6, SAIL term for all rows](#66-all-row-sail).
 
 DefaultDQN TD/QR/IQN defaults to `learner.munchausen.enabled=false`, with `log_policy_mode=target`, `alpha=0.9`, `entropy_tau=0.03`, and `clip_value_min=-1`. Modes and ranges are validated even when OFF. Enabling it with Double DQN or a resolved Thompson target is a construction error, checked after Policy copying through `use_optimistic_target`.
 
@@ -485,13 +525,13 @@ DefaultDQN TD/QR/IQN defaults to `learner.munchausen.enabled=false`, with `log_p
 | `online` | Fresh NoGrad/eval online forward after current-train and target-value forwards | B target forward without skip, or 2B including window endpoints with skip |
 | `online_reuse` | Detached existing current-train output | B target forward without skip, or 2B including window endpoints with skip |
 
-When ON, hard action selection is not called. IQN generates current N taus, target M taus, then fresh-online N taus if required. Target-mode bonuses use M; other modes use N. OFF preserves forward order and RNG consumption. Target-mode plasticity capture validates `[2B,F]` without skip or `[3B,F]` with skip, returning rows B through 2B corresponding to ordinary next states.
+When ON, hard action selection is not called. IQN generates current N taus, target M taus, then fresh-online N taus if required. Target-mode bonuses use M; other modes use N. OFF preserves forward order and RNG consumption. Target-mode plasticity capture validates `[2B,F]` without skip or `[3B,F]` with skip and returns the B rows starting at index B, which correspond to ordinary next states.
 
 Policy, bonus, and soft bootstrap are computed in NoGrad FP32 real space. With TBO, each quantile is inverse-transformed separately. The initial state's clipped bonus is added once to N-step return; the terminal mask applies only to bootstrap. TD uses soft state values; QR/IQN mix all action distributions by policy probabilities, applying h-transform only to the completed target.
 
 When `target_policy->GetRiskScoreSpec()` supplies UQE's current tau and tail-mean setting, `MakeRiskBiasedScore` sorts real-space quantiles to compute policy scores. Other supported Policies use quantile means. QR hard paths share this extraction, but IQN soft uses empirical-quantile approximation from existing taus and does not guarantee exact agreement with hard IQN. The helper accepts next mean Q separately from current/next scores and always computes `soft_gap` relative to mean Q. The Policy owns the state of the time-varying UQE tau.
 
-`forward_target`, `forward_munchausen_online`, and `munchausen_target` are measured separately; the last covers real-space conversion through target assembly. Initialization logs identify mode and mean/risk score source. Agent profile `@munchausen` enables target mode and disables Double DQN; Atari `run.@munch` combines IQN configuration and diagnostic subscriptions.
+`forward_target`, `forward_munchausen_online`, and `munchausen_target` are timed separately. The last measurement covers conversion to real space through target assembly. Initialization logs identify the mode and whether scores come from the mean or the risk score. The `@munchausen` Agent profile enables Munchausen, selects target mode, and disables Double DQN. Atari's `run.@munch` combines the IQN configuration and diagnostic subscriptions.
 
 ### 6.4 DefaultDQN Train Actor Snapshots
 
@@ -545,7 +585,7 @@ Shared skip settings remain disabled under `DefaultDQNAgent.@baseline` in agent.
 
 Head reads `features`, returning `skip_q` for TD or both `skip_q_dist` and its quantile mean `skip_q` for QR/IQN. The default separate-output form predicts every action×J; inclusive `skip.network_mode=action_in` predicts only J values. `skip.head.use_dueling=true` (default false) detaches the primary selected action value and constructs `Q(s,a) + advantage(j) - advantage(1)` per quantile. Override projection and initialization with `skip.head.projection.*` and `skip.head.init.*`; omitted fields inherit primary settings.
 
-Actor runs primary on every lane every step. Only decision lanes adopt the selected action and length j; the remaining j−1 steps return the same action. Episode start discards the remaining count. Skip forward runs once including continuing lanes, with a policy RNG separate from primary. The default skip policy uses the same ActionPolicy's current ε, τ, and spatial layout. Specifying `actor.[key].skip.policy.*` creates an independent Policy. Greedy evaluation makes skip greedy too.
+The Actor runs primary for all lanes every step. Only decision lanes adopt the selected action and length j. The same action repeats for the remaining j−1 steps while legal. If it becomes illegal, that lane immediately chooses a new action and length. Episode start clears the remaining count. The skip forward runs once including continuing lanes and uses a policy RNG separate from primary. By default the skip policy uses the current ε, τ and spatial arrangement of the same ActionPolicy. Specifying `actor.[key].skip.policy.*` constructs an independent Policy. Greedy evaluation also makes skip greedy.
 
 Actor `skip.nn_forward_mode=shared` (default) uses the same NN execution setting selected by the Q side's `nn_forward_key`. `dedicated` selects a declared setting through `skip.nn_forward_key`. Sharing settings does not share purpose-specific execution objects, noise, or RNG state. Both modes retain the same skip seed, clock, forward count, and order; even `single` performs skip forward. Learner skip continues using `learner.current.nn_forward_key`.
 
@@ -563,6 +603,41 @@ Actor accumulates decision-length counts on device and clears them on `Sync()`, 
 
 See [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md) for independent profiles comparing sharing through convolution against fully separate networks, numerical examples, checkpoints, configuration migration, and Run equivalence. These profiles do not change the default Network topology and are incompatible with its checkpoints.
 
+### 6.6 All-row SAIL
+
+With `action_mask`, choose the reference action among legal actions. Use the extrinsic Q of the action maximizing extrinsic Q plus β times intrinsic Q for combined bootstrapping, or of the action maximizing extrinsic Q otherwise.
+
+For each ordinary extrinsic TD row, use current-state target-network values in real space. Invert TBO separately for each quantile before averaging. Let V be the extrinsic value of the reference action and q = min(Q(s,a), V).
+
+| Configuration | Reference action |
+|---|---|
+| Single Head | The action that maximizes extrinsic Q |
+| Two Heads, extrinsic bootstrap | The action that maximizes extrinsic Q |
+| Two Heads, combined bootstrap | The action that maximizes extrinsic Q + β × intrinsic Q, with both values from the same target output |
+
+| Row | Shift before multiplication by α |
+|---|---|
+| Known G > V | min(G − V, clip_max) |
+| Known G ≤ V, max(G,q) = V | 0 |
+| Known G ≤ V, max(G,q) < V | max(max(G,q) − V, clip_min) |
+| Unknown, advantage_only | max(q − V, clip_min) |
+| Unknown, zero | 0 |
+
+Multiply the SAIL term by α and add it once to the n-step return, which also includes the Munchausen term, before transforming the target. Add the same value to every quantile and to the skip window starting at the same transition. Apply it to rows from the main Replay and memory rows using ordinary TD (plain). Memory rows with TD disabled use the lower-bound loss and margin loss. Intrinsic targets, diagnostic evaluation, and the Actor's initial priorities keep their usual definitions.
+
+The six `learner.sail` defaults are `enabled=false`, `alpha=0.9` (a schedule is optional), `clip_min=-1`, `clip_max=1`, `unknown_return_mode=advantage_only` and `truncation_mode=exclude`. For rows whose G is unknown, `advantage_only` uses the action-value difference q − V, and `zero` sets the SAIL term to 0. For truncations, `exclude` treats G as unknown, and `terminal` uses the discounted return up to the truncation as G. Numeric values must be finite, with α ≥ 0, clip_min ≤ 0 and clip_max > 0. Modes and domains are checked even when disabled. When SAIL is enabled, the extrinsic discount and reward scale must be fixed. If intrinsic rewards are also enabled, value decomposition is required. Construction fails if this mode is combined with memory-only SAIL or if only plain TD memory accepts truncations. Combining negative clip_min with Munchausen logs one warning per Run.
+
+The optional `metrics.scalar.@sail` profile reports four means over rows from the main Replay under `37_agent_qtd/`. Each pair contains the raw value and its EMA.
+
+| Tags | Meaning |
+|---|---|
+| 51_sail_bonus / 52_sail_bonus_ema | Signed target shift |
+| 53_sail_active / 54_sail_active_ema | Fraction with known G > V, including when α = 0 |
+| 55_sail_return_known / 56_sail_return_known_ema | Fraction with known G |
+| 57_sail_imitation / 58_sail_imitation_ema | Shift minus the clipped advantage penalty for known G, zero otherwise |
+
+Disabled SAIL supplies NaN and the profile emits no rows.
+
 ## 7. DefaultDQN and Rainbow Composition and Configuration
 
 ### 7.1 Main Differences
@@ -579,9 +654,11 @@ See [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md) 
 
 ### 7.2 Configuration Groups
 
+Both DQN Agents support top episode memory through `learner.top_episode.enabled`. For rows sampled from memory, combine `td.mode` (none, plain, or sail), `lower_bound.enabled`, and `margin.enabled`. The capacity settings are `episodes` and `max_episode_length`. The `truncation_mode` setting determines whether to accept truncated episodes. The `batch_size` setting specifies how many transitions to draw from top episode memory per update. See [Top episode memory](216_top_episode_memory.en.md).
+
 | Group | Main responsibilities |
 |---|---|
-| Network/Head | `quantile_mode=none|qr|iqn`, QR quantile count, Dueling, initialization, online/target synchronization |
+| Network/Head | `quantile_mode` predicts a single Q value per action with `none`, a value per fixed quantile level with `qr`, and a value for each input quantile level with `iqn`. Also set the QR quantile count, Dueling, initialization, and online/target synchronization |
 | ActionPolicy | Policy type, epsilon, time-varying UQE tau, IQN tau placement mode, policies for Actor catalog entries and learning targets |
 | Train Actor | Shared/clone, snapshot synchronization interval |
 | Learner | Learning enablement (`enabled`), optimizer, update interval/ratio, AMP, Double DQN, N-step, PER, TBO |
@@ -597,13 +674,15 @@ Evaluation Trace step diagnostics expose `intrinsic.error`, `intrinsic.normalize
 
 The authoritative definitions of all keys and defaults are `DefaultDQNAgentConfig`, `RainbowAgentConfig`, `LearnerConfig`, `ActionPolicyConfig`, and [apps/runner/config](../../apps/runner/config). Rather than duplicating the configuration list here, inspect the resolved results in the Run's `config/config_data.txt` and `config/<tag>.txt`.
 
-`DefaultDQNAgentConfig` calls concern-specific readers in the original order: `ReadIntrinsic` for intrinsic reward, `ReadHeadAndCommon` for Head and common construction settings, and `ReadLearner` for learning settings. `ValidateChoice` and `ValidateRange` validate choices and numeric ranges. `CopyAndRecordPrefix` copies and records values under a prefix through the base `RecordConfigValue`. Policy and tau validation belong to `ValidateActionPolicy` and `ValidateTauRule` in [dqn_config.hpp](../../src/algo/dqn/src/dqn_config.hpp), alongside their types.
+`DefaultDQNAgentConfig` calls concern-specific readers in the original order: `ReadIntrinsic` for intrinsic reward, `ReadHeadAndCommon` for Head and common construction settings, and `ReadLearner` for learning settings. `ValidateChoice` and `ValidateRange` validate choices and numeric ranges. `CopyAndRecordPrefix` copies and records values under a prefix through the base `RecordConfigValue`. Policy and tau validation belong to `ValidateActionPolicy` and `ValidateTauRule` in [`dqn_config.hpp`](../../src/algo/dqn/src/dqn_config.hpp), alongside their types.
 
 DefaultDQN defaults to `quantile_mode` set to `qr` and `qr.num_quantiles` set to 51. The IQN learner independently configures gradient-side `learner.iqn.current_taus` and target-distribution-side `learner.iqn.target_taus`; both default to random x 64 and allow N≠M. Target action selection uses `target_policy.tau_rule` separately from these two sets. The old DefaultDQN keys `use_qr` and the direct child `num_quantiles` are outside the current contract; Rainbow retains `use_qr` and `num_quantiles`.
 
 The IQN-specific loss sums over current-side N, averages over target-side M, and divides the Huber term by `kappa`. For `N = 1`, it does not use an unbiased variance estimate and explicitly sets `q_std` to 0. With `quantile_mode=none`, there are no quantiles, so `q_std` is unavailable and returns `NaN`, without disguising it as 0.
 
-`per_initial_priority_mode` accepts `fixed`, `max`, and `actor_approx`. `max` and `actor_approx` require PER. Priority, epsilon, clip values, and profile structure are validated during Config construction. Invalid combinations do not silently revert to defaults.
+For both Agents, `learner.per.enabled` defaults to true. With false, sampling is uniform and no initial priority estimator is built. Choose `fixed` (default), `max` or `actor_approx` for `per.initial_priority.mode`. The fixed value `per.initial_priority.fixed.value` (default 1) is exempt from clipping. When `per.priority_clip.enabled` is true, `per.priority_clip.value` caps raw priorities from the Learner and approximate Actor. Code defaults to disabled with a limit of 50. Both shipped `@baseline` profiles enable clipping at 20.
+
+`per.alpha` (default 0.6), `per.eps` (default 1e-6), fixed priority and the clip limit must be finite and nonnegative. `per.beta` must be in [0, 1]. The code defaults to constant β of 0.4. Shipped profiles increase it linearly from 0.4 to 1 over 10 million exp steps for DefaultDQNAgent and 20,000 for RainbowAgent. Values and modes are checked even with PER or learning disabled. `per.is_weight_norm_mode` applies `max`, `mean`, or `none` to each draw from [shared Replay](150_replay_buffer.en.md#24-per). The default is `max`.
 
 ### 7.3 DefaultDQN Noisy Execution Settings
 
@@ -611,38 +690,80 @@ The IQN-specific loss sums over current-side N, averages over target-side M, and
 
 TD, QR, IQN, and Dueling final projections use `head.projection.noisy.enabled=false` / `head.projection.noisy.sigma0=0.5` by default. Actor owns one dedicated box and advances its action-selection clock. Learner owns one current box, one target-purpose online box, and one target-purpose target box, using actual-update learn_step. Named seeds remain independent of existing acting, learning, and τ RNGs. Every target forward preserves its configuration, box, and clock. Munchausen target mode uses NetworkForwardRowMapping `[0..B-1,0..B-1]` for `[2B]` input without skip or `[0..B-1,0..B-1,0..B-1]` for `[3B]` with skip, validated on CPU and transferred once. Thus each transition's current, n-step endpoint, and window endpoint share ε. Each computation component validates online_reuse sample/sample or μ-only/μ-only compatibility.
 
-Config DTOs contain only values and nn_forward_key; catalogs hold ConfigData. Agent resources retain selected carriers and initialize purpose-specific NetworkForwardExecutor objects. Actor has a dedicated execution; Learner has current/target executions. Target-purpose online and target calls use the same settings and clock kind but independent State, with network_forward.target_online and network_forward.target named seeds. The probe mean uses default Forward; only sample owns a dedicated execution. CallInfo is constructed in a separate statement; Actor/Learner retain clock advancement. Learner owns the current executor and target/diagnostic executor pairs; target capture applies only to ordinary updates. ActionPolicy borrows its executor by reference. A common base handles preparation, reuse validation, and parameter enumeration for the six projection Heads while preserving value-before-adv order and Head-specific computation. Independent boxes change draw assignment for Double DQN and Munchausen online sample paths, preserving the distribution. For Networks with Noisy parameters, Agent prepares the sample/call/batch probe configuration at construction and passes it to Learner. Subscription setup does not recreate this configuration.
+When Munchausen is enabled in target mode, the Learner keeps only the most recent mapping for training and a separate one for Replay diagnostics. Both use current and next rows. Only TempoRL training adds window endpoints and skips the intermediate next/window mapping. Diagnostics always use two groups, including the PER training batch. A match on device type and index, transition count and group count avoids regenerating, range-checking, cloning and transferring indices. The mappings are not checkpointed. With Munchausen disabled or in online or online_reuse mode, TempoRL training still passes the next/window mapping.
+
+Config DTOs contain only values and nn_forward_key; catalogs hold ConfigData. Agent resources retain selected carriers and initialize purpose-specific NetworkForwardExecutor objects. Actor has a dedicated execution; Learner has current/target executions. Target-purpose online and target calls use the same settings and clock kind but independent State, with network_forward.target_online and network_forward.target named seeds. The μ-only side of the probe uses the default Forward. Only the sample side has a dedicated execution object. CallInfo is constructed in a separate statement; Actor/Learner retain clock advancement. Learner owns the current executor and target/diagnostic executor pairs; target capture applies only to ordinary updates. ActionPolicy borrows its executor by reference. A common base handles preparation, reuse validation, and parameter enumeration for the six projection Heads while preserving value-before-adv order and Head-specific computation. Independent boxes change draw assignment for Double DQN and Munchausen online sample paths, preserving the distribution. For Networks with Noisy parameters, Agent prepares the sample/call/batch probe configuration at construction and passes it to Learner. Subscription setup does not recreate this configuration.
 
 Learner forward_resources is a required initialization argument. Before preparation, an enabled Learner validates each current/target Resource against its selection key. Direct construction with an empty selection requires an explicit default Resource; disabled Learners preserve dormant settings.
 
-Ordinary and Fused AdamW use a separate σ group when enabled, defaulting to `learner.noisy_weight_decay=0`. OFF retains the previous single group and ordering. μ-only current evaluation creates no σ gradient and performs no σ update/decay. Defined sample σ gradients join the existing global norm/clip. Checkpoints and snapshots include σ parameters but exclude ε, clocks, and RNGs. When loading a checkpoint into a new Run, the σ group also uses the current optimizer settings, with weight_decay determined by learner.noisy_weight_decay.
+With Noisy ON, ordinary and Fused AdamW use a separate σ group, defaulting to `learner.noisy_weight_decay=0`. OFF retains the previous single group and ordering. μ-only current evaluation creates no σ gradient and performs no σ update/decay. Defined sample σ gradients join the existing global norm/clip. Checkpoints and snapshots include σ parameters but exclude ε, clocks, and RNGs. When loading a checkpoint into a new Run, the σ group also uses the current optimizer settings, with weight_decay determined by learner.noisy_weight_decay.
 
 Atari `nz_learning` inherits existing μ initialization and AMP. `nz_reference` / `nz_reference_off` use four default-initialized projections with σ0=0.5, force_fp32=true for both Body FCs, inherited AMP, and standard call/batch; only Noisy enabled differs. Episode/sample is an Actor override for the integration run. Append these profiles to the specified chain; see the [validation guide](../../src/core/base/testdata/rfd0084/README.md).
+
+### Computing V and A in the Body
+
+Ordinary DQN and QR-DQN can expose finished values as follows. Each right-hand side is the name of a Branch defined in the Body.
+
+```ini
+DefaultDQNAgent : head.use_dueling = true
+DefaultDQNAgent.net.body : output.[dueling_value] = value_final
+DefaultDQNAgent.net.body : output.[dueling_advantage] = adv_final
+DefaultDQNAgent.net.body : output.[features] = common
+```
+
+For batch size B and action count K, V is [B,1] and A is [B,K] in action order. QR appends an axis for the quantile count N to both. The Head subtracts the mean over all actions from A, then adds V. Ordinary DQN returns q, v, and a; QR returns q_dist, v_dist, a_dist, and q, the quantile mean of q_dist. The auxiliary output A is the value before mean subtraction.
+
+With direct combination, the Head has no weights and its Noisy projection cannot be enabled. Initialization and sigma0 are validated. Changing head.use_dueling to false in the example above projects only features. If only direct combination is used, features can be omitted. The finished-value pair and shapes are validated even after switching, and mixing them with value_feature or adv_feature is rejected. Without finished values, the existing feature inputs are used. IQN always uses feature inputs.
+
+### State value V from extrinsic rewards
+
+Set `DefaultDQNAgent.state_value.enabled = true` to create one state value network V alongside online Q. It is disabled by default. Action selection, TD targets, and priorities are independent of V's output. V has no target network of its own.
+
+- V takes `state_value_context` exposed by Q (default `main_feature`), passes it through two fully connected layers of width 128, each followed by ReLU, and projects the result to a scalar. You can also configure `state_value.net` to take only observations as input. Features that depend on the quantile τ, Noisy layers in V, and FP16 AMP are unsupported. BF16 is supported.
+- The last reward column in Replay stores the extrinsic reward returned by the environment. At the end of an episode, Replay writes returns discounted by the constant `learner.gamma` to the rows still present in that lane. The n-step calculation, intrinsic rewards, the reward scaler, and the SAIL term leave this column unchanged. If a long episode overwrites early rows, those rows never receive targets. Estimates of V for the early part of the episode then fall outside the training data.
+- Histories collected by the training Actor include exploration through ε, NoisyNet, and skip, as well as actions from past policies. Exploration continues even with Q frozen. To approximate the value of the evaluation policy, match the training exploration settings to those used for evaluation.
+- Use only rows with known targets from the main Replay. Multiply each squared prediction error by its sample weight, sum the results, and divide by the number of rows with known targets. Rows from top episode memory are also excluded from the denominator. If no targets are known, the gradient is 0. AdamW can still update parameters through past gradients and weight decay.
+
+Place the following keys under `DefaultDQNAgent.learner.state_value`.
+
+| Key | Default | Usage |
+|---|---|---|
+| `learning_rate` | 1e-4 | Learning rate for V's own AdamW optimizer. It can follow a nonnegative schedule. V and Q use the same eps and weight decay. Their gradients are clipped separately. |
+| `feature_gradient` | stop | `stop` blocks gradients to the features. `merge` adds the V loss to the Q loss (the extrinsic loss when separated). The Q learning rate applies to shared features. |
+| `loss_weight` | 1 | Nonnegative multiplier applied to the V loss before backpropagation. With `stop`, Adam divides by the gradient magnitude, so this mainly affects clipping. |
+| `reward_scale` | 1 | Positive constant applied to the discounted return. Divide V by this constant to recover the environment's reward units. |
+| `truncation_mode` | exclude | `exclude` omits truncations. `terminal` treats subsequent rewards as 0. Both modes use the target when termination and truncation coincide. |
+
+Choose a multiplier that gives targets of roughly 1 to 10. A 200-point LunarLander episode can give targets in the hundreds at the default scale. This may slow learning, although the effect has not been measured. To match Q's units, use the same value as the constant `reward_scaler.constant_scale`. The two settings are independent. If the environment clips rewards, as in Atari, V uses the clipped values. If the Atari environment reports termination on each loss of a Life, V learns the return for one Life.
+
+The `exclude` mode biases estimates downward when higher-scoring episodes are more likely to reach the time limit, and upward when faster finishes earn higher scores. The `terminal` mode underestimates values near truncation when positive rewards continue. The weight of a future reward falls below 1% after about 1,533 steps with γ = 0.997 or 458 steps with γ = 0.99. In GridMaze with γ = 0.995, the weight is still about 0.61 after 100 steps.
 
 ## 8. Lifetime, Synchronization, and Save/Load
 
 ### 8.1 Resources and State
 
-- The outer Agent owns the lifetimes of `RuntimeVars`, `NetworkModel`, Policies, the inner Learner, scalers, and `IntrinsicRewardCoordinator`. The inner Learner constructs and owns five probe RNGs from the Agent's base seed and purpose names, retaining them across subscription reconfiguration.
+- The outer Agent owns the lifetimes of `NetworkModel`, Policies, the inner Learner, scalers, and `IntrinsicRewardCoordinator`. The inner Learner constructs and owns five probe RNGs from the Agent's base seed and purpose names, retaining them across subscription reconfiguration.
 - The Coordinator owns the estimator, beta schedule and latest value, auxiliary-learning credit/count/lane-selection RNG, and diagnostics. Trace retains the Coordinator for the Agent's lifetime and preserves the existing locking boundaries for copying or directly reading the estimator.
-- The inner Learner references the outer `NetworkModel` and `RuntimeVars` and directly owns the Optimizer and ReplayBuffer.
+- The inner Learner references the outer `NetworkModel`. It owns the Optimizer, ReplayBuffer, learning progress `learn_step`, and PER `per_beta`.
 - A shared Actor references the Agent-owned Network; a clone Actor owns a private Network. Neither references the Learner itself.
 - Epsilon and the time-varying UQE tau are State updated and owned by ActionPolicy; update credit, the warmup latch, and per-update policy churn requests/probes/Q are owned by the inner Learner; snapshot interval and last sync step are owned by the clone Actor. IQN tau placement mode is configuration, while each forward's taus are temporary inputs generated from a Policy- or Learner-owned RNG. Policy churn's fixed midpoint taus consume no randomness and are shared across up to three forwards in the same update.
 - The outer Agent's shared mutex serializes Learner updates, shared Actor forwards, and clone/sync copies.
 
 ### 8.2 Checkpoints
 
-Decomposition or a dynamic extrinsic/intrinsic reward scaler uses version 3 (`DefaultDQNAgent-3`, with `;intrinsic` when intrinsic reward is enabled). Decomposition mode, `feature_gradient`, and scaler kinds are checked before loading weights; mismatches are errors. Dynamic-scaler statistics and return_std per-lane discounted sums are saved. A lane-count mismatch alone restores statistics, resets discounted sums to zero, and warns once. Combined mode with constant scalers retains the old format.
+With V enabled, `DefaultDQNAgent-4` (with the suffix `;intrinsic` when intrinsic rewards are enabled) saves V and its dedicated optimizer as well. Loading a checkpoint containing V with V disabled is an error. Loading a checkpoint without V with V enabled produces one warning and starts V from its initial weights. On resumption, the current settings determine learning rate, weight decay, and eps. Changes to the multiplier, discount factor, or treatment of truncations go undetected. V must relearn the new targets.
+
+When V is enabled, version 4 takes precedence regardless of decomposition or scaler type. With V disabled, value decomposition or a dynamic extrinsic or intrinsic reward scaler selects version 3 (`DefaultDQNAgent-3`, with `;intrinsic` when intrinsic rewards are enabled). Before loading weights, the loader checks whether decomposition is enabled, the value of `feature_gradient`, and the scaler types. A mismatch produces an ERROR. Checkpoints also store dynamic scaler statistics and the per-lane discounted sums for return_std. If only the lane count differs, the loader restores the statistics, starts the discounted sums at 0, and logs one WARN. With V disabled, combined mode with constant scalers retains the earlier format.
 
 The version-1/version-2 descriptions below use `intrinsic.enabled=false` as their baseline. Enabled mode also saves and restores the additional section described next.
 
-Intrinsic-enabled DefaultDQN appends `;intrinsic` to the Agent identifier. After the RND identifier and statistics mode, it saves the fixed target, predictor, AdamW state, observation and error statistics, target-output statistics, and scored-observation count. It then saves auxiliary-learning credit, selection RNG state, and success count. Rollout contents and the in-progress learning position are empty on resume. A checkpoint saved with cumulative statistics can be read with the formula that does not divide. See [RND saving and resuming](212_rnd_lifelong_novelty.en.md#97-saving-and-resuming) for the detailed format.
+Intrinsic-enabled DefaultDQN appends `;intrinsic` to the Agent identifier. After the RND identifier and statistics mode, it saves the fixed target, predictor, AdamW state, observation and error statistics, target-output statistics, and scored-observation count. It then saves auxiliary-learning credit, selection RNG state, and success count. The new Run starts with an empty rollout and does not restore the position within auxiliary learning. A checkpoint saved with cumulative statistics can be read with the formula that does not divide. See [RND saving and checkpoint restoration](212_rnd_lifelong_novelty.en.md#97-saving-and-checkpoint-restoration) for the detailed format.
 
 The `split` optimizer adds `primary_skip` to the ordinary four roles, saving the additional optimizer's moments and step. Loading a four-role checkpoint into split initializes the added state and warns once; loading five roles into stop/merge is rejected. After restoration, the additional optimizer also receives current lr, eps, and betas, retaining zero weight decay. Stop/merge save formats are unchanged.
 
-Combined mode with constant scalers uses formats identified by version-1 `DefaultDQNAgent` and version-2 `DefaultDQNAgent-2`. Their identifiers are centralized as `kCheckpointFormatV1` and `kCheckpointFormatV2` in default_dqn_agent.cpp, shared by writing, reading, and diagnostics. Disabled skip saves existing version 1; enabled skip saves version 2 containing primary and skip online/target Networks. Byte layout beyond the identifier is unchanged. Optimizers save role names and state for primary ordinary, primary σ, skip ordinary, and skip σ groups. Loading matches groups by saved roles, restores moments and steps, then applies current options by role. Empty σ groups retain their roles.
+With V disabled, combined mode with constant scalers uses formats identified by version-1 `DefaultDQNAgent` and version-2 `DefaultDQNAgent-2`. Their identifiers are centralized as `kCheckpointFormatV1` and `kCheckpointFormatV2` in default_dqn_agent.cpp, shared by writing, reading, and diagnostics. With skip disabled, the writer saves version 1. With skip enabled, it saves version 2 with four Networks, one online and one target for each of primary and skip. Byte layout beyond the identifier is unchanged. Optimizers save role names and state for primary ordinary, primary σ, skip ordinary, and skip σ groups. Loading matches groups by saved roles, restores moments and steps, then applies current options by role. Empty σ groups retain their roles.
 
-Skip-disabled checkpoints retain the existing header, two Networks, and optimizer format. Loading one with skip enabled transfers primary and its optimizer state, freshly initializes skip, and warns once. This branch is a current contract for moving from a baseline Run into skip learning. Loading a skip-enabled checkpoint with skip disabled fails fast. Actor continuation and replay are not saved.
+Among these formats, checkpoints with skip disabled retain the existing header, two Networks, and optimizer format. Loading one with skip enabled transfers primary and its optimizer state, freshly initializes skip, and warns once. This branch is a current contract for moving from a baseline Run into skip learning. Loading a skip-enabled checkpoint with skip disabled fails fast. Actor continuation and replay are not saved.
 
 Current `DefaultDQNAgent::Save()` saves the archive header, Config string, NetworkModel, and inner Learner. NetworkModel follows the enabled/disabled formats above; inner `dqn::Learner::Save()` saves Optimizer state and group roles when enabled. `auto_load_file` restores the payload into Network and Optimizer during Agent construction. Enabled intrinsic-reward persistence delegates to the Coordinator's `Save` and `Load`.
 
@@ -650,12 +771,12 @@ The current DefaultDQN checkpoint does not save or restore:
 
 - ReplayBuffer contents, generations, priorities, normal sample RNG, or prefetch state
 - Plasticity/policy churn probe RNGs and policy churn measurement State during an update
-- Learning progress State such as `RuntimeVars`, update credit, warmup latch, and PER beta
+- Learning progress State in the Learner, including `learn_step`, update credit, the state in which warm-up start has been reported and completion is pending, and PER `per_beta`
 - Q-input ObservationNormalizer statistics (dynamic extrinsic/intrinsic RewardScalers and RND statistics are saved)
 - Run StepCounts and metric series
 - Actor-private snapshots, synchronization interval runtime, last sync step, or Actor RNGs
 
-Checkpoint loading therefore transfers the Networks and Optimizer into a new Run rather than fully resuming the old Run. The Config string is read from the archive and logged, but does not replace the current Agent Config. Optimizer moments and step are transferred from the checkpoint, while all options (lr, weight_decay, eps, betas, and amsgrad) for each parameter group are replaced with values built from the current configuration. Each differing option is reported once per Run at INFO with its group, corresponding configuration key, saved value, and configured value; betas and amsgrad have no configuration key, so that field is omitted. Each group also logs the applied lr, weight_decay, and eps at INFO level. Identical settings produce no difference notification. The same rule applies with learner.enabled=false. Network composition and the Optimizer payload must be compatible.
+Checkpoint loading transfers the Networks and Optimizer into a new Run, along with RND, auxiliary-learning state, and the intrinsic and extrinsic reward scalers when configured. The Config string is read from the archive and logged, but does not replace the current Agent Config. Optimizer moments and step are transferred from the checkpoint, while all options (lr, weight_decay, eps, betas, and amsgrad) for each parameter group are replaced with values built from the current configuration. Each differing option is reported once per Run at INFO with its group, corresponding configuration key, saved value, and configured value; betas and amsgrad have no configuration key, so that field is omitted. Each group also logs the applied lr, weight_decay, and eps at INFO level. Identical settings produce no difference notification. The same rule applies with learner.enabled=false. Network composition and the Optimizer payload must be compatible.
 
 `RainbowAgent` currently does not override `Save()` / `Load()` and uses the base Agent's no-op. Do not assume it has the same checkpoint support as DefaultDQN.
 
@@ -671,7 +792,7 @@ For fixed metrics in gradient noise, noisy, policy churn, and replay fit, `Diagn
 
 ### 9.1 Metrics
 
-Group `56_agent_in` reads `$agent intrinsic.<key> @learn`: `bonus_mean`, `bonus_max`, and `bonus_min` describe the weighted bonus after the selected masking rule; `bonus_pos_ratio` is the positive-lane fraction. `bonus_share` is `Σ|bonus| / (Σ|scaled external reward| + Σ|bonus|)` (NaN for a zero denominator), remaining within 0–1 for negative bonuses. `error_mean`/`error_std` describe the selected statistics (std is the square root of variance), and `error_step` is the current mean error. `target_feature_var` is the mean lifelong population variance across output dimensions (zero for the first observation); `target_feature_max` is the current maximum absolute output. `clip_ratio` is the fraction of lanes at the multiplier cap, or zero when clipping is disabled. `predictor_loss` retains the most recent successful step's loss through intakes without learning (NaN before learning or immediately after loading). `learn_count` counts actual optimizer steps, excluding steps suspended by predictor warm-up. Known keys remain available and return NaN when disabled or suspended because the learner is disabled; only unknown keys return nullopt. Fixed diagnostic keys hold atomic values, so UI reads acquire no additional lock. With whiten standardization, cumulative or EMA statistics are updated after error-statistics warm-up ends. Raw-error formulas update cumulative diagnostic statistics after their own warm-up ends. Both report NaN while statistics are empty.
+Read the intrinsic reward group `56_agent_in` through `$agent intrinsic.<key> @learn`. `bonus_mean`, `bonus_max`, and `bonus_min` describe the bonus after multiplication by β and application of the selected mask. `bonus_pos_ratio` is the positive-lane fraction. `bonus_share` is `Σ|bonus| / (Σ|scaled external reward| + Σ|bonus|)` (NaN for a zero denominator), remaining within 0–1 for negative bonuses. `error_mean`/`error_std` describe the selected statistics (std is the square root of variance), and `error_step` is the current mean error. `target_feature_var` is the mean lifelong population variance across output dimensions (zero for the first observation). `target_feature_max` is the current maximum absolute output. `clip_ratio` is the fraction of lanes at the multiplier cap, or zero when clipping is disabled. `predictor_loss` retains the most recent successful step's loss through intakes without learning (NaN before learning or immediately after loading). `learn_count` counts actual optimizer steps, excluding steps suspended by predictor warm-up. Known keys remain available and return NaN when disabled or suspended because the Learner is disabled. Only unknown keys return nullopt. Fixed diagnostic keys hold atomic values, so UI reads acquire no additional lock. With whiten standardization, cumulative or EMA statistics are updated after error-statistics warm-up ends. Raw-error formulas update cumulative diagnostic statistics after their own warm-up ends. Both report NaN while statistics are empty.
 
 Step diagnostics retain `intrinsic.error`, `intrinsic.normalized_error`, and `intrinsic.bonus` for each evaluation transition, separately from group 56 aggregates.
 
@@ -688,7 +809,7 @@ s[b,a] = std_k(risk_quantiles[b,a,k]) / sqrt(K)
 ratio[b] = (uqe[b,a1] - uqe[b,a2]) / (sqrt(s[b,a1]^2 + s[b,a2]^2) + 1e-6)
 ```
 
-`iqn_uqe_full_q_argmax_disagreement` is the argmax disagreement rate between UQE and full Q; `action_full_q_margin.[i]` is `mean_b(full_q[b,i] - max_{a != i}(full_q[b,a]))`. Without a full query, full-dependent values are `NaN`; outside IQN+UQE or when `K < 2`, the margin ratio is `NaN`. An invalid action index fails fast with its valid range. Diagnostics are passed to ActionInfo as one detached packed Tensor, materialized on CPU only once across multiple key accesses. No diagnostic forward or tau generation is added.
+`iqn_uqe_full_q_argmax_disagreement` is the argmax disagreement rate between UQE and full Q; `action_full_q_margin.[i]` is `mean_b(full_q[b,i] - max_{a != i}(full_q[b,a]))`. Without a full query for visualization, full-dependent values are `NaN`. The margin ratio is defined for IQN UQE and Thompson policies when action selection uses `K >= 2` quantiles from a tail or from the full interval used by non-spatial Thompson. A point query for action selection gives `NaN` even with a separate full query for visualization. An invalid action index fails fast with its valid range. Diagnostics are passed to ActionInfo as one detached packed Tensor, materialized on CPU only once across multiple key accesses. No diagnostic forward or tau generation is added.
 
 On the Learner side, with current quantiles `z[b,i]`, target quantiles `y[b,j]`, `delta=y-z`, and counts `N,M`, use:
 
@@ -703,16 +824,16 @@ cancellation[b] = clamp(1 - abs(mean_ij(delta[b,i,j])) / (pair_abs_td[b] + 1e-6)
 
 `iqn_current_mc_scale`, `iqn_target_mc_scale`, and `iqn_priority_mc_ratio` are batch means. `iqn_first_*` averages only rows undergoing their first Learner priority update, whose priority source is `fixed_initial|max_initial|actor_initial`; `iqn_first_quantile_loss_norm` divides the current sample loss by `N`. Without first-update rows, `per_sample_initial_count=0` and `iqn_first_*=NaN`. The same first-update contract applies with PER disabled, while general scale/ratio values are still calculated. For `N < 2` or `M < 2`, the corresponding scale and dependent ratio are `NaN`. With TBO, measurements use the same h-space as priorities. Learner diagnostics accompany the existing priority readback; with PER disabled, they are still retrieved in one fixed-length pack.
 
-Tail diagnostics shared by QR / IQN use the tau-ordered quantile sequence `z[0..K-1]` without sorting it again by value. Let `h=floor(K/2)`; the median is `(z[h-1]+z[h])/2` for even K and `z[h]` for odd K. For odd K, exclude the center element from both tails and use these widths in Q-value units:
+QR and IQN tail diagnostics use the quantiles `z[0..K-1]` in τ order without sorting them by value. Let `h=floor(K/2)`. The median is `(z[h-1]+z[h])/2` for even K and `z[h]` for odd K. For odd K, exclude the center element from both tails. In both cases, compute the following widths in Q-value units.
 
 ```text
 upper_std = sqrt(mean_{i=K-h..K-1}((z[i] - median)^2))
 lower_std = sqrt(mean_{i=0..h-1}((median - z[i])^2))
 ```
 
-Policy metrics `policy_upper_truncated_std` and `policy_lower_truncated_std` average the final executed action's widths across the batch. `lower_risk_full_q_argmax_disagreement` is the argmax disagreement rate between `mean(z)` and `mean(z)-lower_std`; `quantile_crossing_ratio` is the fraction of adjacent taus with `z[i] > z[i+1]` across all batches and actions. For the final executed action, `policy_selected_crossing_depth_p90_ratio` normalizes `d[i]=max(z[i]-z[i+1],0)` by that action's range, computes nearest-rank p90 over positive crossings per lane, and averages across the batch. A lane without crossings or with zero range contributes `0`. QR uses existing `q_quantiles`; IQN uses only fixed `full_q_quantiles`. The five values retain per-action widths, a detached full-quantile alias, and global diagnostics in a shared payload. The first scalar access gathers the final action and materializes one Tensor on CPU. Percentile sorting also occurs only at this first access. `WithAction()` shares the payload but not the cache, so it follows the replacement action.
+Policy metrics `policy_upper_truncated_std` and `policy_lower_truncated_std` average the final executed action's widths across the batch. `lower_risk_full_q_argmax_disagreement` is the argmax disagreement rate between `mean(z)` and `mean(z)-lower_std`. `quantile_crossing_ratio` is the fraction of adjacent τ pairs for which `z[i] > z[i+1]`, over all samples and actions in the batch. For the final executed action, `policy_selected_crossing_depth_p90_ratio` normalizes `d[i]=max(z[i]-z[i+1],0)` by that action's range, computes nearest-rank p90 over positive crossings per lane, and averages across the batch. A lane without crossings or with zero range contributes `0`. QR uses existing `q_quantiles`. IQN uses only fixed `full_q_quantiles`. The five values retain per-action widths, a detached full-quantile alias, and global diagnostics in a shared payload. The first scalar access gathers the final action and materializes one Tensor on CPU. Percentile sorting also occurs only at this first access. With forced actions too, this access uses the action finalized by Actor.
 
-Learner metric `upper_tail_priority_spearman` is the average-rank Spearman correlation between per-sample `upper_std` from current quantiles for the experienced action and raw PER priority after clipping but before `per_alpha`. QR uses quantile index order; IQN also applies the ascending `current_taus` permutation to the quantiles. Tail values are appended to the existing priority readback only with PER enabled, preserving the pack prefix, clip counts, Replay update order, and absence of new wait boundaries. It is `NaN` when PER is disabled, batch size is below 2, either rank sequence is constant, or `K < 2`. Policy values are also `NaN` when the required full distribution is absent or `K < 2`. Crossing-depth p90 is dimensionless after range normalization, but with TBO it is calculated in h-space like other tail diagnostics, without inverse transformation to real space. All values use float32 and are detached from the training graph.
+Learner metric `upper_tail_priority_spearman` is the average-rank Spearman correlation between per-sample `upper_std` from current quantiles for the experienced action and raw PER priority after clipping but before `per.alpha`. QR uses quantile index order; IQN also applies the ascending `current_taus` permutation to the quantiles. Tail values are appended to the existing priority readback only with PER enabled, preserving the pack prefix, clip counts, Replay update order, and absence of new wait boundaries. It is `NaN` when PER is disabled, batch size is below 2, either rank sequence is constant, or `K < 2`. Policy values are also `NaN` when the required full distribution is absent or `K < 2`. Crossing-depth p90 is dimensionless after range normalization, but with TBO it is calculated in h-space like other tail diagnostics, without inverse transformation to real space. All values use float32 and are detached from the training graph.
 
 Current snapshot metrics are registered in `metrics.scalar.@full` in [metrics_scalar.txt](../../apps/runner/config/metrics_scalar.txt), not in baseline. See [Observability](140_observability.en.md) for general Event, step-axis, and target contracts.
 
@@ -730,18 +851,18 @@ Current snapshot metrics are registered in `metrics.scalar.@full` in [metrics_sc
 - Validate action count, Observation shape, and sample tensor shape/dtype/device at Agent, Actor, and Learner boundaries.
 - `actor_approx` hints must be `float32[B,5]`; schema violations fail fast. All columns are checked for finite values. Nonfinite values fail fast in Debug builds and fall back to max initialization in `NDEBUG` builds.
 - Unknown Policies, invalid PER modes, nonfinite or out-of-range configuration, and incompatible checkpoints do not allow processing to continue.
-- DefaultDQN fails fast during construction for unknown `quantile_mode`, invalid QR quantile counts, invalid IQN tau counts/placement modes/Huber κ, and nonfinite or out-of-range tau lower bounds used by IQN+UQE/spatial Thompson.
+- DefaultDQN rejects unknown `quantile_mode`, invalid QR quantile counts, invalid IQN tau counts or tau placement modes, and nonfinite or out-of-range tau lower bounds used by IQN+UQE/spatial Thompson at construction. DefaultDQN and Rainbow validate that `learner.quantile_huber_kappa` is finite and positive at construction, regardless of `quantile_mode`.
 - Rainbow requires `num_quantiles>1` when `use_qr=true`; it does not reinterpret invalid counts as ordinary Q.
-- `obs_norm.post_process_type` must be 0 through 3. DefaultDQN configuration loading and ObservationNormalizerFactory construction use shared normalization-configuration validation rather than carrying an invalid mode into execution.
-- `model.soft_update_tau` validates finiteness and `[0, 1]` for every active value regardless of configuration. If online or target contains SN and soft updates are configured (`model.hard_update_interval<=0`), every active endpoint is capped at 0.1, except a root constant equal to 1. Hard updates do not use τ for updates, but the profile declaration itself is still validated.
+- Normalize validates `running.post_process_type` at Perception construction and accepts values 0 through 3.
+- `model.soft_update_tau` validates finiteness and `[0, 1]` for every active value regardless of configuration. If online or target contains SN and soft updates are configured (`model.hard_update_interval<=0`), every active endpoint must be at most 0.1, except a root constant equal to 1. Hard updates do not use τ for updates, but the profile declaration itself is still validated.
 
-Known issue: Actor Observation normalization runs outside the Agent mutex, while normalizer statistics are updated inside the unique lock of `DefaultDQNAgent::UpdateFromBatch`. The potential race under dynamic scaling is not addressed. All current Runner configurations use `obs_norm.pass_through=true`, so this race does not surface.
+Known issue: Actor normalization runs outside the Agent mutex, while Normalize statistics are updated inside the unique lock of `DefaultDQNAgent::UpdateFromBatch`. The current shipped configuration uses `perception.block.[norm].mode=none` and does not update statistics.
 
 ### 9.4 Plasticity Metrics
 
 DQN has two channels. Actual captures a specified branch such as `main_feature` from the train-mode/autocast forwards used for online/target TD calculation, placing features from before target updates in the same `BatchUpdateResult`. Probe takes a uniform sample without replacement from ReplayBuffer, applies existing observation normalization, executes `ForwardOnlineUpTo` in NoGrad/eval mode with the same autocast as the learner, and exposes the Agent's latest values.
 
-Online actual, target actual, and probe enablement and capture cadence are independently determined by the minimum interval of their plasticity scalar subscription rows. Each row's interval is also evaluated using the Observer's bucket rule; only the union of metrics due at that learn step is calculated. This allows a coarser srank cadence while retaining the cadence of dormant and other metrics, and avoids SVD on steps that do not need srank metrics. At the same step, δ=0.01 / 0.05 / 0.20 share one SVD. `final_feature_branch_key` is required and checked for branch existence only when subscribed. With no subscriptions, configuration values are still read and their local ranges validated at construction, while no capture/sample/statistics work occurs. Baseline configuration supplies `main_feature`, while the DTO keeps an omitted value empty rather than filling it implicitly. A known key not measured at that learn step returns `NaN`; an unknown key returns `nullopt`. Probe never reuses old values on non-capture steps or when samples are insufficient. Set the probe size with `learner.plasticity.probe.batch_size`. It must be at least 1. The code defaults to 512, and the shipped `@baseline` sets it to 4096. See Section 4.7 of the [Run Analysis User Guide](030_user_guide_analysis.en.md) for interpreting each channel.
+Online actual, target actual, and probe enablement and capture cadence are independently determined by the minimum interval of their plasticity scalar subscription rows. Each row's interval is also evaluated using the Observer's bucket rule; only the union of metrics due at that learn step is calculated. This allows a coarser srank cadence while retaining the cadence of dormant and other metrics, and avoids SVD on steps that do not need srank metrics. At the same step, δ=0.01 / 0.05 / 0.20 share one SVD. `final_feature_branch_key` is required and checked for branch existence only when subscribed. With no subscriptions, configuration values are still read and their local ranges validated at construction, while no capture/sample/statistics work occurs. Baseline configuration supplies `main_feature`, while the DTO keeps an omitted value empty rather than filling it implicitly. A known key not measured at that learn step returns `NaN`; an unknown key returns `nullopt`. Probe never reuses old values on non-capture steps or when samples are insufficient. Set the probe size with `learner.plasticity.probe.batch_size`. It must be at least 1. The code defaults to 512, and the shipped `@baseline` sets it to 4096. See Section 4.7 of the [Run Analysis User Guide](030_user_guide_analysis.en.md#47-reading-plasticity-metrics) for interpreting each channel.
 
 For parameters, the online network is partitioned into feature/readout groups by the dependency closure of `final_feature_branch_key`, producing two raw weight norms, two effective weight norms after SN, and two group maximum sigma values. These are measured before applying the update, at a subscription cadence independent of activation capture, and placed in the same `BatchUpdateResult` as a fixed-length eight-element pack with online/target SN validity sentinels. Only the first access to any of the six public values transfers the entire pack to CPU and caches it within the event. Only an abnormal sentinel triggers another Network walk and fail-fast with online/target identification and full layer names. Groups without SN layers have `NaN` sigma and effective norms equal to raw norms. Without subscriptions, neither parameter enumeration nor D2H occurs.
 
@@ -755,7 +876,7 @@ The measurement order is fixed:
 2. Complete normal training forward, backward, and gradient clipping.
 3. Obtain `online-before` immediately before the actual optimizer step and `online-after` immediately after it.
 4. Execute the normal hard copy or soft update.
-5. If target-related keys are needed, obtain `target-after` and finalize a fixed-length seven-element float32 CPU pack in `BatchUpdateResult`.
+5. Obtain `target-after` if target-related keys are needed. In either case, finalize the fixed-length pack of seven float32 values on the CPU in `BatchUpdateResult`.
 
 Churn forwards use `NoGrad`, eval mode, and FP32 with autocast explicitly disabled; the precision contract remains unchanged even when the outer Learner uses BF16/FP16. TD/QR use the Network's `q`. IQN expands `learner.policy_churn.iqn.num_taus` values of `(i+0.5)/K` across the probe batch, shares the same Tensor across before/after/target, and treats the resulting `q` as expected Q. Differences remain in Network output space without TBO inverse transformation.
 
@@ -779,9 +900,9 @@ If learning is enabled and the resolved target Policy is ThompsonSampling, subsc
 
 ### 9.7 Noisy Diagnostics
 
-`metrics.scalar.@noisy`, group `47_agent_noisy`, measures eight feature/readout × weight/bias σ mean-abs / L2-ratio statistics and three probe metrics: `noisy_q_abs_diff`, `noisy_action_disagreement_ratio`, and `noisy_action_entropy`, before updates. The subscription interval defaults to 503 updates. Empty feature populations legitimately produce NaN. Ratios use only paired μ. Known unmeasured, insufficient, or inapplicable keys return NaN; only unknown keys return nullopt.
+`metrics.scalar.@noisy`, group `47_agent_noisy`, measures eight feature/readout × weight/bias σ mean-abs / L2-ratio statistics and three probe metrics, `noisy_q_abs_diff`, `noisy_action_disagreement_ratio`, and `noisy_action_entropy`, before updates. The subscription interval defaults to 503 updates. Empty feature populations legitimately produce NaN. The denominator of each L2 ratio uses only the corresponding μ. Known unmeasured, insufficient, or inapplicable keys return NaN. Only unknown keys return nullopt.
 
-Probe defaults are `learner.noisy_probe.probe.batch_size=128`, `num_draws=32`, and `iqn.num_taus=32`. Dedicated RNG uniformly samples B states without replacement. Evaluation uses FP32, eval, NoGrad, and fixed midpoint IQN τ. One default μ-only Forward is compared with R prepared sample/call/batch evaluations; only the sample side holds selected opaque execution fields. Each draw shares ε across states; draws are independent. Shared inference incrementally aggregates mean absolute Q differences, argmax disagreement, and mean per-state action-frequency entropy in nats.
+Probe defaults are `learner.noisy_probe.probe.batch_size=128`, `num_draws=32`, and `iqn.num_taus=32`. A dedicated RNG samples B states uniformly without replacement. Evaluation uses FP32, eval, and NoGrad, with fixed midpoint τ for IQN. The μ-only evaluation uses one default Forward pass. The sample side uses a dedicated prepared executor for R evaluations with sample/call/batch. All states share ε within a draw. Draws are independent. All three metrics use the same inference results to accumulate the mean absolute Q difference, the argmax disagreement rate, and the mean entropy of per-state action frequencies in nats.
 
 Statistics-only subscriptions do not execute probes. Dedicated boxes, clocks, RNGs, and mode/precision guards leave ordinary ε, RNGs, and persistent SN buffers unchanged. Existing probes use default μ-only, while actual metrics use ordinary forward outputs. No additional μ-only Q statistics are published.
 
@@ -793,11 +914,13 @@ From mean squared microbatch gradients s and squared mean gradient b, estimate s
 
 Train-scope @learn / $update_result subscriptions use per-key IntervalGates. Measurement occurs once at the union of firing points evaluated against learn_step before incrementing it. Subscribed versions/groups share measurement points, updating each available signal/variance EMA pair once. Finite negative signals are retained; nonpositive EMA signal produces NaN scale/ratio. Unavailable measurements neither update EMA nor publish previous values. Empty groups have NaN raw values and scale and contribute zero to all. Each key publishes only when its own gate fires; known unsubscribed, unfired, or unavailable keys return NaN, and only unknown keys return nullopt. EMA is not saved in checkpoints.
 
-The 15 metrics under 49_agent_gradnoise require explicit subscription through metrics.scalar.@gradnoise (all rows use interval 503). `learner.grad_noise.num_micro_batches` defaults to 8 and must be at least 2 and divide B; `learner.grad_noise.ema_alpha` defaults to 0.05 and must be finite in (0,1]. Validate the local range of `learner.grad_noise.num_micro_batches` and `learner.grad_noise.ema_alpha` during construction even without subscriptions. Check divisibility by B when subscribed and reject FP16 before learning. FP32 / BF16 are supported, including BF16 rounding in the measurement. Validate final_feature_branch_key only for group-specific subscriptions. Different intervals are allowed with one startup WARN. Values are conditional on shared Noisy epsilon; cross-sample coupling such as BatchNorm does not guarantee an independent-sampling interpretation.
+The 15 metrics under 49_agent_gradnoise require explicit subscription through metrics.scalar.@gradnoise (all rows use interval 503). `learner.grad_noise.num_micro_batches` defaults to 8 and must be at least 2 and divide B evenly. `learner.grad_noise.ema_alpha` defaults to 0.05 and must be finite in (0,1]. Validate the local range of `learner.grad_noise.num_micro_batches` and `learner.grad_noise.ema_alpha` during construction even without subscriptions. When subscribed, check that B is a multiple of the number of micro-batches. Reject FP16 before learning. FP32 / BF16 are supported, including BF16 rounding in the measurement. Validate final_feature_branch_key only for group-specific subscriptions. Different intervals are allowed with one startup WARN. Values are conditional on shared Noisy epsilon. Cross-sample coupling such as BatchNorm does not guarantee an independent-sampling interpretation.
 
 ### 9.9 Attention Entropy Diagnostics
 
-The shared DefaultDQN TD/QR/IQN Learner takes the union of updates due from `attention_entropy.[n]` subscriptions using `@learn $update_result` and measures only before parameter updates. `learner.attention_entropy.probe.batch_size` defaults to 256 and must be at least 1. A Learner-owned dedicated RNG (named seed `attention_entropy_probe`) samples ReplayBuffer uniformly without replacement; insufficient samples leave that update unmeasured. Normalization is applied without updating statistics. A partial forward to `learner.final_feature_branch_key` uses eval, NoGrad, the Learner's autocast, and the default Context. IQN taus are unnecessary. Training RNG, PER statistics, normalization statistics, and network buffers remain unchanged, and execution modes are restored even on exceptions.
+Let n be the number of active tokens in each sample. The entropy of the distribution, excluding empty keys, is divided by ln n. Samples with n below 2 and queries at empty positions are excluded, and the remaining queries are averaged with equal weight across heads and samples. If none remain, the value is NaN. Without a mask, n is the sequence length.
+
+The shared DefaultDQN TD/QR/IQN Learner takes the union of updates due from `attention_entropy.[n]` subscriptions using `@learn $update_result` and measures only before parameter updates. `learner.attention_entropy.probe.batch_size` defaults to 256 and must be at least 1. A Learner-owned dedicated RNG (named seed `attention_entropy_probe`) samples ReplayBuffer uniformly without replacement; insufficient samples leave that update unmeasured. Normalization is applied without updating statistics. A partial forward pass to `learner.final_feature_branch_key` uses eval, NoGrad, the Learner's autocast, and the default Context. IQN taus are unnecessary. Training RNG, PER statistics, normalization statistics, and network buffers remain unchanged, and execution modes are restored even on exceptions.
 
 Capture requests `TransformerEncoder/attention_entropy/`. Layer-count-length Tensors from each executed module are concatenated in execution order and transferred to CPU once for all layers. Results enter `BatchUpdateResult` with zero-based global indices, without further averaging or normalization. Unmeasured updates and insufficient samples return NaN through `GetScalar` without carrying values forward. Noninteger or negative indices fail fast during subscription; out-of-range indices fail at the first measurement with the key, layer count, valid range, and layer count for each populated capture key. A dependency closure without a Transformer stops because the capture prefix is unfulfilled. With no subscriptions, no sampling, extra forward, or entropy calculation occurs.
 
@@ -805,9 +928,19 @@ Each value averages over a layer's heads, queries, and samples and normalizes by
 
 ### 9.10 Value decomposition
 
-[214 Value Decomposition](214_value_decomposition.en.md) defines the Heads, combination, component targets/losses/PER, merge/split, intrinsic scaler, Actor diagnostics, and Trace contracts for `intrinsic.value_mode=decomposed`. The optional `77_agent_value` group selected by `metrics.scalar.@value_decomposition` publishes per-Head loss, Q, gradient norms, intrinsic-Q share and scaler multiplier, training-Actor lane means, and eval/eval_target session aggregates. Default subscriptions do not include it.
+[214 Value Decomposition](214_value_decomposition.en.md) defines the Heads and how to combine them, the targets, losses, and PER for the two components, merge/split behavior, the intrinsic scaler, Actor diagnostics, and the Trace contract for `intrinsic.value_mode=decomposed`. The optional `77_agent_value` group selected by `metrics.scalar.@value_decomposition` publishes per-Head loss, Q, gradient norms, intrinsic-Q share and scaler multiplier, training-Actor lane means, and eval/eval_target session aggregates. Default subscriptions do not include it.
+
+### 9.11 Q Network Updates
+
+Both agents support optional `metrics.scalar.@q_update` subscriptions (interval 503). `@learn $learn_step $update_result` uses the learning step before increment. `q_param_update_norm` is the L2 norm of the change in online Q parameters from before the first update to after all updates. `q_param_update_ratio` divides it by the initial L2 norm. Count shared parameters and NoisyNet σ once. Exclude the target, skip-only network and RND. Both metrics work with PER disabled.
+
+A zero denominator makes only the ratio NaN. Unsubscribed metrics and steps outside their intervals return NaN, as do paused learning and nonfinite parameters before or after the update. When neither metric is due, the Learner skips the snapshot and difference calculation.
 
 ## 10. Tests and Extension Checklist
+
+Use `[rfd0232]` and `[q_update]` to verify the configuration and the magnitudes of Q parameter updates for both agents. Check that changing subscription intervals preserves the learning result and next draw.
+
+Use the [RFD0211 verification resources](../../src/core/base/testdata/rfd0211/README.md) to check reward scaler outputs and clipping statistics.
 
 Use the [RFD0182 validation assets](../../src/core/base/testdata/rfd0182/README.md) to confirm that definitions and test bodies match before and after the file split, and that Runner learning results match.
 
@@ -815,21 +948,21 @@ When changing value decomposition or reward scalers, use [RFD0121 validation ass
 
 When changing construction, configuration reading, intrinsic reward, or diagnostic responsibilities, use the [RFD0128 validation assets](../../src/core/base/testdata/rfd0128/README.md) for before/after comparisons across 34 configurations, continuation from an old checkpoint, Release performance, and metric-order mutation checks.
 
-When changing the TD/QR/IQN update flow, Munchausen evaluation, or Bellman target assembly, use the [RFD0125 validation assets](../../src/core/base/testdata/rfd0125/README.md) for baseline capture, comparisons across 31 configurations and BF16, numerical target checks, and Release performance comparisons.
+When changing the TD/QR/IQN update flow, Munchausen evaluation, or Bellman target assembly, use the [RFD0125 validation assets](../../src/core/base/testdata/rfd0125/README.md) for baseline capture, before-and-after comparisons for 31 configurations and BF16, numerical checks of the target formulas, and Release performance comparisons.
 
-See [RFD0116 validation](../../src/core/base/testdata/rfd0116/README.md) for intrinsic scoring, training, checkpoint continuation, disabled equivalence, profiles, and smoke runs. Measure performance separately without competing runs.
+See [RFD0116 validation](../../src/core/base/testdata/rfd0116/README.md) for the intrinsic reward multiplier, auxiliary learning, checkpoint saving and restoration, equivalence when disabled, configuration groups, and smoke tests. Measure performance separately without competition from other Runs.
 
 See [RFD0106 validation assets](../../src/core/base/testdata/rfd0106/README.md) for Actor skip NN execution settings, exact equality across seven defaults, all-key comparisons of four Envs with default/skip configurations, and isolation through qbert evaluation.
 
 - [RFD0104 validation](../../src/core/base/testdata/rfd0104/README.md): Actor length ranges, auxiliary windows, six default-equivalence cases, and stage 0/1 execution and aggregation.
 
-For skip update modes, weights, session metrics and convolution-sharing arms, use the numerical, checkpoint, configuration and Run checks in [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md).
+When changing the skip update mode, weights, session metrics, or groups of network architectures, check the numerical results, checkpoints, configurations, and Run comparisons in the [RFD0103 validation assets](../../src/core/base/testdata/rfd0103/README.md).
 
 See [RFD0101 validation assets](../../src/core/base/testdata/rfd0101/README.md) for comparisons and actual-Run procedures.
 
 Changes to TempoRL windows, Actor, Learner, checkpoints, or metrics require the contract tests, disabled-skip equivalence across four Envs, smoke checks, and Atari performance comparisons in [RFD0098 validation assets](../../src/core/base/testdata/rfd0098/README.md). Record long-learning acceptance separately from short validation.
 
-Main DQN tests reside in `dqn_*_test.cpp` for each DQN role and concrete Agent and in [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp); see also [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) (exploration ladder), [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp), and [stacker_test.cpp](../../src/core/base/src/stacker_test.cpp). Shared Replay tests are in [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp).
+Main DQN tests reside in `dqn_*_test.cpp` for individual roles and concrete Agents and in [dqn_test.cpp](../../src/algo/dqn/src/dqn_test.cpp). [dqn_actor_test.cpp](../../src/algo/dqn/src/dqn_actor_test.cpp) covers the exploration ladder. DQN validation also uses [intrinsic_test.cpp](../../src/core/base/src/intrinsic_test.cpp) and [tensor_store_test.cpp](../../src/core/base/src/tensor_store_test.cpp). Shared Replay tests reside in [replay_buffer_test.cpp](../../src/core/base/src/replay_buffer_test.cpp).
 
 When adding or modifying a DQN Agent, check at least the following:
 

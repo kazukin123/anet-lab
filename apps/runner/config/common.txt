@@ -36,16 +36,16 @@ agent.device ?= auto
 # replay_ratio      : ENVステップあたりのUpdate回数→大きいほど学習効率が上がるが実時間がかかる
 
 # 早い(局所解に陥りやすい？)
-DefaultDQNAgent.@fast.learner.replay_batch_size = 1024
-DefaultDQNAgent.@fast.learner.replay_ratio = 4
+DefaultDQNAgent.@fast : learner.replay_batch_size = 1024
+DefaultDQNAgent.@fast : learner.replay_ratio = 4
 
 # バランス型
-DefaultDQNAgent.@balance.learner.replay_batch_size = 256
-DefaultDQNAgent.@balance.learner.replay_ratio = 2
+DefaultDQNAgent.@balance : learner.replay_batch_size = 256
+DefaultDQNAgent.@balance : learner.replay_ratio = 2
 
 # 高精度(遅い)
-DefaultDQNAgent.@heavy.learner.replay_batch_size = 256
-DefaultDQNAgent.@heavy.learner.replay_ratio = 4
+DefaultDQNAgent.@heavy : learner.replay_batch_size = 256
+DefaultDQNAgent.@heavy : learner.replay_ratio = 4
 
 
 # --- env
@@ -59,15 +59,15 @@ env.worker_type ?= 0     # 0=AUTO 1=SINGLE_THEAD 2=THREAD_POOL
 
 # --- gui
 
-#QValuePanel.row_height ?= 16
-QValuePanel.row_height ?= 24
-#QValuePanel.row_height ?= 48
-QValuePanel.use_hist_smooth ?= true
-QValuePanel.smooth_radius ?= 5 # 4 1個の分位の描画幅（実際は幅無しだが可視化の都合）
-QValuePanel.hist_bins ?= 510
-QValuePanel.hist_range_k ?= 5    # 1.0 2.5	描画範囲
-#QValuePanel.hist_range_k ?= 10    # 1.0 2.5
-#QValuePanel.hist_range_k ?= 20.5    # 1.0 2.5
+#EvalActionPanel.row_height ?= 16
+EvalActionPanel.row_height ?= 24
+#EvalActionPanel.row_height ?= 48
+EvalActionPanel.use_hist_smooth ?= true
+EvalActionPanel.smooth_radius ?= 5 # 4 1個の分位の描画幅（実際は幅無しだが可視化の都合）
+EvalActionPanel.hist_bins ?= 510
+EvalActionPanel.hist_range_k ?= 5    # 1.0 2.5	描画範囲
+#EvalActionPanel.hist_range_k ?= 10    # 1.0 2.5
+#EvalActionPanel.hist_range_k ?= 20.5    # 1.0 2.5
 
 Conv2dPanel.conv2d.channels_per_row ?= 17
 Conv2dPanel.conv2d.network_key ?= policy-net.conv2d
@@ -97,13 +97,13 @@ backend.deterministic_algorithms ?= true   # ★ true:SDPA等の非決定opも�
 backend.deterministic_warn_only ?= false   # true:非決定opを例外でなく警告で素通り(再現性は保証されない/将来op追加でthrowした時の一時退避)
 
 
-backend.@deterministic.cudnn_benchmark = false
-backend.@deterministic.cudnn_deterministic = true
-backend.@deterministic.deterministic_algorithms = true
+backend.@deterministic : cudnn_benchmark = false
+backend.@deterministic : cudnn_deterministic = true
+backend.@deterministic : deterministic_algorithms = true
 
-backend.@non-deterministic.cudnn_benchmark = true
-backend.@non-deterministic.cudnn_deterministic = false
-backend.@non-deterministic.deterministic_algorithms = false
+backend.@non-deterministic : cudnn_benchmark = true
+backend.@non-deterministic : cudnn_deterministic = false
+backend.@non-deterministic : deterministic_algorithms = false
 
 
 
@@ -125,6 +125,7 @@ app.log_flush_interval_ms ?= 500  # 0で定期flushを無効化。
 app.train_auto_start ?= true
 
 app.eval_panel.auto_start ?= false
+app.eval_panel.episode_end_border ?= true
 
 #app.eval_panel.model_sync.mode ?= frame
 app.eval_panel.model_sync.mode ?= time
@@ -177,6 +178,6 @@ app.eval_trace_panel.columns.[260] ?= $runner forced label:forced
 app.eval_trace_panel.columns.[350] ?= $env_step done
 app.eval_trace_panel.columns.[360] ?= $env_step truncated label:trunc
 app.eval_trace_panel.columns.[400] ?= $agent_step q_sa label:Q_sa
-app.eval_trace_panel.columns.[410] ?= $agent_step state_value label:V_s
+app.eval_trace_panel.columns.[410] ?= $agent_step q_state_value label:V_q
 app.eval_trace_panel.columns.[500] ?= $agent_step approx_priority label:prio
 app.eval_trace_panel.columns.[510] ?= $agent_step approx_priority display:pct label:prio_pct

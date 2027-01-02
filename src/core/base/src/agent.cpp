@@ -9,10 +9,28 @@
 using namespace anet::rl;
 namespace LOG = anet::log;
 
+anet::TensorSpecMap anet::rl::MakeNetworkObservationSpecs(const anet::nn::NetworkConfig& config,
+    const anet::TensorSpecMap& observations)
+{
+    constexpr auto key = ObsKeys::kActionMask;
+    if (!observations.contains(key)) return observations;
+    for (const auto& source : anet::nn::detail::GetTokenMaskKeys(config))
+        if (source == key) return observations;
+    for (const auto& [name, branch] : config.branches)
+        for (const auto& term : branch.bind_terms)
+            for (const auto& input : term)
+                if (input == key) return observations;
+    for (const auto& [name, source] : config.output_keys)
+        if (source == key) return observations;
+    auto inputs = observations;
+    inputs.erase(key);
+    return inputs;
+}
 
-// =============================================================
+
+// ======================================================
 // AgentBase
-// =============================================================
+// ======================================================
 
 AgentBase::AgentBase(torch::Device device,
     const BatchEnvSpec& batch_env_spec,
@@ -42,9 +60,9 @@ void AgentBase::ValidateActorDevice(bool clone_model, const torch::Device& actor
 }
 
 
-// =============================================================
+// ======================================================
 // AgentRepository
-// =============================================================
+// ======================================================
 
 void AgentRepository::Register(std::shared_ptr<AgentFactory> factory)
 {
@@ -79,9 +97,9 @@ void AgentRepository::MarkUnusedConfigInventory(const ConfigData& data, const st
 }
 
 
-// =============================================================
+// ======================================================
 // DefaultAgentFactory
-// =============================================================
+// ======================================================
 
 DefaultAgentFactory::DefaultAgentFactory(
     const DefaultAgentFactoryConfig& config,

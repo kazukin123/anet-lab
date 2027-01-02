@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import csv
-import gzip
 import itertools
 import json
 import math
@@ -29,6 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean, median, pstdev
 from typing import Iterable
+
+from metrics_source import open_metrics_text, resolve_metrics_path
 
 OPTUNA_ARTIFACT_FILENAMES = (
     "manifest.json",
@@ -914,32 +915,11 @@ def completed_run_values(seed_runs: list[dict], field: str) -> list[float]:
     return values
 
 
-def resolve_metrics_path(metrics_path: Path) -> Path:
-    """rawを優先し、無ければ同じRunのimmutable gzipを選ぶ。"""
-    path = Path(metrics_path)
-    if path.is_dir():
-        raw_path = path / "metrics.jsonl"
-        gzip_path = path / "metrics.jsonl.gz"
-    else:
-        raw_path = path
-        gzip_path = path.with_name("metrics.jsonl.gz") if path.name == "metrics.jsonl" else path
-    if raw_path.is_file():
-        return raw_path
-    if gzip_path.is_file():
-        return gzip_path
-    raise FileNotFoundError(f"metrics.jsonl(.gz) not found: {path}")
-
-
-def open_metrics_text(metrics_path: Path):
-    path = resolve_metrics_path(metrics_path)
-    if path.name == "metrics.jsonl.gz":
-        return gzip.open(path, "rt", encoding="utf-8-sig")
-    return path.open("r", encoding="utf-8-sig")
 
 
 
 def scalar_records(metrics_path: Path) -> Iterable[dict]:
-    with open_metrics_text(metrics_path) as stream:
+    with open_metrics_text(resolve_metrics_path(metrics_path), encoding="utf-8-sig") as stream:
         for line in stream:
             line = line.strip()
             if not line:
@@ -2725,7 +2705,9 @@ class OptunaHarnessRuntime:
         if args.storage_timeout_sec < 0:
             print("storage-timeout-sec must be >= 0.", file=sys.stderr)
             return 2
-        fixed_params = self.params_to_dict(self.domain.params_from_args(args))
+        params = self.domain.params_from_args(args)
+        self.domain.validate_attention_heads(params, args.nhead)
+        fixed_params = self.params_to_dict(params)
         try:
             import optuna
         except ImportError:
@@ -2754,22 +2736,22 @@ class OptunaHarnessRuntime:
             load_if_exists=True,
         )
         trial = study.ask()
-        params = self.domain.suggest_params(trial, args)
-        if self.params_to_dict(params) != fixed_params:
-            error = TrialFailedError(f"fixed params were not applied to Optuna trial. expected={fixed_params} actual={self.params_to_dict(params)}")
-            set_trial_failure_attrs(trial, error)
-            study.tell(trial, state=optuna.trial.TrialState.FAIL)
-            print(str(error), file=sys.stderr)
-            return 2
-
-        trial_args = argparse.Namespace(**vars(args))
-        trial_args.duplicate_params_policy = "allow"
-        trial_args.duplicate_params_max_runs = 0
-        trial_args.duplicate_seed_stride = 0
-        trial_args.sampler_seed = None
-        trial_args.n_startup_trials = None
-        trial_args.constant_liar = False
         try:
+            params = self.domain.suggest_params(trial, args)
+            if self.params_to_dict(params) != fixed_params:
+                error = TrialFailedError(f"fixed params were not applied to Optuna trial. expected={fixed_params} actual={self.params_to_dict(params)}")
+                set_trial_failure_attrs(trial, error)
+                study.tell(trial, state=optuna.trial.TrialState.FAIL)
+                print(str(error), file=sys.stderr)
+                return 2
+
+            trial_args = argparse.Namespace(**vars(args))
+            trial_args.duplicate_params_policy = "allow"
+            trial_args.duplicate_params_max_runs = 0
+            trial_args.duplicate_seed_stride = 0
+            trial_args.sampler_seed = None
+            trial_args.n_startup_trials = None
+            trial_args.constant_liar = False
             result = self.execute_multi_seed(
                 trial_args,
                 params,
@@ -2778,6 +2760,18 @@ class OptunaHarnessRuntime:
                 optuna_trial=trial,
                 optuna_artifact_context=optuna_artifact_context,
             )
+            print(json.dumps(
+                {
+                    "params": self.params_to_dict(params),
+                    "context": asdict(result.ctx),
+                    "score": result.summary["score"],
+                    "multiseed_summary_path": str(Path(result.ctx.artifact_dir) / "multiseed_summary.json"),
+                    "optuna_trial_number": trial.number,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ), flush=True)
+            study.tell(trial, result.score)
         except TrialPrunedError as e:
             try:
                 study.tell(trial, state=optuna.trial.TrialState.PRUNED)
@@ -2794,18 +2788,12 @@ class OptunaHarnessRuntime:
             log_harness(args, "ERROR", "trial-failed", console=True, study=args.study_name, trial=trial.number, error=str(e))
             print(str(e), file=sys.stderr)
             return 2
-        study.tell(trial, result.score)
-        print(json.dumps(
-            {
-                "params": self.params_to_dict(params),
-                "context": asdict(result.ctx),
-                "score": result.summary["score"],
-                "multiseed_summary_path": str(Path(result.ctx.artifact_dir) / "multiseed_summary.json"),
-                "optuna_trial_number": trial.number,
-            },
-            ensure_ascii=False,
-            indent=2,
-        ))
+        except Exception as e:
+            set_trial_failure_attrs(trial, e, traceback.format_exc())
+            mark_trial_failed(study, optuna, trial)
+            log_harness_exception(args, "trial-unexpected-error", e, console=True, study=args.study_name, trial=trial.number)
+            print(str(e), file=sys.stderr)
+            return 2
         return 0
 
     def set_optuna_trial_attrs(self, trial, params, ctx: TrialContext) -> None:

@@ -2,218 +2,259 @@
   "schema_version": 1,
   "diagram_type": "workflow",
   "meta": {
-    "title": "anet-lab Run 実行ワークフロー",
+    "title": "Run の準備から結果の比較まで",
     "quality_profile": "showcase",
     "viewBox": [
-      740,
-      466
-    ]
+      788,
+      496
+    ],
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "操作"
+        },
+        "backend": {
+          "label": "実行"
+        },
+        "security": {
+          "label": "検査"
+        },
+        "database": {
+          "label": "記録"
+        },
+        "messagebus": {
+          "label": "評価"
+        },
+        "external": {
+          "label": "分析"
+        }
+      }
+    }
   },
   "lanes": [
     {
-      "id": "app",
-      "label": "RunnerApp（main thread）"
+      "id": "user",
+      "label": "操作・画面"
     },
     {
-      "id": "worker",
-      "label": "構築 thread・TrainThread"
+      "id": "process",
+      "label": "Runner"
     },
     {
-      "id": "eval",
-      "label": "評価・分析"
+      "id": "monitor",
+      "label": "Observer"
     }
   ],
   "phases": [
     {
-      "id": "prepare",
-      "label": "準備と構築",
+      "id": "source",
+      "label": "入力",
       "fromCol": 0,
+      "toCol": 0
+    },
+    {
+      "id": "setup",
+      "label": "構築",
+      "fromCol": 1,
       "toCol": 2
     },
     {
-      "id": "execute",
-      "label": "実行",
+      "id": "repeat",
+      "label": "学習と定期評価、終了後の比較",
       "fromCol": 3,
-      "toCol": 4,
-      "variant": "emphasis"
-    },
-    {
-      "id": "finish",
-      "label": "終了と分析",
-      "fromCol": 5,
-      "toCol": 5,
-      "variant": "dashed"
+      "toCol": 5
     }
-  ],
-  "mainPath": [
-    "ws_select",
-    "config_merge",
-    "construct",
-    "train_loop",
-    "shutdown",
-    "analyze"
   ],
   "nodes": [
     {
-      "id": "ws_select",
-      "lane": "app",
+      "id": "select",
+      "lane": "user",
       "col": 0,
+      "label": "実験を選ぶ",
+      "sublabel": "Workspace",
       "type": "frontend",
-      "label": "workspace",
-      "sublabel": "選択と解決"
+      "width": 92,
+      "height": 58
     },
     {
-      "id": "config_merge",
-      "lane": "app",
+      "id": "resolve",
+      "lane": "user",
       "col": 1,
-      "type": "backend",
-      "label": "設定の合成",
-      "sublabel": "_main.txt を後勝ちで"
+      "label": "設定の解決",
+      "sublabel": "上書きと検証",
+      "type": "security",
+      "width": 102,
+      "height": 58
     },
     {
       "id": "construct",
-      "lane": "worker",
-      "col": 2,
-      "type": "backend",
-      "label": "Run の構築",
+      "lane": "process",
+      "col": 1,
+      "label": "Run 構築",
       "sublabel": "RunManager",
-      "width": 110
+      "type": "backend",
+      "width": 105,
+      "height": 58
+    },
+    {
+      "id": "train",
+      "lane": "process",
+      "col": 3,
+      "label": "開始・反復",
+      "sublabel": "TrainRunner",
+      "type": "backend",
+      "width": 105,
+      "height": 58
+    },
+    {
+      "id": "close",
+      "lane": "process",
+      "col": 5,
+      "label": "終了処理",
+      "sublabel": "停止・保存・回収",
+      "type": "backend",
+      "width": 104,
+      "height": 58
+    },
+    {
+      "id": "inspect",
+      "lane": "user",
+      "col": 5,
+      "label": "記録を比較",
+      "sublabel": "Metrics Viewer",
+      "type": "external",
+      "width": 104,
+      "height": 58
     },
     {
       "id": "pause",
-      "lane": "app",
-      "col": 4,
+      "lane": "user",
+      "col": 3,
+      "label": "休止と再開",
+      "sublabel": "新規 step を制御",
       "type": "frontend",
-      "label": "一時停止",
-      "sublabel": "Pause / Resume"
+      "width": 105,
+      "height": 58
     },
     {
-      "id": "train_loop",
-      "lane": "worker",
-      "col": 4,
-      "type": "backend",
-      "label": "学習の反復",
-      "sublabel": "DoUpdateFrame(1)",
-      "width": 104
+      "id": "log",
+      "lane": "monitor",
+      "col": 3,
+      "label": "通知と記録",
+      "sublabel": "Notifier",
+      "type": "database",
+      "width": 105,
+      "height": 58
     },
     {
-      "id": "eval_session",
-      "lane": "eval",
-      "col": 4,
-      "type": "backend",
-      "label": "評価セッション",
-      "sublabel": "RunSession",
-      "width": 108
-    },
-    {
-      "id": "shutdown",
-      "lane": "app",
+      "id": "eval",
+      "lane": "monitor",
       "col": 5,
-      "type": "backend",
-      "label": "終了と排水",
-      "sublabel": "OnClose・OnExit"
-    },
-    {
-      "id": "analyze",
-      "lane": "eval",
-      "col": 5,
-      "type": "external",
-      "label": "成果物の分析",
-      "sublabel": "Metrics Viewer で比較",
-      "width": 104
+      "label": "定期評価",
+      "sublabel": "EvalRunner",
+      "type": "messagebus",
+      "width": 104,
+      "height": 58
     }
   ],
   "edges": [
     {
-      "from": "ws_select",
-      "to": "config_merge",
-      "variant": "emphasis"
-    },
-    {
-      "from": "config_merge",
-      "to": "construct",
-      "label": "背景で構築",
-      "variant": "emphasis",
-      "route": "drop",
-      "fromSide": "bottom",
-      "toSide": "top"
-    },
-    {
-      "from": "construct",
-      "to": "train_loop",
-      "label": "Start",
-      "variant": "emphasis"
-    },
-    {
-      "from": "pause",
-      "to": "train_loop",
-      "label": "paused_",
-      "variant": "dashed",
-      "role": "branch",
-      "route": "drop",
-      "fromSide": "bottom",
-      "toSide": "top"
-    },
-    {
-      "from": "train_loop",
-      "to": "eval_session",
-      "label": "LearnEvent",
-      "role": "branch",
-      "route": "drop",
-      "fromSide": "bottom",
-      "toSide": "top"
-    },
-    {
-      "from": "train_loop",
-      "to": "shutdown",
-      "label": "Close",
-      "variant": "emphasis",
+      "id": "select_resolve",
+      "from": "select",
+      "to": "resolve",
       "fromSide": "right",
       "toSide": "left",
-      "via": [
-        [
-          562,
-          243
-        ],
-        [
-          562,
-          119
-        ]
-      ]
+      "role": "main"
     },
     {
-      "from": "shutdown",
-      "to": "analyze",
-      "label": "Run フォルダ",
-      "variant": "emphasis",
-      "route": "drop",
+      "id": "resolve_construct",
+      "from": "resolve",
+      "to": "construct",
       "fromSide": "bottom",
-      "toSide": "top"
+      "toSide": "top",
+      "role": "main"
+    },
+    {
+      "id": "construct_train",
+      "from": "construct",
+      "to": "train",
+      "fromSide": "right",
+      "toSide": "left",
+      "role": "main"
+    },
+    {
+      "id": "train_close",
+      "from": "train",
+      "to": "close",
+      "fromSide": "right",
+      "toSide": "left",
+      "role": "main"
+    },
+    {
+      "id": "close_inspect",
+      "from": "close",
+      "to": "inspect",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "role": "main"
+    },
+    {
+      "id": "pause_train",
+      "from": "pause",
+      "to": "train",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "role": "branch"
+    },
+    {
+      "id": "train_log",
+      "from": "train",
+      "to": "log",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "role": "branch"
+    },
+    {
+      "id": "log_eval",
+      "from": "log",
+      "to": "eval",
+      "fromSide": "right",
+      "toSide": "left",
+      "role": "branch",
+      "label": "LearnEvent"
     }
+  ],
+  "mainPath": [
+    "select",
+    "resolve",
+    "construct",
+    "train",
+    "close",
+    "inspect"
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "設定と構築",
+      "title": "入力源は 1 つ",
       "items": [
-        "--workspace・選択 dialog・前回の順で決め、無ければ _default。--config は直接モード",
-        "構築は背景 thread。設定の誤りは完全キーで示して止め、構築中の Close は完了後に閉じる"
+        "--config は Workspace を経由しない。併用はエラー。",
+        "自動開始が無効なら休止して待つ。"
       ]
     },
     {
       "dot": "emerald",
-      "title": "反復と評価",
+      "title": "通知を各 Observer が受ける",
       "items": [
-        "DoUpdateFrame(1) を COMPLETED まで繰り返す。Pause は step の境目で効く",
-        "interval>0 の評価タグだけが LearnEvent で発火し、offset と warmup_count で発火を遅らせる"
+        "学習中に LearnEvent の周期と条件を満たせば評価。間隔 0 は休止。",
+        "記録先は MetricsLogger。"
       ]
     },
     {
-      "dot": "rose",
-      "title": "終了と分析",
+      "dot": "violet",
+      "title": "終了と比較",
       "items": [
-        "Close は agent_close.anet を保存して排水し、ログを閉じる。worker の例外は exit code 1",
-        "Viewer は Graphs と Config のタブで、scalar・範囲の統計・設定の差を Run ごとに並べる"
+        "手動かステップ数で終了。保存は設定による。",
+        "調査には inspect_run.py も使える。"
       ]
     }
   ]

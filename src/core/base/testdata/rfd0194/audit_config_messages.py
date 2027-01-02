@@ -23,7 +23,7 @@ RELATIVE_ARG = re.compile(r'[(,]\s*"([a-z_][a-z0-9_]*(?:\.\[[^\]"]*\]|\.[a-z_][a
 READ_CALLS = (
     "ANET_READ_CONFIG", "ReadConfig(", "ReadSubConfig(", ".Get(", ".Get<", ".Has(", ".Set(",
     ".Read(", "MakeSubConfigData(", "CreateReadScope(", "MakeReadScope(", "MakeDefaultConfigKey(",
-    "MarkInventory(", "HasConfigValue(", "RecordConfigValue(", "GetSubConfigTags(",
+    "MarkInventory(", "HasConfigValue(", "HasConfigValueOrChildren(", "RecordConfigValue(", "GetSubConfigTags(",
     "MakeTaggedSubConfigKey(", "CopyValueFrom(", "GetFullKey(", "RecordFullKey(",
     "ReadInheritedSubConfig(", ".CopyFieldFrom(",
 )

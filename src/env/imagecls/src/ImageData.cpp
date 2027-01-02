@@ -27,6 +27,10 @@ std::string anet::img::MakeDatasetItemKey(const DatasetKey& key)
 
 namespace {
 
+// ======================================================
+// データセットの場所
+// ======================================================
+
 std::filesystem::path NormalizePath(const std::filesystem::path& path)
 {
     if (path.empty()) return {};
@@ -157,9 +161,9 @@ ImageManifest LoadManifest(const DatasetKey& key, const ImageDatasetConfig& conf
 } // namespace
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageDatasetConfig
-// -------------------------------------------------------------
+// ======================================================
 
 ImageDatasetConfig ImageDatasetConfig::Resolve(const anet::ConfigData& config_data, const DatasetKey& key)
 {
@@ -253,9 +257,9 @@ std::string ImageDatasetConfig::ToString() const
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageDataset Catalog
-// -------------------------------------------------------------
+// ======================================================
 
 ResolvedImageDatasetCatalog anet::img::ResolveImageDatasetCatalog(const anet::ConfigData& config_data)
 {
@@ -286,9 +290,9 @@ ResolvedImageDatasetCatalog anet::img::ResolveImageDatasetCatalog(const anet::Co
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageDataset
-// -------------------------------------------------------------
+// ======================================================
 
 ImageDataset::ImageDataset(DatasetKey key, ImageDatasetConfig config)
     : key_(std::move(key)), config_(std::move(config)), manifest_(LoadManifest(key_, config_))
@@ -452,9 +456,9 @@ torch::data::Example<> ImageDataset::Get(size_t index)
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageDatasetManager
-// -------------------------------------------------------------
+// ======================================================
 
 ImageDatasetManager& ImageDatasetManager::Instance()
 {
@@ -527,9 +531,9 @@ std::shared_ptr<ImageDataset> ImageDatasetManager::Acquire(const DatasetKey& key
 }
 
 
-// -------------------------------------------------------------
+// ======================================================
 // ImageDataSource
-// -------------------------------------------------------------
+// ======================================================
 
 ImageDataSource::ImageDataSource(
     TrainImageDataSourceConfig config, int batch_size, anet::seed_t seed,

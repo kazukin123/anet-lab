@@ -28,8 +28,12 @@
 #include "anet/algo/dqn.hpp"
 #include "anet/algo/muzero.hpp"
 #include "anet/algo/imagecls.hpp"
+#include "anet/algo/ppo.hpp"
 #ifdef ANET_HAS_ATARI
 #include "anet/env/Atari.hpp"
+#endif
+#ifdef ANET_RUNNER_EXTRA_INIT
+#include ANET_RUNNER_EXTRA_INIT_HEADER
 #endif
 #include "ErrorDialog.hpp"
 #include "RunnerFrame.hpp"
@@ -40,6 +44,10 @@
 namespace LOG = anet::log;
 
 namespace runner_app_detail {
+
+// ======================================================
+// Runner の起動とログ
+// ======================================================
 
 constexpr int kTextLogFlushTimerId = wxID_HIGHEST + 100;
 constexpr char kRunInitThreadName[] = "RunInitThread";
@@ -54,6 +62,11 @@ std::string PathToUtf8(const std::filesystem::path& path)
 }  // namespace runner_app_detail
 
 namespace {
+
+    // ======================================================
+    // エラーの表示
+    // ======================================================
+
     class NonModalLogTarget final : public wxLogStderr {
     protected:
         void DoLogRecord(wxLogLevel level, const wxString& message, const wxLogRecordInfo& info) override
@@ -71,6 +84,10 @@ using namespace runner_app_detail;
 wxDEFINE_EVENT(wxEVT_TRAINER_EXIT, wxCommandEvent);
 wxDEFINE_EVENT(wxEVT_APP_TRAINER_SHUTDOWN, wxThreadEvent);
 
+
+// ======================================================
+// RunnerApp
+// ======================================================
 
 struct RunnerApp::Config : public anet::Config {
     std::string run_name = "run_{t}";
@@ -124,6 +141,7 @@ struct RunnerApp::Config : public anet::Config {
         ANET_READ_CONFIG(config_data, eval_panel.fps);
         ANET_READ_CONFIG(config_data, eval_panel.step_per_frame);
         ANET_READ_CONFIG(config_data, eval_panel.auto_start);
+        ANET_READ_CONFIG(config_data, eval_panel.episode_end_border);
         ANET_READ_CONFIG(config_data, eval_panel.eval_config_tag);
         ANET_READ_CONFIG(config_data, eval_panel.model_sync.mode);
         ANET_READ_CONFIG(config_data, eval_panel.model_sync.frame_interval);
@@ -148,7 +166,6 @@ struct RunnerApp::Config : public anet::Config {
         ANET_SYSTEM_ERROR("Invalid " << GetValidationKey("main_view") << ": value=" << main_view << " (expected: train, eval, both)");
         return RunnerFrame::MainView::Eval; // ANET_SYSTEM_ERROR が送出するため到達しない。
     }
-
 private:
     std::string GetValidationKey(const std::string& key) const
     {
@@ -404,8 +421,13 @@ bool RunnerApp::OnInit()
     anet::rl::algo::InitDqn();
     anet::rl::algo::InitMuZero();
     anet::rl::algo::InitImageCls();
+    anet::rl::algo::InitPpo();
 #ifdef ANET_HAS_ATARI
     anet::rl::env::InitAtari();
+#endif
+#ifdef ANET_RUNNER_EXTRA_INIT
+    // 外のビルドが足した Env・Agent を登録する（src/apps/runner/CMakeLists.txt の ANET_RUNNER_EXTRA_*）。
+    ANET_RUNNER_EXTRA_INIT();
 #endif
 
     // RunnerFrame生成
@@ -442,7 +464,8 @@ bool RunnerApp::OnInit()
         try {
             anet::ProfileThreadName thread_name(kRunInitThreadName);
             ANET_PROFILE_SCOPE_FULL(construction, "RunnerApp::ConstructRunManager");
-            constructed_run_manager_ = std::make_shared<anet::rl::RunManager>(config_data);
+            constructed_run_manager_ = std::make_shared<anet::rl::RunManager>(
+                config_data, std::vector<std::string>{RunnerFrame::kEvalPanelRunnerName});
         } catch (...) {
             StoreCurrentException();
             run_construction_failed_ = true;
@@ -542,7 +565,8 @@ void RunnerApp::CompleteRunInitialization()
         })};
 
     // Trainer初期化後のUI初期化
-    frame_->Initialize(run_manager_);
+    step_status_observer_ = std::make_shared<StepStatusObserver>(train_runner);
+    frame_->Initialize(run_manager_, step_status_observer_);
 
     // ログ
     run_manager_->GetNotifier()->LogObservers();
@@ -572,7 +596,7 @@ void RunnerApp::CompleteRunInitialization()
             // 自動Pause
             if ((config_->train_pause_step > 0) && (train_step >= config_->train_pause_step) && !auto_pause_done_) {
                 auto_pause_done_ = true;    // 一回だけ自動
-                trainer_thread_->Pause();
+                step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
                 LOG::info() << "Training paused automatically";
                 wxGetApp().GetMainFrame()->SetStatusText("Training paused automatically");
                 wxGetApp().FlushRunOutputs();
@@ -580,7 +604,7 @@ void RunnerApp::CompleteRunInitialization()
             }
             if ((config_->exp_pause_step > 0) && (exp_step >= config_->exp_pause_step) && !auto_pause_done_) {
                 auto_pause_done_ = true;    // 一回だけ自動
-                trainer_thread_->Pause();
+                step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
                 LOG::info() << "Training paused automatically";
                 wxGetApp().GetMainFrame()->SetStatusText("Training paused automatically");
                 wxGetApp().FlushRunOutputs();
@@ -589,7 +613,10 @@ void RunnerApp::CompleteRunInitialization()
 
             return anet::rl::ControlSignal::CONTINUE;
         },
-        nullptr,    // post_train_step_func
+        [this](const anet::rl::StepCounts& counts) {
+            step_status_observer_->OnTrainStepCompleted(counts);
+            return anet::rl::ControlSignal::CONTINUE;
+        },
         [this]() {  // exception_func
             wxGetApp().StoreCurrentException();
             wxGetApp().CallAfter([] { wxGetApp().RethrowStoredException(); });
@@ -602,7 +629,7 @@ void RunnerApp::CompleteRunInitialization()
 
     // Train開始！
     if (!config_->train_auto_start) {
-        trainer_thread_->Pause();
+        step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
         FlushRunOutputs();
     }
     const double elapsed = std::chrono::duration<double>(
@@ -783,14 +810,15 @@ void RunnerApp::SetTrainingPaused(bool paused)
     // pause/resume はログ・status bar・出力 flush まで含めて 1 つの操作として扱う。
     std::string log_str;
     if (paused) {
-        trainer_thread_->Pause();
+        step_status_observer_->SetTrainingPaused(*trainer_thread_, true);
         log_str = "Training paused";
     } else {
-        trainer_thread_->Resume();
+        step_status_observer_->SetTrainingPaused(*trainer_thread_, false);
         log_str = "Training resumed";
     }
     LOG::info() << log_str;
     GetMainFrame()->SetStatusText(log_str);
+    GetMainFrame()->UpdateWindowUI();
     FlushRunOutputs();
 }
 
@@ -804,11 +832,7 @@ void RunnerApp::RestartTrainingAfterCloseVeto(bool paused)
     if (trainer_thread_ == nullptr || trainer_thread_->IsRunning()) return;
 
     // close 判定前の pause 状態を復元してから、同じ thread object を再始動する。
-    if (paused) {
-        trainer_thread_->Pause();
-    } else {
-        trainer_thread_->Resume();
-    }
+    step_status_observer_->SetTrainingPaused(*trainer_thread_, paused);
     trainer_thread_->Start();
     const std::string status = paused ? "Training remains paused" : "Training resumed";
     LOG::info() << status;

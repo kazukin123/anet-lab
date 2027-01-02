@@ -244,14 +244,12 @@ public class MetricsRangeProjector {
 				maxValue = bucket.maxValue();
 				mean = bucket.mean();
 			} else {
-				if (bucket.minValue() < minValue
-						|| (bucket.minValue() == minValue && bucket.minOrdinal() < minOrdinal)) {
+				if (LodExtremeOrder.precedesMinimum(bucket, minValue, minOrdinal)) {
 					minOrdinal = bucket.minOrdinal();
 					minStep = bucket.minStep();
 					minValue = bucket.minValue();
 				}
-				if (bucket.maxValue() > maxValue
-						|| (bucket.maxValue() == maxValue && bucket.maxOrdinal() < maxOrdinal)) {
+				if (LodExtremeOrder.precedesMaximum(bucket, maxValue, maxOrdinal)) {
 					maxOrdinal = bucket.maxOrdinal();
 					maxStep = bucket.maxStep();
 					maxValue = bucket.maxValue();

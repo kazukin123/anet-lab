@@ -1,4 +1,4 @@
-<!-- translated-from: 220_atari_env.jp.md blob:8164e4afe4229447696d07e93c5c16ec5c054e30 date:2026-11-23 progress:done -->
+<!-- translated-from: 220_atari_env.jp.md blob:59e599b5e402cbb85a4260c8fd190b36d41edee0 date:2026-12-13 progress:done -->
 # Atari Env (ALE Integration)
 
 > Primary perspective: concrete implementation specification (AtariEnv, including external ALE contracts, configuration keys, and View)
@@ -19,7 +19,7 @@ See ADR 0025 (external-reference builds and licensing) and ADR 0026 (Single seam
 
 ### 1.3 Scope
 
-AtariEnv / AtariEnvFactory / AtariView / preprocessing functions, ALE v0.12.0 configuration-key contracts, and build gating. Section 3 gives the established ALE build configuration; `reports/atari_env_survey_2026-08-13.md` covers experimental protocol background.
+AtariEnv / AtariEnvFactory / AtariView / preprocessing functions, ALE v0.12.0 configuration-key contracts, and build gating. Section 3 gives the established ALE build configuration; `reports/survey/atari_env_survey_2026-08-13.md` covers experimental protocol background.
 
 ## 2. Overview
 
@@ -31,7 +31,7 @@ BatchEnvBuilder (env.class_id = AtariEnv)
             └─ 前処理: 自前 skip ループ → grayscale 2フレーム max-pool → selected resize → uint8 [1,S,S]
 ```
 
-- Does not produce frame stacks. The existing Actor-side stacker and ReplayBuffer-side stack_count jointly handle stacking.
+- The Env returns individual frames. Configure the frame count and keys in `perception.block.[stack]`. The Actor and ReplayBuffer each have a series store and stack frames for the ranges requested by the Forwarder. See [Forwarder and Perception](135_forwarder_and_perception.en.md).
 - RB stores individual uint8 frames; stacks are expanded during sampling (ADR 0026).
 - Responsibility: **AtariEnv drives one ALE instance and performs standard preprocessing**. Existing framework mechanisms handle parallelism, stacking, automatic reset of terminal lanes inside Step, and seed distribution.
 
@@ -129,20 +129,22 @@ The class_id is `AtariEnv`. `AtariEnv : public SingleDiscreteEnvBase, public ane
 | `game` | string | Required | ROM name (snake_case, without extension) |
 | `rom_dir` | string | `""` | Takes precedence over `ATARI_ROM_DIR` when nonempty |
 | `screen_size` | int | 84 | Output resolution S (square) |
-| `resize_mode` | string | adaptive_average | adaptive_average (existing) / pixel_area (area-weighted mean, final ties-to-even rounding); pixel_area accepts S=1..160 |
+| `resize_mode` | string | adaptive_average | `adaptive_average` averages integer pixel windows of the input with equal weights. `pixel_area` weights by the area overlapping each output pixel and finally rounds ties to even (S is 1 to 160) |
 | `frame_skip` | int | 4 | Emulator frames per step (custom skip loop) |
-| `max_pool` | bool | true | Pixelwise maximum of the last two frames in the skip window |
+| `max_pool` | bool | true | `true` uses the pixelwise maximum of the last two frames in the skip window. `false` uses the last frame |
 | `repeat_action_probability` | float | 0.25 | Sticky actions, passed through to ALE |
 | `noop_max` | int | 0 | Insert a random 1..noop_max NOOPs on Reset; 0 disables |
-| `fire_reset` | bool | false | One FIRE immediately after Reset; no-op for games without FIRE |
-| `episodic_life` | bool | false | Expose life loss as done to learning (§4.5) |
-| `reward_clip` | bool | true | Sign-clip Step rewards |
-| `full_action_space` | bool | false | True selects all 18 legal actions |
-| `mode` / `difficulty` | int | -1 | -1 uses ALE defaults; otherwise `setMode`/`setDifficulty` (flavor) |
+| `fire_reset` | bool | false | `true` executes FIRE once immediately after Reset. `false` does not. No effect for games without FIRE |
+| `episodic_life` | bool | false | `true` also makes life loss a training terminal. `false` continues the game when a life is lost (§4.5) |
+| `reward.mode` | string | clip | `clip` uses the sign of the raw reward and `raw` uses the raw reward |
+| `reward.raw.life_loss` | float | 0 | Finite amount added on a step that loses a life, in raw points |
+| `reward.clip.life_loss` | float | 0 | Amount added after taking the sign on a step that loses a life (−1 to 1) |
+| `full_action_space` | bool | false | `false` uses the ROM's minimal action set. `true` uses all 18 ALE actions |
+| `mode` / `difficulty` | int | -1 | `-1` uses the ROM default. A nonnegative integer selects the game variation with `mode` and the difficulty with `difficulty`. Valid numbers and their meanings differ by ROM. Specifying an unsupported number lists candidates in the error's `available` |
 | `max_episode_frames` | int | 108000 | Custom truncation threshold; 0 disables |
-| `retain_rgb_frame` | bool | true | Retain RGB each Step and store its Tensor reference in the result aux; `GetTensor("rgb_frame")` exposes the current screen (§5) |
-| `display_screen` | bool | false | SDL spectator window, passed through to ALE |
-| `sound` | bool | false | SDL audio, passed through to ALE independently of display |
+| `retain_rgb_frame` | bool | true | `true` retains each step's RGB and puts its reference in the result aux. `false` omits this record. `GetTensor("rgb_frame")` exposes the current screen (§5) |
+| `display_screen` | bool | false | `true` shows the SDL spectator window. `false` does not |
+| `sound` | bool | false | `true` enables SDL audio output. `false` disables it. Independent of screen display |
 | `ram_metric.[game].[label]` / `ram_metric.[game].metrics` | string | No definitions | Per-game RAM definitions and numbering (§4.9) |
 
 Protocol presets (defined in `Atari.txt`, selected through the `AtariEnv.$` selection chain; default = `v5_noop0`):
@@ -199,10 +201,11 @@ The default is `AtariEnv.resize_mode ?= adaptive_average`. Add `run.@pixel_area`
 
 ### 4.5 Rewards and Termination
 
-- With `reward_clip=true` (default), the Step reward is `sign(reward_raw)` (training reward). Raw scores accumulate inside the env and are finalized as `game_score` at real game over / truncation; see `CONTEXT.md` for raw score versus training reward. The key uses `game_`, not `episode_`, because with `episodic_life=true`, RL episode boundaries (individual lives) differ from score finalization boundaries (one game).
+- A life is lost when the remaining count at the end of frame skip is lower than on the previous step. Count a game-over step only if exactly one life remained before it. Exclude auxiliary NOOP and reset FIRE actions.
+- Only on a life-loss step, add the mode-specific value to the raw reward for `reward.mode=raw` or to its sign for `clip`. `clip` bounds the result to −1 through 1. Training and evaluation use the same calculation. The Env accumulates raw score and finalizes it as `game_score` on actual game over or truncation (see `CONTEXT.md` for raw score versus training reward). The prefix is `game_` instead of `episode_` because `episodic_life=true` separates RL episode boundaries (individual lives) from score finalization (one game).
 - `done = ale.game_over(false)` is a pure terminal condition because ALE truncation is disabled. Only real game over ends the skip window early.
 - `truncated` means `ale.getEpisodeFrameNumber()` has reached `max_episode_frames`, with done taking precedence. There is no separate frame counter; NOOP/FIRE during Reset also count as ALE frames.
-- With `episodic_life=true`, compare lives once after completing the skip window and return done=true for **life loss with remaining lives > 0**. The `lives > 0` guard comes from baselines and matches SB3 / CleanRL / rlpyt. Qbert-like games report lives=0 several frames before game over; without this guard, a false life-loss done would occur just before real termination. Gymnasium `AtariPreprocessing` lacks the guard, but defaults to `terminal_on_life_loss=False`, so the branch is effectively unused; every lineage that actually uses episodic_life=true includes the guard. Remaining repetitions and rewards after life loss belong to the same Step. After finalizing the training observation, RGB, and aux, Step advances one NOOP frame. Its reward is added only to game_score without changing the returned transition. If this NOOP causes real game over, completion values are finalized within the same Step. `Reset()` within the same Batch Step performs a **soft-reset** unless real game over occurred: no `ale.reset_game()`, retaining game_score and ALE episode frames. **If `fire_reset=true`, follow with the FIRE sequence (§4.5.1)**, which takes two frames and adds its rewards to game_score. In Breakout-like games, losing a life removes the ball until FIRE is pressed; without this sequence, rewardless steps continue until the agent selects FIRE itself. This matches standard wrappers placing `FireResetEnv` outside `EpisodicLifeEnv`, thus applying FIRE after life-loss resets too. `noop_max` is not applied during soft-reset; its `NoopResetEnv` equivalent affects real resets only. BatchEnv's contract of resetting terminal lanes inside Step and this soft-reset jointly support life-based learning episodes and real-game-based metrics. `game_score` / `game_len` / `game_frames` finalize only at real game over / truncation. Configured `eval1` / `eval2` and EvalPanel's `eval_panel` explicitly set `env.episodic_life=false`, aligning evaluation-session episode boundaries with real game over / truncation.
+- With `episodic_life=true`, compare lives once after completing the skip window and return done=true for **life loss with remaining lives > 0**. The `lives > 0` guard comes from baselines and matches SB3 / CleanRL / rlpyt. Qbert-like games report lives=0 several frames before game over; without this guard, a false life-loss done would occur just before real termination. Gymnasium `AtariPreprocessing` lacks the guard, but defaults to `terminal_on_life_loss=False`, so the branch is effectively unused; every lineage that actually uses episodic_life=true includes the guard. Remaining repetitions and rewards after life loss belong to the same Step. After finalizing the training observation, RGB, and aux, Step advances one NOOP frame. Its reward is added to game_score and, if nonzero, updates last_reward_steps. The training transition that Step returns is finalized before the auxiliary NOOP. If this NOOP causes real game over, completion values are finalized within the same Step. `Reset()` within the same Batch Step performs a **soft-reset** unless real game over occurred: no `ale.reset_game()`, retaining game_score and ALE episode frames. **If `fire_reset=true`, follow with the FIRE sequence (§4.5.1)**, which takes two frames, adds its rewards to game_score, and updates last_reward_steps if they are nonzero. In Breakout-like games, losing a life removes the ball until FIRE is pressed; without this sequence, rewardless steps continue until the agent selects FIRE itself. This matches standard wrappers placing `FireResetEnv` outside `EpisodicLifeEnv`, thus applying FIRE after life-loss resets too. `noop_max` is not applied during soft-reset; its `NoopResetEnv` equivalent affects real resets only. BatchEnv's contract of resetting terminal lanes inside Step and this soft-reset jointly support life-based learning episodes and real-game-based metrics. `game_score` / `game_steps` / `game_frames` finalize only at real game over / truncation. Configured `eval1` / `eval2` and EvalPanel's `eval_panel` explicitly set `env.episodic_life=false`, aligning evaluation-session episode boundaries with real game over / truncation.
 
 #### 4.5.1 FIRE Sequence (`fire_reset`)
 
@@ -234,9 +237,11 @@ The sequence is called from hard-reset (at the end of `ApplyResetActions()`, aft
 
 | API | Key | Finalization time | Value |
 |---|---|---|---|
-| Step result.GetScalar | `game_score` / `game_len` / `game_frames` | Ordinary Step: provisional before NOOP; life-only termination: NaN; real game over/truncation: finalized | Score is total raw reward, len is agent steps, frames is ALE frames |
+| Step result.GetScalar | `game_score` / `game_steps` / `game_frames` | Ordinary Step: intermediate value; life-only termination: NaN; real game over/truncation: finalized | Total raw reward, number of Env Steps, ALE frame number |
+| Step result.GetScalar | `last_reward_steps` / `since_reward_steps` | Same availability as `game_steps`. At the end of a real game, includes the auxiliary NOOP's reward | Step count at the last nonzero raw reward, and the number of steps since then |
+| Step result.GetScalar | `life_loss_count` | Same availability as `game_steps` | Count of steps losing a life since game start. A life-only termination returns NaN and carries the count into the next episode |
 | Step result.GetScalar | `game_score.ge.[N]` / `hns57` / `hns49` | Same availability as game_score | Threshold comparison or HNS reference-table calculation; N is a float and may be negative |
-| Step result.GetScalar | `ram_metric.[n]` | Ordinary Step: snapshot; life-only termination or current game without n: NaN; real termination: finalized | Unknown if no game uses the number |
+| Step result.GetScalar | `ram_metric.[n]` | Ordinary Step: intermediate value; real termination: finalized | NaN for life-only termination, for a current game without n, and before the first reach. Unknown if no game uses the number |
 | Step result.GetScalar | `lives` | Every Step, before auxiliary NOOP | Lives corresponding to the returned transition |
 | Env.GetScalar | `lives` | Always | Current ALE lives; the game-statistics keys above are unknown |
 | Env.GetTensor | `rgb_frame` | Always | Current screen; View uses the Step result's aux.rgb_frame |
@@ -245,11 +250,19 @@ Step results retain values from their creation and remain unchanged after Reset 
 
 Batch aggregation (prefixes such as `mean.`) and NaN handling follow common wrapper conventions. `GetConfigData()` returns effective configuration, dumped to the Run's `config/env.*.txt`.
 
-**Verbose log at game completion.** One line is written at the same time and with the same values as the finalization in the table above (`Game over.` or `Game truncated by max_episode_frames.`, followed by `game_score` / `game_len` / `game_frames`). When numbered RAM definitions exist, ` ram_metric: floor_clear=0 boss_kill=0` is appended at the end in number order. The prefix is the lane name (`env.[train].[0]:`, `env.[EvalPanel].[0]:`, and so on). The line always remains in the Run's log file; `app.log_panel.level` narrows only the LogPanel display. Games in EvalPanel, which has no metrics or trace, can also be followed here with millisecond timestamps.
+If raw rewards sum to a nonzero value in a Step window, `last_reward_steps` updates to the step number including that Step. A post-life NOOP and the FIRE sequence on soft reset use the number of Steps completed so far. Exclude NOOP and FIRE sequences after hard reset. With no reward, `last_reward_steps` is 0 and `since_reward_steps = game_steps - last_reward_steps` equals the game length. Per-game records include both values. Graphs show `since_reward_steps`. Configure individual Evaluation Trace columns for `since_reward_steps` and `life_loss_count`.
+
+**Use common episode length for graphs.** Read the cross-Env episode length ([140_observability.en.md](140_observability.en.md) §7.2) in place of separate `game_steps` and `game_frames` graphs. Atari records `[greedy_single]` evaluation under `21_eval/13_greedy_single_ep_steps` and `14_greedy_single_ep_steps_max`. During training with `episodic_life=true`, losing each life ends an episode, so the common length covers a single life. Read `game_steps` in the per-game record (`42_env/episode`) for the entire game.
+
+**Verbose game completion log.** `Game over.` or `Game truncated by max_episode_frames.` is followed by `game_score=...`, `game_steps=...`, `game_frames=...`, `episode_count=...`, `last_reward_steps=...`, `since_reward_steps=...` and `life_loss_count=...`. When RAM values are available for display, append ` ram_metric: room_last=1 ...` in numerical order. Omit zero counts and values before the first visit, but include reached values even when zero. The prefix is the lane name (e.g. `env.[train].[0]:` or `env.[EvalPanel].[0]:`). The Run log always retains these lines. `app.log_panel.level` filters only LogPanel. EvalPanel games without metrics or trace can also be followed here with millisecond timestamps.
 
 **Watch the aggregation denominator.** Game-level keys return NaN for life-only termination, so only real game over/truncation contributes at episode_end; batch aggregation excludes NaNs from its denominator (`src/core/base/src/util.cpp`; if all envs are NaN, the result is NaN). Thus, the denominator of `mean.game_score` is **the number of envs that actually finished a game at that step**, not num_envs. It averages multiple games only when multiple envs finish simultaneously. The simultaneous-completion rate is λ = num_envs / mean game length. In Breakout (128 envs / about 1,900 steps, λ ≈ 0.07), measurements showed 97% single completions, so the `mean.` series is effectively a sequence of individual game scores. Shorter games experience more averaging and flattened peaks; compare games with `max.` alongside it. Only `lives` is always finalized, so its denominator is num_envs and it is a true batch mean.
 
 `game_score.ge.[N]` is a 0/1 metric sharing this denominator with `game_score`. Its `mean.` is the fraction of envs finishing at that step whose scores were at least N. Window averaging yields a **per-game proportion**, rather than a per-firing-event proportion, avoiding both the flattening of `mean.` and saturation of `max.` when inspecting threshold-crossing frequency: `mean.` flattens the ends of a bimodal distribution, while `max.` saturates as evaluation-session episode count increases. Game-dependent thresholds, such as one Breakout screen = 432, are key parameters rather than entries in the HNS tables of §4.8. This allows multiple simultaneous thresholds in one Run and reflects that thresholds are analytical criteria, not physical game constants.
+
+#### Episode numbers and life-loss logs
+
+Each lane counts every returned termination or truncation once. In VERBOSE logs, the first completion has `episode_count=1`. With `episodic_life=true`, a life loss followed by continued play records `Life lost.`. Game over, including during the extra NOOP, records one game completion. Truncation records the frame limit. Match the training Env name and this count to the Learner's `source_lane` and `episode_count`. RAM metrics follow the episode number.
 
 ### 4.8 Human-Normalized Score (HNS)
 
@@ -284,7 +297,20 @@ The env does not expose CHNS (capped HNS, Agent57) or human gap (IQN Table 1, `g
 Game names are limited to lowercase snake_case, and an empty `.metrics` line fails fast. Accepted definitions and `.metrics` lines, including definitions without numbers, are recorded in the Module Config's effective configuration.
 In an eval env's configuration dump (such as `config/env.eval.txt`), they appear in the form `run.eval.[tag].env.ram_metric.*`. This is a record of effective values; writing the same form as input does not override anything. Lines written that way stop the Run at startup as unread configuration keys.
 
-There are eight reducers: `max_seen` / `min_seen` (maximum and minimum, including the value right after `reset_game()`), `distinct_seen` (number of distinct observed values, including the initial value), `inc_count` / `dec_count` (number of increases and decreases from the previous frame), `reach_count:N` (number of times the value entered N, from 0 to 255), and `bit_rise_count:MASK` / `bit_fall_count:MASK` (number of bits within the mask that went 0→1 / 1→0). Comparisons use the raw single byte, observed after every `act()`. Aggregation uses one real game as its unit, continues across episodic-life soft resets, and restarts at each `reset_game()`.
+There are 12 reducers. Aggregation uses one real game as its unit, continues across episodic-life soft resets, and restarts at each `reset_game()`.
+
+| Reducer | Value |
+|---|---|
+| `max_seen` / `min_seen` / `distinct_seen` / `last_seen` | Maximum, minimum, and number of distinct values, each including the first value, and the last value read |
+| `inc_count` / `dec_count` / `reach_count:N` | Number of increases and decreases from the previous frame, and number of times the value entered N |
+| `bit_rise_count:MASK` / `bit_fall_count:MASK` | Number of bits within the mask that went 0→1 and 1→0 |
+| `change_count:A:B` | Number of changes from A in the previous frame to B. A and B must be different values |
+| `stay_steps:N` | Number of Steps whose last frame had the value N |
+| `first_seen_steps:N` | Step count when N was first read. 0 if the initial value is N; NaN if it is never read |
+
+N, A, and B are decimal values from 0 to 255. Transition counts compare each frame with the previous one. First reach returns the Step's number inside a Step, and the number of Steps completed so far for a NOOP or FIRE outside a Step. Stays do not count frames outside Steps.
+
+Counting and stay reducers accept at most one `when <0x80..0xFF> <comparison> <0..255>`. Comparisons are `==`, `!=`, `<`, `<=`, `>`, and `>=`. Counts check the condition at the frame where the transition was read, and stays check it at the Step's last frame.
 
 `distinct_seen` ranges from 1 to 256; a game whose value never moved from its starting value gives 1. The two bit reducers start at 0, do not count bits already 1 at the start, and add 2 when two bits change in the same frame. The mask is given either as a decimal of digits only from 1 to 255 (leading zeros allowed) or as `0x` with two hex digits (`0x01` to `0xFF`, case-insensitive); 0, out-of-range values, and any other form fail fast when the configuration is read. The meaning of each bit belongs to the consumer's RAM definition. When `distinct_seen` is used for Montezuma's room number, the same room numbers recur across levels, so rooms on different levels are not distinguished.
 
@@ -298,15 +324,35 @@ The Step result's `ram_metric.[n]` returns an ordinary-Step snapshot or a finali
 | breakout | `1:wall_clear` = `0x9E inc_count` | `score_ge600` = `0xCC reach_count:6` |
 | beam_rider | `1:sector_clear` = `0x80 inc_count`, `2:boss_kill` = `0x94 reach_count:141`, `4:torpedo_fired` = `0xD3 dec_count` | None |
 | freeway | `4:car_hit` = `0xEA reach_count:91` | None |
-| montezuma_revenge | `1:room_max` = `0x83 max_seen`, `2:rooms_visited` = `0x83 distinct_seen`, `3:key_get` = `0xC1 bit_rise_count:30`, `4:sword_kill` = `0xC1 bit_fall_count:32`, `5:sword_get` = `0xC1 bit_rise_count:32`, `6:door_open` = `0xC1 bit_fall_count:30`, `7:lives_lost` = `0xBA dec_count` | `x_min` = `0xAA min_seen`, `room_up` = `0x83 inc_count` |
+| montezuma_revenge | `1:room_max` = `0x83 max_seen`, `2:rooms_visited` = `0x83 distinct_seen`, `3:key_get` = `0xC1 bit_rise_count:30`, `4:sword_kill` = `0xC1 bit_fall_count:32`, `5:sword_get` = `0xC1 bit_rise_count:32`, `6:door_open` = `0xC1 bit_fall_count:30`, `7:lives_lost` = `0xBA dec_count`, `8:torch_get` = `0xC1 bit_rise_count:128`, `9:amulet_get` = `0xC1 bit_rise_count:1`, `10:sword2_get` = `0xC1 bit_rise_count:64`, `11:sword2_kill` = `0xC1 bit_fall_count:64`, `12:lives_gain` = `0xBA inc_count`, `13:level_max` = `0xB9 max_seen`, `100:room00_in` to `123:room23_in` = `0x83 reach_count:0` to `0x83 reach_count:23` | `x_min` = `0xAA min_seen`, `room_up` = `0x83 inc_count` |
 
 kung_fu_master's number 4, `player_hp_dec`, is the number of frames in which the player's health (`0xCB`, 39 when full) decreased, used as a rough measure of damage taken. While remaining health is converted into points at a floor exit, it also decreases by one unit every four frames, so games with `floor_clear` of 1 or more include that conversion. To compare damage alone, compare games with `floor_clear` of 0.
 
+Montezuma's stays and events are read from the following numbers. N is the room number from 0 to 23.
+
+| Number | Label and value |
+|---|---|
+| 14, 15 | `room_last` and `x_last`. The last room and x coordinate read |
+| 200+N | `roomNN_stay`. Number of Steps completed in that room |
+| 300+N | `roomNN_lost`. Number of times remaining lives decreased in that room |
+| 400+N | `roomNN_kill`. Number of times sword bit 32 dropped in that room |
+| 500+N | `roomNN_first`. Step count when that room was first read |
+| 600 to 602 | `room22_from14`, `room22_from21`, `room22_from23`. Number of times room 22 was entered from the upper ladder (room 14), the left (room 21), and the right (room 23) (`0x83 change_count:14:22` and so on) |
+| 603 | `room21_from22`. Number of times room 22 was exited to the left (room 21) (`0x83 change_count:22:21`) |
+
+For the last life of a game ending in game over, use `room_last` to locate the loss because the address for remaining lives does not decrease. Append `run.@montezuma_columns` to the Run profile for current `room` and `x` columns in Evaluation Trace.
+
+For games with numbered definitions, Reset and Step auxiliary data carry one float32 Tensor named `ram_metric`, and its element labels are declared in `EnvSpec.aux_spec` in number order. Elements omitted from display by the same rules as the completion log are NaN. The Evaluation Trace INFO dump outputs non-NaN elements as `step_result.aux.ram_metric.<label>=value`. Read complete aggregate values from `ram_metric.[n]`.
+
 montezuma_revenge has no stage boundaries, so number 1 uses the highest room number reached. It is a room number, not a count, and the starting room is 1, so a game that went nowhere also gives 1. Room numbers tend to grow as play advances, but the room left of the start is 0, so read progress only from increases of the maximum. There is no boss, so 2 and 3 also leave the common meanings. Number 2, `rooms_visited`, is the number of rooms visited, including the starting room, so a game that went nowhere gives 1. Moving back and forth between rooms does not increase it, but a game that entered room 0 through the left door and a game that entered room 2 through the right door both give 2. `room_up` is the number of times the room number increased; it also increases when moving back and forth, so it has no number. `x_min` is the minimum x coordinate: the start is 77 and the key in room 1 is near x=12. Entering another room switches to that room's coordinates, so it can be read as progress toward the key only while in room 1.
 
-Numbers 3 to 6 track inventory. `0xC1` holds inventory bits: the key is 2 and the sword in room 6 is 32 (OC_Atari's annotations list keys as 2, 4, 8, 16 and swords as 32, 64). Number 3, `key_get`, is the number of key bits (mask 30) that went 0→1, that is, the number of keys picked up. Number 6, `door_open`, is the number of the same bits that went 1→0, that is, the number of times a key was used at a door. Number 5, `sword_get`, is the number of times sword bit 32 went 0→1, that is, the number of swords picked up. Number 4, `sword_kill`, is the number of times the same bit went 1→0, that is, the number of enemies defeated with the sword. Defeating an enemy with the sword makes the sword disappear and awards points (2,000 or 3,000 depending on the enemy). Points earned up to room 14 (key 100, door 300, sword 100, and defeated enemies) can be explained by the counts of `key_get`, `door_open`, `sword_get`, and `sword_kill`. Bits are counted separately, so holding a key and a sword at once counts both. Sword bit 64 is not counted. Number 7, `lives_lost`, is the number of times the remaining lives (`0xBA`, starting at 5) decreased; a game that ended in game over gives 5 (lives do not decrease when the last life is lost). Remaining lives also appear in graphs as `30_lives_mean`, so read 7, like 5 and 6, from the trace and the log line.
+Entries 3–6 track inventory. `0xC1` holds inventory bits. A key uses 2 and the sword in room 6 uses 32 (OC_Atari annotations give keys 2, 4, 8 and 16 and swords 32 and 64). Entry 3, `key_get`, counts key bits (mask 30) rising from 0 to 1 as pickups. Entry 6, `door_open`, counts those bits falling from 1 to 0 as keys used at doors. Entry 5, `sword_get`, counts sword bit 32 rising from 0 to 1 as pickups. Entry 4, `sword_kill`, counts the reverse as enemies defeated. Defeating an enemy consumes the sword and awards 2,000 or 3,000 points depending on the enemy. Points through room 14 (100 per key, 300 per door, 100 per sword and defeated enemies) are explained by `key_get`, `door_open`, `sword_get` and `sword_kill`. Counting each bit separately handles simultaneous possession of keys and swords. Sword bit 64 is excluded. Entry 7, `lives_lost`, counts decreases in remaining lives (`0xBA`, initially 5). A game ending in game over gives 5 (no decrease on losing the final life). Remaining lives are also graphed via `30_lives_mean`, so read 7 in trace and log lines like 5 and 6.
 
-In-progress values of numbered definitions are carried in AuxData as int64 `ram_metric.<label>`. The Step result's numbered keys query the same snapshot. These label keys also serve AtariView spectating. See [RFD0082](../memo/done/0082_atari_ram_progress_metrics_10rfd.md) and [ADR 0046](../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md) for the detailed investigation and known limits.
+Entries 8–13 cover situations not yet reached. Entry 8, `torch_get`, counts torch pickups (inventory bit 128). A torch reveals walls, floors, ladders and enemies in dark rooms. Setting the bit changed rendering in testing, but actual pickup was not verified. Entry 9, `amulet_get` (bit 1), and 10–11, `sword2_get` and `sword2_kill` (bit 64 rising and falling), come from unverified OC_Atari annotations. Entry 12, `lives_gain`, counts gains in remaining lives and stayed at 0 across 60 random games with 300 lives lost. Entry 13, `level_max`, is the maximum of `0xB9` and stayed at 0 throughout level 1. Whether `0xB9` represents the level is unverified. Read all of these in trace and log lines.
+
+Entries 100–123 count entries into room N (0–23) at index 100 plus the room number. Read 114 for room 14. `reach_count` excludes the starting value, so starting room 1 counts only on reentry from another room. Returning to the same room after losing a life leaves the room number unchanged and does not count. Moving back and forth counts each entry. Identical room numbers across levels are combined. These counters also show room 0 and backtracking, which entry 1's `room_max` misses. The supplied `Atari.txt` places 100–123 only in trace columns and defines no scalar tags for them.
+
+See [RFD0082](../memo/done/0082_atari_ram_progress_metrics_10rfd.md), [ADR 0046](../adr/0046-atari-ram-metrics-bound-per-game-to-numbered-keys.md), and [ADR 0104](../adr/0104-atari-ram-metrics-add-step-unit-reducers-conditions-and-absent-values.md) for the background of RAM definitions and aggregation. The auxiliary data declaration follows [ADR 0105](../adr/0105-aux-data-element-labels-are-declared-in-envspec.md).
 
 ## 5. AtariView
 
@@ -319,7 +365,7 @@ Uses `ViewBase<AtariData, AtariPanel>`, the same structure as ImageClsView. `Get
 - **The default is the raw RGB screen (color) only**. Middle-click cycles through raw image only → agent image (preprocessed observation) only → both → raw image only. Clicking the canvas, text overlay, or Panel advances exactly one mode and immediately redraws, including while paused.
 - A single image is centered using the full canvas. When both are shown, RGB occupies the left two-thirds and the preprocessed observation the right one-third. Preserve the existing margins and integer scaling with GL_NEAREST for pixel-art clarity. Areas without image data retain the background color.
 - Each Panel retains its own display mode across data updates and episode changes. Recreating the Panel restores the default.
-- **Overlay text**: game_score (raw provisional accumulated value) / lives / in-game step and frame / previous action name (value_label) / previous clipped reward. For games with RAM definitions, in-progress values are appended at the end in label order, such as `RAM: boss_hit=0 boss_kill=0 floor_clear=0`.
+- **Overlay (text line)** displays game_score (provisional cumulative raw score), lives, in-game step and frame, previous action name (value_label) and reward returned by the previous Step. If auxiliary data provides RAM values, append them to `RAM:` in numerical order. Omit zero counts and values before the first visit.
 
 ### 5.2 Data Path and Constraints
 
@@ -338,6 +384,8 @@ Uses `ViewBase<AtariData, AtariPanel>`, the same structure as ImageClsView. `Get
 
 ### 6.1 Tests and Extension Checks
 
+After changing life-loss rewards, follow the [RFD0221 validation procedure](../../src/core/base/testdata/rfd0221/README.md) to check configuration differences across seven environments, training and evaluation counts, and Evaluation Trace columns.
+
 For resize changes, follow the [RFD0099 validation procedure](../../src/core/base/testdata/rfd0099/README.md). Each of 24 fixed images must have absolute error at most 1 and at least 99.9% exact pixels. Preserve the default learning-series checksum. Performance acceptance requires a median speed ratio of at least 0.98 at 84×84 with 64 envs; defer judgment if baseline-versus-baseline controls do not stay within 1%.
 
 When changing RAM definition numbers or reducers, check the ROM-independent and ROM-dependent tests in the [RFD0082 validation instructions](../../src/core/base/testdata/rfd0082/README.md). Unnumbered definitions are only validated and do not appear in AuxData, logs, or `GetScalar`. The per-group alignment of RAM metrics and the protocol preset values in the shipped `Atari.txt` are checked by `[shipped_config][atari]` in anet-core-base-test (`config_baseline_test.cpp`).
@@ -347,7 +395,7 @@ When changing RAM definition numbers or reducers, check the ROM-independent and 
 - [Environments](120_environments.en.md) — Common Env contract and extension checklist (§8)
 - ADR 0025 / ADR 0026 — Adoption decisions
 - `docs/memo/0051_atari_ale_env_10rfd.md` — Implementation plan (PH1 scope and acceptance criteria)
-- `reports/atari_env_survey_2026-08-13.md` — ALE survey (protocols and benchmark trends)
+- `reports/survey/atari_env_survey_2026-08-13.md` — ALE survey (protocols and benchmark trends)
 - `CONTEXT.md` — Terminology (sticky actions / flavor / raw score / protocol preset)
 
 Transition observations, RGB, and aux are created before the auxiliary NOOP after life loss. If the NOOP ends the game, the Step result's finalized game values include its score and frames, but the returned reward/next_state/RGB/lives are not replaced. AtariView displays the result's rgb_frame, avoiding a shift to the screen after automatic Reset. Results are independent of later Steps and Resets, and the env carries no completion values forward. See [RFD0097 validation](../../src/core/base/testdata/rfd0097/README.md) for Asterix RAM acceptance conditions and public-API tests.

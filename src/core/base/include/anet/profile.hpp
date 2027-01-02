@@ -26,13 +26,16 @@ namespace anet::profile_detail {
     };
 #endif
 
+    // ======================================================
+    // プロファイル区間の名前
+    // ======================================================
+
     struct ProfileRangeTag {
     };
 
     template <size_t N>
     struct FixedString {
         char value[N];
-
         consteval FixedString(const char (&text)[N])
         {
             for (size_t i = 0; i < N; ++i) {
@@ -141,6 +144,10 @@ namespace anet::profile_detail {
 
 namespace anet {
 
+    // ======================================================
+    // ProfileRange
+    // ======================================================
+
     class ProfileRange {
     public:
         [[deprecated("Use ANET_PROFILE_FUNC, ANET_PROFILE_SCOPE, ANET_PROFILE_SCOPE_NAMED, or ANET_PROFILE_SCOPE_FULL instead.")]]
@@ -173,6 +180,7 @@ namespace anet {
         ~ProfileRange();
 
         ProfileRange& operator=(ProfileRange&& other) noexcept;
+
         void End();
     private:
         bool active_;
@@ -182,6 +190,10 @@ namespace anet {
     };
 
     namespace profile_detail {
+
+        // ======================================================
+        // 現在のプロファイル区間
+        // ======================================================
 
         class ProfileScopeCurrentGuard {
         public:
@@ -213,7 +225,6 @@ namespace anet {
                     current_ = previous_;
                 }
             }
-
         private:
             ProfileRange& scope_;
             ProfileScopeCurrentGuard*& current_;
@@ -234,6 +245,11 @@ namespace anet {
         }
 
     } // namespace profile_detail
+
+
+    // ======================================================
+    // ProfileThreadName
+    // ======================================================
 
     class ProfileThreadName {
     public:

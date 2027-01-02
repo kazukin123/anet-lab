@@ -39,7 +39,7 @@ C++ 本体と Runner だけを扱う場合は4章までで初期構築は完了�
 | Linux / macOS | 未検証 |
 | Visual Studio | Visual Studio Community 2022 と MSVC v143 で検証 |
 | C++ | C++20 必須 |
-| CMake | リポジトリの最低要求は 3.20 |
+| CMake | リポジトリの最低要求は 3.22 |
 | Java | Metrics Viewer は Java 17 を target とする |
 
 libtorch、CUDA Toolkit、NVIDIA driver は相互に互換性のある組み合わせを選びます。このリポジトリの CI が現在使用している version は [Windows CI](../../.github/workflows/windows-ci.yml)を正本として確認してください。
@@ -227,7 +227,19 @@ Windows の「システム環境変数の編集」から「環境変数」を開
 
 `CUDA_PATH` は通常 CUDA Toolkit Installer が設定します。独自の配置を使用する場合だけ手動で設定してください。
 
-環境変数を追加・変更した後は、起動中の Visual Studio をすべて終了してから起動し直します。Visual Studio は起動時の環境変数を使って CMake を configure します。
+libtorch と wxWidgets の DLL を実行ファイルの隣へコピーせずに使い、ディスクを節約する場合は、システム環境変数の `Path` で、CUDA Toolkit の `bin\x64` より前に次の2つを追加します。追加しなくても、ビルドと実行はできます。
+
+```text
+C:\dev\libtorch-win-shared-with-deps-2.12.0+cu130\libtorch\lib
+C:\dev\wxWidgets-3.3.3\install\lib\vc_x64_dll
+```
+
+> [!NOTE]
+> - コピーする DLL は、1つの出力先につき約3GBあります。
+> - 追加する libtorch は Release 版だけです。Debug 版と Release 版の DLL は名前が同じで、多くは中身も同じです。Debug のビルドは、中身の違う DLL だけを実行ファイルの隣へコピーします。
+> - CUDA Toolkit には、libtorch と同名で中身の違う DLL があります。CUDA Toolkit が先にあると、その分はコピーになります。Windows はユーザー環境変数の `Path` をシステム環境変数の後ろにつなぐので、ユーザー環境変数に追加すると CUDA Toolkit より後になります。
+
+環境変数を追加・変更した後は、起動中の Visual Studio をすべて終了してから起動し直します。Visual Studio は起動時の環境変数を使って CMake を configure します。`Path` を変更した場合は、ビルドや Runner の起動に使うターミナルなども起動し直し、configure し直してからビルドします。
 
 ## 4. Visual Studio による C++ 開発
 
@@ -286,7 +298,18 @@ Visual Studio 上部の configure presetで `x64-Debug` を選択します。現
 | DropMerge test | `out/test/Debug/anet-env-dropmerge-test.exe` |
 | Atari test（3.6節で ALE を用意した場合） | `out/test/Debug/anet-env-atari-test.exe` |
 
-post-build処理により、libtorchとwxWidgetsの実行時DLLも実行ファイルの隣へコピーされます。
+libtorchとwxWidgetsの実行時DLLは、ビルド時に実行ファイルの隣へコピーされます。3.8節で `Path` に追加したフォルダのDLLで足りるものは、コピーされません。コピーする数と、`Path` のどのフォルダのDLLを使うかは、CMake 出力の `Runtime DLLs` の行で確認します。
+
+実行ファイルのフォルダをほかのPCへ渡す場合など、DLLをすべて隣に置きたいときは、CMake 変数 `ANET_RUNTIME_DLL_MODE` を `COPY` にして、6.1節の端末で configure します。
+
+```powershell
+cmake --preset x64-Release -DANET_RUNTIME_DLL_MODE=COPY
+```
+
+> [!NOTE]
+> - `ANET_RUNTIME_DLL_MODE` の既定値は `AUTO` です。configure のときに、DLL ごとに、`Path` で最初に見つかる同名の DLL を、ビルドに使う libtorch・wxWidgets の DLL と比べます。同じ中身ならコピーせず、違うか見つからなければコピーします。見つかった DLL がビルドの出力先にある場合も、後で変わるためコピーします。`Path` に libtorch が無ければ、libtorch の DLL をすべてコピーします。wxWidgets も同じです。
+> - Visual Studio のジェネレータのように、複数の構成を1つのビルドフォルダで扱う場合は、configure のときに wxWidgets の DLL が決まらないため、`Path` にあっても wxWidgets の DLL をコピーします。
+> - 実行ファイルの隣の DLL は `Path` より先に読み込まれます。このため、コピーしないと決めた DLL が隣に残っていれば、ビルド時に削除します。隣の DLL を使う実行ファイルが実行中で削除できないときは、警告を出してすべて残し、後のビルドで削除します。
 
 ### 4.4 テストを実行する
 
@@ -528,7 +551,17 @@ CLIのMSVC環境が不完全です。通常のPowerShellから直接 `cmake --bu
 
 ### 8.6 CUDA または DLL の読み込みに失敗する
 
-libtorchのCUDA世代、NVIDIA driver、CUDA Toolkitの互換性を確認します。実行ファイル隣のDLLが古い場合は、対象configurationを再ビルドしてpost-build copyをやり直します。
+libtorchのCUDA世代、NVIDIA driver、CUDA Toolkitの互換性を確認します。実行ファイル隣のDLLが古い場合は、対象configurationを再ビルドしてDLLのコピーをやり直します。
+
+3.8節で `Path` に libtorch と wxWidgets を追加している場合は、次も確認します。
+
+- DLL が見つからない場合は、起動に使う Visual Studio やターミナルを起動し直し、`Path` にその2つのフォルダがあることを確認します。
+- 起動後に access violation（`0xC0000005`）で停止する場合は、最後に configure した後で、`Path` の項目や順番、追加したフォルダの中身が変わっていないかを確認します。変わっていれば、configure し直してからビルドします。
+
+> [!NOTE]
+> - `Path` を変更する前から起動していた Visual Studio やターミナルには、変更が反映されません。
+> - コピーするかどうかは、configure のときの `Path` で決まります。
+> - 別の構成や別の版の libtorch を読み込むと、起動はしても、途中で access violation で停止することがあります。
 
 ### 8.7 Maven が Java release 17 を扱えない
 

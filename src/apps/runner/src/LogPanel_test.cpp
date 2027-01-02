@@ -17,6 +17,8 @@
 #include "anet/config.hpp"
 #include "anet/log.hpp"
 
+constexpr char kDarkThemeEnvironment[] = "RFD0094_UI_DARK";
+
 namespace {
     // 実際の wx の子ウィンドウを、利用者と同じツール操作で動かす。
     struct LogUiFixture {
@@ -190,7 +192,7 @@ TEST_CASE("Logs tint warning error and verbose lines for the theme", "[log_panel
     Log(wxLOG_Info, "detail");
     // 起動時に選んだテーマ（RFD0094_UI_DARK）の配色を確かめていることを先に確認する。
     const bool dark = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW).GetLuminance() < 0.5;
-    CHECK(dark == (std::getenv("RFD0094_UI_DARK") != nullptr));
+    CHECK(dark == (std::getenv(kDarkThemeEnvironment) != nullptr));
 
     // 時刻の後ろに ": " を付けず、半角スペース 1 つで種類へ続ける。
     const wxString first_line = ui.text->GetValue().BeforeFirst('\n');
@@ -544,6 +546,36 @@ TEST_CASE("Logs search older and newer matches without case and continue from th
     ui.search->SetValue("");
     CHECK_FALSE(ui.search->IsCancelButtonVisible());
     CHECK_FALSE(ui.SearchArrowsEnabled());
+}
+
+TEST_CASE("Episode end and admission records reach the Run file at both panel levels", "[log_panel][rfd0201]")
+{
+    const bool show_verbose = GENERATE(false, true);
+    anet::ConfigData config;
+    config.Set("app.log_panel.level", show_verbose ? "verbose" : "info");
+    LogUiFixture ui(config);
+    const auto path = std::filesystem::temp_directory_path()
+        / ("anet-episode-log-" + std::to_string(wxGetProcessId()) + ".log");
+    FILE* file = nullptr;
+    REQUIRE(fopen_s(&file, path.string().c_str(), "w") == 0);
+    const std::string end = "env.[train].[1]: Life lost. episode_count=1 lives=4";
+    const std::string admission = "Top episode admitted: source_lane=1 episode_count=1 slot=0 episode_reward_sum=2 suffix_reward_sum=2";
+    {
+        // Runner と同じ分岐に実 Run の2種類の本文を通す。表示フィルタがファイルの記録まで消す退行を捕捉する。
+        wxLogChain chain(new anet::log::FileLogger(file));
+        anet::log::verbose() << end;
+        anet::log::verbose() << admission;
+        wxLog::FlushActive();
+        const auto visible = ui.text->GetValue().ToStdString();
+        CHECK((visible.find(end) != std::string::npos) == show_verbose);
+        CHECK((visible.find(admission) != std::string::npos) == show_verbose);
+    }
+    std::ifstream input(path);
+    const std::string saved{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    CHECK(saved.find(end) != std::string::npos);
+    CHECK(saved.find(admission) != std::string::npos);
+    input.close();
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("Logs and Run file count once notifications independently and hide resets", "[log_panel][rfd0117]")

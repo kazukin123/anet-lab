@@ -113,7 +113,7 @@ def expected_values(case):
     if "variant" in case:
         per, tbo, skip, munch = VARIANTS[case["variant"]]
         values.update({"DefaultDQNAgent.quantile_mode": case["mode"],
-            "DefaultDQNAgent.learner.use_per": str(per).lower(),
+            "DefaultDQNAgent.learner.per.enabled": str(per).lower(),
             "DefaultDQNAgent.learner.use_tbo": str(tbo).lower(),
             "DefaultDQNAgent.skip.enabled": str(skip).lower(),
             "DefaultDQNAgent.learner.munchausen.enabled": str(munch is not None).lower(),

@@ -13,6 +13,10 @@
 
 namespace anet::rl {
 
+    // ======================================================
+    // MetricValueReader
+    // ======================================================
+
     /// 呼び出し中だけ有効な通知の借用。読み手は保持しない。
     struct MetricValueContext {
         const Agent* agent = nullptr; ///< 同期呼び出し元が所有
@@ -31,13 +35,22 @@ namespace anet::rl {
             EventField field, const std::string& key, int64_t lane = -1);
     };
 
+
+    // ======================================================
+    // StepTrace
+    // ======================================================
+
+    enum class StepTraceDisplay { VALUE, NAME, VALUE_NAME, PCT };
+
     struct StepTraceColumnSpec {
+        bool IsDiscreteActionColumn() const;
+        static std::vector<StepTraceColumnSpec> Parse(const ConfigData& config, const EnvSpec& spec);
+
         int number = 0;
-        std::string target;
+        EventField target = EventField::ENV_STEP;
         std::string key;
         std::string label;
-        std::string display = "value";
-        static std::vector<StepTraceColumnSpec> Parse(const ConfigData& config, const EnvSpec& spec);
+        StepTraceDisplay display = StepTraceDisplay::VALUE;
     };
 
     struct StepTrace {
@@ -56,9 +69,12 @@ namespace anet::rl {
     public:
         // 列indexはGetColumns()の0始まり。spanの寿命は同期通知中だけ。
         using Handler = std::function<void(const std::shared_ptr<StepTrace>&, std::span<const size_t>)>;
+    public:
         StepTraceBuilder(const ConfigData& config, const EnvSpec& spec,
             std::shared_ptr<Agent> agent, int64_t num_lanes, std::shared_ptr<Actor> actor);
+    public:
         using AddedHandler = std::function<void(const std::shared_ptr<StepTrace>&, const TrainEvent&)>;
+    public:
         void SetHandlers(AddedHandler added, Handler completed);
         void OnTrain(const TrainEvent& event);
         void Reset();
@@ -71,10 +87,12 @@ namespace anet::rl {
         int64_t next_id_ = 0;
         std::unique_ptr<AgentStepDiagnosticsProvider> diagnostics_;
         std::vector<int64_t> lane_steps_;
+    private:
         struct PendingRow {
             int64_t step;
             std::shared_ptr<StepTrace> row;
         };
+    private:
         std::vector<std::deque<PendingRow>> pending_;
         AddedHandler added_;
         Handler completed_;

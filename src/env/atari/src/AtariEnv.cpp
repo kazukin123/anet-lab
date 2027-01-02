@@ -29,6 +29,7 @@ using namespace anet::rl::env::atari;
 struct anet::rl::env::AtariScalarContext {
     std::string game;
     std::set<int64_t> known_numbers;
+    std::vector<int64_t> current_numbers;
 };
 
 constexpr int kScreenHeight = 210;
@@ -36,6 +37,11 @@ constexpr int kScreenWidth = 160;
 constexpr char kGameNamePattern[] = "[a-z0-9]+(?:_[a-z0-9]+)*";
 constexpr char kAdaptiveAverage[] = "adaptive_average";
 constexpr char kPixelArea[] = "pixel_area";
+constexpr char kLastRewardSteps[] = "last_reward_steps";
+constexpr char kRawRewardMode[] = "raw";
+constexpr char kClipRewardMode[] = "clip";
+constexpr char kLifeLossCount[] = "life_loss_count";
+constexpr char kSinceRewardSteps[] = "since_reward_steps";
 
 static ResizeMode ParseResizeMode(const std::string& key, const std::string& value)
 {
@@ -68,23 +74,28 @@ public:
 class AtariStepResult final : public anet::rl::SingleStepResult {
 public:
     AtariStepResult(float reward, anet::rl::SingleState state, anet::rl::AuxData aux,
-        bool game_ended, float game_score, int64_t game_frames, const torch::Tensor& rgb,
-        std::shared_ptr<const AtariScalarContext> context, std::map<int64_t, float> ram_values)
+        bool game_ended, float game_score, int64_t game_frames, int64_t game_steps,
+        int64_t last_reward_steps, int64_t life_loss_count, const torch::Tensor& rgb,
+        std::shared_ptr<const AtariScalarContext> context, std::vector<float> ram_values)
         : SingleEnvResult(std::move(aux)), SingleStepResult(reward, std::move(state)),
           game_ended_(game_ended), game_score_(game_score), game_frames_(game_frames),
+          game_steps_(game_steps), last_reward_steps_(last_reward_steps), life_loss_count_(life_loss_count),
           scalar_context_(std::move(context)), ram_values_(std::move(ram_values))
     {
         // 画面のstorageはその遷移が所有する。次のResetでenvが別の画面へ移っても参照は有効。
         if (rgb.defined()) aux_.emplace("rgb_frame", rgb);
     }
-
+public:
     std::optional<float> GetScalar(const std::string& key) const override;
 private:
     bool game_ended_;
     float game_score_;
     int64_t game_frames_;
+    int64_t game_steps_;
+    int64_t last_reward_steps_;
+    int64_t life_loss_count_;
     std::shared_ptr<const AtariScalarContext> scalar_context_;
-    std::map<int64_t, float> ram_values_;
+    std::vector<float> ram_values_;
 };
 
 static std::string JoinValues(const std::vector<unsigned>& values)
@@ -103,7 +114,11 @@ static std::string JoinValues(const std::vector<unsigned>& values)
 // 2 系統の表が併存しており、同じゲームでも値が実質的に異なる（Pong の human は
 // 57 表 14.6 / 49 表 9.3）。取り違えると文献比較が狂うため両方を保持する。
 // ゲーム名は ALE の rom() 表記（snake_case）。
-// ---------------------------------------------------------------------------
+
+
+// ======================================================
+// Human Normalized Score
+// ======================================================
 
 struct AtariHnsEntry {
     float random;
@@ -247,12 +262,19 @@ std::optional<float> anet::rl::env::HumanNormalizedScore(
     return 100.0f * (raw_score - it->second.random) / (it->second.human - it->second.random);
 }
 
+
+// ======================================================
+// RAM の計測
+// ======================================================
+
 void RamMetricState::Begin(uint8_t initial)
 {
     // 到達値は v0 を含め、回数系は最初のフレーム遷移まで 0 とする。
     previous = initial;
     value = (definition.reducer == RamMetricReducer::MaxSeen
-        || definition.reducer == RamMetricReducer::MinSeen) ? initial : 0;
+        || definition.reducer == RamMetricReducer::MinSeen
+        || definition.reducer == RamMetricReducer::LastSeen) ? initial : 0;
+    if (definition.reducer == RamMetricReducer::FirstSeenSteps && initial != definition.target) value = -1;
     if (definition.reducer == RamMetricReducer::DistinctSeen) {
         seen.reset();
         seen.set(initial);
@@ -260,12 +282,18 @@ void RamMetricState::Begin(uint8_t initial)
     }
 }
 
-void RamMetricState::Observe(uint8_t current)
+void RamMetricState::Observe(uint8_t current, int64_t game_steps, bool condition_matches)
 {
+    // 数えないフレームも次の遷移の比較元には使う。
+    if (!condition_matches) {
+        previous = current;
+        return;
+    }
     // 毎フレームの生バイトを前回値と比較し、遷移回数または到達値を更新する。
     switch (definition.reducer) {
     case RamMetricReducer::MaxSeen: value = std::max<int64_t>(value, current); break;
     case RamMetricReducer::MinSeen: value = std::min<int64_t>(value, current); break;
+    case RamMetricReducer::LastSeen: value = current; break;
     case RamMetricReducer::DistinctSeen:
         value += !seen.test(current);
         seen.set(current);
@@ -279,8 +307,33 @@ void RamMetricState::Observe(uint8_t current)
     case RamMetricReducer::BitFallCount:
         value += std::popcount(static_cast<unsigned>(previous & ~current & definition.mask));
         break;
+    case RamMetricReducer::StaySteps: break;
+    case RamMetricReducer::FirstSeenSteps:
+        if (!HasValue() && current == definition.target) value = game_steps;
+        break;
+    case RamMetricReducer::ChangeCount:
+        value += previous == definition.from && current == definition.target;
+        break;
     }
     previous = current;
+}
+
+void RamMetricState::ObserveStepEnd(uint8_t current, bool condition_matches)
+{
+    value += condition_matches && current == definition.target;
+}
+
+bool RamMetricCondition::IsMet(uint8_t actual) const
+{
+    switch (comparison) {
+    case RamMetricComparison::Equal: return actual == value;
+    case RamMetricComparison::NotEqual: return actual != value;
+    case RamMetricComparison::Less: return actual < value;
+    case RamMetricComparison::LessOrEqual: return actual <= value;
+    case RamMetricComparison::Greater: return actual > value;
+    case RamMetricComparison::GreaterOrEqual: return actual >= value;
+    }
+    return false;
 }
 
 // WASAPI は ALE SoundSDL の AUDIO_U8 前提を満たさず無音になるため
@@ -309,28 +362,78 @@ namespace {
 } // namespace
 
 constexpr std::string_view kMaskArgument = "MASK";
-constexpr std::array<RamMetricReducerSpec, 8> kRamMetricReducers{{
+constexpr std::string_view kTargetArgument = "N";
+constexpr std::string_view kChangeArgument = "A:B";
+constexpr std::array<RamMetricReducerSpec, 12> kRamMetricReducers{{
     {.name = "max_seen", .reducer = RamMetricReducer::MaxSeen},
     {.name = "min_seen", .reducer = RamMetricReducer::MinSeen},
     {.name = "distinct_seen", .reducer = RamMetricReducer::DistinctSeen},
     {.name = "inc_count", .reducer = RamMetricReducer::IncCount},
     {.name = "dec_count", .reducer = RamMetricReducer::DecCount},
-    {.name = "reach_count", .reducer = RamMetricReducer::ReachCount, .argument = "N"},
+    {.name = "reach_count", .reducer = RamMetricReducer::ReachCount, .argument = kTargetArgument},
     {.name = "bit_rise_count", .reducer = RamMetricReducer::BitRiseCount, .argument = kMaskArgument},
     {.name = "bit_fall_count", .reducer = RamMetricReducer::BitFallCount, .argument = kMaskArgument},
+    {.name = "last_seen", .reducer = RamMetricReducer::LastSeen},
+    {.name = "stay_steps", .reducer = RamMetricReducer::StaySteps, .argument = kTargetArgument},
+    {.name = "first_seen_steps", .reducer = RamMetricReducer::FirstSeenSteps, .argument = kTargetArgument},
+    {.name = "change_count", .reducer = RamMetricReducer::ChangeCount, .argument = kChangeArgument},
 }};
 
-static std::string RamMetricReducerChoices()
+static bool IsCountingReducer(RamMetricReducer reducer)
+{
+    switch (reducer) {
+    case RamMetricReducer::IncCount:
+    case RamMetricReducer::DecCount:
+    case RamMetricReducer::ReachCount:
+    case RamMetricReducer::BitRiseCount:
+    case RamMetricReducer::BitFallCount:
+    case RamMetricReducer::StaySteps:
+    case RamMetricReducer::ChangeCount: return true;
+    default: return false;
+    }
+}
+
+bool RamMetricState::ShouldDisplay() const
+{
+    return HasValue() && (value != 0 || !IsCountingReducer(definition.reducer));
+}
+
+static std::string RamMetricReducerChoices(bool counting_only = false)
 {
     // 未知語の診断も、解析で使う表と同じ順序・表記から組み立てる。
     std::ostringstream choices;
+    bool first = true;
     for (size_t index = 0; index < kRamMetricReducers.size(); ++index) {
-        if (index > 0) choices << (index + 1 == kRamMetricReducers.size() ? ", or " : ", ");
         const auto& spec = kRamMetricReducers[index];
+        if (counting_only && !IsCountingReducer(spec.reducer)) continue;
+        if (!first) choices << (index + 1 == kRamMetricReducers.size() ? ", or " : ", ");
+        first = false;
         choices << spec.name;
         if (!spec.argument.empty()) choices << ':' << spec.argument;
     }
     return choices.str();
+}
+
+static std::optional<uint8_t> ParseRamByte(std::string_view text, int base)
+{
+    if (text.empty()) return std::nullopt;
+    unsigned value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);
+    if (error != std::errc{} || end != text.data() + text.size() || value > 255) return std::nullopt;
+    return static_cast<uint8_t>(value);
+}
+
+static std::optional<RamMetricComparison> ParseRamComparison(std::string_view text)
+{
+    constexpr std::pair<std::string_view, RamMetricComparison> comparisons[] = {
+        {"==", RamMetricComparison::Equal}, {"!=", RamMetricComparison::NotEqual},
+        {"<", RamMetricComparison::Less}, {"<=", RamMetricComparison::LessOrEqual},
+        {">", RamMetricComparison::Greater}, {">=", RamMetricComparison::GreaterOrEqual},
+    };
+    for (const auto& [symbol, comparison] : comparisons) {
+        if (text == symbol) return comparison;
+    }
+    return std::nullopt;
 }
 
 static RamMetricDefinition ParseRamMetricDefinition(
@@ -338,15 +441,16 @@ static RamMetricDefinition ParseRamMetricDefinition(
 {
     // 定義 1 行の番地と畳み方を、ROM に依存せず確定する。
     std::istringstream value_stream(raw_value);
-    std::string address_text;
-    std::string reducer_text;
-    std::string extra;
+    std::vector<std::string> words;
+    for (std::string word; value_stream >> word;) words.push_back(std::move(word));
     static const std::regex address_pattern(R"(0x[0-9A-Fa-f]{2})");
-    if (!(value_stream >> address_text >> reducer_text) || (value_stream >> extra)
-        || !std::regex_match(address_text, address_pattern)) {
-        ANET_SYSTEM_ERROR(key << " must be '<0x80..0xFF> <reducer>', but was '"
-            << raw_value << "'.");
-    }
+    const auto invalid_syntax = [&] {
+        ANET_SYSTEM_ERROR(key << " must be '<0x80..0xFF> <reducer>' or "
+            "'<0x80..0xFF> <reducer> when <0x80..0xFF> <op> <0..255>', but was '" << raw_value << "'.");
+    };
+    if ((words.size() != 2 && words.size() != 6) || !std::regex_match(words[0], address_pattern)) invalid_syntax();
+    const auto& address_text = words[0];
+    const auto& reducer_text = words[1];
     // 0x と 16 進 2 桁への全体一致で、変換の成功と上限は保証されている。
     const auto address = std::stoul(address_text, nullptr, 16);
     if (address < 0x80) {
@@ -368,26 +472,61 @@ static RamMetricDefinition ParseRamMetricDefinition(
         .address = static_cast<uint8_t>(address),
         .reducer = spec->reducer,
     };
-    // 引数を持つ語だけを検証し、マスクと到達値の範囲・表記を区別する。
-    if (!spec->argument.empty()) {
+    // 引数を持つ語だけを検証し、遷移の両端、マスク、到達値を区別する。
+    if (spec->argument == kChangeArgument) {
+        const auto arguments = std::string_view(reducer_text).substr(spec->name.size() + 1);
+        const auto delimiter = arguments.find(':');
+        const auto from = ParseRamByte(arguments.substr(0, delimiter), 10);
+        const auto to = delimiter != std::string_view::npos
+            ? ParseRamByte(arguments.substr(delimiter + 1), 10) : std::nullopt;
+        if (!from || !to || *from == *to) {
+            ANET_SYSTEM_ERROR(key << " has invalid reducer '" << reducer_text << "' in '" << raw_value
+                << "'; expected " << spec->name << ':' << spec->argument << " with A and B in 0..255 and A != B.");
+        }
+        definition.from = *from;
+        definition.target = *to;
+    } else if (!spec->argument.empty()) {
         const bool is_mask = spec->argument == kMaskArgument;
         auto argument_text = std::string_view(reducer_text).substr(spec->name.size() + 1);
         const bool hexadecimal = is_mask && argument_text.starts_with("0x");
         if (hexadecimal) argument_text.remove_prefix(2);
-        unsigned argument_value = 0;
-        const auto [end, error] = std::from_chars(argument_text.data(),
-            argument_text.data() + argument_text.size(), argument_value, hexadecimal ? 16 : 10);
-        if (error != std::errc{} || end != argument_text.data() + argument_text.size()
-            || argument_text.empty() || (hexadecimal && argument_text.size() != 2)
-            || argument_value > 255 || (is_mask && argument_value == 0)) {
+        const auto argument_value = ParseRamByte(argument_text, hexadecimal ? 16 : 10);
+        if (!argument_value || (hexadecimal && argument_text.size() != 2) || (is_mask && *argument_value == 0)) {
             ANET_SYSTEM_ERROR(key << " has invalid reducer '" << reducer_text
                 << "' in '" << raw_value << "'; expected " << spec->name << ':' << spec->argument
                 << " with " << spec->argument
                 << (is_mask ? " in 1..255 or 0x01..0xFF." : " in 0..255."));
         }
-        if (is_mask) definition.mask = static_cast<uint8_t>(argument_value);
-        else definition.target = static_cast<uint8_t>(argument_value);
+        if (is_mask) definition.mask = *argument_value;
+        else definition.target = *argument_value;
     }
+
+    // 畳み方が成立してから、条件を設定行に書かれた順に検証する。
+    if (words.size() == 2) return definition;
+    if (words[2] != "when") invalid_syntax();
+    if (!IsCountingReducer(definition.reducer)) {
+        ANET_SYSTEM_ERROR(key << " has condition on reducer '" << reducer_text << "' in '" << raw_value
+            << "'; expected a counting reducer: " << RamMetricReducerChoices(true) << '.');
+    }
+    if (!std::regex_match(words[3], address_pattern) || std::stoul(words[3], nullptr, 16) < 0x80) {
+        ANET_SYSTEM_ERROR(key << " has invalid condition address '" << words[3] << "' in '" << raw_value
+            << "'; expected 0x80..0xFF.");
+    }
+    const auto comparison = ParseRamComparison(words[4]);
+    if (!comparison) {
+        ANET_SYSTEM_ERROR(key << " has invalid condition operator '" << words[4] << "' in '" << raw_value
+            << "'; expected ==, !=, <, <=, >, or >=.");
+    }
+    const auto condition_value = ParseRamByte(words[5], 10);
+    if (!condition_value) {
+        ANET_SYSTEM_ERROR(key << " has invalid condition value '" << words[5] << "' in '" << raw_value
+            << "'; expected 0..255.");
+    }
+    definition.condition = RamMetricCondition{
+        .address = static_cast<uint8_t>(std::stoul(words[3], nullptr, 16)),
+        .comparison = *comparison,
+        .value = *condition_value,
+    };
     return definition;
 }
 
@@ -434,6 +573,11 @@ static std::map<int64_t, RamMetricDefinition> ParseRamMetricBindings(
     return bindings;
 }
 
+
+// ======================================================
+// AtariEnv の設定
+// ======================================================
+
 AtariEnvConfig::AtariEnvConfig(
     const anet::ConfigData& config_data, const std::string& config_prefix)
     : Config(config_data, "AtariEnv", config_prefix)
@@ -461,7 +605,21 @@ AtariEnvConfig::AtariEnvConfig(
     ANET_READ_CONFIG(config_data, noop_max);
     ANET_READ_CONFIG(config_data, fire_reset);
     ANET_READ_CONFIG(config_data, episodic_life);
-    ANET_READ_CONFIG(config_data, reward_clip);
+    // 両モードの設定を読み、モードを切り替えたときに初めて不正値が現れるのを防ぐ。
+    std::string reward_mode = kClipRewardMode;
+    ReadConfig(config_data, "reward.mode", reward_mode);
+    if (reward_mode == kRawRewardMode) {
+        reward.mode = RewardConfig::Mode::Raw;
+    } else if (reward_mode != kClipRewardMode) {
+        ANET_SYSTEM_ERROR(GetFullKey("reward.mode") << "='" << reward_mode << "'. Expected "
+            << kRawRewardMode << " or " << kClipRewardMode << ".");
+    }
+    ANET_READ_CONFIG(config_data, reward.raw.life_loss);
+    ANET_READ_CONFIG(config_data, reward.clip.life_loss);
+    if (reward.clip.life_loss < -1.0f || reward.clip.life_loss > 1.0f) {
+        ANET_SYSTEM_ERROR(GetFullKey("reward.clip.life_loss") << "=" << reward.clip.life_loss
+            << ". Expected a value in [-1,1].");
+    }
     ANET_READ_CONFIG(config_data, full_action_space);
     ANET_READ_CONFIG(config_data, mode);
     ANET_READ_CONFIG(config_data, difficulty);
@@ -517,16 +675,20 @@ AtariEnv::AtariEnv(
     : SingleDiscreteEnvBase(name, run_mode, config.GetScopedConfigData())
     , RandomHolder(seed)
     , config_(config)
-    , scalar_context_(std::make_shared<const AtariScalarContext>(AtariScalarContext{
-        .game = config.game, .known_numbers = config.known_ram_metric_numbers}))
     , device_(device)
 {
+    // 設定の番号順を固定し、Step 結果はその順の値だけを所有する。
+    AtariScalarContext scalar_context{.game = config.game, .known_numbers = config.known_ram_metric_numbers};
     if (const auto game_metrics = config_.ram_metrics.find(config_.game);
         game_metrics != config_.ram_metrics.end()) {
+        scalar_context.current_numbers.reserve(game_metrics->second.size());
+        ram_metrics_.reserve(game_metrics->second.size());
         for (const auto& [number, definition] : game_metrics->second) {
-            ram_metrics_.emplace(number, RamMetricState{.definition = definition});
+            scalar_context.current_numbers.push_back(number);
+            ram_metrics_.push_back(RamMetricState{.definition = definition});
         }
     }
+    scalar_context_ = std::make_shared<const AtariScalarContext>(std::move(scalar_context));
     // 設定とROMを先に確定し、不完全なEnvを公開しない。
     config_.Validate();
     resizer_ = std::make_unique<GrayscaleResizer>(
@@ -554,27 +716,52 @@ void AtariEnv::BeginRamMetrics()
     if (ram_metrics_.empty()) return;
     // reset_game() の直後だけ v0 を採り、soft reset ではこの初期化を呼ばない。
     const auto& ram = ale_->getRAM();
-    for (auto& [number, state] : ram_metrics_) state.Begin(ram.get(state.definition.address & 0x7F));
+    for (auto& state : ram_metrics_) state.Begin(ram.get(state.definition.address & 0x7F));
 }
 
-void AtariEnv::ObserveRamMetrics()
+static bool IsRamConditionMet(const RamMetricDefinition& definition, const auto& ram)
+{
+    const auto& condition = definition.condition;
+    return !condition || condition->IsMet(ram.get(condition->address & 0x7F));
+}
+
+void AtariEnv::ObserveRamMetrics(int64_t game_steps)
 {
     if (ram_metrics_.empty()) return;
     // ALE の RAM キャッシュは act() 後に更新済みなので、現在フレームの値を読む。
     const auto& ram = ale_->getRAM();
-    for (auto& [number, state] : ram_metrics_) state.Observe(ram.get(state.definition.address & 0x7F));
+    for (auto& state : ram_metrics_) {
+        if (state.definition.reducer != RamMetricReducer::StaySteps) {
+            state.Observe(ram.get(state.definition.address & 0x7F), game_steps,
+                IsRamConditionMet(state.definition, ram));
+        }
+    }
 }
 
-float AtariEnv::ActAndObserve(int action)
+void AtariEnv::ObserveRamStepEnd()
+{
+    if (ram_metrics_.empty()) return;
+    // 窓の最終フレームだけを、Life を失ったあとの補助 NOOP より前に読む。
+    const auto& ram = ale_->getRAM();
+    for (auto& state : ram_metrics_) {
+        if (state.definition.reducer == RamMetricReducer::StaySteps) {
+            state.ObserveStepEnd(ram.get(state.definition.address & 0x7F),
+                IsRamConditionMet(state.definition, ram));
+        }
+    }
+}
+
+float AtariEnv::ActAndObserve(int action, int64_t game_steps)
 {
     const float reward = static_cast<float>(ale_->act(static_cast<ale::Action>(action)));
-    ObserveRamMetrics();
+    ObserveRamMetrics(game_steps);
     return reward;
 }
 
 void AtariEnv::ResetAleGame()
 {
     ale_->reset_game();
+    life_loss_count_ = 0;
     BeginRamMetrics();
 }
 
@@ -696,15 +883,26 @@ EnvSpec AtariEnv::GetSpec() const
         .min_values = { 0.0 },
         .max_values = { 255.0 },
     };
+    anet::TensorSpecMap aux_spec;
+    if (!ram_metrics_.empty()) {
+        anet::TensorSpec spec{
+            .shape = {static_cast<int64_t>(ram_metrics_.size())},
+            .dtype = torch::kFloat32,
+        };
+        spec.labels.reserve(ram_metrics_.size());
+        for (const auto& state : ram_metrics_) spec.labels.push_back(state.definition.label);
+        aux_spec.emplace(kRamMetric, std::move(spec));
+    }
     return EnvSpec{
         .state_spec = std::move(state_spec),
         .action_spec = ActionSpec{
             .is_discrete = true,
             .value_labels = action_labels_,
         },
-        .reward_range = config_.reward_clip
+        .reward_range = config_.reward.mode == AtariEnvConfig::RewardConfig::Mode::Clip
             ? std::pair<float, float>{ -1.0f, 1.0f }
             : std::pair<float, float>{ -std::numeric_limits<float>::max(), std::numeric_limits<float>::max() },
+        .aux_spec = std::move(aux_spec),
     };
 }
 
@@ -721,11 +919,11 @@ float AtariEnv::ApplyFireReset()
     if (action_set_.size() < 3) return 0.0f;
     if (action_set_[1] != ale::PLAYER_A_FIRE) return 0.0f;
 
-    float reward = ActAndObserve(ale::PLAYER_A_FIRE);
+    float reward = ActAndObserve(ale::PLAYER_A_FIRE, game_steps_);
     if (ale_->game_over(false)) {
         ResetAleGame();
     }
-    reward += ActAndObserve(action_set_[2]);
+    reward += ActAndObserve(action_set_[2], game_steps_);
     if (ale_->game_over(false)) {
         ResetAleGame();
     }
@@ -738,7 +936,7 @@ void AtariEnv::ApplyResetActions()
     if (config_.noop_max > 0) {
         const int noops = rnd_->RandInt(1, config_.noop_max);
         for (int i = 0; i < noops; ++i) {
-            ActAndObserve(ale::PLAYER_A_NOOP);
+            ActAndObserve(ale::PLAYER_A_NOOP, game_steps_);
             if (ale_->game_over(false)) {
                 ResetAleGame();
             }
@@ -784,12 +982,21 @@ AuxData AtariEnv::MakeAuxData() const
 {
     AuxData aux{
         { "game_score", torch::tensor(game_score_, torch::kFloat32) },
-        { "game_len", torch::tensor(game_len_, torch::kInt64) },
+        { kGameSteps, torch::tensor(game_steps_, torch::kInt64) },
         { "game_frames", torch::tensor(static_cast<int64_t>(ale_->getEpisodeFrameNumber()), torch::kInt64) },
         { "lives", torch::tensor(static_cast<int64_t>(current_lives_), torch::kInt64) },
     };
-    for (const auto& [number, state] : ram_metrics_) {
-        aux.emplace("ram_metric." + state.definition.label, torch::tensor(state.Value(), torch::kInt64));
+    if (!ram_metrics_.empty()) {
+        // 表示で省く値も番号順の位置を保ち、NaN で渡す。
+        auto ram = torch::empty({static_cast<int64_t>(ram_metrics_.size())},
+            torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCPU));
+        auto* values = ram.data_ptr<float>();
+        for (size_t i = 0; i < ram_metrics_.size(); ++i) {
+            const auto& state = ram_metrics_[i];
+            values[i] = state.ShouldDisplay() ? static_cast<float>(state.Value())
+                                              : std::numeric_limits<float>::quiet_NaN();
+        }
+        aux.emplace(kRamMetric, std::move(ram));
     }
     return aux;
 }
@@ -800,16 +1007,29 @@ void AtariEnv::RecordGameCompletion(bool truncated)
     // metrics / trace を持たない実行（EvalPanel 等）のゲームも、時刻付きで Run ログから追えるようにする。
     // スコアは ALE の整数報酬の累積なので整数で出す（float の既定書式は 7 桁以上を指数表記にする）。
     std::ostringstream ram_suffix;
-    if (!ram_metrics_.empty()) {
-        ram_suffix << " ram_metric:";
-        for (const auto& [number, state] : ram_metrics_) {
-            ram_suffix << ' ' << state.definition.label << '=' << state.Value();
+    bool wrote_metric = false;
+    for (const auto& state : ram_metrics_) {
+        if (!state.ShouldDisplay()) continue;
+        if (!wrote_metric) {
+            ram_suffix << ' ' << kRamMetric << ':';
+            wrote_metric = true;
         }
+        ram_suffix << ' ' << state.definition.label << '=' << state.Value();
     }
     log.verbose() << (truncated ? "Game truncated by max_episode_frames." : "Game over.")
         << " game_score=" << static_cast<int64_t>(game_score_)
-        << " game_len=" << game_len_
-        << " game_frames=" << ale_->getEpisodeFrameNumber() << ram_suffix.str();
+        << ' ' << kGameSteps << '=' << game_steps_
+        << " game_frames=" << ale_->getEpisodeFrameNumber() << " episode_count=" << episode_count_
+        << ' ' << kLastRewardSteps << '=' << last_reward_steps_
+        << ' ' << kSinceRewardSteps << '=' << game_steps_ - last_reward_steps_
+        << ' ' << kLifeLossCount << '=' << life_loss_count_ << ram_suffix.str();
+}
+
+void AtariEnv::AddGameReward(float reward)
+{
+    // 生報酬を加えた時点の Step 番号を覚える。
+    game_score_ += reward;
+    if (reward != 0.0f) last_reward_steps_ = game_steps_;
 }
 
 std::shared_ptr<const SingleResetResult> AtariEnv::Reset()
@@ -822,12 +1042,13 @@ std::shared_ptr<const SingleResetResult> AtariEnv::Reset()
         life_loss_pending_ = false;
         // NOOPはStep側で済んでいるため、ここではFIRE系列だけを打つ。
         // noop_maxは実ゲームを作り直すときだけ適用する。
-        game_score_ += ApplyFireReset();
+        AddGameReward(ApplyFireReset());
     } else {
         ANET_PROFILE_SCOPE(hard_reset);
         ResetAleGame();
         game_score_ = 0.0f;
-        game_len_ = 0;
+        game_steps_ = 0;
+        last_reward_steps_ = 0;
         life_loss_pending_ = false;
         ApplyResetActions();
     }
@@ -836,6 +1057,18 @@ std::shared_ptr<const SingleResetResult> AtariEnv::Reset()
     CaptureRgbFrame();
     auto state = MakeState(CaptureObservation(), false, false, true);
     return std::make_shared<const AtariResetResult>(std::move(state), MakeAuxData());
+}
+
+bool anet::rl::env::HasLostLife(int previous_lives, int lives, bool game_over)
+{
+    return lives < previous_lives && (!game_over || previous_lives == 1);
+}
+
+float AtariEnvConfig::RewardConfig::Apply(float points, bool lost_life) const
+{
+    if (mode == Mode::Raw) return lost_life ? points + raw.life_loss : points;
+    const float sign = points > 0.0f ? 1.0f : points < 0.0f ? -1.0f : 0.0f;
+    return lost_life ? std::clamp(sign + clip.life_loss, -1.0f, 1.0f) : sign;
 }
 
 std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
@@ -851,7 +1084,7 @@ std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
     float reward_raw = 0.0f;
     RollingMaxPool rolling_max_pool;
     for (int i = 0; i < config_.frame_skip; ++i) {
-        reward_raw += ActAndObserve(ale_action);
+        reward_raw += ActAndObserve(ale_action, game_steps_ + 1);
         if (config_.max_pool) {
             std::vector<uint8_t> frame;
             ale_->getScreenGrayscale(frame);
@@ -869,10 +1102,14 @@ std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
 
     auto grid = resizer_->Resize(pooled_frame_.data()).to(device_);
 
-    game_score_ += reward_raw;
-    game_len_++;
+    game_steps_++;
+    AddGameReward(reward_raw);
+    ObserveRamStepEnd();
     const bool real_done = ale_->game_over(false);
     const int new_lives = ale_->lives();
+    // game over の step では直前の残機が 1 のときだけ、減少を Life の喪失として数える。
+    const bool lost_life = HasLostLife(current_lives_, new_lives, real_done);
+    if (lost_life) ++life_loss_count_;
     // lives > 0 ガードは baselines 由来(SB3/CleanRL/rlpyt と同一)。Qbert 系は game over の
     // 数フレーム前に lives=0 を報告するため、ガードが無いと偽の life-loss done が先に出る。
     const bool life_done = config_.episodic_life && !real_done
@@ -885,25 +1122,31 @@ std::shared_ptr<const SingleStepResult> AtariEnv::Step(int64_t action)
 
     CaptureRgbFrame();
     auto state = MakeState(std::move(grid), done, truncated, false);
-    const float reward = config_.reward_clip
-        ? (reward_raw > 0.0f ? 1.0f : reward_raw < 0.0f ? -1.0f : 0.0f)
-        : reward_raw;
+    const float reward = config_.reward.Apply(reward_raw, lost_life);
     // 学習用の観測・RGB・auxを確定してから、life-loss後のNOOPを進める。
     auto aux = MakeAuxData();
     if (life_done) {
         ANET_PROFILE_SCOPE(life_loss_noop);
-        game_score_ += ActAndObserve(ale::PLAYER_A_NOOP);
+        AddGameReward(ActAndObserve(ale::PLAYER_A_NOOP, game_steps_));
     }
     // 補助NOOPで終わった場合も、Stepの結果へ入れるゲームの確定値をここで記録する。
     const bool game_ended = real_done || truncated || (life_done && ale_->game_over(false));
-    if (game_ended) RecordGameCompletion(truncated);
+    if (done || truncated) {
+        ++episode_count_;
+        if (game_ended) RecordGameCompletion(truncated);
+        else log.verbose() << "Life lost. episode_count=" << episode_count_ << " lives=" << current_lives_;
+    }
     // RAMも確定値の時点で所有する。途中のstepではNOOPが無く、速報値と同じ時点になる。
-    std::map<int64_t, float> ram_values;
-    for (const auto& [number, metric] : ram_metrics_) {
-        ram_values.emplace(number, static_cast<float>(metric.Value()));
+    std::vector<float> ram_values;
+    ram_values.reserve(ram_metrics_.size());
+    for (const auto& metric : ram_metrics_) {
+        ram_values.push_back(metric.HasValue()
+            ? static_cast<float>(metric.Value())
+            : std::numeric_limits<float>::quiet_NaN());
     }
     return std::make_shared<const AtariStepResult>(reward, std::move(state), std::move(aux),
-        game_ended, game_score_, ale_->getEpisodeFrameNumber(), rgb_frame_, scalar_context_, std::move(ram_values));
+        game_ended, game_score_, ale_->getEpisodeFrameNumber(), game_steps_, last_reward_steps_,
+        life_loss_count_, rgb_frame_, scalar_context_, std::move(ram_values));
 }
 
 // `game_score.ge.[N]` の N を返す。閾値はゲーム定数ではなく判定基準（Breakout の 1 画面 = 432）
@@ -938,8 +1181,13 @@ std::optional<float> AtariStepResult::GetScalar(const std::string& key) const
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const bool life_only = (next_state.done || next_state.truncated) && !game_ended_;
     // ゲーム単位の鍵は、途中なら速報値、残機だけの終端ならNaN、ゲーム終了なら確定値。
-    if (key == "game_score" || key == "game_len" || key == "game_frames") {
+    if (key == "game_score" || key == "game_frames" || key == AtariEnv::kGameSteps
+        || key == kLastRewardSteps || key == kSinceRewardSteps || key == kLifeLossCount) {
         if (life_only) return nan;
+        if (key == kLifeLossCount) return static_cast<float>(life_loss_count_);
+        if (key == AtariEnv::kGameSteps) return static_cast<float>(game_steps_);
+        if (key == kLastRewardSteps) return static_cast<float>(last_reward_steps_);
+        if (key == kSinceRewardSteps) return static_cast<float>(game_steps_ - last_reward_steps_);
         if (game_ended_ && key == "game_score") return game_score_;
         if (game_ended_ && key == "game_frames") return static_cast<float>(game_frames_);
         return SingleEnvResult::GetScalar(key);
@@ -953,6 +1201,7 @@ std::optional<float> AtariStepResult::GetScalar(const std::string& key) const
         const auto baseline = key == "hns57" ? HnsBaseline::Dqn57 : HnsBaseline::Nature49;
         return HumanNormalizedScore(scalar_context_->game, *GetScalar("game_score"), baseline).value_or(nan);
     }
+    if (key == AtariEnv::kRamMetric) return std::nullopt;
     if (key.starts_with("ram_metric.")) {
         constexpr std::string_view prefix = "ram_metric.[";
         if (!key.starts_with(prefix) || !key.ends_with(']') || key.size() <= prefix.size() + 1) {
@@ -971,8 +1220,11 @@ std::optional<float> AtariStepResult::GetScalar(const std::string& key) const
                 << ". Expected ram_metric.[n] with n in int64 range.");
         }
         if (!scalar_context_->known_numbers.contains(number)) return std::nullopt;
-        const auto metric = ram_values_.find(number);
-        return life_only || metric == ram_values_.end() ? nan : metric->second;
+        if (life_only) return nan;
+        const auto& numbers = scalar_context_->current_numbers;
+        const auto position = std::lower_bound(numbers.begin(), numbers.end(), number);
+        return position == numbers.end() || *position != number
+            ? nan : ram_values_[static_cast<size_t>(position - numbers.begin())];
     }
     // livesなどのauxはNOOP前のまま読み、非スカラーの画面はscalarとして公開しない。
     return SingleEnvResult::GetScalar(key);

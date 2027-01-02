@@ -14,6 +14,7 @@
 #include "anet/config.hpp"
 #include "anet/metrics_logger.hpp"
 #include "anet/profile.hpp"
+#include "dqn_learner.hpp"
 
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
@@ -33,6 +34,7 @@ RainbowAgent::RainbowAgent(
 {
     config_.ValidateQuantileConfig();
     config_.ValidatePolicyConfig();
+    ValidateActionMaskSpec(env_spec, nullptr);
     ANET_LOG_DEBUG("seed=" << GetSeed());
 
     // ログ：パラメータ記録
@@ -44,9 +46,6 @@ RainbowAgent::RainbowAgent(
     auto replay_seed = seed_maker.MakeNamedSeed("replaybuffer");
     auto network_seed = seed_maker.MakeNamedSeed("network");
     //auto action_policy_seed = seed_maker.MakeNamedSeed("action_policy");
-
-    // RuntimeVars生成
-    this->vars_ = std::make_unique<RuntimeVars>();
 
     const bool is_distributional = config_.use_qr;
 
@@ -77,7 +76,7 @@ RainbowAgent::RainbowAgent(
 
     learner_ = DqnComponentAssembler::CreateLearner(
         is_distributional ? ActionPolicyConfig::kQuantileModeQr : ActionPolicyConfig::kQuantileModeNone,
-        config_.num_quantiles, config_.learner, *model_, *vars_, batch_env_spec, env_spec, device_, replay_seed, GetSeed(), target_policy_);
+        config_.num_quantiles, config_.learner, *model_, batch_env_spec, env_spec, device_, replay_seed, GetSeed(), target_policy_);
 }
 
 std::optional<anet::TensorDictFunction> RainbowAgent::GetTensorDictFunction(const std::string& key)
@@ -98,9 +97,20 @@ std::optional<anet::TensorDictFunction> RainbowAgent::GetTensorDictFunction(cons
     return wrapped_fn;
 }
 
+void RainbowAgent::ConfigureScalarMetricSubscriptions(const std::vector<ScalarMetricSubscription>& subscriptions)
+{
+    // DefaultDQN 専用の診断は従来どおり無効にし、解除時には空の購読を渡す。
+    std::vector<ScalarMetricSubscription> q_updates;
+    for (const auto& subscription : subscriptions) {
+        if (ParseDiagnosticMetric(subscription.source_key, kQUpdateMetricKeys)) q_updates.push_back(subscription);
+    }
+    std::unique_lock<std::shared_mutex> lock(*mutex_);
+    learner_->ConfigureScalarMetricSubscriptions(q_updates);
+}
+
 std::optional<float> RainbowAgent::GetScalar(const std::string& key, int64_t index) const
 {
-    return DqnComponentAssembler::GetScalar(key, index, *learner_, *vars_, *target_policy_, *mutex_);
+    return DqnComponentAssembler::GetScalar(key, index, *learner_, *target_policy_, *mutex_);
 }
 
 std::optional<torch::Tensor> RainbowAgent::GetTensor(const std::string& key, int64_t index) const
@@ -124,8 +134,8 @@ std::shared_ptr<anet::rl::Actor> RainbowAgent::CreateActor(const ActorRequest& r
     auto policy = DqnComponentAssembler::CreateActionPolicy(cfg.policy, quantile_mode,
         cfg.policy.spatial.enabled, request.batch_env_spec.num_envs, request.device);
     return DqnComponentAssembler::CreateActor(cfg, config_.learner, request, *model_, mutex_, policy,
-        anet::nn::NetworkForwardConfig::GetDefault(), nullptr, nullptr, false,
-        ActorQHintConfig{.munchausen = config_.learner.munchausen, .gamma = config_.learner.gamma});
+        anet::nn::NetworkForwardConfig::GetDefault(), nullptr, false,
+        ActorActionValueConfig{.munchausen = config_.learner.munchausen, .gamma = config_.learner.gamma});
 }
 
 std::unique_ptr<anet::rl::AgentStepDiagnosticsProvider> RainbowAgent::CreateStepDiagnosticsProvider(const AgentStepDiagnosticsRequest& request) const
@@ -144,6 +154,8 @@ anet::rl::BatchUpdateResultList
 RainbowAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExperience& batch_exp)
 {
     ANET_PROFILE_FUNC();
+    batch_exp.state.RequireAllRowsActive("RainbowAgent::UpdateFromBatch");
+    ValidateLegalRows(batch_exp.next_state, nullptr, n_actions_, true);
 
     anet::rl::BatchUpdateResultList result_list;
     {
@@ -161,6 +173,7 @@ RainbowAgent::UpdateFromBatch(const StepCounts& counts, const anet::rl::BatchExp
     // BatchUpdateResultListを返す
     return result_list;
 }
+
 
 // ======================================================
 // RainbowAgentFactory

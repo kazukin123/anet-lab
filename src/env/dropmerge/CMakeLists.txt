@@ -5,7 +5,7 @@
 # プロジェクト定義
 # ---------------------------------------------------------------------
 
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.22)
 project(anet-env-dropmerge)
 
 
@@ -65,7 +65,7 @@ target_link_libraries(anet-env-dropmerge-test PRIVATE
 )
 
 add_test(NAME anet-env-dropmerge-test COMMAND anet-env-dropmerge-test)
-
+set_tests_properties(anet-env-dropmerge-test PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
 anet_set_test_runtime(anet-env-dropmerge-test)
 

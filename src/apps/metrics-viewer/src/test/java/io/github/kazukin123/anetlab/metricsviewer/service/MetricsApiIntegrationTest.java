@@ -524,6 +524,17 @@ class MetricsApiIntegrationTest {
 		assertTrue(!rows.get(3).has("count"));
 		assertTrue(rows.get(5).path("generation").isNull());
 		assertEquals(64L, rows.get(8).path("count").asLong());
+		final String response = mockMvc.perform(get("/api/runs.json")).andReturn()
+				.getResponse().getContentAsString(StandardCharsets.UTF_8);
+		final JsonNode tags = findRun(OBJECT_MAPPER.readTree(response).path("runs"), "run-ready").path("tags");
+		for (int index : List.of(7, 8)) {
+			final JsonNode range = rows.get(index);
+			final JsonNode tag = java.util.stream.StreamSupport.stream(tags.spliterator(), false)
+					.filter(item -> item.path("key").equals(range.path("tagKey"))).findFirst().orElseThrow();
+			for (String field : List.of("count", "minStep", "maxStep", "mean", "variance", "stdDev", "minValue", "maxValue", "lastValue")) {
+				assertEquals(tag.path("stats").get(field), range.get(field), field);
+			}
+		}
 	}
 
 	@Test

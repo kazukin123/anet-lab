@@ -32,7 +32,6 @@ namespace anet::rl::env {
         float world_height = 2.0f;
         float ground_y = 0.0f;
         float gravity = -10.0f;
-        bool obs_include_action = false;
 
         bool enable_wind = false;
         float wind_power = 15.0f;       ///< Gym の WIND_POWER 相当
@@ -65,7 +64,6 @@ namespace anet::rl::env {
             ANET_READ_CONFIG(config_data, world_height);
             ANET_READ_CONFIG(config_data, ground_y);
             ANET_READ_CONFIG(config_data, gravity);
-            ANET_READ_CONFIG(config_data, obs_include_action);
             ANET_READ_CONFIG(config_data, enable_wind);
             ANET_READ_CONFIG(config_data, wind_power);
             ANET_READ_CONFIG(config_data, turbulence_power);
@@ -100,7 +98,7 @@ namespace anet::rl::env {
 
     /// LunarLander 単一環境クラス（離散アクション）
     /// Box2D を用いて 2D 物理を簡易再現する。
-    class LunarLanderEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder, public std::enable_shared_from_this<LunarLanderEnv> {
+    class LunarLanderEnv : public anet::rl::SingleDiscreteEnvBase, public anet::RandomHolder {
     public:
         LunarLanderEnv(
             const LunarLanderEnvConfig& config,
@@ -108,13 +106,11 @@ namespace anet::rl::env {
             const std::string& name,
             const std::optional<anet::seed_t> seed = std::nullopt,
             anet::rl::RunMode run_mode = anet::rl::RunMode::Train);
-
         ~LunarLanderEnv() override;
-
         anet::rl::EnvSpec GetSpec() const override;
+    public:
         std::shared_ptr<const anet::rl::SingleResetResult> Reset() override;
         std::shared_ptr<const anet::rl::SingleStepResult> Step(int64_t action) override;
-
     public:
         std::optional<float> GetScalar(const std::string& key, int64_t index = -1) const override;
         std::optional<torch::Tensor> GetTensor(const std::string& key, int64_t index = -1) const override;
@@ -129,19 +125,20 @@ namespace anet::rl::env {
 
         void buildGround();
         void buildLander(float init_x, float init_y, float init_angle);
-
+    private:
         void applyWind();
         bool shouldStopWind() const;
         bool legTouchesGround(const b2Body* leg_body) const;
         bool legTouchesPad(const b2Body* leg_body) const;
+    private:
         void applyActionForce(int64_t action);
-
+    private:
         anet::rl::SingleState makeState() const;
         float computeShaping(const anet::rl::SingleState& state) const;
+    private:
         std::pair<float, float> calcReward(const anet::rl::SingleState& state, bool crashed, bool landed, int64_t action);
         bool checkCrash() const;
         bool checkLanded() const;
-
     private:
         // 着陸パッドの水平区間と高さ
         struct PadInfo {
@@ -153,7 +150,7 @@ namespace anet::rl::env {
         LunarLanderEnvConfig config_;
         torch::TensorOptions float_opt_;
         torch::TensorOptions bool_opt_;
-
+    private:
         std::unique_ptr<b2World> world_;
         b2Body* ground_body_ = nullptr;
         b2Body* lander_body_ = nullptr;
@@ -161,26 +158,25 @@ namespace anet::rl::env {
         b2Body* right_leg_body_ = nullptr;
         b2WeldJoint* left_leg_joint_ = nullptr;
         b2WeldJoint* right_leg_joint_ = nullptr;
-
+    private:
         std::vector<b2Vec2> terrain_points_;
         PadInfo pad_info_;
-
+    private:
         bool body_contact_ = false;
         bool left_leg_contact_ = false;
         bool right_leg_contact_ = false;
         int left_leg_contact_count_ = 0;
         int right_leg_contact_count_ = 0;
-
+    private:
         int step_count_ = 0;
         float last_wind_x_ = 0.0f;
         float last_wind_torque_ = 0.0f;
         int64_t wind_idx_ = 0;
         int64_t torque_idx_ = 0;
-        int64_t last_action_ = -1; ///< 直前に実行した action。-1 は Reset 直後の未行動を表す。
-
+    private:
         float last_shaping_ = 0.0f;
         bool has_prev_shaping_ = false;
-
+    private:
         // ContactListener は脚の接地を検出するために使用
         class ContactListener : public b2ContactListener {
         public:
@@ -190,13 +186,14 @@ namespace anet::rl::env {
         private:
             LunarLanderEnv& env_;
         };
-
+    private:
         std::unique_ptr<ContactListener> contact_listener_;
     };
 
     class LunarLanderEnvFactory : public anet::rl::SingleDiscreteEnvFactory {
     public:
         LunarLanderEnvFactory() = default;
+
         void ValidateConfig(const anet::ConfigData& data, anet::rl::RunMode, const std::string& prefix) const override
         {
             (void)LunarLanderEnvConfig(data, prefix);

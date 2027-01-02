@@ -141,6 +141,7 @@ jobs:
           -DCUDAToolkit_ROOT="$env:CUDA_PATH" `
           -DCMAKE_CUDA_COMPILER="$env:CUDA_PATH/bin/nvcc.exe" `
           -DANET_ENABLE_ATARI=OFF `
+          -DANET_RUNTIME_DLL_MODE=COPY `
           -DCMAKE_PREFIX_PATH="$wxInst"
 
     - name: Build
@@ -217,9 +218,9 @@ jobs:
         }
         Copy-Item apps/tools "$stage/apps/tools" -Recurse
 
-        # wx DLL はビルド時の POST_BUILD コピー(src/apps/runner/CMakeLists.txt)で bin に入る前提。欠落は fail-fast
+        # wx DLL はビルド時の配備(CMakeLists.txt の anet_add_runtime_dlls_target)で bin に入る前提。欠落は fail-fast
         if (-not (Test-Path "$stage/apps/runner/bin/Release/wxmsw*_core_*.dll")) {
-          throw "wx core DLL missing in bin (check wx POST_BUILD copy in src/apps/runner/CMakeLists.txt)"
+          throw "wx core DLL missing in bin (check anet_add_runtime_dlls_target in CMakeLists.txt)"
         }
 
         # apps/metrics-viewer: jar のみ (パスは開発時と同一)

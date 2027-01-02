@@ -1,4 +1,5 @@
 #include "anet/test/catch.hpp"
+#include "anet/test/rfd0211_characterization.hpp"
 #include "anet/scaler.hpp"
 
 #include <cmath>
@@ -10,7 +11,56 @@
 
 // RFD0121の入力・公開識別子を、同じ意味の検査で共有する。
 constexpr const char* kRfd0121IntrinsicRewardScaler = "intrinsic.reward_scaler";
+
 const std::string kDirectGammaKey = anet::ConfigFullKeyTable::FormatKeyNotReadFromConfig("gamma");
+
+TEST_CASE("Reward scalers advance only active lanes", "[rfd0225][active_rows][reward_scaler]")
+{
+    using Scaler = anet::rl::RewardScaler;
+    const auto mode = GENERATE(std::string(Scaler::kRewardStdState), std::string(Scaler::kReturnStdState),
+        std::string(Scaler::kConstantState));
+    CAPTURE(mode);
+    anet::rl::RewardScalerConfig config;
+    config.use_auto_post_scale = false;
+    config.use_dynamic_scaling = mode != Scaler::kConstantState;
+    if (config.use_dynamic_scaling) config.dynamic_mode = mode;
+    config.use_clipping = !config.use_dynamic_scaling;
+    config.clip_range = 3.0f;
+    config.constant_scale = 1.0f;
+    config.epsilon = 0.01f;
+    const auto make = [&] { return anet::rl::RewardScalerFactory(config).CreateRewardScaler(0.5f, 2, kDirectGammaKey); };
+    auto scaler = make();
+    auto control = make();
+    auto all = make();
+    const auto start = torch::tensor({ 2.f, 4.f });
+    const auto middle = torch::tensor({ 1.f, 99.f });
+    const auto end = torch::tensor({ 3.f, 5.f });
+    CHECK_THROWS(scaler->Scale(start, torch::tensor({ true })));
+    if (mode == Scaler::kReturnStdState) {
+        const auto wrong = torch::ones({ 3 });
+        CHECK_THROWS(scaler->Scale(wrong, torch::tensor({ true, true, false })));
+        CHECK_THROWS(scaler->Scale(wrong, torch::zeros({ 3 }, torch::kBool)));
+    }
+    scaler->Scale(start);
+    scaler->Scale(middle, torch::tensor({ true, false }));
+    if (!config.use_dynamic_scaling) CHECK(scaler->GetScalar(Scaler::kKeyClipRatio) == 0.f);
+    scaler->Scale(end);
+    if (config.use_dynamic_scaling) {
+        const auto values = mode == Scaler::kReturnStdState ? torch::tensor({ 2.f, 4.f, 2.f, 4.f, 7.f })
+            : torch::tensor({ 2.f, 4.f, 1.f, 3.f, 5.f });
+        CHECK(scaler->GetScalar(Scaler::kKeyCount) == 5.f);
+        CHECK(scaler->GetScalar(Scaler::kKeyMean).value() == Catch::Approx(values.mean().item<float>()));
+        CHECK(scaler->GetScalar(Scaler::kKeyStd).value() == Catch::Approx(values.std().item<float>() + config.epsilon));
+    }
+    for (const auto& reward : { start, middle, end }) {
+        CHECK(torch::equal(control->Scale(reward), all->Scale(reward, torch::tensor({ true, true }))));
+        for (auto key : { Scaler::kKeyCount, Scaler::kKeyMean, Scaler::kKeyStd, Scaler::kKeyClipRatio }) {
+            const auto a = control->GetScalar(key).value();
+            const auto b = all->GetScalar(key).value();
+            CHECK((a == b || (std::isnan(a) && std::isnan(b))));
+        }
+    }
+}
 
 TEST_CASE("Return reward scaling follows per-lane discounted returns", "[rfd0121][scaler]")
 {
@@ -366,4 +416,48 @@ TEST_CASE("Batch moments agree with an independent double precision reference", 
         CHECK(statistics.GetVar()[column].item<double>() == Catch::Approx(variance).epsilon(1e-4));
     }
     CHECK(statistics.GetCount() == 3);
+}
+
+TEST_CASE("Reward scaling and observation normalization match recorded clipping sequences", "[rfd0211][scaler]")
+{
+    // 更新と読み取りを交互に呼び、値と各時点の clip_ratio を記録する。
+    constexpr char kConstant[] = "constant";
+    constexpr char kReturnStd[] = "return_std";
+    const bool clip = GENERATE(false, true);
+    anet::json actual;
+    const auto record = [&](const std::string& mode, const torch::Tensor& value, std::optional<float> ratio) {
+        REQUIRE(ratio.has_value());
+        actual[mode].push_back({anet::test::RecordTensor(value),
+            std::isnan(*ratio) ? anet::json("NaN") : anet::json(*ratio)});
+    };
+    for (const std::string mode : {kConstant, "reward_std", kReturnStd}) {
+        anet::rl::RewardScalerConfig config;
+        config.use_clipping = clip;
+        config.clip_range = 1.5f;
+        config.use_dynamic_scaling = mode != kConstant;
+        config.dynamic_mode = mode == kReturnStd ? anet::rl::RewardScaler::kReturnStdState : anet::rl::RewardScaler::kRewardStdState;
+        config.use_auto_post_scale = false;
+        auto scaler = anet::rl::RewardScalerFactory(config).CreateRewardScaler(0.75f, 2, kDirectGammaKey);
+        for (int i = 0; i < 6; ++i) {
+            const auto input = torch::tensor({0.75f - i, i * 2.5f});
+            const auto value = i % 2 ? scaler->Scale(input) : scaler->ScaleWithoutUpdate(input);
+            record(mode, value, scaler->GetScalar(anet::rl::RewardScaler::kKeyClipRatio));
+        }
+    }
+    for (const bool dynamic : {false, true}) {
+        anet::rl::ObservationNormalizerConfig config;
+        config.use_dynamic_scaling = dynamic;
+        config.use_clipping = clip;
+        config.clip_range = 0.75f;
+        config.use_robust_update = false;
+        auto normalizer = MakeScalerObservationNormalizer(config, 2);
+        for (int i = 0; i < 6; ++i) {
+            const anet::TensorDict input(anet::rl::ObsKeys::kVector,
+                torch::tensor({{i * 1.25f, 2.0f - i}, {3.0f, i * -0.5f}}));
+            const auto result = i % 2 ? normalizer->NormalizeAndUpdateStats(input) : normalizer->Normalize(input);
+            record(dynamic ? "observation-running" : "observation-constant", result.At(anet::rl::ObsKeys::kVector),
+                normalizer->GetScalar(anet::rl::ObservationNormalizer::kKeyClipRatio));
+        }
+    }
+    anet::test::CheckRecordedValues(clip ? "scaler-clip" : "scaler-unclipped", actual);
 }

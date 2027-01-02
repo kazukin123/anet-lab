@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.22)
 project(catch2-internal LANGUAGES CXX)
 
 add_library(catch2 STATIC

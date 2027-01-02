@@ -13,6 +13,7 @@
 
 //const int limit_step = 500;  // 終了条件
 const float reward_scale = 1.0f;  // 2 10  20
+
 const float done_reward = 1.0f;  // 2 10  20
 
 const float limit_x = 2.4f;
@@ -52,7 +53,8 @@ anet::rl::EnvSpec CartPoleEnv::GetSpec() const
         .num_classes = 0,   // 連続値
         .labels = { "x", "x_dot", "theta", "theta_dot" },
         .min_values = { -limit_x, -limit_x_dot, -limit_theta, -limit_theta_dot },
-        .max_values = { limit_x,  limit_x_dot,  limit_theta,  limit_theta_dot }
+        .max_values = { limit_x,  limit_x_dot,  limit_theta,  limit_theta_dot },
+        .scale = anet::ValueScale::Unscaled,
     };
 
     // StateSpec

@@ -18,19 +18,22 @@ namespace anet {
     class OutputArchive;
     class InputArchive;
 
-    // =========================================================
+
+    // ======================================================
     // インタフェース
-    // =========================================================
+    // ======================================================
 
     class Saveable {
     public:
         virtual int64_t Save(OutputArchive& archive) const = 0;
+    public:
         virtual ~Saveable() = default;
     };
 
     class Loadable {
     public:
         virtual int64_t Load(InputArchive& archive) = 0;
+    public:
         virtual ~Loadable() = default;
     };
 
@@ -39,9 +42,10 @@ namespace anet {
         virtual ~Serializable() = default;
     };
 
-    // =========================================================
+
+    // ======================================================
     // OutputArchive (Serializer)
-    // =========================================================
+    // ======================================================
 
     class OutputArchive {
     public:
@@ -120,15 +124,15 @@ namespace anet {
 
 			return written_bytes;
         }
-
     private:
         std::ostream& stream_;
         const std::string name_;
     };
 
-    // =========================================================
+
+    // ======================================================
     // InputArchive (Deserializer)
-    // =========================================================
+    // ======================================================
 
     class InputArchive {
     public:
@@ -222,16 +226,15 @@ namespace anet {
             }
             return size;
         }
-
     private:
         std::istream& stream_;
         const std::string name_;
     };
 
 
-    // =========================================================
+    // ======================================================
     // Archive File Header (Magic Number & Versioning)
-    // =========================================================
+    // ======================================================
 
     class ArchiveHeader : public Serializable {
     public:
@@ -239,9 +242,8 @@ namespace anet {
         inline static const int kFormatVersion = 1;
     public:
 		explicit ArchiveHeader(const std::string& info = "") : info(info) {}
-
         std::string GetInfo() const { return info; }
-
+    public:
         int64_t Save(OutputArchive& ar) const override
         {
 			int64_t size = 0;
@@ -250,7 +252,6 @@ namespace anet {
             size += ar.Write(info);
             return size;
         }
-        
         int64_t Load(InputArchive& ar) override
         {
             int64_t size = 0;
@@ -275,7 +276,6 @@ namespace anet {
             // ret
             return size;
         }
-
     public:
         std::string info = "";
     };

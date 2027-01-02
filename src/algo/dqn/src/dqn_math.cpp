@@ -11,6 +11,7 @@
 #include <set>
 #include <utility>
 #include <unordered_set>
+#include <c10/util/SmallVector.h>
 #include "anet/log.hpp"
 #include "anet/profile.hpp"
 #include "anet/tensor_check.hpp"
@@ -26,8 +27,203 @@
 using namespace anet::rl::dqn;
 namespace LOG = anet::log;
 
+// 構築時は Env の宣言と、Perception が現在の行まで使うかを照合する。
+void anet::rl::dqn::ValidateActionMaskSpec(const EnvSpec& env, const anet::SpecForwarder* perception)
+{
+    constexpr auto key = ObsKeys::kActionMask;
+    const auto& specs = env.state_spec.obs_spec;
+    if (perception) {
+        if (!perception->GetOutputSpecs().contains(key)) return;
+        for (const auto& range : perception->GetRequiredSeries()) {
+            if (range.name == key && (range.key != key || range.last != 0)) {
+                ANET_SYSTEM_ERROR("Invalid " << key << " series: source=" << range.key << " range=[" << range.first
+                    << ", " << range.last << "]; expected source=" << key << " and last=0.");
+            }
+        }
+    }
+    if (!specs.contains(key)) {
+        if (perception) ANET_SYSTEM_ERROR("Missing Env " << key << " for Perception output " << key << ".");
+        return;
+    }
+    const auto& spec = specs.at(key);
+    const auto actions = env.action_spec.GetNumActions();
+    if (spec.shape != std::vector<int64_t>{actions} || spec.num_classes != 0 || !c10::isIntegralType(spec.dtype, true)) {
+        ANET_SYSTEM_ERROR("Invalid " << key << " dtype=" << c10::toString(spec.dtype) << " shape="
+            << c10::IntArrayRef(spec.shape) << " num_classes=" << spec.num_classes
+            << "; expected bool or integer shape=[" << actions << "] num_classes=0.");
+    }
+}
+
+void anet::rl::dqn::ValidateLegalRows(const BatchState& state, const anet::SpecForwarder* perception, int64_t actions,
+    bool truncated_only, const std::optional<ForcedActions>& forced)
+{
+    constexpr auto key = ObsKeys::kActionMask;
+    if (!state.obs.Contains(key) || (perception && !perception->GetOutputSpecs().contains(key))) return;
+    ANET_PROFILE_FUNC();
+    // Env の CPU 観測で調べる。通常の遷移は次の行動選択で調べるので、受入れでは打ち切りだけが対象。
+    torch::Tensor truncated;
+    if (truncated_only) {
+        truncated = state.truncated.logical_and(state.done.logical_not());
+        if (!truncated.any().item<bool>()) return;
+    }
+    const auto legal = *ReadActionMask(state.obs, actions);
+    ANET_CHECK_MSG(legal.size(0) == state.done.size(0), key << " batch=" << legal.size(0) << " expected " << state.done.size(0));
+    if (forced) forced->ValidateLegal(legal);
+    auto invalid = ~legal.any(1);
+    if (truncated_only) invalid = invalid & truncated;
+    if (invalid.any().item<bool>()) {
+        ANET_SYSTEM_ERROR("No legal action in " << key << ". lane=" << invalid.to(torch::kLong).argmax().item<int64_t>()
+            << (truncated_only ? " (truncated observation)" : ""));
+    }
+}
+
+torch::Tensor anet::rl::dqn::ReadPolicyMask(const anet::TensorDict& obs, int64_t actions, const anet::SpecForwarder* perception)
+{
+    if (!obs.Contains(ObsKeys::kActionMask)) return {};
+    ANET_PROFILE_FUNC();
+    // 履歴は古い順に並ぶ。S が 1 でも系列の軸を外してから読む。
+    if (perception && perception->GetOutputSpecs().at(ObsKeys::kActionMask).has_stack_axis) {
+        const auto& stack = obs.At(ObsKeys::kActionMask);
+        ANET_CHECK_MSG(stack.dim() == 3 && stack.size(1) > 0, "Expected stacked " << ObsKeys::kActionMask << " [B,S,A], got " << stack.sizes());
+        return *ReadActionMask(anet::TensorDict{{ObsKeys::kActionMask, stack.select(1, -1)}}, actions);
+    }
+    return *ReadActionMask(obs, actions);
+}
+
+torch::Tensor anet::rl::dqn::MaskActionScores(const torch::Tensor& scores, const torch::Tensor& legal)
+{
+    if (!legal.defined()) return scores;
+    ANET_PROFILE_FUNC();
+    ANET_CHECK_MSG(scores.sizes() == legal.sizes(), ObsKeys::kActionMask << " shape " << legal.sizes() << " expected " << scores.sizes());
+    double lowest = std::numeric_limits<float>::lowest();
+    if (scores.scalar_type() == torch::kHalf) lowest = std::numeric_limits<c10::Half>::lowest();
+    if (scores.scalar_type() == torch::kBFloat16) lowest = std::numeric_limits<c10::BFloat16>::lowest();
+    if (scores.scalar_type() == torch::kDouble) lowest = std::numeric_limits<double>::lowest();
+    return scores.masked_fill(~legal, lowest);
+}
+
+torch::Tensor anet::rl::dqn::SelectLegalArgmax(const torch::Tensor& scores, const torch::Tensor& legal)
+{
+    if (!legal.defined()) return scores.argmax(1);
+    // 同点のときも最初の合法手を選ぶ。空の行の仮の添字 0 は値を取り出したあとで無効にする。
+    const auto best = std::get<0>(MaskActionScores(scores, legal).max(1, true));
+    // 分位の合計が負にあふれて最大と一致しない場合も、合法手を優先する。
+    return (legal.to(torch::kLong) + (scores.eq(best) & legal).to(torch::kLong)).argmax(1);
+}
+
+torch::Tensor anet::rl::dqn::ZeroEmptyRows(const torch::Tensor& values, const torch::Tensor& legal)
+{
+    if (!legal.defined()) return values;
+    auto empty = ~legal.any(1);
+    while (empty.dim() < values.dim()) empty = empty.unsqueeze(-1);
+    return values.masked_fill(empty, 0);
+}
+
+torch::Tensor anet::rl::dqn::ComputeLegalMax(const torch::Tensor& scores, const torch::Tensor& legal)
+{
+    if (!legal.defined()) return std::get<0>(scores.max(1));
+    return ZeroEmptyRows(GatherSelectedActionValues(scores, SelectLegalArgmax(scores, legal)), legal);
+}
+
+torch::Tensor anet::rl::dqn::GatherSelectedActionValues(
+    const torch::Tensor& values, const torch::Tensor& choices)
+{
+    const int64_t batch = values.size(0);
+    ANET_ASSERT_SHAPE(choices, {batch});
+    ANET_ASSERT_SHAPE(values, {batch, -1}, {batch, -1, -1}, {batch, -1, -1, -1});
+    if (values.dim() == 2) {
+        return values.gather(1, choices.unsqueeze(1)).squeeze(1);
+    }
+
+    // 各行の番号を行動軸の後ろへ広げ、選んだ行動の軸だけを除く。
+    c10::SmallVector<int64_t, 4> view_shape(values.dim(), 1);
+    view_shape[0] = batch;
+    c10::SmallVector<int64_t, 4> index_shape(values.sizes().begin(), values.sizes().end());
+    index_shape[1] = 1;
+    const auto indices = choices.view(view_shape).expand(index_shape);
+    return values.gather(1, indices).squeeze(1);
+}
+
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeMargin(const torch::Tensor& q,
+    const torch::Tensor& actions, float width, const torch::Tensor& legal)
+{
+    ANET_PROFILE_FUNC();
+    const auto selected = GatherSelectedActionValues(q, actions);
+    if (legal.defined()) {
+        const auto others = legal.scatter(1, actions.unsqueeze(1), false);
+        const auto gap = selected - ComputeLegalMax(q, others);
+        return {ZeroEmptyRows(torch::relu(width - gap), others), gap.detach().gt(0) | ~others.any(1)};
+    }
+    const auto other = q.scatter(1, actions.unsqueeze(1), -std::numeric_limits<float>::infinity());
+    const auto gap = selected - std::get<0>(other.max(1));
+    // relu は幅にちょうど届いた行の勾配も 0。1 行動なら競合が無く、差は +inf。
+    return {torch::relu(width - gap), gap.detach().gt(0)};
+}
+
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeSailBonus(const torch::Tensor& q,
+    const torch::Tensor& actions, const torch::Tensor& returns, float alpha, float clip_min, float clip_max, const torch::Tensor& legal)
+{
+    ANET_PROFILE_FUNC();
+    // 収益の余分な軸が他の記憶行へブロードキャストされる前に行対応を検査する。
+    ANET_CHECK_MSG(q.dim() == 2 && q.size(1) > 0 && actions.dim() == 1 && returns.dim() == 1
+        && q.size(0) == actions.size(0) && q.size(0) == returns.size(0),
+        "Top episode SAIL requires Q [B,A], actions [B] and returns [B]; got "
+        << q.sizes() << ", " << actions.sizes() << " and " << returns.sizes());
+    const auto best = ComputeLegalMax(q, legal);
+    const auto selected = GatherSelectedActionValues(q, actions);
+    return {alpha * (torch::maximum(returns, selected) - best).clamp(clip_min, clip_max), returns.gt(best)};
+}
+
+std::tuple<torch::Tensor, torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeReplaySailBonus(const torch::Tensor& q,
+    const torch::Tensor& reference, const torch::Tensor& actions, const torch::Tensor& returns,
+    const torch::Tensor& known, float alpha, float clip_min, float clip_max, bool zero_unknown)
+{
+    ANET_PROFILE_FUNC();
+    ANET_CHECK_MSG(q.dim() == 2 && q.size(1) > 0 && actions.dim() == 1 && actions.size(0) == q.size(0)
+        && reference.sizes() == actions.sizes() && returns.sizes() == actions.sizes() && known.sizes() == actions.sizes()
+        && known.scalar_type() == torch::kBool, "Replay SAIL requires Q [B,A] and one scalar per transition.");
+    const auto selected = torch::minimum(GatherSelectedActionValues(q, actions), reference);
+    const auto penalty = alpha * (selected - reference).clamp_min(clip_min);
+    const auto shift = alpha * (torch::maximum(returns, selected) - reference).clamp(clip_min, clip_max);
+    const auto zero = torch::zeros_like(shift);
+    // 収益が既知の行だけ、項の全量から行動の減点を除いた分を自己模倣量とする。
+    return {torch::where(known, shift, zero_unknown ? zero : penalty), known & returns.gt(reference),
+        torch::where(known, shift - penalty, zero)};
+}
+
+std::pair<torch::Tensor, torch::Tensor> anet::rl::dqn::ComputeTopEpisodeLowerBound(
+    const torch::Tensor& action_values, const torch::Tensor& returns, double kappa)
+{
+    ANET_PROFILE_FUNC();
+    ANET_CHECK_MSG((action_values.dim() == 1 || (action_values.dim() == 2 && action_values.size(1) > 0))
+        && returns.dim() == 1 && action_values.size(0) == returns.size(0),
+        "Top episode lower bound requires action values [B] or [B,N] and returns [B]; got "
+        << action_values.sizes() << " and " << returns.sizes());
+    const auto q = action_values.dim() == 2 ? action_values.mean(1) : action_values;
+    const auto gap = (returns - q).clamp_min(0);
+    const auto quadratic = gap.clamp_max(kappa);
+    return {0.5 * quadratic.square() + kappa * (gap - quadratic), gap.detach().gt(0)};
+}
+
+torch::Tensor anet::rl::dqn::ComputeMaskedMean(const torch::Tensor& values, const torch::Tensor& valid)
+{
+    ANET_PROFILE_FUNC();
+    // 埋めた要素を分母に含めない。空集合は NaN になる。
+    return valid.defined() ? values.masked_fill(~valid, 0).sum() / valid.sum() : values.mean();
+}
+
+std::tuple<torch::Tensor, torch::Tensor> anet::rl::dqn::SelectLegalTopTwo(const torch::Tensor& values, const torch::Tensor& legal)
+{
+    if (!legal.defined()) return values.topk(2, 1);
+    // 先頭の合法手を候補から外し、同点でも異なる行動を取る。
+    const auto first = SelectLegalArgmax(values, legal);
+    const auto second = SelectLegalArgmax(values, legal.scatter(1, first.unsqueeze(1), false));
+    const auto indices = torch::stack({first, second}, 1);
+    return {values.gather(1, indices), indices};
+}
+
 std::array<float, 3> anet::rl::dqn::MeasureNoisyQProbe(
-    const torch::Tensor& mean_q, int num_draws, const std::function<torch::Tensor(int)>& draw)
+    const torch::Tensor& mean_q, int num_draws, const std::function<torch::Tensor(int)>& draw, const torch::Tensor& legal)
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard no_grad;
@@ -36,7 +232,8 @@ std::array<float, 3> anet::rl::dqn::MeasureNoisyQProbe(
         ANET_SYSTEM_ERROR("Noisy probe requires num_draws > 0 and float32 Q [B,A] with B,A > 0; num_draws="
             << num_draws << " shape=" << mean_q.sizes() << " dtype=" << c10::toString(mean_q.scalar_type()));
     }
-    const auto baseline_actions = mean_q.argmax(1);
+    const auto baseline_actions = SelectLegalArgmax(mean_q, legal);
+    const auto rows = legal.defined() ? legal.any(1) : torch::Tensor();
     auto absolute_diff = torch::zeros({}, mean_q.options());
     auto disagreements = torch::zeros({}, mean_q.options());
     auto counts = torch::zeros_like(mean_q);
@@ -49,8 +246,9 @@ std::array<float, 3> anet::rl::dqn::MeasureNoisyQProbe(
                 << " device=" << mean_q.device() << "; actual shape=" << q.sizes() << " device=" << q.device()
                 << " dtype=" << c10::toString(q.scalar_type()));
         }
-        const auto actions = q.argmax(1);
-        absolute_diff.add_((q - mean_q).abs().sum());
+        const auto actions = SelectLegalArgmax(q, legal);
+        const auto diff = (q - mean_q).abs();
+        absolute_diff.add_(legal.defined() ? diff.masked_fill(~legal, 0).sum() : diff.sum());
         disagreements.add_(actions.ne(baseline_actions).to(torch::kFloat32).sum());
         counts.scatter_add_(1, actions.unsqueeze(1), increments);
     }
@@ -58,18 +256,32 @@ std::array<float, 3> anet::rl::dqn::MeasureNoisyQProbe(
     const auto frequencies = counts / num_draws;
     const auto terms = torch::where(frequencies.gt(0), frequencies * frequencies.log(), torch::zeros_like(frequencies));
     const auto packed = torch::stack({
-        absolute_diff / (static_cast<double>(num_draws) * mean_q.numel()),
-        disagreements / (static_cast<double>(num_draws) * mean_q.size(0)),
-        -terms.sum(1).mean(),
+        legal.defined() ? absolute_diff / (num_draws * legal.sum()) : absolute_diff / (static_cast<double>(num_draws) * mean_q.numel()),
+        legal.defined() ? disagreements / (num_draws * rows.sum()) : disagreements / (static_cast<double>(num_draws) * mean_q.size(0)),
+        -ComputeMaskedMean(terms.sum(1), rows),
     }).cpu();
     const auto values = packed.accessor<float, 1>();
     return {values[0], values[1], values[2]};
 }
 
-torch::Tensor anet::rl::dqn::MakeScaledLogPolicy(const torch::Tensor& score, float entropy_tau)
+torch::Tensor anet::rl::dqn::ComputePolicyProbabilities(const torch::Tensor& scaled_log, float entropy_tau, const torch::Tensor& legal)
+{
+    auto probabilities = (scaled_log / entropy_tau).exp();
+    return legal.defined() ? probabilities.masked_fill(~legal, 0) : probabilities;
+}
+
+torch::Tensor anet::rl::dqn::MakeScaledLogPolicy(const torch::Tensor& score, float entropy_tau, const torch::Tensor& legal)
 {
     // maxを引いてから指数化し、温度を掛けたlog-policyをFP32実空間で返す。
     const auto q = score.detach().to(torch::kFloat32);
+    if (legal.defined()) {
+        // 合法手の最大を原点にする。空の行では正規化の分母を 1 にして、log も確率も 0 にする。
+        const auto centered = (q - ComputeLegalMax(q, legal).unsqueeze(1)).masked_fill(~legal, 0);
+        const auto sum = ComputePolicyProbabilities(centered, entropy_tau, legal).sum(1, true);
+        // 有限な両端の差が負にあふれても、確率 0 の項で 0 × (-∞) を作らない。
+        return (centered - entropy_tau * sum.clamp_min(1).log())
+            .clamp_min(std::numeric_limits<float>::lowest()).masked_fill(~legal, 0);
+    }
     const auto centered = q - std::get<0>(q.max(1, true));
     return centered - entropy_tau * torch::logsumexp(centered / entropy_tau, 1, true);
 }
@@ -77,7 +289,8 @@ torch::Tensor anet::rl::dqn::MakeScaledLogPolicy(const torch::Tensor& score, flo
 MunchausenTargetTerms anet::rl::dqn::MakeMunchausenTargetTerms(
     const torch::Tensor& current_score, const torch::Tensor& next_score,
     const torch::Tensor& next_mean_q, const torch::Tensor& actions,
-    const MunchausenValues& config, bool collect_diagnostics)
+    const MunchausenValues& config, bool collect_diagnostics, int64_t diagnostic_rows,
+    const torch::Tensor& current_legal, const torch::Tensor& next_legal)
 {
     ANET_PROFILE_FUNC();
     torch::NoGradGuard guard;
@@ -91,29 +304,41 @@ MunchausenTargetTerms anet::rl::dqn::MakeMunchausenTargetTerms(
     }
 
     // 方策スコアと価値用平均Qを分離し、risk方策でも平均Q基準のsoft gapを保持する。
-    const auto current_log = MakeScaledLogPolicy(current_score, config.entropy_tau);
+    const auto current_log = MakeScaledLogPolicy(current_score, config.entropy_tau, current_legal);
     const auto selected_log = current_log.gather(1, actions.unsqueeze(1)).squeeze(1);
     const auto bonus = config.alpha * selected_log.clamp(config.clip_value_min, 0.0f);
-    const auto next_log = MakeScaledLogPolicy(next_score, config.entropy_tau);
-    const auto next_policy = (next_log / config.entropy_tau).exp();
+    auto next_log = MakeScaledLogPolicy(next_score, config.entropy_tau, next_legal);
+    const auto next_policy = ComputePolicyProbabilities(next_log, config.entropy_tau, next_legal);
+    // 分位や別 Head の値から log を引く前に、確率 0 の項の寄与を消す。
+    if (next_legal.defined()) next_log = next_log.masked_fill(next_policy.eq(0), 0);
     torch::Tensor diagnostics;
     if (collect_diagnostics) {
+        const auto rows = diagnostic_rows < 0 ? next_score.size(0) : diagnostic_rows;
+        const auto mean = [rows](const torch::Tensor& values, const torch::Tensor& legal) {
+            const auto valid = legal.defined() ? legal.narrow(0, 0, rows).any(1) : torch::Tensor();
+            return ComputeMaskedMean(values.narrow(0, 0, rows), valid);
+        };
         const auto mean_q = next_mean_q.detach().to(torch::kFloat32);
         const auto soft_value = (next_policy * (mean_q - next_log)).sum(1);
         diagnostics = StackDiagnosticValues<MunchausenMetric::Count,
         MunchausenMetric::ScaledLogPolicyMean, MunchausenMetric::ClipRatio, MunchausenMetric::BonusMean,
         MunchausenMetric::NextEntropy, MunchausenMetric::SoftGap>(
-            selected_log.mean(),
-            selected_log.lt(config.clip_value_min).to(torch::kFloat32).mean(),
-            bonus.mean(),
-            -(next_policy * next_log).sum(1).mean() / config.entropy_tau,
-            (soft_value - std::get<0>(mean_q.max(1))).mean()
+            mean(selected_log, current_legal),
+            mean(selected_log.lt(config.clip_value_min).to(torch::kFloat32), current_legal),
+            mean(bonus, current_legal),
+            -mean((next_policy * next_log).sum(1), next_legal) / config.entropy_tau,
+            mean(soft_value - ComputeLegalMax(mean_q, next_legal), next_legal)
         );
     }
     return MunchausenTargetTerms{
         .bonus = bonus, .next_policy = next_policy, .next_scaled_log_policy = next_log, .diagnostics = diagnostics,
     };
 }
+
+
+// ======================================================
+// 分位点の抽選
+// ======================================================
 
 static void ValidateGenerateTausArguments(int64_t batch_size, int64_t num_taus, const std::string& sample_mode)
 {
@@ -220,66 +445,69 @@ torch::Tensor anet::rl::dqn::GenerateTaus(
     return lower + positions * (tau_max - lower);
 }
 
+constexpr char kPerMax[] = "max";
+constexpr char kPerFixed[] = "fixed";
+constexpr char kPerActorApprox[] = "actor_approx";
+constexpr char kPerMean[] = "mean";
+constexpr char kPerNone[] = "none";
+
 anet::rl::ReplayInitialPriorityMode anet::rl::dqn::ParseReplayInitialPriorityMode(const LearnerConfig& config)
 {
     // 文字列表現をReplayBufferへ渡す内部modeへ変換し、未知値は設定ミスとして停止する。
-    if (config.per_initial_priority_mode == "fixed") {
+    if (config.per.initial_priority.mode == kPerFixed) {
         return ReplayInitialPriorityMode::FIXED;
-    } else if (config.per_initial_priority_mode == "max") {
+    } else if (config.per.initial_priority.mode == kPerMax) {
         return ReplayInitialPriorityMode::MAX;
-    } else if (config.per_initial_priority_mode == "actor_approx") {
+    } else if (config.per.initial_priority.mode == kPerActorApprox) {
         return ReplayInitialPriorityMode::ACTOR_APPROX;
     }
 
-    ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_initial_priority_mode")
-        << "='" << config.per_initial_priority_mode
-        << "'. Expected one of: fixed, max, actor_approx.");
+    ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.initial_priority.mode")
+        << "='" << config.per.initial_priority.mode
+        << "'. Expected one of: " << kPerFixed << ", " << kPerMax << ", " << kPerActorApprox << ".");
     return ReplayInitialPriorityMode::FIXED; // ANET_SYSTEM_ERROR後のMSVC制御経路警告を抑止する。
+}
+
+anet::rl::ReplayImportanceWeightNormMode anet::rl::dqn::ParseReplayImportanceWeightNormMode(const LearnerConfig& config)
+{
+    const auto& mode = config.per.is_weight_norm_mode;
+    if (mode == kPerMax) return ReplayImportanceWeightNormMode::MAX;
+    if (mode == kPerMean) return ReplayImportanceWeightNormMode::MEAN;
+    if (mode == kPerNone) return ReplayImportanceWeightNormMode::NONE;
+    ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per.is_weight_norm_mode")
+        << "='" << mode << "'. Expected one of: " << kPerMax << ", " << kPerMean << ", " << kPerNone << ".");
 }
 
 void anet::rl::dqn::ValidateReplayPriorityConfig(
     const LearnerConfig& config, ReplayInitialPriorityMode initial_priority_mode)
 {
-    // modeを切り替えても同じconfigを再利用できるよう、関連する数値設定を一括検証する。
-    if (!std::isfinite(config.per_initial_priority) || config.per_initial_priority < 0.0f) {
-        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_initial_priority")
-            << '=' << config.per_initial_priority << ". Expected a finite value >= 0; use "
-            << config.full_keys.GetFullKey("per_initial_priority_mode") << "=max for maximum initialization.");
-    }
-    if (!std::isfinite(config.per_eps) || config.per_eps < 0.0f) {
-        ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_eps")
-            << '=' << config.per_eps << ". Expected a finite value >= 0.");
-    }
-    if (config.use_per && config.per_eps == 0.0f) {
-        const auto per_eps = config.full_keys.GetFullKey("per_eps");
-        LOG::warn_once() << per_eps << "=0 is allowed with " << config.full_keys.GetFullKey("use_per")
+    // 値域は ValidateTrainingValues で確認済み。学習時の組み合わせだけを警告する。
+    if (!config.per.enabled) return;
+    if (config.per.eps == 0.0f) {
+        const auto per_eps = config.full_keys.GetFullKey("per.eps");
+        LOG::warn_once() << per_eps << "=0 is allowed with " << config.full_keys.GetFullKey("per.enabled")
             << "=true, but zero-TD-error transitions may receive zero sampling priority. Set "
             << per_eps << " to a finite value > 0 to keep a positive priority floor.";
     }
-    if (config.use_per && initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX && config.per_alpha == 0.0f) {
-        const auto per_alpha = config.full_keys.GetFullKey("per_alpha");
-        LOG::warn_once() << config.full_keys.GetFullKey("per_initial_priority_mode")
-            << "=actor_approx with " << per_alpha << "=0 is allowed, but Actor priority does not affect sampling. Set "
+    if (initial_priority_mode == ReplayInitialPriorityMode::ACTOR_APPROX && config.per.alpha == 0.0f) {
+        const auto per_alpha = config.full_keys.GetFullKey("per.alpha");
+        LOG::warn_once() << config.full_keys.GetFullKey("per.initial_priority.mode")
+            << "=" << kPerActorApprox << " with " << per_alpha << "=0 is allowed, but Actor priority does not affect sampling. Set "
             << per_alpha << " to a finite value > 0 to enable prioritized sampling.";
     }
-    if (config.use_per_prio_clip) {
-        if (!std::isfinite(config.per_prio_clip_value) || config.per_prio_clip_value < 0.0f) {
-            ANET_SYSTEM_ERROR("Invalid " << config.full_keys.GetFullKey("per_prio_clip_value")
-                << '=' << config.per_prio_clip_value << ". Expected a finite value >= 0 when "
-                << config.full_keys.GetFullKey("use_per_prio_clip") << "=true.");
-        }
-        if (config.per_prio_clip_value == 0.0f) {
-            const auto use_clip = config.full_keys.GetFullKey("use_per_prio_clip");
-            const auto clip_value = config.full_keys.GetFullKey("per_prio_clip_value");
+    if (config.per.priority_clip.enabled) {
+        if (config.per.priority_clip.value == 0.0f) {
+            const auto use_clip = config.full_keys.GetFullKey("per.priority_clip.enabled");
+            const auto clip_value = config.full_keys.GetFullKey("per.priority_clip.value");
             LOG::warn_once() << use_clip << "=true with " << clip_value
                 << "=0 is allowed, but all PER priorities are clipped to zero. Set " << clip_value
                 << " to a finite value > 0 or disable " << use_clip << '.';
-        } else if (config.per_prio_clip_value <= config.per_eps) {
-            const auto clip_value = config.full_keys.GetFullKey("per_prio_clip_value");
-            const auto per_eps = config.full_keys.GetFullKey("per_eps");
-            LOG::warn_once() << clip_value << '=' << config.per_prio_clip_value
-                << " <= " << per_eps << '=' << config.per_eps << " may collapse priority differences. Set "
-                << clip_value << " > " << per_eps << " or disable " << config.full_keys.GetFullKey("use_per_prio_clip") << '.';
+        } else if (config.per.priority_clip.value <= config.per.eps) {
+            const auto clip_value = config.full_keys.GetFullKey("per.priority_clip.value");
+            const auto per_eps = config.full_keys.GetFullKey("per.eps");
+            LOG::warn_once() << clip_value << '=' << config.per.priority_clip.value
+                << " <= " << per_eps << '=' << config.per.eps << " may collapse priority differences. Set "
+                << clip_value << " > " << per_eps << " or disable " << config.full_keys.GetFullKey("per.priority_clip.enabled") << '.';
         }
     }
 }
@@ -366,32 +594,34 @@ ActorQHintRow anet::rl::dqn::DecodeActorQHint(std::span<const float> payload)
     }
     return ActorQHintRow{
         .actor_q_sa = payload[kActorQSaColumn],
-        .actor_state_value = payload[kActorStateValueColumn],
+        .actor_q_state_value = payload[kActorQStateValueColumn],
         .munchausen_term = payload[kActorMunchausenTermColumn],
         .intrinsic_q_sa = payload[kActorIntrinsicQSaColumn],
-        .intrinsic_state_value = payload[kActorIntrinsicStateValueColumn],
+        .intrinsic_q_state_value = payload[kActorIntrinsicQStateValueColumn],
     };
 }
 
 namespace {
 
+// ======================================================
+// 初期優先度
+// ======================================================
+
 class DqnInitialPriorityEstimator final : public anet::rl::InitialPriorityEstimator {
 public:
     explicit DqnInitialPriorityEstimator(const LearnerConfig& config)
-        : use_tbo_(config.use_tbo), tbo_epsilon_(config.tbo_epsilon), per_eps_(config.per_eps)
-        , use_clip_(config.use_per_prio_clip), clip_value_(config.per_prio_clip_value)
+        : use_tbo_(config.use_tbo), tbo_epsilon_(config.tbo_epsilon), per_eps_(config.per.eps)
+        , use_clip_(config.per.priority_clip.enabled), clip_value_(config.per.priority_clip.value)
         , decomposed_(config.intrinsic.decomposed), priority_lambda_(config.intrinsic.priority_lambda)
     {
     }
-
     bool ValidateHint(std::span<const float> hint) const override
     {
         const auto decoded = DecodeActorQHint(hint);
-        return std::isfinite(decoded.actor_q_sa) && std::isfinite(decoded.actor_state_value)
+        return std::isfinite(decoded.actor_q_sa) && std::isfinite(decoded.actor_q_state_value)
             && std::isfinite(decoded.munchausen_term) && std::isfinite(decoded.intrinsic_q_sa)
-            && std::isfinite(decoded.intrinsic_state_value);
+            && std::isfinite(decoded.intrinsic_q_state_value);
     }
-
     std::optional<float> Estimate(const anet::rl::InitialPriorityEstimateInput& input) const override
     {
         if (!ValidateHint(input.start_hint)
@@ -402,10 +632,10 @@ public:
         // TBOではbootstrap値を実空間へ戻してn-step収益と加算し、Learnerと同じh空間へ再変換する。
         float target = input.target_return + start_hint.munchausen_term;
         if (!input.terminal) {
-            const float bootstrap_state_value = DecodeActorQHint(input.bootstrap_hint).actor_state_value;
+            const float bootstrap_q_state_value = DecodeActorQHint(input.bootstrap_hint).actor_q_state_value;
             const float bootstrap = use_tbo_
-                ? (decomposed_ ? InverseDecomposedValue(bootstrap_state_value, tbo_epsilon_) : TransformHInv(bootstrap_state_value, tbo_epsilon_))
-                : bootstrap_state_value;
+                ? (decomposed_ ? InverseDecomposedValue(bootstrap_q_state_value, tbo_epsilon_) : TransformHInv(bootstrap_q_state_value, tbo_epsilon_))
+                : bootstrap_q_state_value;
             target += input.discount * bootstrap;
         }
         if (use_tbo_) target = TransformH(target, tbo_epsilon_);
@@ -418,7 +648,7 @@ public:
             }
             float intrinsic_target = input.extra_component_returns.front();
             if (!input.terminal) {
-                const float value = DecodeActorQHint(input.bootstrap_hint).intrinsic_state_value;
+                const float value = DecodeActorQHint(input.bootstrap_hint).intrinsic_q_state_value;
                 intrinsic_target += input.extra_component_discounts.front() * (use_tbo_ ? InverseDecomposedValue(value, tbo_epsilon_) : value);
             }
             if (use_tbo_) intrinsic_target = TransformH(intrinsic_target, tbo_epsilon_);
@@ -489,6 +719,31 @@ QuantileTailStatistics anet::rl::dqn::CalculateQuantileTailStatistics(const torc
     };
 }
 
+
+// ======================================================
+// 価値分解
+// ======================================================
+
+torch::Tensor DecomposedValueCombiner::ComputeMarginScores(const torch::Tensor& external, const torch::Tensor& internal,
+    float beta, bool use_tbo, float epsilon)
+{
+    ANET_PROFILE_FUNC();
+    auto values = external;
+    if (beta != 0.0f) {
+        if (use_tbo) {
+            const auto real_external = InverseDecomposedValue(external.detach(), epsilon);
+            const auto real_combined = real_external + beta * InverseDecomposedValue(internal.detach(), epsilon);
+            // h'(x) = ε + 1/(2√(1+|x|))。sign・abs の自動微分では消える原点の勾配も保つ。
+            const auto derivative = [epsilon](const torch::Tensor& x) { return epsilon + 0.5f * (1 + x.abs()).rsqrt(); };
+            values = TransformH(real_combined, epsilon)
+                + (external - external.detach()) * (derivative(real_combined) / derivative(real_external));
+        } else {
+            values = external + beta * internal.detach();
+        }
+    }
+    return values.dim() == 3 ? values.mean(2) : values;
+}
+
 void DecomposedValueCombiner::Combine(anet::TensorDict& output, float beta, bool use_tbo, float epsilon)
 {
     ANET_PROFILE_FUNC();
@@ -509,8 +764,13 @@ void DecomposedValueCombiner::Combine(anet::TensorDict& output, float beta, bool
     }
 }
 
+
+// ======================================================
+// DqnForwardExecutor
+// ======================================================
+
 anet::TensorDict DqnForwardExecutor::Forward(const anet::TensorDict& input,
-    const anet::nn::NetworkForwardCallInfo& info, anet::nn::NetworkForwardCapture* capture) const
+    const anet::nn::NetworkForwardCallInfo& info, anet::ForwardCapture* capture) const
 {
     auto output = forward_.Forward(input, info, capture);
     if (beta_) DecomposedValueCombiner::Combine(output, *beta_, use_tbo_, epsilon_);

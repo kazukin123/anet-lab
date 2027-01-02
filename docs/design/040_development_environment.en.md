@@ -1,4 +1,4 @@
-<!-- translated-from: 040_development_environment.jp.md blob:b834861588f82cd0f2a4c6d9b9144007fb31270d date:2026-11-19 progress:done -->
+<!-- translated-from: 040_development_environment.jp.md blob:79194c56d2831c2af2eebc4bf9c7b1945014a604 date:2027-01-02 progress:done -->
 # ANET Development Environment Setup Guide
 
 > Primary perspective: from initial setup to a completed IDE build
@@ -40,7 +40,7 @@ The currently verified environment for development and execution of the whole fr
 | Linux / macOS | Unverified |
 | Visual Studio | Verified with Visual Studio Community 2022 and MSVC v143 |
 | C++ | C++20 required |
-| CMake | Repository minimum is 3.20 |
+| CMake | Repository minimum is 3.22 |
 | Java | Metrics Viewer targets Java 17 |
 
 Select mutually compatible versions of libtorch, CUDA Toolkit, and the NVIDIA driver. Consult [Windows CI](../../.github/workflows/windows-ci.yml) as the authoritative source for versions currently used by repository CI.
@@ -228,7 +228,19 @@ Set `JAVA_HOME` only when using Metrics Viewer. It is the folder of the JDK inst
 
 CUDA Toolkit Installer normally sets `CUDA_PATH`. Set it manually only for a custom installation location.
 
-After adding or changing environment variables, close all running Visual Studio instances and restart them. Visual Studio uses the environment inherited at startup when configuring CMake.
+To save disk space by using the libtorch and wxWidgets DLLs without copying them beside the executables, add these two entries to `Path` in the system environment variables, before CUDA Toolkit's `bin\x64`. Building and running also work without them.
+
+```text
+C:\dev\libtorch-win-shared-with-deps-2.12.0+cu130\libtorch\lib
+C:\dev\wxWidgets-3.3.3\install\lib\vc_x64_dll
+```
+
+> [!NOTE]
+> - The copied DLLs take about 3 GB per output directory.
+> - Add only the Release version of libtorch. The Debug and Release versions use the same DLL names, and most of the files are identical. A Debug build copies only the DLLs that differ beside the executables.
+> - CUDA Toolkit contains DLLs with the same names as libtorch's but different contents. If CUDA Toolkit comes first, those DLLs are copied. Windows appends the user `Path` to the system `Path`, so entries added to the user variable come after CUDA Toolkit.
+
+After adding or changing environment variables, close all running Visual Studio instances and restart them. Visual Studio uses the environment inherited at startup when configuring CMake. After changing `Path`, also restart the terminals and other programs used to build or to start Runner, then reconfigure before building.
 
 ## 4. C++ Development with Visual Studio
 
@@ -287,7 +299,18 @@ The first build may take time because it includes libtorch. The main Debug outpu
 | DropMerge test | `out/test/Debug/anet-env-dropmerge-test.exe` |
 | Atari test (when ALE is prepared in Section 3.6) | `out/test/Debug/anet-env-atari-test.exe` |
 
-Post-build processing also copies libtorch and wxWidgets runtime DLLs beside the executables.
+The build copies the libtorch and wxWidgets runtime DLLs beside the executables. DLLs already provided by the folders added to `Path` in Section 3.8 are not copied. The `Runtime DLLs` lines in CMake output show how many DLLs are copied and which `Path` folders provide the rest.
+
+To place all DLLs beside the executables, for example to hand the executable folder to another PC, configure in a terminal described in Section 6.1 with the CMake variable `ANET_RUNTIME_DLL_MODE` set to `COPY`.
+
+```powershell
+cmake --preset x64-Release -DANET_RUNTIME_DLL_MODE=COPY
+```
+
+> [!NOTE]
+> - The default of `ANET_RUNTIME_DLL_MODE` is `AUTO`. At configure time, for each DLL, CMake compares the first DLL of the same name found on `Path` with the libtorch or wxWidgets DLL used by the build. It is not copied if the contents are identical, and is copied if they differ or none is found. It is also copied if the DLL found is in a build output folder, because that file may change later. If libtorch is not on `Path`, all libtorch DLLs are copied. The same applies to wxWidgets.
+> - When one build folder handles multiple configurations, as with the Visual Studio generator, the wxWidgets DLLs are not known at configure time, so they are copied even if they are on `Path`.
+> - DLLs beside an executable are loaded before those on `Path`. The build therefore removes DLLs left beside the executable that it decided not to copy. If they cannot be removed because an executable using them is running, the build warns, keeps all of them, and removes them in a later build.
 
 ### 4.4 Run Tests
 
@@ -522,7 +545,17 @@ An error saying that `wx/wx.h` cannot be found occurs when the library and the h
 
 ### 8.6 CUDA or DLL Loading Fails
 
-Check compatibility between libtorch's CUDA generation, the NVIDIA driver, and CUDA Toolkit. If DLLs beside the executable are old, rebuild the relevant configuration to rerun post-build copying.
+Check compatibility between libtorch's CUDA generation, the NVIDIA driver, and CUDA Toolkit. If DLLs beside the executable are old, rebuild the relevant configuration to copy the DLLs again.
+
+If libtorch and wxWidgets were added to `Path` in Section 3.8, also check the following.
+
+- If a DLL is not found, restart the Visual Studio instance or terminal used for startup and check that `Path` contains the two folders.
+- If the program stops with an access violation (`0xC0000005`) after startup, check whether the entries or their order in `Path`, or the contents of the added folders, have changed since the last configure. If they have, reconfigure before building.
+
+> [!NOTE]
+> - Visual Studio instances and terminals started before `Path` was changed do not see the change.
+> - Whether to copy is decided from `Path` at configure time.
+> - A program that loads libtorch of another configuration or version may start and then stop with an access violation.
 
 ### 8.7 Maven Cannot Handle Java Release 17
 
